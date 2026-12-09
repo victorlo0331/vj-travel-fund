@@ -48,7 +48,7 @@ service cloud.firestore {
       allow create, update: if isMember() && validGoal();
     }
 
-    // 明細只能新增，不能修改或刪除；操作人與時間不能造假。
+    // 明細可以新增與刪除，但不能修改；操作人與時間不能造假。
     match /transactions/{transactionId} {
       function validTransaction() {
         let data = request.resource.data;
@@ -62,7 +62,7 @@ service cloud.firestore {
           && data.createdAt == request.time;
       }
 
-      allow read: if isMember();
+      allow read, delete: if isMember();
       allow create: if isMember() && validTransaction();
     }
 

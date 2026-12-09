@@ -13,7 +13,11 @@ export function useSubmit(onDone) {
       onDone()
     } catch (cause) {
       console.error(cause)
-      setError('沒有儲存成功，請確認網路後再試一次。')
+      setError(
+        cause.code === 'permission-denied'
+          ? '沒有儲存成功：Firebase 後台的安全規則不允許這個動作（permission-denied）。'
+          : '沒有儲存成功，請確認網路後再試一次。',
+      )
       setBusy(false)
     }
   }

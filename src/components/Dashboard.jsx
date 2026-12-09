@@ -97,7 +97,7 @@ export default function Dashboard({ user, role }) {
 
         <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
           <GoalList goals={fund.goals} goalBalances={summary.goalBalances} />
-          <TransactionList transactions={fund.transactions} />
+          <TransactionList goals={fund.goals} transactions={fund.transactions} />
         </div>
       </main>
 

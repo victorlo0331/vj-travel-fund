@@ -45,6 +45,16 @@ export function addTransaction({ type, by, amount, goalId, goalName, note }) {
   return commit((transaction) => transaction.set(ref, { type, by, amount, goalId, goalName, note, createdAt: serverTimestamp() }))
 }
 
+// 一次刪除多筆明細，全部成功或全部不變。
+// 目標、V／J 與總金額都由明細加總而來（見 lib/fund.js），刪除後會自動回推，不需另外改 goals。
+export async function deleteTransactions(ids) {
+  // batch 在離線時會排隊等連線後才刪除，先擋下來以免使用者誤以為沒有刪除
+  if (!navigator.onLine) throw new Error('目前離線，無法刪除明細')
+  const batch = writeBatch(db)
+  ids.forEach((id) => batch.delete(doc(transactionsRef, id)))
+  return batch.commit()
+}
+
 export function addGoal({ name, targetAmount }) {
   const ref = doc(goalsRef)
   // 以時間當排序值，必定排在重新排序過（0、1、2…）的目標之後

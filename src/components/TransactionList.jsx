@@ -1,55 +1,164 @@
 import { useState } from 'react'
 import { formatDateTime, formatMoney } from '../lib/format.js'
 import Avatar from './Avatar.jsx'
+import DeleteTransactionsModal from './DeleteTransactionsModal.jsx'
+import { CheckIcon, TrashIcon } from './Icons.jsx'
 
 const PAGE_SIZE = 10
 
-export default function TransactionList({ transactions }) {
+function Checkbox(props) {
+  return (
+    <span className="relative mt-2 flex size-6 shrink-0">
+      <input
+        {...props}
+        type="checkbox"
+        className="peer size-6 cursor-pointer appearance-none rounded-lg border-2 border-blush-300 bg-white transition-colors checked:border-rose-deep checked:bg-rose-deep"
+      />
+      <span className="pointer-events-none absolute inset-0 hidden items-center justify-center text-white peer-checked:flex">
+        <CheckIcon />
+      </span>
+    </span>
+  )
+}
+
+function TransactionItem({ item, managing, checked, onToggle }) {
+  const isDeposit = item.type === 'deposit'
+  // 管理模式下整列都可以點選
+  const Row = managing ? 'label' : 'div'
+
+  return (
+    <li>
+      <Row
+        className={`flex items-start gap-3 px-5 py-4 transition-colors ${managing ? 'cursor-pointer hover:bg-blush-50' : ''} ${checked ? 'bg-blush-50' : ''}`}
+      >
+        {managing && <Checkbox checked={checked} onChange={onToggle} />}
+        <Avatar role={item.by} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <p className="font-medium">
+              {item.by} {isDeposit ? '存入' : '取出'}
+            </p>
+            <p className={`font-bold tabular-nums ${isDeposit ? 'text-rose-deep' : 'text-ink'}`}>
+              {isDeposit ? '+' : '−'}
+              {formatMoney(item.amount)}
+            </p>
+          </div>
+          <p className="text-sm break-words text-ink-soft">
+            {item.goalName ?? '未指定目標'}
+            {item.note && `：${item.note}`}
+          </p>
+          <time className="text-xs text-ink-soft tabular-nums" dateTime={new Date(item.createdAt).toISOString()}>
+            {formatDateTime(item.createdAt)}
+          </time>
+        </div>
+      </Row>
+    </li>
+  )
+}
+
+export default function TransactionList({ goals, transactions }) {
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const [managing, setManaging] = useState(false)
+  const [checkedIds, setCheckedIds] = useState(() => new Set())
+  const [deletingIds, setDeletingIds] = useState(null)
+
+  // 以目前的明細為準：對方可能剛好刪掉了已勾選的紀錄
+  const selectedIds = transactions.filter((item) => checkedIds.has(item.id)).map((item) => item.id)
+  const allSelected = selectedIds.length === transactions.length
+  // 管理模式列出全部明細，避免「全選」選到畫面上看不到的紀錄
+  const visible = managing ? transactions : transactions.slice(0, limit)
+
+  function toggle(id) {
+    const next = new Set(checkedIds)
+    if (!next.delete(id)) next.add(id)
+    setCheckedIds(next)
+  }
+
+  function exit() {
+    setManaging(false)
+    setCheckedIds(new Set())
+  }
+
+  function handleDeleted() {
+    setDeletingIds(null)
+    setCheckedIds(new Set())
+    if (allSelected) setManaging(false)
+  }
 
   return (
     <section aria-labelledby="transactions-title">
-      <h2 id="transactions-title" className="mb-4 flex min-h-11 items-center text-xl font-bold">
-        存提款明細
-      </h2>
+      <div className="mb-4 flex min-h-11 items-center justify-between">
+        <h2 id="transactions-title" className="text-xl font-bold">
+          存提款明細
+        </h2>
+        {!managing && transactions.length > 0 && (
+          <button type="button" className="btn px-4 text-sm text-ink-soft hover:bg-blush-50 hover:text-rose-deep" onClick={() => setManaging(true)}>
+            管理明細
+          </button>
+        )}
+      </div>
+
+      {managing && (
+        <div
+          role="toolbar"
+          aria-label="管理明細"
+          className="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-3xl border border-gold-light bg-white p-2 shadow-lift"
+        >
+          <button
+            type="button"
+            className="btn px-4 text-sm text-rose-deep hover:bg-blush-50"
+            disabled={transactions.length === 0}
+            onClick={() => setCheckedIds(allSelected ? new Set() : new Set(transactions.map((item) => item.id)))}
+          >
+            {allSelected && transactions.length > 0 ? '取消全選' : '全選'}
+          </button>
+          <p role="status" className="flex-1 text-sm whitespace-nowrap text-ink-soft tabular-nums">
+            已選取 {selectedIds.length} 筆
+          </p>
+          <button type="button" className="btn btn-secondary px-4 text-sm" onClick={exit}>
+            完成
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary w-full text-sm"
+            disabled={selectedIds.length === 0}
+            onClick={() => setDeletingIds(selectedIds)}
+          >
+            <TrashIcon />
+            刪除選取項目
+          </button>
+        </div>
+      )}
+
       {transactions.length === 0 ? (
         <p className="card px-6 py-10 text-center text-ink-soft">還沒有紀錄，存入第一筆就會出現在這裡。</p>
       ) : (
-        <div className="card px-5">
+        <div className="card overflow-hidden">
           <ul className="divide-y divide-blush-100">
-            {transactions.slice(0, limit).map((item) => {
-              const isDeposit = item.type === 'deposit'
-              return (
-                <li key={item.id} className="flex items-start gap-3 py-4">
-                  <Avatar role={item.by} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                      <p className="font-medium">
-                        {item.by} {isDeposit ? '存入' : '取出'}
-                      </p>
-                      <p className={`font-bold tabular-nums ${isDeposit ? 'text-rose-deep' : 'text-ink'}`}>
-                        {isDeposit ? '+' : '−'}
-                        {formatMoney(item.amount)}
-                      </p>
-                    </div>
-                    <p className="text-sm break-words text-ink-soft">
-                      {item.goalName ?? '未指定目標'}
-                      {item.note && `：${item.note}`}
-                    </p>
-                    <time className="text-xs text-ink-soft tabular-nums" dateTime={new Date(item.createdAt).toISOString()}>
-                      {formatDateTime(item.createdAt)}
-                    </time>
-                  </div>
-                </li>
-              )
-            })}
+            {visible.map((item) => (
+              <TransactionItem key={item.id} item={item} managing={managing} checked={managing && checkedIds.has(item.id)} onToggle={() => toggle(item.id)} />
+            ))}
           </ul>
-          {transactions.length > limit && (
-            <button type="button" className="btn mb-3 w-full text-rose-deep hover:bg-blush-50" onClick={() => setLimit(limit + PAGE_SIZE)}>
+          {transactions.length > visible.length && (
+            <button
+              type="button"
+              className="btn w-full rounded-none border-t border-blush-100 text-rose-deep hover:bg-blush-50"
+              onClick={() => setLimit(limit + PAGE_SIZE)}
+            >
               顯示更多
             </button>
           )}
         </div>
+      )}
+
+      {deletingIds && (
+        <DeleteTransactionsModal
+          ids={deletingIds}
+          goals={goals}
+          transactions={transactions}
+          onDone={handleDeleted}
+          onClose={() => setDeletingIds(null)}
+        />
       )}
     </section>
   )
