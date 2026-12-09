@@ -67,11 +67,25 @@ export function LoginScreen() {
   )
 }
 
-export function BlockedScreen({ email }) {
+function ErrorDetails({ cause }) {
+  return (
+    <dl className="mt-6 rounded-2xl bg-blush-50 px-4 py-3 text-left text-sm break-words text-ink-soft">
+      <dt className="font-medium text-ink">錯誤代碼</dt>
+      <dd>{cause.code ?? cause.name}</dd>
+      <dt className="mt-2 font-medium text-ink">錯誤訊息</dt>
+      <dd>
+        {cause.step}失敗：{cause.message}
+      </dd>
+    </dl>
+  )
+}
+
+export function BlockedScreen({ email, cause }) {
   return (
     <Shell>
       <h1 className="text-2xl font-bold text-rose-deeper">此基金僅限 V&J 登入</h1>
       <p className="mt-3 break-words text-ink-soft">目前登入的帳號是 {email}</p>
+      <ErrorDetails cause={cause} />
       <button type="button" className="btn btn-primary mt-8 w-full" onClick={signOut}>
         登出
       </button>
@@ -79,11 +93,12 @@ export function BlockedScreen({ email }) {
   )
 }
 
-export function SessionErrorScreen({ onRetry }) {
+export function SessionErrorScreen({ cause, onRetry }) {
   return (
     <Shell>
       <h1 className="text-2xl font-bold text-rose-deeper">無法確認登入權限</h1>
       <p className="mt-3 text-ink-soft">請確認網路連線後再試一次。</p>
+      <ErrorDetails cause={cause} />
       <div className="mt-8 flex gap-3">
         <button type="button" className="btn btn-secondary flex-1" onClick={signOut}>
           登出

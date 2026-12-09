@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchRole, watchUser } from '../services/auth.js'
 
-// status：loading｜signedOut｜member（附 role）｜blocked（附 email）｜error
+// status：loading｜signedOut｜member（附 role）｜blocked（附 email、cause）｜error（附 cause）
 export function useSession() {
   const [session, setSession] = useState({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -16,16 +16,12 @@ export function useSession() {
       setSession({ status: 'loading' })
       let next
       try {
-        const role = await fetchRole(user)
-        next = role ? { status: 'member', role } : { status: 'blocked', email: user.email }
+        next = { status: 'member', role: await fetchRole(user) }
       } catch (cause) {
-        // 安全規則拒絕＝不在白名單；其他錯誤（例如斷線）則讓使用者重試
-        if (cause.code === 'permission-denied') {
-          next = { status: 'blocked', email: user.email }
-        } else {
-          console.error(cause)
-          next = { status: 'error' }
-        }
+        console.error(`[登入權限] ${cause.step}失敗`, cause.code, cause.message, cause)
+        // 只有安全規則拒絕才算不在白名單；其他錯誤（例如斷線）讓使用者重試
+        const status = cause.code === 'permission-denied' ? 'blocked' : 'error'
+        next = { status, email: user.email, cause }
       }
       if (current === latest) setSession(next)
     })

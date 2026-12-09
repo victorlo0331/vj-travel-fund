@@ -12,9 +12,9 @@ export default function App() {
     case 'signedOut':
       return <LoginScreen />
     case 'blocked':
-      return <BlockedScreen email={session.email} />
+      return <BlockedScreen email={session.email} cause={session.cause} />
     case 'error':
-      return <SessionErrorScreen onRetry={retry} />
+      return <SessionErrorScreen cause={session.cause} onRetry={retry} />
     default:
       return <Dashboard role={session.role} onSignOut={signOut} />
   }

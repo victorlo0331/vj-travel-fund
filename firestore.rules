@@ -5,24 +5,28 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
-    function memberPath() {
-      return /databases/$(database)/documents/members/$(request.auth.token.email);
+    // 白名單。這裡只放代稱：請在 Firebase 後台發布時，把 V_EMAIL 與 J_EMAIL
+    // 換成真實的 Gmail（全小寫），不要把真實 Email 存回這個檔案。
+    function memberRole() {
+      return {
+        'V_EMAIL': 'V',
+        'J_EMAIL': 'J'
+      }.get(request.auth.token.email.lower(), null);
     }
     function isMember() {
-      return signedIn() && exists(memberPath());
-    }
-    function memberRole() {
-      return get(memberPath()).data.role;
+      return signedIn() && memberRole() != null;
     }
     function validAmount(amount) {
       return amount is int && amount > 0 && amount <= 999999999;
     }
 
-    // 白名單：members/{Email} = { role: 'V' } 或 { role: 'J' }
-    // 只能從 Firebase 後台新增或修改。白名單內的人只能讀自己的文件，
+    // 成員文件：members/{Email} = { role: 'V' } 或 { role: 'J' }
+    // 第一次登入時由網站自動建立，只能寫入自己 Email 對應的代號。
     // 其他帳號一律 permission-denied，網站據此顯示「此基金僅限 V&J 登入」。
     match /members/{email} {
       allow get: if isMember() && request.auth.token.email == email;
+      allow create, update: if isMember() && request.auth.token.email == email
+        && request.resource.data == { 'role': memberRole() };
     }
 
     match /goals/{goalId} {
