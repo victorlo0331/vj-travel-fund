@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.token.email);
+    }
+    function isMember() {
+      return signedIn() && exists(memberPath());
+    }
+    function memberRole() {
+      return get(memberPath()).data.role;
+    }
+    function validAmount(amount) {
+      return amount is int && amount > 0 && amount <= 999999999;
+    }
+
+    // 白名單：members/{Email} = { role: 'V' } 或 { role: 'J' }
+    // 只能從 Firebase 後台新增或修改；登入者只能查詢自己的 Email。
+    match /members/{email} {
+      allow get: if signedIn() && request.auth.token.email == email;
+    }
+
+    match /goals/{goalId} {
+      function validGoal() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['name', 'targetAmount', 'order'])
+          && data.name is string && data.name.size() > 0 && data.name.size() <= 30
+          && validAmount(data.targetAmount)
+          && data.order is number;
+      }
+
+      allow read, delete: if isMember();
+      allow create, update: if isMember() && validGoal();
+    }
+
+    // 明細只能新增，不能修改或刪除；操作人與時間不能造假。
+    match /transactions/{transactionId} {
+      function validTransaction() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt'])
+          && data.type in ['deposit', 'withdraw']
+          && data.by in ['V', 'J'] && data.by == memberRole()
+          && validAmount(data.amount)
+          && (data.goalId == null || data.goalId is string)
+          && (data.goalName == null || data.goalName is string)
+          && data.note is string && data.note.size() <= 60
+          && data.createdAt == request.time;
+      }
+
+      allow read: if isMember();
+      allow create: if isMember() && validTransaction();
+    }
+
+    // 其他路徑沒有規則，預設全部拒絕。
+  }
+}

@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --font-display: 'Noto Serif TC', 'Songti TC', 'PMingLiU', serif;
+
+  --color-cream: #fff9f5;
+  --color-blush-50: #fdf1f1;
+  --color-blush-100: #fbe3e5;
+  --color-blush-200: #f6ccd1;
+  --color-blush-300: #edaab3;
+  --color-rose-deep: #b14660;
+  --color-rose-deeper: #96374f;
+  --color-gold: #a85f6b;
+  --color-gold-light: #e3b7ae;
+  --color-ink: #4a2f36;
+  --color-ink-soft: #80616a;
+
+  --shadow-card: 0 1px 2px rgb(150 55 79 / 0.05), 0 10px 30px -14px rgb(150 55 79 / 0.2);
+  --shadow-lift: 0 2px 4px rgb(150 55 79 / 0.08), 0 22px 44px -16px rgb(150 55 79 / 0.38);
+}
+
+@layer base {
+  body {
+    @apply min-h-dvh bg-cream font-sans text-ink antialiased;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-rose-deep);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(74 47 54 / 0.4);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-3xl border border-blush-100 bg-white shadow-card;
+  }
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 font-medium transition-colors disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-rose-deep text-white hover:bg-rose-deeper;
+  }
+  .btn-secondary {
+    @apply border border-gold-light bg-white text-rose-deep hover:bg-blush-50;
+  }
+  .btn-icon {
+    @apply inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-blush-50 hover:text-rose-deep;
+  }
+  .field {
+    @apply min-h-12 w-full rounded-2xl border border-blush-200 bg-cream px-4 text-base text-ink placeholder:text-ink-soft/70;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

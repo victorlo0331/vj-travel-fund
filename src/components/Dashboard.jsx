@@ -1,0 +1,99 @@
+import { useEffect, useMemo, useState } from 'react'
+import { subscribe } from '../services/fund.js'
+import { formatMoney } from '../lib/format.js'
+import { summarize } from '../lib/fund.js'
+import Avatar from './Avatar.jsx'
+import GoalList from './GoalList.jsx'
+import { MinusIcon, PlusIcon } from './Icons.jsx'
+import TransactionList from './TransactionList.jsx'
+import TransactionModal from './TransactionModal.jsx'
+
+export default function Dashboard({ role, onSignOut }) {
+  const [fund, setFund] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const [transactionType, setTransactionType] = useState(null)
+
+  useEffect(
+    () =>
+      subscribe(setFund, (cause) => {
+        console.error(cause)
+        setFailed(true)
+      }),
+    [],
+  )
+  const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
+
+  // 監聽一旦出錯就不會再更新，所以不繼續顯示可能過時的金額
+  if (failed) {
+    return (
+      <div role="alert" className="p-10 text-center">
+        <p className="text-ink-soft">讀不到基金資料，請重新整理再試一次。</p>
+        <button type="button" className="btn btn-primary mt-6" onClick={() => window.location.reload()}>
+          重新整理
+        </button>
+      </div>
+    )
+  }
+  if (!fund) {
+    return (
+      <p role="status" className="p-10 text-center text-ink-soft">
+        讀取中…
+      </p>
+    )
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
+      <div className="flex items-center justify-end gap-1 pt-4 text-sm text-ink-soft">
+        <span>{role} 已登入</span>
+        <button type="button" className="btn px-3 text-rose-deep hover:bg-blush-50" onClick={onSignOut}>
+          登出
+        </button>
+      </div>
+
+      <header className="pt-4 pb-8 text-center sm:pb-10">
+        <h1 className="font-display text-4xl text-rose-deeper sm:text-6xl">V&J的旅遊基金</h1>
+      </header>
+
+      <main className="space-y-10">
+        <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
+          <div className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
+            <h2 className="font-medium text-ink-soft">目前總金額</h2>
+            <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
+            <div className="mx-auto mt-7 flex max-w-sm gap-3">
+              <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
+                <PlusIcon />
+                存入
+              </button>
+              <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTransactionType('withdraw')}>
+                <MinusIcon />
+                取出
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+            {['V', 'J'].map((person) => (
+              <div key={person} className="card flex flex-col items-center gap-2 px-3 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
+                <Avatar role={person} />
+                <div>
+                  <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
+                  <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
+          <GoalList goals={fund.goals} goalBalances={summary.goalBalances} />
+          <TransactionList transactions={fund.transactions} />
+        </div>
+      </main>
+
+      {transactionType && (
+        <TransactionModal type={transactionType} role={role} goals={fund.goals} summary={summary} onClose={() => setTransactionType(null)} />
+      )}
+    </div>
+  )
+}
