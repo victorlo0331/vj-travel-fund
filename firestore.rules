@@ -7,26 +7,32 @@ service cloud.firestore {
     }
     // 白名單。這裡只放代稱：請在 Firebase 後台發布時，把 V_EMAIL 與 J_EMAIL
     // 換成真實的 Gmail（全小寫），不要把真實 Email 存回這個檔案。
-    function memberRole() {
-      return {
-        'V_EMAIL': 'V',
-        'J_EMAIL': 'J'
-      }.get(request.auth.token.email.lower(), null);
-    }
     function isMember() {
-      return signedIn() && memberRole() != null;
+      return signedIn() && request.auth.token.email.lower() in ['V_EMAIL', 'J_EMAIL'];
+    }
+    function memberRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
     function validAmount(amount) {
       return amount is int && amount > 0 && amount <= 999999999;
     }
 
-    // 成員文件：members/{Email} = { role: 'V' } 或 { role: 'J' }
-    // 第一次登入時由網站自動建立，只能寫入自己 Email 對應的代號。
-    // 其他帳號一律 permission-denied，網站據此顯示「此基金僅限 V&J 登入」。
-    match /members/{email} {
-      allow get: if isMember() && request.auth.token.email == email;
-      allow create, update: if isMember() && request.auth.token.email == email
-        && request.resource.data == { 'role': memberRole() };
+    // 成員資料：users/{uid} = { role: 'V' | 'J', displayName, online, lastActive }
+    // 只能寫自己的文件；role 設定後不能更改，選錯時請從 Firebase 後台修正。
+    match /users/{uid} {
+      function validUser() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['role', 'displayName', 'online', 'lastActive'])
+          && data.role in ['V', 'J']
+          && data.displayName is string && data.displayName.size() <= 200
+          && data.online is bool
+          && (data.lastActive == request.time || (resource != null && data.lastActive == resource.data.lastActive));
+      }
+
+      allow read: if isMember();
+      allow create: if isMember() && request.auth.uid == uid && validUser();
+      allow update: if isMember() && request.auth.uid == uid && validUser()
+        && resource.data.get('role', null) in [null, request.resource.data.role];
     }
 
     match /goals/{goalId} {

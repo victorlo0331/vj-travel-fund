@@ -1,10 +1,10 @@
 import { BlockedScreen, LoadingScreen, LoginScreen, SessionErrorScreen } from './components/AuthScreens.jsx'
 import Dashboard from './components/Dashboard.jsx'
+import RoleScreen from './components/RoleScreen.jsx'
 import { useSession } from './lib/useSession.js'
-import { signOut } from './services/auth.js'
 
 export default function App() {
-  const { session, retry } = useSession()
+  const { session, refresh } = useSession()
 
   switch (session.status) {
     case 'loading':
@@ -12,10 +12,12 @@ export default function App() {
     case 'signedOut':
       return <LoginScreen />
     case 'blocked':
-      return <BlockedScreen email={session.email} cause={session.cause} />
+      return <BlockedScreen email={session.user.email} cause={session.cause} />
     case 'error':
-      return <SessionErrorScreen cause={session.cause} onRetry={retry} />
+      return <SessionErrorScreen cause={session.cause} onRetry={refresh} />
+    case 'needsRole':
+      return <RoleScreen user={session.user} onDone={refresh} />
     default:
-      return <Dashboard role={session.role} onSignOut={signOut} />
+      return <Dashboard user={session.user} role={session.role} />
   }
 }

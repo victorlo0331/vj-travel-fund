@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { signIn, signOut } from '../services/auth.js'
 import { GoogleIcon } from './Icons.jsx'
 
-function Shell({ children }) {
+export function Shell({ children }) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-linear-to-b from-blush-100 to-cream p-5">
       <div className="card w-full max-w-md px-6 py-12 text-center sm:px-10">{children}</div>
@@ -67,15 +67,13 @@ export function LoginScreen() {
   )
 }
 
-function ErrorDetails({ cause }) {
+export function ErrorDetails({ cause }) {
   return (
     <dl className="mt-6 rounded-2xl bg-blush-50 px-4 py-3 text-left text-sm break-words text-ink-soft">
       <dt className="font-medium text-ink">錯誤代碼</dt>
       <dd>{cause.code ?? cause.name}</dd>
       <dt className="mt-2 font-medium text-ink">錯誤訊息</dt>
-      <dd>
-        {cause.step}失敗：{cause.message}
-      </dd>
+      <dd>{cause.message}</dd>
     </dl>
   )
 }

@@ -18,3 +18,5 @@ const app = initializeApp(firebaseConfig)
 export const auth = getAuth(app)
 auth.languageCode = 'zh-TW'
 export const db = getFirestore(app)
+// Firestore REST 位址，只用於關閉視窗時送出離線狀態
+export const documentsUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents`

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { fetchRole, watchUser } from '../services/auth.js'
+import { watchUser } from '../services/auth.js'
+import { fetchRole } from '../services/users.js'
 
-// status：loading｜signedOut｜member（附 role）｜blocked（附 email、cause）｜error（附 cause）
+// status：loading｜signedOut｜needsRole（附 user）｜member（附 user、role）
+//         ｜blocked（附 user、cause）｜error（附 user、cause）
 export function useSession() {
   const [session, setSession] = useState({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -16,12 +18,12 @@ export function useSession() {
       setSession({ status: 'loading' })
       let next
       try {
-        next = { status: 'member', role: await fetchRole(user) }
+        const role = await fetchRole(user)
+        next = role ? { status: 'member', user, role } : { status: 'needsRole', user }
       } catch (cause) {
-        console.error(`[登入權限] ${cause.step}失敗`, cause.code, cause.message, cause)
+        console.error('[登入權限]', cause.code, cause.message, cause)
         // 只有安全規則拒絕才算不在白名單；其他錯誤（例如斷線）讓使用者重試
-        const status = cause.code === 'permission-denied' ? 'blocked' : 'error'
-        next = { status, email: user.email, cause }
+        next = { status: cause.code === 'permission-denied' ? 'blocked' : 'error', user, cause }
       }
       if (current === latest) setSession(next)
     })
@@ -31,5 +33,5 @@ export function useSession() {
     }
   }, [attempt])
 
-  return { session, retry: () => setAttempt((count) => count + 1) }
+  return { session, refresh: () => setAttempt((count) => count + 1) }
 }

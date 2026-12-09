@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
+import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { summarize } from '../lib/fund.js'
+import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
 import GoalList from './GoalList.jsx'
 import { MinusIcon, PlusIcon } from './Icons.jsx'
+import PresenceBar from './PresenceBar.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
 
-export default function Dashboard({ role, onSignOut }) {
+export default function Dashboard({ user, role }) {
+  const { online, leave } = usePresence(user)
   const [fund, setFund] = useState(null)
   const [failed, setFailed] = useState(false)
   const [transactionType, setTransactionType] = useState(null)
@@ -22,6 +26,12 @@ export default function Dashboard({ role, onSignOut }) {
     [],
   )
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
+
+  async function handleSignOut() {
+    // 登出後就沒有權限寫入，所以先標記離線
+    await leave()
+    await signOut()
+  }
 
   // 監聽一旦出錯就不會再更新，所以不繼續顯示可能過時的金額
   if (failed) {
@@ -44,9 +54,9 @@ export default function Dashboard({ role, onSignOut }) {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
-      <div className="flex items-center justify-end gap-1 pt-4 text-sm text-ink-soft">
-        <span>{role} 已登入</span>
-        <button type="button" className="btn px-3 text-rose-deep hover:bg-blush-50" onClick={onSignOut}>
+      <div className="flex items-center justify-end gap-1 pt-4">
+        <PresenceBar role={role} online={online} />
+        <button type="button" className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50" onClick={handleSignOut}>
           登出
         </button>
       </div>
