@@ -56,12 +56,14 @@ function TransactionItem({ item, managing, checked, onToggle }) {
   )
 }
 
-export default function TransactionList({ goals, transactions }) {
+export default function TransactionList({ goals, transactions, canDelete }) {
   const [limit, setLimit] = useState(PAGE_SIZE)
-  const [managing, setManaging] = useState(false)
+  const [manageMode, setManageMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState(() => new Set())
   const [deletingIds, setDeletingIds] = useState(null)
 
+  // 權限可能在管理途中被管理員關閉
+  const managing = manageMode && canDelete
   // 以目前的明細為準：對方可能剛好刪掉了已勾選的紀錄
   const selectedIds = transactions.filter((item) => checkedIds.has(item.id)).map((item) => item.id)
   const allSelected = selectedIds.length === transactions.length
@@ -75,14 +77,14 @@ export default function TransactionList({ goals, transactions }) {
   }
 
   function exit() {
-    setManaging(false)
+    setManageMode(false)
     setCheckedIds(new Set())
   }
 
   function handleDeleted() {
     setDeletingIds(null)
     setCheckedIds(new Set())
-    if (allSelected) setManaging(false)
+    if (allSelected) setManageMode(false)
   }
 
   return (
@@ -91,8 +93,8 @@ export default function TransactionList({ goals, transactions }) {
         <h2 id="transactions-title" className="text-xl font-bold">
           存提款明細
         </h2>
-        {!managing && transactions.length > 0 && (
-          <button type="button" className="btn px-4 text-sm text-ink-soft hover:bg-blush-50 hover:text-rose-deep" onClick={() => setManaging(true)}>
+        {canDelete && !managing && transactions.length > 0 && (
+          <button type="button" className="btn px-4 text-sm text-ink-soft hover:bg-blush-50 hover:text-rose-deep" onClick={() => setManageMode(true)}>
             管理明細
           </button>
         )}
@@ -151,7 +153,7 @@ export default function TransactionList({ goals, transactions }) {
         </div>
       )}
 
-      {deletingIds && (
+      {canDelete && deletingIds && (
         <DeleteTransactionsModal
           ids={deletingIds}
           goals={goals}

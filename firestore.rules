@@ -13,6 +13,18 @@ service cloud.firestore {
     function memberRole() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
+    // V 是管理員，永遠可以使用全部功能；J 依 settings/permissions 的設定，
+    // 還沒設定過時使用 byDefault（需與 src/lib/permissions.js 一致）。
+    function permissionsPath() {
+      return /databases/$(database)/documents/settings/permissions;
+    }
+    function can(feature, byDefault) {
+      return isMember() && (
+        memberRole() == 'V'
+        || (memberRole() == 'J'
+          && (exists(permissionsPath()) ? get(permissionsPath()).data.get(feature, byDefault) : byDefault))
+      );
+    }
     function validAmount(amount) {
       return amount is int && amount > 0 && amount <= 999999999;
     }
@@ -35,6 +47,20 @@ service cloud.firestore {
         && resource.data.get('role', null) in [null, request.resource.data.role];
     }
 
+    // J 的功能權限，只有管理員 V 可以修改。
+    match /settings/permissions {
+      function validPermissions() {
+        let data = request.resource.data;
+        let features = ['deposit', 'withdraw', 'editGoals', 'deleteGoals', 'deleteTransactions'];
+        return data.keys().hasOnly(features) && data.keys().hasAll(features)
+          && data.deposit is bool && data.withdraw is bool && data.editGoals is bool
+          && data.deleteGoals is bool && data.deleteTransactions is bool;
+      }
+
+      allow read: if isMember();
+      allow create, update: if isMember() && memberRole() == 'V' && validPermissions();
+    }
+
     match /goals/{goalId} {
       function validGoal() {
         let data = request.resource.data;
@@ -44,8 +70,9 @@ service cloud.firestore {
           && data.order is number;
       }
 
-      allow read, delete: if isMember();
-      allow create, update: if isMember() && validGoal();
+      allow read: if isMember();
+      allow create, update: if can('editGoals', true) && validGoal();
+      allow delete: if can('deleteGoals', true);
     }
 
     // 明細可以新增與刪除，但不能修改；操作人與時間不能造假。
@@ -62,8 +89,9 @@ service cloud.firestore {
           && data.createdAt == request.time;
       }
 
-      allow read, delete: if isMember();
-      allow create: if isMember() && validTransaction();
+      allow read: if isMember();
+      allow create: if can(request.resource.data.type, true) && validTransaction();
+      allow delete: if can('deleteTransactions', false);
     }
 
     // 其他路徑沒有規則，預設全部拒絕。

@@ -3,16 +3,21 @@ import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { summarize } from '../lib/fund.js'
+import { isAdmin } from '../lib/permissions.js'
+import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
 import GoalList from './GoalList.jsx'
-import { MinusIcon, PlusIcon } from './Icons.jsx'
+import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
+import PermissionsModal from './PermissionsModal.jsx'
 import PresenceBar from './PresenceBar.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
 
 export default function Dashboard({ user, role }) {
   const { online, leave } = usePresence(user)
+  const { can, partner } = usePermissions(role)
+  const [editingPermissions, setEditingPermissions] = useState(false)
   const [fund, setFund] = useState(null)
   const [failed, setFailed] = useState(false)
   const [transactionType, setTransactionType] = useState(null)
@@ -54,8 +59,18 @@ export default function Dashboard({ user, role }) {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
-      <div className="flex items-center justify-end gap-1 pt-4">
+      <div className="flex flex-wrap items-center justify-end gap-1 pt-4">
         <PresenceBar role={role} online={online} />
+        {isAdmin(role) && (
+          <button
+            type="button"
+            className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50"
+            onClick={() => setEditingPermissions(true)}
+          >
+            <SlidersIcon />
+            <span className="sr-only sm:not-sr-only">權限設定</span>
+          </button>
+        )}
         <button type="button" className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50" onClick={handleSignOut}>
           登出
         </button>
@@ -70,16 +85,22 @@ export default function Dashboard({ user, role }) {
           <div className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
             <h2 className="font-medium text-ink-soft">目前總金額</h2>
             <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
-            <div className="mx-auto mt-7 flex max-w-sm gap-3">
-              <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
-                <PlusIcon />
-                存入
-              </button>
-              <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTransactionType('withdraw')}>
-                <MinusIcon />
-                取出
-              </button>
-            </div>
+            {(can.deposit || can.withdraw) && (
+              <div className="mx-auto mt-7 flex max-w-sm gap-3">
+                {can.deposit && (
+                  <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
+                    <PlusIcon />
+                    存入
+                  </button>
+                )}
+                {can.withdraw && (
+                  <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTransactionType('withdraw')}>
+                    <MinusIcon />
+                    取出
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -96,12 +117,13 @@ export default function Dashboard({ user, role }) {
         </section>
 
         <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
-          <GoalList goals={fund.goals} goalBalances={summary.goalBalances} />
-          <TransactionList goals={fund.goals} transactions={fund.transactions} />
+          <GoalList goals={fund.goals} goalBalances={summary.goalBalances} canEdit={can.editGoals} canDelete={can.deleteGoals} />
+          <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} />
         </div>
       </main>
 
-      {transactionType && (
+      {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
+      {can[transactionType] && (
         <TransactionModal type={transactionType} role={role} goals={fund.goals} summary={summary} onClose={() => setTransactionType(null)} />
       )}
     </div>

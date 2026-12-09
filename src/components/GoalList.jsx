@@ -9,8 +9,9 @@ import GoalModal from './GoalModal.jsx'
 
 const verticalOnly = ({ transform }) => ({ ...transform, x: 0 })
 
+// onEdit 或 onDelete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
 function GoalItem({ goal, balance, onEdit, onDelete }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: goal.id })
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: goal.id, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
 
@@ -18,30 +19,36 @@ function GoalItem({ goal, balance, onEdit, onDelete }) {
     <li
       ref={setNodeRef}
       style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
-      className={`card relative py-4 pr-5 pl-2 ${isDragging ? 'z-10 shadow-lift' : ''}`}
+      className={`card relative py-4 pr-5 ${onEdit ? 'pl-2' : 'pl-5'} ${isDragging ? 'z-10 shadow-lift' : ''}`}
     >
       <div className="flex items-center">
-        <button
-          ref={setActivatorNodeRef}
-          type="button"
-          className="btn-icon cursor-grab touch-none active:cursor-grabbing"
-          {...attributes}
-          {...listeners}
-          aria-label={`拖曳排序：${goal.name}`}
-        >
-          <GripIcon />
-        </button>
+        {onEdit && (
+          <button
+            ref={setActivatorNodeRef}
+            type="button"
+            className="btn-icon cursor-grab touch-none active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
+            aria-label={`拖曳排序：${goal.name}`}
+          >
+            <GripIcon />
+          </button>
+        )}
         <h3 className="min-w-0 flex-1 truncate text-lg font-bold">{goal.name}</h3>
         <div className="-mr-3 flex">
-          <button type="button" className="btn-icon" aria-label={`編輯${goal.name}`} onClick={onEdit}>
-            <PencilIcon />
-          </button>
-          <button type="button" className="btn-icon" aria-label={`刪除${goal.name}`} onClick={onDelete}>
-            <TrashIcon />
-          </button>
+          {onEdit && (
+            <button type="button" className="btn-icon" aria-label={`編輯${goal.name}`} onClick={onEdit}>
+              <PencilIcon />
+            </button>
+          )}
+          {onDelete && (
+            <button type="button" className="btn-icon" aria-label={`刪除${goal.name}`} onClick={onDelete}>
+              <TrashIcon />
+            </button>
+          )}
         </div>
       </div>
-      <div className="mt-1 pl-3">
+      <div className={`mt-1 ${onEdit ? 'pl-3' : ''}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
           <p>
             <span className="font-bold text-rose-deep">{formatMoney(balance)}</span>
@@ -68,7 +75,7 @@ function GoalItem({ goal, balance, onEdit, onDelete }) {
   )
 }
 
-export default function GoalList({ goals, goalBalances }) {
+export default function GoalList({ goals, goalBalances, canEdit, canDelete }) {
   const [modal, setModal] = useState(null)
   const [error, setError] = useState('')
   const sensors = useSensors(
@@ -89,20 +96,22 @@ export default function GoalList({ goals, goalBalances }) {
 
   return (
     <section aria-labelledby="goals-title">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex min-h-11 items-center justify-between">
         <h2 id="goals-title" className="text-xl font-bold">
           旅遊目標
         </h2>
-        <button type="button" className="btn btn-secondary" onClick={() => setModal({ kind: 'edit' })}>
-          <PlusIcon />
-          新增目標
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-secondary" onClick={() => setModal({ kind: 'edit' })}>
+            <PlusIcon />
+            新增目標
+          </button>
+        )}
       </div>
       <p role="alert" className="mb-3 text-sm font-medium text-rose-deep empty:hidden">
         {error}
       </p>
       {goals.length === 0 ? (
-        <p className="card px-6 py-10 text-center text-ink-soft">還沒有目標，新增第一個想一起去的地方吧。</p>
+        <p className="card px-6 py-10 text-center text-ink-soft">{canEdit ? '還沒有目標，新增第一個想一起去的地方吧。' : '還沒有目標。'}</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={handleDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -112,16 +121,16 @@ export default function GoalList({ goals, goalBalances }) {
                   key={goal.id}
                   goal={goal}
                   balance={goalBalances[goal.id]}
-                  onEdit={() => setModal({ kind: 'edit', goal })}
-                  onDelete={() => setModal({ kind: 'delete', goal })}
+                  onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
+                  onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
                 />
               ))}
             </ul>
           </SortableContext>
         </DndContext>
       )}
-      {modal?.kind === 'edit' && <GoalModal goal={modal.goal} onClose={close} />}
-      {modal?.kind === 'delete' && <DeleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} onClose={close} />}
+      {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} onClose={close} />}
+      {canDelete && modal?.kind === 'delete' && <DeleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} onClose={close} />}
     </section>
   )
 }
