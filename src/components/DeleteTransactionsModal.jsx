@@ -1,4 +1,5 @@
-import { deleteTransactions } from '../services/fund.js'
+import { useState } from 'react'
+import { deleteTransactions, findReopenedGoals } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { summarize } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
@@ -15,7 +16,10 @@ function findShortages(goals, before, after) {
   return buckets.filter(({ from, to }) => to < 0 && to < from)
 }
 
-export default function DeleteTransactionsModal({ ids, goals, transactions, onDone, onClose }) {
+export default function DeleteTransactionsModal({ ids, onDone, onClose, ...current }) {
+  // 送出後即時資料會先變動，固定顯示送出當下的金額
+  const [submitted, setSubmitted] = useState(null)
+  const { goals, transactions } = submitted ?? current
   const { busy, error, run } = useSubmit(onDone)
   const before = summarize(goals, transactions)
   const after = summarize(
@@ -24,10 +28,12 @@ export default function DeleteTransactionsModal({ ids, goals, transactions, onDo
   )
   const shortages = findShortages(goals, before, after)
   const blocked = shortages.length > 0
+  const reopened = findReopenedGoals(ids, goals)
 
   function submit(event) {
     event.preventDefault()
-    run(() => deleteTransactions(ids))
+    setSubmitted(current)
+    run(() => deleteTransactions(ids, goals))
   }
 
   return (
@@ -43,11 +49,16 @@ export default function DeleteTransactionsModal({ ids, goals, transactions, onDo
                 </li>
               ))}
             </ul>
-            <p className="leading-relaxed text-ink-soft">請一併選取上面目標的取出紀錄，再刪除一次。</p>
+            <p className="leading-relaxed text-ink-soft">請一併選取上面目標的取出或出發紀錄，再刪除一次。</p>
           </>
         ) : (
           <>
             <p className="leading-relaxed text-ink-soft">刪除後將同步回推對應目標的累積金額，且無法復原。</p>
+            {reopened.length > 0 && (
+              <p className="leading-relaxed">
+                其中包含完成出發的紀錄，{reopened.map((goal) => `「${goal.name}」`).join('、')}會恢復成未完成。
+              </p>
+            )}
             <p className="rounded-2xl bg-blush-50 px-4 py-3 tabular-nums">
               總金額：{formatMoney(before.total)} → <strong className="text-rose-deep">{formatMoney(after.total)}</strong>
             </p>

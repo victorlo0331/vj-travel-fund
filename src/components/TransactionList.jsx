@@ -6,6 +6,12 @@ import { CheckIcon, TrashIcon } from './Icons.jsx'
 
 const PAGE_SIZE = 10
 
+const kinds = {
+  deposit: { label: '存入', sign: '+', tone: 'text-rose-deep' },
+  withdraw: { label: '取出', sign: '−', tone: 'text-ink' },
+  trip: { label: '完成出發 ✈️', sign: '−', tone: 'text-expense' },
+}
+
 function Checkbox(props) {
   return (
     <span className="relative mt-2 flex size-6 shrink-0">
@@ -22,7 +28,7 @@ function Checkbox(props) {
 }
 
 function TransactionItem({ item, managing, checked, onToggle }) {
-  const isDeposit = item.type === 'deposit'
+  const kind = kinds[item.type]
   // 管理模式下整列都可以點選
   const Row = managing ? 'label' : 'div'
 
@@ -36,16 +42,15 @@ function TransactionItem({ item, managing, checked, onToggle }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p className="font-medium">
-              {item.by} {isDeposit ? '存入' : '取出'}
+              {item.by} {kind.label}
             </p>
-            <p className={`font-bold tabular-nums ${isDeposit ? 'text-rose-deep' : 'text-ink'}`}>
-              {isDeposit ? '+' : '−'}
+            <p className={`font-bold tabular-nums ${kind.tone}`}>
+              {kind.sign}
               {formatMoney(item.amount)}
             </p>
           </div>
           <p className="text-sm break-words text-ink-soft">
-            {item.goalName ?? '未指定目標'}
-            {item.note && `：${item.note}`}
+            {item.type === 'trip' ? item.note : [item.goalName ?? '未指定目標', item.note].filter(Boolean).join('：')}
           </p>
           <time className="text-xs text-ink-soft tabular-nums" dateTime={new Date(item.createdAt).toISOString()}>
             {formatDateTime(item.createdAt)}

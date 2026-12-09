@@ -2,7 +2,7 @@
 // byDefault 是還沒設定過時的預設值，需與 firestore.rules 一致。
 export const FEATURES = [
   { key: 'deposit', label: '存入', byDefault: true },
-  { key: 'withdraw', label: '取出', byDefault: true },
+  { key: 'withdraw', label: '取出與完成出發', byDefault: true },
   { key: 'editGoals', label: '新增、編輯與排序目標', byDefault: true },
   { key: 'deleteGoals', label: '刪除目標', byDefault: true },
   { key: 'deleteTransactions', label: '刪除明細', byDefault: false },

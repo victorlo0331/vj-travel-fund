@@ -25,6 +25,13 @@ service cloud.firestore {
           && (exists(permissionsPath()) ? get(permissionsPath()).data.get(feature, byDefault) : byDefault))
       );
     }
+    // 每個目標只有一筆出發結算，ID 固定為 trip_{goalId}
+    function goalPath(goalId) {
+      return /databases/$(database)/documents/goals/$(goalId);
+    }
+    function tripPath(goalId) {
+      return /databases/$(database)/documents/transactions/$('trip_' + goalId);
+    }
     function validAmount(amount) {
       return amount is int && amount > 0 && amount <= 999999999;
     }
@@ -71,7 +78,29 @@ service cloud.firestore {
       }
 
       allow read: if isMember();
-      allow create, update: if can('editGoals', true) && validGoal();
+      function wasCompleted() {
+        return resource.data.get('status', null) == 'completed';
+      }
+      function onlyStatusChanged() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt']);
+      }
+      // 完成出發：必須同時新增結算明細
+      function completing() {
+        return !wasCompleted() && onlyStatusChanged()
+          && request.resource.data.status == 'completed'
+          && request.resource.data.completedAt == request.time
+          && existsAfter(tripPath(goalId));
+      }
+      // 復原：必須同時刪除結算明細
+      function reopening() {
+        return wasCompleted() && onlyStatusChanged() && validGoal()
+          && !existsAfter(tripPath(goalId));
+      }
+
+      allow create: if can('editGoals', true) && validGoal();
+      allow update: if (can('editGoals', true) && !wasCompleted() && validGoal())
+        || (can('withdraw', true) && completing())
+        || (can('deleteTransactions', false) && reopening());
       allow delete: if can('deleteGoals', true);
     }
 
@@ -80,7 +109,7 @@ service cloud.firestore {
       function validTransaction() {
         let data = request.resource.data;
         return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt'])
-          && data.type in ['deposit', 'withdraw']
+          && data.type in ['deposit', 'withdraw', 'trip']
           && data.by in ['V', 'J'] && data.by == memberRole()
           && validAmount(data.amount)
           && (data.goalId == null || data.goalId is string)
@@ -90,8 +119,28 @@ service cloud.firestore {
       }
 
       allow read: if isMember();
-      allow create: if can(request.resource.data.type, true) && validTransaction();
-      allow delete: if can('deleteTransactions', false);
+      // 一般存取：已完成的目標不能再存入或取出
+      function validRecord() {
+        let data = request.resource.data;
+        return data.type in ['deposit', 'withdraw'] && can(data.type, true)
+          && (data.goalId == null || get(goalPath(data.goalId)).data.get('status', null) != 'completed');
+      }
+      // 出發結算：必須同時把目標標記為已完成
+      function validTrip() {
+        let data = request.resource.data;
+        return data.type == 'trip' && can('withdraw', true)
+          && transactionId == 'trip_' + data.goalId
+          && getAfter(goalPath(data.goalId)).data.get('status', null) == 'completed';
+      }
+      // 刪除出發結算時，目標必須同時恢復（或早已刪除）
+      function tripReleased() {
+        return resource.data.type != 'trip'
+          || !existsAfter(goalPath(resource.data.goalId))
+          || getAfter(goalPath(resource.data.goalId)).data.get('status', null) != 'completed';
+      }
+
+      allow create: if validTransaction() && (validRecord() || validTrip());
+      allow delete: if can('deleteTransactions', false) && tripReleased();
     }
 
     // 其他路徑沒有規則，預設全部拒絕。

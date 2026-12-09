@@ -3,14 +3,17 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { reorderGoals } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
+import { isCompleted, tripIdOf } from '../lib/fund.js'
 import { GripIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import CompleteGoalModal from './CompleteGoalModal.jsx'
+import CompletedGoalItem from './CompletedGoalItem.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
 
 const verticalOnly = ({ transform }) => ({ ...transform, x: 0 })
 
-// onEdit 或 onDelete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, onEdit, onDelete }) {
+// onEdit、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
+function GoalItem({ goal, balance, onEdit, onDelete, onComplete }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: goal.id, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
@@ -70,19 +73,33 @@ function GoalItem({ goal, balance, onEdit, onDelete }) {
           />
         </div>
         <p className="mt-2 text-sm text-ink-soft">{remaining > 0 ? `還差 ${formatMoney(remaining)}` : '存到了，可以出發囉！'}</p>
+        {onComplete && remaining <= 0 && (
+          <button
+            type="button"
+            className="btn mt-3 w-full border-2 border-gold-light bg-linear-to-r from-blush-100 to-blush-200 text-rose-deeper shadow-card hover:border-gold"
+            onClick={onComplete}
+          >
+            完成出發 ✈️
+          </button>
+        )}
       </div>
     </li>
   )
 }
 
-export default function GoalList({ goals, goalBalances, canEdit, canDelete }) {
+export default function GoalList({ goals, transactions, summary, role, can }) {
+  const { goalBalances, total } = summary
+  const canEdit = can.editGoals
+  const canDelete = can.deleteGoals
+  const active = goals.filter((goal) => !isCompleted(goal))
+  const completed = goals.filter(isCompleted).sort((a, b) => b.completedAt - a.completedAt)
   const [modal, setModal] = useState(null)
   const [error, setError] = useState('')
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  const ids = goals.map((goal) => goal.id)
+  const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
 
   function handleDragEnd({ active, over }) {
@@ -110,24 +127,43 @@ export default function GoalList({ goals, goalBalances, canEdit, canDelete }) {
       <p role="alert" className="mb-3 text-sm font-medium text-rose-deep empty:hidden">
         {error}
       </p>
-      {goals.length === 0 ? (
-        <p className="card px-6 py-10 text-center text-ink-soft">{canEdit ? '還沒有目標，新增第一個想一起去的地方吧。' : '還沒有目標。'}</p>
+      {active.length === 0 ? (
+        <p className="card px-6 py-10 text-center text-ink-soft">{canEdit ? '還沒有進行中的目標，新增一個想一起去的地方吧。' : '還沒有進行中的目標。'}</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={handleDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ul className="space-y-3">
-              {goals.map((goal) => (
+              {active.map((goal) => (
                 <GoalItem
                   key={goal.id}
                   goal={goal}
                   balance={goalBalances[goal.id]}
                   onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
                   onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
+                  onComplete={can.withdraw ? () => setModal({ kind: 'complete', goal }) : undefined}
                 />
               ))}
             </ul>
           </SortableContext>
         </DndContext>
+      )}
+      {completed.length > 0 && (
+        <>
+          <p className="mt-8 mb-3 font-medium text-ink-soft">已完成的旅程</p>
+          <ul className="space-y-3">
+            {completed.map((goal) => (
+              <CompletedGoalItem
+                key={goal.id}
+                goal={goal}
+                settledAmount={transactions.find((item) => item.id === tripIdOf(goal.id))?.amount}
+                onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      {can.withdraw && modal?.kind === 'complete' && (
+        <CompleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />
       )}
       {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} onClose={close} />}
       {canDelete && modal?.kind === 'delete' && <DeleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} onClose={close} />}

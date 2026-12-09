@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
-import { summarize } from '../lib/fund.js'
+import { isCompleted, summarize } from '../lib/fund.js'
 import { isAdmin } from '../lib/permissions.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
@@ -117,14 +117,14 @@ export default function Dashboard({ user, role }) {
         </section>
 
         <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
-          <GoalList goals={fund.goals} goalBalances={summary.goalBalances} canEdit={can.editGoals} canDelete={can.deleteGoals} />
+          <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
           <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} />
         </div>
       </main>
 
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can[transactionType] && (
-        <TransactionModal type={transactionType} role={role} goals={fund.goals} summary={summary} onClose={() => setTransactionType(null)} />
+        <TransactionModal type={transactionType} role={role} goals={fund.goals.filter((goal) => !isCompleted(goal))} summary={summary} onClose={() => setTransactionType(null)} />
       )}
     </div>
   )

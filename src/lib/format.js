@@ -8,5 +8,8 @@ const dateTime = new Intl.DateTimeFormat('zh-TW', {
   hour12: false,
 })
 
+const date = new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric' })
+
 export const formatMoney = (amount) => `NT$${money.format(amount)}`
 export const formatDateTime = (ms) => dateTime.format(ms)
+export const formatDate = (ms) => date.format(ms)
