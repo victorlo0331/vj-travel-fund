@@ -19,9 +19,10 @@ service cloud.firestore {
     }
 
     // 白名單：members/{Email} = { role: 'V' } 或 { role: 'J' }
-    // 只能從 Firebase 後台新增或修改；登入者只能查詢自己的 Email。
+    // 只能從 Firebase 後台新增或修改。白名單內的人只能讀自己的文件，
+    // 其他帳號一律 permission-denied，網站據此顯示「此基金僅限 V&J 登入」。
     match /members/{email} {
-      allow get: if signedIn() && request.auth.token.email == email;
+      allow get: if isMember() && request.auth.token.email == email;
     }
 
     match /goals/{goalId} {

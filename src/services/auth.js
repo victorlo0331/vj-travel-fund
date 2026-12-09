@@ -11,7 +11,7 @@ export const signIn = () => signInWithPopup(auth, provider)
 export const signOut = () => firebaseSignOut(auth)
 
 // 白名單：Firestore 的 members/{Email}，內容為 { role: 'V' } 或 { role: 'J' }。
-// 不在白名單時回傳 null。
+// 不在白名單的帳號會被 firestore.rules 拒絕（permission-denied）；role 無效時回傳 null。
 export async function fetchRole(user) {
   const snapshot = await getDocFromServer(doc(db, 'members', user.email))
   const role = snapshot.data()?.role

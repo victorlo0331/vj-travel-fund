@@ -19,6 +19,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 以上為代稱。真實 Email 只放在 Firebase 後台，不可寫進 repo 的任何檔案（含程式碼、文件、規則範本與 commit 訊息）。
 - 其他帳號登入時，顯示「此基金僅限 V&J 登入」，並提供登出按鈕。
 - 白名單存在 Firestore 的 `members/{Email}` 文件，欄位 `role` 為 `V` 或 `J`，只能從 Firebase 後台修改。
+- 登入後讀取自己的 `members` 文件：讀到即為已授權；遇到 `permission-denied` 則視為非白名單帳號。
 - 資料由 `firestore.rules` 依 `members` 保護；前端檢查只負責畫面顯示，無法真正保護資料。
 
 ## 3. 視覺風格

@@ -19,8 +19,13 @@ export function useSession() {
         const role = await fetchRole(user)
         next = role ? { status: 'member', role } : { status: 'blocked', email: user.email }
       } catch (cause) {
-        console.error(cause)
-        next = { status: 'error' }
+        // 安全規則拒絕＝不在白名單；其他錯誤（例如斷線）則讓使用者重試
+        if (cause.code === 'permission-denied') {
+          next = { status: 'blocked', email: user.email }
+        } else {
+          console.error(cause)
+          next = { status: 'error' }
+        }
       }
       if (current === latest) setSession(next)
     })
