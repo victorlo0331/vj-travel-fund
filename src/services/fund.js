@@ -1,6 +1,6 @@
 import { collection, deleteField, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
-import { isCompleted, tripIdOf } from '../lib/fund.js'
+import { isCompleted, mergeSubItems, sumSubItems, tripIdOf } from '../lib/fund.js'
 
 const goalsRef = collection(db, 'goals')
 const transactionsRef = collection(db, 'transactions')
@@ -29,7 +29,9 @@ export function subscribe(onData, onError) {
     (snapshot) => {
       goals = snapshot.docs.map((item) => {
         const data = item.data({ serverTimestamps: 'estimate' })
-        return { id: item.id, ...data, completedAt: data.completedAt?.toMillis() ?? null }
+        const subItems = data.subItems ?? []
+        const targetAmount = subItems.length > 0 ? sumSubItems(subItems) : data.targetAmount
+        return { id: item.id, ...data, subItems, targetAmount, completedAt: data.completedAt?.toMillis() ?? null }
       })
       emit()
     },
@@ -88,14 +90,34 @@ export function completeGoal({ goal, amount, by }) {
   })
 }
 
-export function addGoal({ name, targetAmount }) {
+export function addGoal({ name, targetAmount, subItems }) {
   const ref = doc(goalsRef)
   // 以時間當排序值，必定排在重新排序過（0、1、2…）的目標之後
-  return commit((transaction) => transaction.set(ref, { name, targetAmount, order: Date.now() }))
+  return commit((transaction) => transaction.set(ref, { name, targetAmount, order: Date.now(), ...(subItems.length > 0 && { subItems }) }))
 }
 
-export const updateGoal = (id, { name, targetAmount }) =>
-  commit((transaction) => transaction.update(doc(goalsRef, id), { name, targetAmount }))
+// 先讀取最新的內項再修改，兩人同時編輯也不會互相覆蓋。
+// 有內項時目標金額等於加總；沒有內項時移除欄位，改用 targetAmount（未提供則沿用目前金額）。
+function changeGoal(id, change) {
+  const ref = doc(goalsRef, id)
+  return commit(async (transaction) => {
+    const saved = (await transaction.get(ref)).data()
+    if (!saved) throw new Error('目標已被刪除')
+    const { subItems, targetAmount = saved.targetAmount, ...fields } = change(saved.subItems ?? [])
+    transaction.update(
+      ref,
+      subItems.length > 0
+        ? { ...fields, subItems, targetAmount: sumSubItems(subItems) }
+        : { ...fields, subItems: deleteField(), targetAmount },
+    )
+  })
+}
+
+// goal 是開始編輯時的內容，用來判斷使用者改了哪些內項。
+export const updateGoal = (goal, { name, targetAmount, subItems }) =>
+  changeGoal(goal.id, (latest) => ({ name, targetAmount, subItems: mergeSubItems(latest, goal.subItems, subItems) }))
+
+export const updateSubItems = (id, change) => changeGoal(id, (latest) => ({ subItems: change(latest) }))
 
 export const deleteGoal = (id) => commit((transaction) => transaction.delete(doc(goalsRef, id)))
 

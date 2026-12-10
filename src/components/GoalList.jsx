@@ -1,16 +1,69 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { reorderGoals } from '../services/fund.js'
+import { reorderGoals, updateSubItems } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
-import { isCompleted, tripIdOf } from '../lib/fund.js'
-import { GripIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import { MAX_SUB_ITEMS, isCompleted, removeSubItem, tripIdOf, upsertSubItem } from '../lib/fund.js'
+import { ChevronDownIcon, GripIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
 import CompletedGoalItem from './CompletedGoalItem.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
+import SubItems from './SubItems.jsx'
 
 const verticalOnly = ({ transform }) => ({ ...transform, x: 0 })
+
+const budgetButton = 'inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-sm font-medium transition-colors [&_svg]:size-4'
+
+// 卡片底部的預算明細，可展開並直接修改內項；沒有編輯權限時只能查看。
+function GoalBudget({ goal, canEdit }) {
+  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState(null)
+  const panelId = useId()
+  const { id, subItems } = goal
+
+  if (!canEdit && subItems.length === 0) return null
+
+  function toggle() {
+    setOpen(!open)
+    setMode(null)
+  }
+
+  function startAdding() {
+    setOpen(true)
+    setMode({ kind: 'add' })
+  }
+
+  return (
+    <div className="mt-2">
+      <div className="-mx-3 flex flex-wrap items-center justify-between">
+        <button type="button" className={`${budgetButton} text-ink-soft hover:bg-blush-50`} aria-expanded={open} aria-controls={panelId} onClick={toggle}>
+          預算明細 ({subItems.length}項)
+          <span className={`transition-transform ${open ? 'rotate-180' : ''}`}>
+            <ChevronDownIcon />
+          </span>
+        </button>
+        {canEdit && !open && subItems.length < MAX_SUB_ITEMS && (
+          <button type="button" className={`${budgetButton} text-rose-deep hover:bg-blush-50`} onClick={startAdding}>
+            <PlusIcon />
+            新增內項
+          </button>
+        )}
+      </div>
+      <div id={panelId} className="mt-1" hidden={!open}>
+        {open && (
+          <SubItems
+            items={subItems}
+            mode={mode}
+            onModeChange={setMode}
+            onSave={canEdit ? (item) => updateSubItems(id, (items) => upsertSubItem(items, item)) : undefined}
+            onRemove={canEdit ? (itemId) => updateSubItems(id, (items) => removeSubItem(items, itemId)) : undefined}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
 
 // onEdit、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
 function GoalItem({ goal, balance, onEdit, onDelete, onComplete }) {
@@ -82,6 +135,7 @@ function GoalItem({ goal, balance, onEdit, onDelete, onComplete }) {
             完成出發 ✈️
           </button>
         )}
+        <GoalBudget goal={goal} canEdit={Boolean(onEdit)} />
       </div>
     </li>
   )

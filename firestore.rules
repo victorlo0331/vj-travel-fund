@@ -69,12 +69,18 @@ service cloud.firestore {
     }
 
     match /goals/{goalId} {
+      // 預算內項（選填）：[{ id, name, amount }]。規則無法逐項加總，
+      // 只檢查數量，加總與 targetAmount 一致由前端負責。
+      function validSubItems(items) {
+        return items is list && items.size() > 0 && items.size() <= 50;
+      }
       function validGoal() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['name', 'targetAmount', 'order'])
+        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems'])
           && data.name is string && data.name.size() > 0 && data.name.size() <= 30
           && validAmount(data.targetAmount)
-          && data.order is number;
+          && data.order is number
+          && (!('subItems' in data) || validSubItems(data.subItems));
       }
 
       allow read: if isMember();

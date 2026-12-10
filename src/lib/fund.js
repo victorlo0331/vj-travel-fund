@@ -23,3 +23,22 @@ export function summarize(goals, transactions) {
 
   return { deposits, total, unassigned, goalBalances }
 }
+
+// 預算內項：goal.subItems = [{ id, name, amount }]，選填。
+// 有內項時，targetAmount 一律等於內項加總；上限需與 firestore.rules 一致。
+export const MAX_AMOUNT = 999999999
+export const MAX_SUB_ITEMS = 50
+
+export const sumSubItems = (items) => items.reduce((sum, item) => sum + item.amount, 0)
+
+export const upsertSubItem = (items, item) =>
+  items.some(({ id }) => id === item.id) ? items.map((old) => (old.id === item.id ? item : old)) : [...items, item]
+
+export const removeSubItem = (items, id) => items.filter((item) => item.id !== id)
+
+// 把 before → after 的修改套用到最新的內項，保留對方在這段期間的變更。
+export function mergeSubItems(latest, before, after) {
+  const removed = before.filter(({ id }) => !after.some((item) => item.id === id))
+  const changed = after.filter((item) => !before.includes(item))
+  return changed.reduce(upsertSubItem, latest.filter(({ id }) => !removed.some((item) => item.id === id)))
+}
