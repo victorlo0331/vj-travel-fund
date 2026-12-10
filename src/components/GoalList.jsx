@@ -1,95 +1,30 @@
-import { useId, useState } from 'react'
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core'
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { reorderGoals, updateSubItems } from '../services/fund.js'
+import { useState } from 'react'
+import { reorderGoals } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
-import { MAX_SUB_ITEMS, isCompleted, removeSubItem, tripIdOf, upsertSubItem } from '../lib/fund.js'
-import { ChevronDownIcon, GripIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import { budgetProgress, isCompleted, tripIdOf } from '../lib/fund.js'
+import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
+import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
 import CompletedGoalItem from './CompletedGoalItem.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
-import SubItems from './SubItems.jsx'
+import { BudgetTags, StageMessage } from './GoalProgress.jsx'
+import SortableList, { useSortableItem } from './SortableList.jsx'
 
-const verticalOnly = ({ transform }) => ({ ...transform, x: 0 })
-
-const budgetButton = 'inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-sm font-medium transition-colors [&_svg]:size-4'
-
-// 卡片底部的預算明細，可展開並直接修改內項；沒有編輯權限時只能查看。
-function GoalBudget({ goal, canEdit }) {
-  const [open, setOpen] = useState(false)
-  const [mode, setMode] = useState(null)
-  const panelId = useId()
-  const { id, subItems } = goal
-
-  if (!canEdit && subItems.length === 0) return null
-
-  function toggle() {
-    setOpen(!open)
-    setMode(null)
-  }
-
-  function startAdding() {
-    setOpen(true)
-    setMode({ kind: 'add' })
-  }
-
-  return (
-    <div className="mt-2">
-      <div className="-mx-3 flex flex-wrap items-center justify-between">
-        <button type="button" className={`${budgetButton} text-ink-soft hover:bg-blush-50`} aria-expanded={open} aria-controls={panelId} onClick={toggle}>
-          預算明細 ({subItems.length}項)
-          <span className={`transition-transform ${open ? 'rotate-180' : ''}`}>
-            <ChevronDownIcon />
-          </span>
-        </button>
-        {canEdit && !open && subItems.length < MAX_SUB_ITEMS && (
-          <button type="button" className={`${budgetButton} text-rose-deep hover:bg-blush-50`} onClick={startAdding}>
-            <PlusIcon />
-            新增內項
-          </button>
-        )}
-      </div>
-      <div id={panelId} className="mt-1" hidden={!open}>
-        {open && (
-          <SubItems
-            items={subItems}
-            mode={mode}
-            onModeChange={setMode}
-            onSave={canEdit ? (item) => updateSubItems(id, (items) => upsertSubItem(items, item)) : undefined}
-            onRemove={canEdit ? (itemId) => updateSubItems(id, (items) => removeSubItem(items, itemId)) : undefined}
-          />
-        )}
-      </div>
-    </div>
-  )
-}
-
-// onEdit、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, onEdit, onDelete, onComplete }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: goal.id, disabled: !onEdit })
+// onEdit、onBudget、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
+function GoalItem({ goal, balance, onEdit, onBudget, onDelete, onComplete }) {
+  const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
+  const progress = budgetProgress(goal.subItems, balance)
 
   return (
     <li
-      ref={setNodeRef}
-      style={{ transform: transform ? `translate3d(0, ${transform.y}px, 0)` : undefined, transition }}
+      {...itemProps}
       className={`card relative py-4 pr-5 ${onEdit ? 'pl-2' : 'pl-5'} ${isDragging ? 'z-10 shadow-lift' : ''}`}
     >
       <div className="flex items-center">
-        {onEdit && (
-          <button
-            ref={setActivatorNodeRef}
-            type="button"
-            className="btn-icon cursor-grab touch-none active:cursor-grabbing"
-            {...attributes}
-            {...listeners}
-            aria-label={`拖曳排序：${goal.name}`}
-          >
-            <GripIcon />
-          </button>
-        )}
+        {handle}
         <h3 className="min-w-0 flex-1 truncate text-lg font-bold">{goal.name}</h3>
         <div className="-mr-3 flex">
           {onEdit && (
@@ -125,7 +60,22 @@ function GoalItem({ goal, balance, onEdit, onDelete, onComplete }) {
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
         </div>
-        <p className="mt-2 text-sm text-ink-soft">{remaining > 0 ? `還差 ${formatMoney(remaining)}` : '存到了，可以出發囉！'}</p>
+        <BudgetTags items={progress.items} current={progress.current} />
+        <div className="mt-2 flex items-end gap-2">
+          <p className="min-w-0 flex-1 py-1.5 text-sm leading-relaxed text-balance break-words text-ink-soft">
+            <StageMessage progress={progress} remaining={remaining} />
+          </p>
+          {onBudget && (
+            <button
+              type="button"
+              className="-mr-2 inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-ink-soft transition-colors hover:bg-blush-50 hover:text-rose-deep [&_svg]:size-3.5"
+              onClick={onBudget}
+            >
+              <SlidersIcon />
+              預算明細設定
+            </button>
+          )}
+        </div>
         {onComplete && remaining <= 0 && (
           <button
             type="button"
@@ -135,7 +85,6 @@ function GoalItem({ goal, balance, onEdit, onDelete, onComplete }) {
             完成出發 ✈️
           </button>
         )}
-        <GoalBudget goal={goal} canEdit={Boolean(onEdit)} />
       </div>
     </li>
   )
@@ -149,17 +98,12 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   const completed = goals.filter(isCompleted).sort((a, b) => b.completedAt - a.completedAt)
   const [modal, setModal] = useState(null)
   const [error, setError] = useState('')
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  )
   const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
 
-  function handleDragEnd({ active, over }) {
-    if (!over || active.id === over.id) return
+  function handleReorder(nextIds) {
     setError('')
-    reorderGoals(arrayMove(ids, ids.indexOf(active.id), ids.indexOf(over.id))).catch((cause) => {
+    reorderGoals(nextIds).catch((cause) => {
       console.error(cause)
       setError('新順序沒有儲存成功，請再拖曳一次。')
     })
@@ -184,22 +128,19 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
       {active.length === 0 ? (
         <p className="card px-6 py-10 text-center text-ink-soft">{canEdit ? '還沒有進行中的目標，新增一個想一起去的地方吧。' : '還沒有進行中的目標。'}</p>
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={handleDragEnd}>
-          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            <ul className="space-y-3">
-              {active.map((goal) => (
-                <GoalItem
-                  key={goal.id}
-                  goal={goal}
-                  balance={goalBalances[goal.id]}
-                  onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
-                  onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
-                  onComplete={can.withdraw ? () => setModal({ kind: 'complete', goal }) : undefined}
-                />
-              ))}
-            </ul>
-          </SortableContext>
-        </DndContext>
+        <SortableList ids={ids} onReorder={handleReorder} className="space-y-3">
+          {active.map((goal) => (
+            <GoalItem
+              key={goal.id}
+              goal={goal}
+              balance={goalBalances[goal.id]}
+              onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
+              onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
+              onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
+              onComplete={can.withdraw ? () => setModal({ kind: 'complete', goal }) : undefined}
+            />
+          ))}
+        </SortableList>
       )}
       {completed.length > 0 && (
         <>
@@ -220,6 +161,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
         <CompleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />
       )}
       {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} onClose={close} />}
+      {canEdit && modal?.kind === 'budget' && <BudgetModal goal={modal.goal} onClose={close} />}
       {canDelete && modal?.kind === 'delete' && <DeleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} onClose={close} />}
     </section>
   )

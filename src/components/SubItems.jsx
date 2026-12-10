@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { formatMoney } from '../lib/format.js'
-import { MAX_AMOUNT, MAX_SUB_ITEMS, sumSubItems, upsertSubItem } from '../lib/fund.js'
+import { MAX_AMOUNT, MAX_SUB_ITEMS, removeSubItem, sumSubItems, upsertSubItem } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput } from './FormParts.jsx'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import SortableList, { useSortableItem } from './SortableList.jsx'
+
+export const UNFINISHED_ITEM = '還有一個內項沒完成，請先確認或取消。'
 
 const PRESETS = ['機票', '住宿', '伙食費', '交通', '門票/行程', '購物']
 
@@ -17,7 +20,7 @@ function ErrorText({ children }) {
   )
 }
 
-// 不使用 <form>，因為編輯目標的彈窗本身就是表單，不能巢狀。
+// 不使用 <form>，因為外層彈窗本身就是表單，不能巢狀。
 function SubItemForm({ item, items, onSave, onClose }) {
   const [name, setName] = useState(item?.name ?? '')
   const [amount, setAmount] = useState(item ? String(item.amount) : '')
@@ -105,46 +108,61 @@ function RemoveSubItem({ item, onRemove, onClose }) {
   )
 }
 
-// 預算內項清單，目標卡片與編輯彈窗共用。
+function SubItemRow({ item, onEdit, onRemove }) {
+  const { itemProps, handle, isDragging } = useSortableItem({ id: item.id, name: item.name, handleClassName: 'h-9 w-7 hover:bg-white [&_svg]:size-4' })
+
+  return (
+    <li {...itemProps} className={`flex min-h-11 items-center gap-1 rounded-2xl ${isDragging ? 'relative z-10 bg-white shadow-lift' : ''}`}>
+      {handle}
+      <span className="min-w-0 flex-1 break-words">{item.name}</span>
+      <span className="ml-1 font-medium text-rose-deep tabular-nums">{formatMoney(item.amount)}</span>
+      <span className="flex">
+        <button type="button" className={smallIcon} aria-label={`編輯內項：${item.name}`} onClick={onEdit}>
+          <PencilIcon />
+        </button>
+        <button type="button" className={smallIcon} aria-label={`刪除內項：${item.name}`} onClick={onRemove}>
+          <TrashIcon />
+        </button>
+      </span>
+    </li>
+  )
+}
+
+// 預算內項編輯器，「預算明細設定」與編輯目標的彈窗共用；只修改草稿，由彈窗負責儲存。
 // mode 是正在進行的動作：null、{ kind: 'add' }、{ kind: 'edit' | 'remove', id }。
-// 沒有傳入 onSave 與 onRemove 時，代表沒有編輯權限，只顯示內容。
-export default function SubItems({ items, mode, onModeChange, onSave, onRemove }) {
+export default function SubItems({ items, onChange, mode, onModeChange }) {
   const close = () => onModeChange(null)
+  const save = (item) => onChange(upsertSubItem(items, item))
 
   return (
     <div className="space-y-2 rounded-2xl bg-blush-50 p-3">
       {items.length === 0 && mode?.kind !== 'add' && <p className="px-1 text-sm text-ink-soft">還沒有內項，可以細分住宿、交通等預算。</p>}
+      {items.length > 1 && <p className="px-1 text-sm text-ink-soft">存款會依順序填滿每一項，拖曳可調整順序。</p>}
       {items.length > 0 && (
-        <ul className="divide-y divide-blush-100">
+        <SortableList ids={items.map((item) => item.id)} onReorder={(ids) => onChange(ids.map((id) => items.find((item) => item.id === id)))} className="space-y-1">
           {items.map((item) => {
-            const active = onSave && mode?.id === item.id ? mode.kind : null
+            const active = mode?.id === item.id ? mode.kind : null
+            if (!active) {
+              return (
+                <SubItemRow
+                  key={item.id}
+                  item={item}
+                  onEdit={() => onModeChange({ kind: 'edit', id: item.id })}
+                  onRemove={() => onModeChange({ kind: 'remove', id: item.id })}
+                />
+              )
+            }
             return (
-              <li key={item.id} className="py-1">
-                {active === 'edit' && <SubItemForm item={item} items={items} onSave={onSave} onClose={close} />}
-                {active === 'remove' && <RemoveSubItem item={item} onRemove={onRemove} onClose={close} />}
-                {!active && (
-                  <div className="flex min-h-9 items-center gap-2 pl-1">
-                    <span className="min-w-0 flex-1 break-words">{item.name}</span>
-                    <span className="font-medium text-rose-deep tabular-nums">{formatMoney(item.amount)}</span>
-                    {onSave && (
-                      <span className="flex">
-                        <button type="button" className={smallIcon} aria-label={`編輯內項：${item.name}`} onClick={() => onModeChange({ kind: 'edit', id: item.id })}>
-                          <PencilIcon />
-                        </button>
-                        <button type="button" className={smallIcon} aria-label={`刪除內項：${item.name}`} onClick={() => onModeChange({ kind: 'remove', id: item.id })}>
-                          <TrashIcon />
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                )}
+              <li key={item.id}>
+                {active === 'edit' && <SubItemForm item={item} items={items} onSave={save} onClose={close} />}
+                {active === 'remove' && <RemoveSubItem item={item} onRemove={(id) => onChange(removeSubItem(items, id))} onClose={close} />}
               </li>
             )
           })}
-        </ul>
+        </SortableList>
       )}
-      {onSave && mode?.kind === 'add' && <SubItemForm items={items} onSave={onSave} onClose={close} />}
-      {onSave && mode?.kind !== 'add' && items.length < MAX_SUB_ITEMS && (
+      {mode?.kind === 'add' && <SubItemForm items={items} onSave={save} onClose={close} />}
+      {mode?.kind !== 'add' && items.length < MAX_SUB_ITEMS && (
         <button
           type="button"
           className="flex min-h-10 w-full items-center justify-center gap-1 rounded-2xl border border-dashed border-blush-300 text-sm font-medium text-rose-deep transition-colors hover:bg-white [&_svg]:size-4"

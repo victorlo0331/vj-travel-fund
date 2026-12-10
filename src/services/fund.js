@@ -117,7 +117,8 @@ function changeGoal(id, change) {
 export const updateGoal = (goal, { name, targetAmount, subItems }) =>
   changeGoal(goal.id, (latest) => ({ name, targetAmount, subItems: mergeSubItems(latest, goal.subItems, subItems) }))
 
-export const updateSubItems = (id, change) => changeGoal(id, (latest) => ({ subItems: change(latest) }))
+export const updateSubItems = (goal, subItems) =>
+  changeGoal(goal.id, (latest) => ({ subItems: mergeSubItems(latest, goal.subItems, subItems) }))
 
 export const deleteGoal = (id) => commit((transaction) => transaction.delete(doc(goalsRef, id)))
 

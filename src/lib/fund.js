@@ -36,9 +36,36 @@ export const upsertSubItem = (items, item) =>
 
 export const removeSubItem = (items, id) => items.filter((item) => item.id !== id)
 
-// 把 before → after 的修改套用到最新的內項，保留對方在這段期間的變更。
+// 把 before → after 的修改（含順序）套用到最新的內項，保留對方在這段期間的變更。
 export function mergeSubItems(latest, before, after) {
-  const removed = before.filter(({ id }) => !after.some((item) => item.id === id))
+  const has = (items, { id }) => items.some((item) => item.id === id)
+  const removed = before.filter((item) => !has(after, item))
   const changed = after.filter((item) => !before.includes(item))
-  return changed.reduce(upsertSubItem, latest.filter(({ id }) => !removed.some((item) => item.id === id)))
+  const merged = changed.reduce(upsertSubItem, latest.filter((item) => !has(removed, item)))
+
+  const oldOrder = before.filter((item) => has(after, item)).map(({ id }) => id)
+  const newOrder = after.filter((item) => has(before, item)).map(({ id }) => id)
+  if (oldOrder.join() === newOrder.join()) return merged
+
+  // 使用者調整過順序：照新順序排列，對方剛新增的排在最後
+  const position = ({ id }) => {
+    const index = after.findIndex((item) => item.id === id)
+    return index < 0 ? after.length : index
+  }
+  return merged.sort((a, b) => position(a) - position(b))
+}
+
+// 階段進度：目前累積金額依內項順序逐項填滿。
+// current 是正在存的那一項（第一個還沒填滿的），previous 是它前面剛完成的那一項。
+export function budgetProgress(subItems, balance) {
+  let covered = 0
+  let currentRemaining = 0
+  const items = subItems.map((item) => {
+    covered += item.amount
+    const done = balance >= covered
+    if (!done && currentRemaining === 0) currentRemaining = covered - balance
+    return { ...item, done }
+  })
+  const index = items.findIndex((item) => !item.done)
+  return { items, current: items[index], previous: items[index - 1], currentRemaining }
 }
