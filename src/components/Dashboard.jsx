@@ -13,6 +13,7 @@ import PermissionsModal from './PermissionsModal.jsx'
 import PresenceBar from './PresenceBar.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
+import WhatsNewModal from './WhatsNewModal.jsx'
 
 export default function Dashboard({ user, role }) {
   const { online, leave } = usePresence(user)
@@ -122,6 +123,7 @@ export default function Dashboard({ user, role }) {
         </div>
       </main>
 
+      <WhatsNewModal />
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can[transactionType] && (
         <TransactionModal type={transactionType} role={role} goals={fund.goals.filter((goal) => !isCompleted(goal))} summary={summary} onClose={() => setTransactionType(null)} />

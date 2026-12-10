@@ -32,6 +32,13 @@
     }
   }
 
+  --animate-slide-up: slide-up 0.4s ease-out;
+  @keyframes slide-up {
+    from {
+      transform: translateY(150%);
+    }
+  }
+
   --shadow-card: 0 1px 2px rgb(150 55 79 / 0.05), 0 10px 30px -14px rgb(150 55 79 / 0.2);
   --shadow-lift: 0 2px 4px rgb(150 55 79 / 0.08), 0 22px 44px -16px rgb(150 55 79 / 0.38);
 }
@@ -75,6 +82,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-slide-up {
+    animation: none;
+  }
   * {
     transition-duration: 0.01ms !important;
   }

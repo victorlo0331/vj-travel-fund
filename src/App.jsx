@@ -1,9 +1,10 @@
 import { BlockedScreen, LoadingScreen, LoginScreen, SessionErrorScreen } from './components/AuthScreens.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import RoleScreen from './components/RoleScreen.jsx'
+import UpdateBanner from './components/UpdateBanner.jsx'
 import { useSession } from './lib/useSession.js'
 
-export default function App() {
+function Screen() {
   const { session, refresh } = useSession()
 
   switch (session.status) {
@@ -20,4 +21,13 @@ export default function App() {
     default:
       return <Dashboard user={session.user} role={session.role} />
   }
+}
+
+export default function App() {
+  return (
+    <>
+      <Screen />
+      <UpdateBanner />
+    </>
+  )
 }
