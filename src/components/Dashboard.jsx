@@ -14,6 +14,7 @@ import PresenceBar from './PresenceBar.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
 import WhatsNewModal from './WhatsNewModal.jsx'
+import WithdrawTeaseModal from './WithdrawTeaseModal.jsx'
 
 export default function Dashboard({ user, role }) {
   const { online, leave } = usePresence(user)
@@ -22,6 +23,7 @@ export default function Dashboard({ user, role }) {
   const [fund, setFund] = useState(null)
   const [failed, setFailed] = useState(false)
   const [transactionType, setTransactionType] = useState(null)
+  const [teasing, setTeasing] = useState(false)
 
   useEffect(
     () =>
@@ -95,7 +97,7 @@ export default function Dashboard({ user, role }) {
                   </button>
                 )}
                 {can.withdraw && (
-                  <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTransactionType('withdraw')}>
+                  <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTeasing(true)}>
                     <MinusIcon />
                     取出
                   </button>
@@ -125,6 +127,16 @@ export default function Dashboard({ user, role }) {
 
       <WhatsNewModal />
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
+      {can.withdraw && teasing && (
+        <WithdrawTeaseModal
+          total={summary.total}
+          onClose={() => setTeasing(false)}
+          onWithdraw={() => {
+            setTeasing(false)
+            setTransactionType('withdraw')
+          }}
+        />
+      )}
       {can[transactionType] && (
         <TransactionModal type={transactionType} role={role} goals={fund.goals.filter((goal) => !isCompleted(goal))} summary={summary} onClose={() => setTransactionType(null)} />
       )}
