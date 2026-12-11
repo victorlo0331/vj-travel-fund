@@ -6,13 +6,16 @@ import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
 import CompletedGoalItem from './CompletedGoalItem.jsx'
+import CurrencyModal from './CurrencyModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
 import { BudgetTags, StageMessage } from './GoalProgress.jsx'
+import { CountdownTag, NotesButton } from './GoalTags.jsx'
+import NotesModal from './NotesModal.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onDelete, onComplete }) {
+function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onNotes, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
@@ -25,8 +28,12 @@ function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onDelete, onC
     >
       <div className="flex items-center">
         {handle}
-        <h3 className="min-w-0 flex-1 truncate text-lg font-bold">{goal.name}</h3>
-        <div className="-mr-3 flex">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="max-w-full truncate text-lg font-bold">{goal.name}</h3>
+          {goal.departureDate && <CountdownTag date={goal.departureDate} />}
+          {goal.notes && <NotesButton goal={goal} onClick={onNotes} />}
+        </div>
+        <div className="-mr-3 flex shrink-0">
           {onEdit && (
             <button type="button" className="btn-icon" aria-label={`編輯${goal.name}`} onClick={onEdit}>
               <PencilIcon />
@@ -100,6 +107,8 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   const [error, setError] = useState('')
   const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
+  // 查看筆記時顯示最新內容，對方剛儲存的也看得到
+  const notesGoal = modal?.kind === 'notes' && goals.find((goal) => goal.id === modal.goal.id)
 
   function handleReorder(nextIds) {
     setError('')
@@ -123,12 +132,24 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
         <h2 id="goals-title" className="text-xl font-bold">
           旅遊目標
         </h2>
-        {canEdit && (
-          <button type="button" className="btn btn-secondary" onClick={() => setModal({ kind: 'edit' })}>
-            <PlusIcon />
-            新增目標
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="匯率換算"
+            className="btn gap-1 px-2.5 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep"
+            onClick={() => setModal({ kind: 'currency' })}
+          >
+            <span>
+              匯率<span className="hidden sm:inline">換算</span> 💱
+            </span>
           </button>
-        )}
+          {canEdit && (
+            <button type="button" className="btn btn-secondary px-4" onClick={() => setModal({ kind: 'edit' })}>
+              <PlusIcon />
+              新增目標
+            </button>
+          )}
+        </div>
       </div>
       <p role="alert" className="mb-3 text-sm font-medium text-rose-deep empty:hidden">
         {error}
@@ -145,6 +166,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
               onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
               onTogglePaid={canEdit ? (item) => handleTogglePaid(goal, item) : undefined}
+              onNotes={() => setModal({ kind: 'notes', goal })}
               onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
               onComplete={can.withdraw ? () => setModal({ kind: 'complete', goal }) : undefined}
             />
@@ -163,12 +185,15 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
                 key={goal.id}
                 goal={goal}
                 settledAmount={transactions.find((item) => item.id === tripIdOf(goal.id))?.amount}
+                onNotes={() => setModal({ kind: 'notes', goal })}
                 onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
               />
             ))}
           </ul>
         </section>
       )}
+      {modal?.kind === 'currency' && <CurrencyModal onClose={close} />}
+      {notesGoal && <NotesModal goal={notesGoal} canEdit={canEdit && !isCompleted(notesGoal)} onClose={close} />}
       {can.withdraw && modal?.kind === 'complete' && (
         <CompleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />
       )}

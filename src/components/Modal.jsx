@@ -6,6 +6,8 @@ export default function Modal({ title, onClose, children }) {
 
   useEffect(() => {
     if (!ref.current.open) ref.current.showModal()
+    // 唯一的按鈕在最下方時，瀏覽器自動對焦會捲到底部，拉回開頭
+    ref.current.scrollTop = 0
   }, [])
 
   return (

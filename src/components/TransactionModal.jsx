@@ -5,7 +5,7 @@ import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput, Field, FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
-export default function TransactionModal({ type, role, goals, summary, onClose }) {
+export default function TransactionModal({ type, role, goals, summary, onDeposited, onClose }) {
   const isDeposit = type === 'deposit'
   const [goalId, setGoalId] = useState('')
   const [amount, setAmount] = useState('')
@@ -20,16 +20,17 @@ export default function TransactionModal({ type, role, goals, summary, onClose }
     const value = Number(amount)
     if (value <= 0) return setError('請輸入大於 0 的金額。')
     if (!isDeposit && value > available) return setError(`這裡最多可以取出 ${formatMoney(available)}。`)
-    run(() =>
-      addTransaction({
+    run(async () => {
+      await addTransaction({
         type,
         by: role,
         amount: value,
         goalId: goal?.id ?? null,
         goalName: goal?.name ?? null,
         note: note.trim(),
-      }),
-    )
+      })
+      if (isDeposit) onDeposited(value)
+    })
   }
 
   return (

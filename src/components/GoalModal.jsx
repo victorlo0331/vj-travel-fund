@@ -3,7 +3,7 @@ import { addGoal, updateGoal } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { sumSubItems } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
-import { AmountInput, Field, FormFooter } from './FormParts.jsx'
+import { AmountInput, Field, FormFooter, NotesInput } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 import SubItems, { UNFINISHED_ITEM } from './SubItems.jsx'
 
@@ -13,6 +13,8 @@ export default function GoalModal({ goal, onClose }) {
   // 內項先改在草稿，按下儲存才一起寫入
   const [subItems, setSubItems] = useState(goal?.subItems ?? [])
   const [mode, setMode] = useState(null)
+  const [departureDate, setDepartureDate] = useState(goal?.departureDate ?? '')
+  const [notes, setNotes] = useState(goal?.notes ?? '')
   const { busy, error, setError, run } = useSubmit(onClose)
   const hasSubItems = subItems.length > 0
 
@@ -23,7 +25,13 @@ export default function GoalModal({ goal, onClose }) {
 
   function submit(event) {
     event.preventDefault()
-    const values = { name: name.trim(), targetAmount: hasSubItems ? sumSubItems(subItems) : Number(target), subItems }
+    const values = {
+      name: name.trim(),
+      targetAmount: hasSubItems ? sumSubItems(subItems) : Number(target),
+      subItems,
+      departureDate,
+      notes: notes.trim(),
+    }
     if (!values.name) return setError('請輸入目標名稱。')
     if (mode) return setError(UNFINISHED_ITEM)
     if (values.targetAmount <= 0) return setError('請輸入大於 0 的目標金額。')
@@ -50,6 +58,18 @@ export default function GoalModal({ goal, onClose }) {
           <p className="mb-1.5 text-sm font-medium text-ink-soft">預算內項（選填）</p>
           <SubItems items={subItems} onChange={setSubItems} mode={mode} onModeChange={changeMode} />
         </div>
+        <Field label="預計出發日期（選填）">
+          <input
+            type="date"
+            className="field min-w-0 appearance-none"
+            max="2099-12-31"
+            value={departureDate}
+            onChange={(event) => setDepartureDate(event.target.value)}
+          />
+        </Field>
+        <Field label="旅遊小筆記（選填）">
+          <NotesInput rows={4} value={notes} onChange={setNotes} />
+        </Field>
         <FormFooter error={error} busy={busy} submitLabel={goal ? '儲存' : '新增'} onCancel={onClose} />
       </form>
     </Modal>

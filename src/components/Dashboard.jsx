@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { isCompleted, personalBalances, summarize } from '../lib/fund.js'
+import { milestonesOf } from '../lib/milestones.js'
 import { isAdmin } from '../lib/permissions.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
 import GoalList from './GoalList.jsx'
 import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
+import MilestoneBadge from './MilestoneBadge.jsx'
+import MilestonesModal from './MilestonesModal.jsx'
 import PermissionsModal from './PermissionsModal.jsx'
+import PraiseCard from './PraiseCard.jsx'
 import PresenceBar from './PresenceBar.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
@@ -24,6 +28,9 @@ export default function Dashboard({ user, role }) {
   const [failed, setFailed] = useState(false)
   const [transactionType, setTransactionType] = useState(null)
   const [teasing, setTeasing] = useState(false)
+  const [showMilestones, setShowMilestones] = useState(false)
+  const [praise, setPraise] = useState(null) // 剛存入的 { id, amount }
+  const closePraise = useCallback(() => setPraise(null), [])
 
   useEffect(
     () =>
@@ -36,6 +43,8 @@ export default function Dashboard({ user, role }) {
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
 
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
+
+  const milestones = useMemo(() => fund && { V: milestonesOf('V', fund.transactions), J: milestonesOf('J', fund.transactions) }, [fund])
 
   async function handleSignOut() {
     // 登出後就沒有權限寫入，所以先標記離線
@@ -110,12 +119,13 @@ export default function Dashboard({ user, role }) {
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4">
             {['V', 'J'].map((person) => (
-              <div key={person} className="card flex flex-col items-center gap-2 px-3 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
+              <div key={person} className="card flex flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
                 <Avatar role={person} />
                 <div>
                   <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
                   <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
                   <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
+                  <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(true)} />
                 </div>
               </div>
             ))}
@@ -129,6 +139,8 @@ export default function Dashboard({ user, role }) {
       </main>
 
       <WhatsNewModal />
+      <div role="status">{praise && <PraiseCard key={praise.id} role={role} amount={praise.amount} onClose={closePraise} />}</div>
+      {showMilestones && <MilestonesModal milestones={milestones} onClose={() => setShowMilestones(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
         <WithdrawTeaseModal
@@ -141,7 +153,14 @@ export default function Dashboard({ user, role }) {
         />
       )}
       {can[transactionType] && (
-        <TransactionModal type={transactionType} role={role} goals={fund.goals.filter((goal) => !isCompleted(goal))} summary={summary} onClose={() => setTransactionType(null)} />
+        <TransactionModal
+          type={transactionType}
+          role={role}
+          goals={fund.goals.filter((goal) => !isCompleted(goal))}
+          summary={summary}
+          onDeposited={(amount) => setPraise({ id: Date.now(), amount })}
+          onClose={() => setTransactionType(null)}
+        />
       )}
     </div>
   )

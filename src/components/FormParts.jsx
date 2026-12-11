@@ -7,6 +7,21 @@ export function Field({ label, children }) {
   )
 }
 
+// 上限需與 firestore.rules 一致
+const MAX_NOTES = 2000
+
+export function NotesInput({ onChange, ...props }) {
+  return (
+    <textarea
+      {...props}
+      className="field block resize-y py-3 leading-relaxed"
+      maxLength={MAX_NOTES}
+      placeholder="必吃餐廳、航班、待辦事項…"
+      onChange={(event) => onChange(event.target.value)}
+    />
+  )
+}
+
 export function AmountInput({ value, onChange, ...props }) {
   return (
     <div className="relative">

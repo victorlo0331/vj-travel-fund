@@ -1,7 +1,8 @@
 import { formatDate, formatMoney } from '../lib/format.js'
+import { NotesButton } from './GoalTags.jsx'
 import { TrashIcon } from './Icons.jsx'
 
-export default function CompletedGoalItem({ goal, settledAmount, onDelete }) {
+export default function CompletedGoalItem({ goal, settledAmount, onNotes, onDelete }) {
   return (
     <li className="relative overflow-hidden rounded-3xl border border-gold-light bg-linear-to-br from-blush-50 to-cream px-5 py-4 shadow-card">
       <div className="flex min-h-11 items-center">
@@ -16,6 +17,11 @@ export default function CompletedGoalItem({ goal, settledAmount, onDelete }) {
         <div className="text-sm text-ink-soft tabular-nums">
           {settledAmount != null && <p>旅費 {formatMoney(settledAmount)}</p>}
           <p>{formatDate(goal.completedAt)} 出發</p>
+          {goal.notes && (
+            <div className="mt-2">
+              <NotesButton goal={goal} onClick={onNotes} />
+            </div>
+          )}
         </div>
         <p className="mr-1 mb-1 -rotate-6 rounded-xl border-2 border-gold px-3 py-1 font-bold whitespace-nowrap text-gold outline-1 outline-offset-2 outline-gold-light">
           已完成出發 ✈️

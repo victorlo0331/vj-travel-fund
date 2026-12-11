@@ -31,7 +31,15 @@ export function subscribe(onData, onError) {
         const data = item.data({ serverTimestamps: 'estimate' })
         const subItems = data.subItems ?? []
         const targetAmount = subItems.length > 0 ? sumSubItems(subItems) : data.targetAmount
-        return { id: item.id, ...data, subItems, targetAmount, completedAt: data.completedAt?.toMillis() ?? null }
+        return {
+          id: item.id,
+          ...data,
+          subItems,
+          targetAmount,
+          departureDate: data.departureDate ?? '',
+          notes: data.notes ?? '',
+          completedAt: data.completedAt?.toMillis() ?? null,
+        }
       })
       emit()
     },
@@ -90,10 +98,19 @@ export function completeGoal({ goal, amount, by }) {
   })
 }
 
-export function addGoal({ name, targetAmount, subItems }) {
+export function addGoal({ name, targetAmount, subItems, departureDate, notes }) {
   const ref = doc(goalsRef)
   // 以時間當排序值，必定排在重新排序過（0、1、2…）的目標之後
-  return commit((transaction) => transaction.set(ref, { name, targetAmount, order: Date.now(), ...(subItems.length > 0 && { subItems }) }))
+  return commit((transaction) =>
+    transaction.set(ref, {
+      name,
+      targetAmount,
+      order: Date.now(),
+      ...(subItems.length > 0 && { subItems }),
+      ...(departureDate && { departureDate }),
+      ...(notes && { notes }),
+    }),
+  )
 }
 
 // 先讀取最新的內項再修改，兩人同時編輯也不會互相覆蓋。
@@ -103,7 +120,7 @@ function changeGoal(id, change) {
   return commit(async (transaction) => {
     const saved = (await transaction.get(ref)).data()
     if (!saved) throw new Error('目標已被刪除')
-    const { subItems, targetAmount = saved.targetAmount, ...fields } = change(saved.subItems ?? [])
+    const { subItems, targetAmount = saved.targetAmount, ...fields } = change(saved.subItems ?? [], saved)
     transaction.update(
       ref,
       subItems.length > 0
@@ -113,9 +130,31 @@ function changeGoal(id, change) {
   })
 }
 
-// goal 是開始編輯時的內容，用來判斷使用者改了哪些內項。
-export const updateGoal = (goal, { name, targetAmount, subItems }) =>
-  changeGoal(goal.id, (latest) => ({ name, targetAmount, subItems: mergeSubItems(latest, goal.subItems, subItems) }))
+// 只寫入有改到的出發日期與筆記，清空時移除欄位。
+// 筆記是整段文字，無法自動合併；對方同時改過時不覆蓋，請使用者重新開啟。
+function changedDetails(goal, saved, { departureDate = goal.departureDate, notes = goal.notes }) {
+  const changes = {}
+  if (departureDate !== goal.departureDate) changes.departureDate = departureDate || deleteField()
+  if (notes !== goal.notes) {
+    if ((saved.notes ?? '') !== goal.notes) {
+      throw Object.assign(new Error('筆記已被對方修改'), { userMessage: '對方剛剛也更新了這份筆記。請先複製你寫的內容，關閉後重新開啟再編輯。' })
+    }
+    changes.notes = notes || deleteField()
+  }
+  return changes
+}
+
+// goal 是開始編輯時的內容，用來判斷使用者改了哪些欄位與內項。
+export const updateGoal = (goal, { name, targetAmount, subItems, ...details }) =>
+  changeGoal(goal.id, (latest, saved) => ({
+    name,
+    targetAmount,
+    subItems: mergeSubItems(latest, goal.subItems, subItems),
+    ...changedDetails(goal, saved, details),
+  }))
+
+export const updateNotes = (goal, notes) =>
+  changeGoal(goal.id, (latest, saved) => ({ subItems: latest, ...changedDetails(goal, saved, { notes }) }))
 
 export const updateSubItems = (goal, subItems) =>
   changeGoal(goal.id, (latest) => ({ subItems: mergeSubItems(latest, goal.subItems, subItems) }))

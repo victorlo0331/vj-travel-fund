@@ -76,11 +76,14 @@ service cloud.firestore {
       }
       function validGoal() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems'])
+        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes'])
           && data.name is string && data.name.size() > 0 && data.name.size() <= 30
           && validAmount(data.targetAmount)
           && data.order is number
-          && (!('subItems' in data) || validSubItems(data.subItems));
+          && (!('subItems' in data) || validSubItems(data.subItems))
+          // 選填：預計出發日期（YYYY-MM-DD）與旅遊小筆記
+          && (!('departureDate' in data) || (data.departureDate is string && data.departureDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')))
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
       }
 
       allow read: if isMember();
