@@ -8,8 +8,8 @@ const toTime = (date) => [date.getHours(), date.getMinutes(), date.getSeconds()]
 const toText = (value) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
 const toCell = (value) => `"${String(value).replaceAll('"', '""')}"`
 
-const toNote = ({ type, by, creditor, advanceFor, amount, note }) =>
-  [type === 'repay' && `${by} 還款給 ${creditor} NT$${amount}（不計入總金額）`, advanceFor && `幫 ${advanceFor} 代墊`, note].filter(Boolean).join('：')
+const toNote = ({ type, by, creditor, advanceFor, createdBy, amount, note }) =>
+  [type === 'repay' && `${by} 還款給 ${creditor} NT$${amount}（不計入總金額）`, advanceFor && `幫 ${advanceFor} 代墊`, createdBy && `${createdBy} 代為新增`, note].filter(Boolean).join('：')
 
 // 取出與完成出發以負數、還款以 0 表示，金額欄直接加總就等於目前總金額。
 export function toCsv(transactions) {

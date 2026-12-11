@@ -2,9 +2,40 @@ import { useState } from 'react'
 import { addTransaction } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { isCompleted, partnerOf } from '../lib/fund.js'
+import { isAdmin } from '../lib/permissions.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput, Field, FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
+
+// 管理員 V 可以代 J 存入（例如補測試款項），預設是自己。
+function ActorPicker({ role, proxy, onChange }) {
+  const partner = partnerOf(role)
+  const choices = [
+    { key: false, label: `我自己（${role}）` },
+    { key: true, label: `代 ${partner} 存入` },
+  ]
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-ink-soft">存入對象</legend>
+      <div className="grid grid-cols-2 gap-1 rounded-full bg-blush-50 p-1">
+        {choices.map(({ key, label }) => (
+          <label
+            key={label}
+            className="flex min-h-10 cursor-pointer items-center justify-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-ink-soft transition-colors has-checked:bg-white has-checked:text-rose-deeper has-checked:shadow-card has-focus-visible:outline-2 has-focus-visible:outline-rose-deep"
+          >
+            <input type="radio" name="actor" className="sr-only" checked={proxy === key} onChange={() => onChange(key)} />
+            {label}
+          </label>
+        ))}
+      </div>
+      {proxy && (
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-amber/40 bg-amber-soft/60 px-3 py-1 text-xs font-medium text-amber-deep">
+          <span aria-hidden="true">🪪</span>正在以 {partner} 的名義新增款項
+        </p>
+      )}
+    </fieldset>
+  )
+}
 
 // 選了目標才會出現：一般存入、幫對方代墊，以及有欠款時的還款。
 function ModePicker({ modes, value, onChange }) {
@@ -26,14 +57,18 @@ function ModePicker({ modes, value, onChange }) {
 
 export default function TransactionModal({ type, role, goals, summary, onSaved, onClose }) {
   const isDeposit = type === 'deposit'
-  const partner = partnerOf(role)
+  const [proxy, setProxy] = useState(false)
+  const canProxy = isDeposit && isAdmin(role)
+  // 這筆紀錄算在誰名下
+  const actor = canProxy && proxy ? partnerOf(role) : role
+  const partner = partnerOf(actor)
   const [goalId, setGoalId] = useState('')
   const [chosenMode, setChosenMode] = useState('normal')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
   const { busy, error, setError, run } = useSubmit(onClose)
 
-  const owedOf = (goal) => Math.max(summary.debts[`${goal.id}:${role}`]?.left ?? 0, 0)
+  const owedOf = (goal) => Math.max(summary.debts[`${goal.id}:${actor}`]?.left ?? 0, 0)
   const active = goals.filter((item) => !isCompleted(item))
   // 已出發的目標不能再存取，但還沒還清的代墊仍可還款
   const departed = isDeposit ? goals.filter((item) => isCompleted(item) && owedOf(item) > 0) : []
@@ -51,6 +86,12 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
   const isRepay = mode === 'repay'
   const isAdvance = mode === 'advance'
 
+  function chooseActor(next) {
+    setProxy(next)
+    setChosenMode('normal')
+    setError('')
+  }
+
   function chooseGoal(id) {
     setGoalId(id)
     setChosenMode('normal')
@@ -66,7 +107,8 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
     run(async () => {
       const record = {
         type: isRepay ? 'repay' : type,
-        by: role,
+        by: actor,
+        createdBy: actor === role ? undefined : role,
         amount: value,
         goalId: goal?.id ?? null,
         goalName: goal?.name ?? null,
@@ -83,8 +125,9 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
     <Modal title={isDeposit ? '存入基金' : '從基金取出'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
         <p className="text-sm text-ink-soft">
-          這筆會記錄為 <strong className="text-ink">{role}</strong> {isRepay ? `還款給 ${partner}` : isDeposit ? '存入' : '取出'}。
+          這筆會記錄為 <strong className="text-ink">{actor}</strong> {isRepay ? `還款給 ${partner}` : isDeposit ? '存入' : '取出'}。
         </p>
+        {canProxy && <ActorPicker role={role} proxy={proxy} onChange={chooseActor} />}
         <Field label="金額">
           <AmountInput value={amount} onChange={setAmount} autoFocus />
         </Field>

@@ -144,14 +144,22 @@ service cloud.firestore {
     match /transactions/{transactionId} {
       function validTransaction() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt', 'advanceFor', 'creditor'])
+        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt', 'advanceFor', 'creditor', 'createdBy'])
           && data.type in ['deposit', 'withdraw', 'trip', 'repay']
-          && data.by in ['V', 'J'] && data.by == memberRole()
+          && data.by in ['V', 'J'] && validActor()
           && validAmount(data.amount)
           && (data.goalId == null || data.goalId is string)
           && (data.goalName == null || data.goalName is string)
           && data.note is string && data.note.size() <= 60
           && data.createdAt == request.time;
+      }
+
+      // 操作人必須是自己；管理員 V 可以代 J 存入或還款，並記下 createdBy
+      function validActor() {
+        let data = request.resource.data;
+        return (data.by == memberRole() && !('createdBy' in data))
+          || (memberRole() == 'V' && data.by == 'J' && data.get('createdBy', null) == 'V'
+            && data.type in ['deposit', 'repay']);
       }
 
       allow read: if isMember();

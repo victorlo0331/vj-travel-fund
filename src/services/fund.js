@@ -65,8 +65,8 @@ export function subscribe(onData, onError) {
   }
 }
 
-// advanceFor 只用於代墊的存入，creditor 只用於還款。
-export function addTransaction({ type, by, amount, goalId, goalName, note, advanceFor, creditor }) {
+// advanceFor 只用於代墊的存入，creditor 只用於還款；createdBy 是管理員代對方新增時的實際操作人。
+export function addTransaction({ type, by, amount, goalId, goalName, note, advanceFor, creditor, createdBy }) {
   const ref = doc(transactionsRef)
   return commit((transaction) =>
     transaction.set(ref, {
@@ -79,6 +79,7 @@ export function addTransaction({ type, by, amount, goalId, goalName, note, advan
       createdAt: serverTimestamp(),
       ...(advanceFor && { advanceFor }),
       ...(creditor && { creditor }),
+      ...(createdBy && { createdBy }),
     }),
   )
 }

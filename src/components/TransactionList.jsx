@@ -61,6 +61,11 @@ function TransactionItem({ item, place, managing, checked, onToggle }) {
               {item.advanceFor && (
                 <span className="ml-1.5 inline-block rounded-full bg-amber-soft px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-deep">幫 {item.advanceFor} 代墊 🤝</span>
               )}
+              {item.createdBy && (
+                <span className="ml-1.5 inline-block rounded-full border border-blush-200 bg-white px-2 py-0.5 text-xs font-medium whitespace-nowrap text-ink-soft">
+                  {item.createdBy} 代為新增
+                </span>
+              )}
             </p>
             <p className={`font-bold tabular-nums ${kind.tone}`}>
               {kind.sign}
