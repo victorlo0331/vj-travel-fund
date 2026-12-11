@@ -15,10 +15,42 @@ const barTones = {
   shared: 'bg-linear-to-r from-blush-300 to-gold',
 }
 
+export const RepayTag = () => (
+  <span className="inline-block shrink-0 rounded-full bg-amber-soft px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap text-amber-deep">還款</span>
+)
+
+// 代墊後自動產生的還款內項，固定排在最下方，不能點擊或刪除。
+function RepaymentRow({ item }) {
+  const done = item.repaidAmount >= item.amount
+  const percent = Math.floor((item.repaidAmount / item.amount) * 100)
+
+  return (
+    <li className="px-2 py-2 text-sm">
+      <div className="flex flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-start sm:justify-between">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+          <OwnerTag item={{ owner: item.debtor }} />
+          <span>還款給 {item.creditor}</span>
+          <RepayTag />
+          {done && <span className="text-xs font-bold whitespace-nowrap text-amber-deep">已還清 ✓</span>}
+        </span>
+        <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
+          <span className="sr-only">應還與已還金額：</span>
+          <span className="text-ink-soft">{formatMoney(item.amount)} / </span>
+          <span className="font-medium text-amber-deep">{formatMoney(item.repaidAmount)}</span>
+          <span className={`ml-1 inline-block min-w-9 text-xs ${done ? 'font-bold text-amber-deep' : 'text-ink-soft'}`}>{percent}%</span>
+        </span>
+      </div>
+      <div aria-hidden="true" className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-amber-soft">
+        <div className="h-full rounded-full bg-amber transition-[width] duration-500" style={{ width: `${percent}%` }} />
+      </div>
+    </li>
+  )
+}
+
 // 進度條下方的預算內項，一項一列並各有小進度條。
 // 有 onTogglePaid 時，點一下可切換「已訂」；有 onHintSeen 時顯示操作提示。
-export function BudgetRows({ items, onTogglePaid, onHintSeen }) {
-  if (items.length === 0) return null
+export function BudgetRows({ items, repayments, onTogglePaid, onHintSeen }) {
+  if (items.length === 0 && repayments.length === 0) return null
   const Row = onTogglePaid ? 'button' : 'div'
 
   return (
@@ -54,6 +86,9 @@ export function BudgetRows({ items, onTogglePaid, onHintSeen }) {
               </span>
             </Row>
           </li>
+        ))}
+        {repayments.map((item) => (
+          <RepaymentRow key={item.id} item={item} />
         ))}
       </ul>
       {onHintSeen && <PaidHint onSeen={onHintSeen} />}

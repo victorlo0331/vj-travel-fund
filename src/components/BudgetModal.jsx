@@ -7,7 +7,7 @@ import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 import SubItems, { UNFINISHED_ITEM } from './SubItems.jsx'
 
-export default function BudgetModal({ goal, onClose }) {
+export default function BudgetModal({ goal, repayments, onClose }) {
   // 先改在草稿，按下儲存才一起寫入
   const [subItems, setSubItems] = useState(goal.subItems)
   const [mode, setMode] = useState(null)
@@ -35,7 +35,7 @@ export default function BudgetModal({ goal, onClose }) {
             </p>
           )}
         </div>
-        <SubItems items={subItems} onChange={setSubItems} mode={mode} onModeChange={changeMode} />
+        <SubItems items={subItems} repayments={repayments} onChange={setSubItems} mode={mode} onModeChange={changeMode} />
         <FormFooter error={error} busy={busy} submitLabel="儲存" onCancel={onClose} />
       </form>
     </Modal>

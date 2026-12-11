@@ -93,7 +93,7 @@ export default function MoveTransactionsModal({ ids, onDone, onClose, ...current
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-sm text-ink-soft">請把同一個目標的存入與取出紀錄一起選取，再移動一次。</p>
+            <p className="mt-2 text-sm text-ink-soft">請把同一個目標的存入、取出與還款紀錄一起選取，再移動一次。</p>
           </div>
         )}
         {goal && !disabled && (

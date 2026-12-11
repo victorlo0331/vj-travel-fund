@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { reorderGoals, setSubItemPaid } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { usePaidHint } from '../lib/usePaidHint.js'
-import { budgetProgress, earmarksOf, goalShares, isCompleted, tripIdOf } from '../lib/fund.js'
+import { budgetProgress, earmarksOf, goalShares, isCompleted, repaymentsOf, tripIdOf } from '../lib/fund.js'
 import { isAdmin } from '../lib/permissions.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
@@ -17,7 +17,7 @@ import NotesModal from './NotesModal.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, shares, earmarks, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
+function GoalItem({ goal, balance, shares, earmarks, repayments, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
@@ -69,7 +69,7 @@ function GoalItem({ goal, balance, shares, earmarks, onEdit, onBudget, onToggleP
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
         </div>
-        <BudgetRows items={progress.items} onTogglePaid={onTogglePaid} onHintSeen={onHintSeen} />
+        <BudgetRows items={progress.items} repayments={repayments} onTogglePaid={onTogglePaid} onHintSeen={onHintSeen} />
         <div className="mt-2 flex items-end gap-2">
           <p className="min-w-0 flex-1 py-1.5 text-sm leading-relaxed text-balance break-words text-ink-soft">
             <StageMessage progress={progress} remaining={remaining} />
@@ -112,6 +112,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   const hintGoal = canEdit && paidHint.visible && active.find(({ subItems }) => subItems.length > 0 && !subItems.some((item) => item.isPaid))
   const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
+  const debtsOf = (goal) => Object.values(summary.debts).filter(({ goalId, left }) => goalId === goal.id && left > 0)
   // 查看筆記時顯示最新內容，對方剛儲存的也看得到
   const notesGoal = modal?.kind === 'notes' && goals.find((goal) => goal.id === modal.goal.id)
 
@@ -171,6 +172,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               balance={goalBalances[goal.id]}
               shares={goalShares(goal.id, transactions)}
               earmarks={earmarksOf(goal.id, transactions)}
+              repayments={repaymentsOf(goal.id, transactions)}
               onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
               onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
               onTogglePaid={canEdit ? (item) => handleTogglePaid(goal, item) : undefined}
@@ -194,6 +196,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
                 key={goal.id}
                 goal={goal}
                 settledAmount={transactions.find((item) => item.id === tripIdOf(goal.id))?.amount}
+                repayments={repaymentsOf(goal.id, transactions)}
                 onNotes={() => setModal({ kind: 'notes', goal })}
                 onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
               />
@@ -204,14 +207,15 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
       {modal?.kind === 'currency' && <CurrencyModal onClose={close} />}
       {notesGoal && <NotesModal goal={notesGoal} canEdit={canEdit && !isCompleted(notesGoal)} onClose={close} />}
       {can.withdraw && modal?.kind === 'complete' && (
-        <CompleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />
+        <CompleteGoalModal goal={modal.goal} debts={debtsOf(modal.goal)} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />
       )}
-      {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} onClose={close} />}
-      {canEdit && modal?.kind === 'budget' && <BudgetModal goal={modal.goal} onClose={close} />}
+      {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} repayments={modal.goal && repaymentsOf(modal.goal.id, transactions)} onClose={close} />}
+      {canEdit && modal?.kind === 'budget' && <BudgetModal goal={modal.goal} repayments={repaymentsOf(modal.goal.id, transactions)} onClose={close} />}
       {canDelete && modal?.kind === 'delete' && (
         <DeleteGoalModal
           goal={modal.goal}
           balance={goalBalances[modal.goal.id] ?? 0}
+          debts={debtsOf(modal.goal)}
           linkedCount={transactions.filter((item) => item.goalId === modal.goal.id).length}
           canMove={isAdmin(role)}
           onClose={close}

@@ -40,7 +40,7 @@ export default function DeleteTransactionsModal({ ids, onDone, onClose, ...curre
                 </li>
               ))}
             </ul>
-            <p className="leading-relaxed text-ink-soft">請一併選取上面目標的取出或出發紀錄，再刪除一次。</p>
+            <p className="leading-relaxed text-ink-soft">請一併選取上面目標的取出、還款或出發紀錄，再刪除一次。</p>
           </>
         ) : (
           <>

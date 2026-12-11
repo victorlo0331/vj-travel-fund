@@ -8,7 +8,10 @@ const toTime = (date) => [date.getHours(), date.getMinutes(), date.getSeconds()]
 const toText = (value) => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
 const toCell = (value) => `"${String(value).replaceAll('"', '""')}"`
 
-// 取出與完成出發以負數表示，金額欄直接加總就等於目前總金額。
+const toNote = ({ type, by, creditor, advanceFor, amount, note }) =>
+  [type === 'repay' && `${by} 還款給 ${creditor} NT$${amount}（不計入總金額）`, advanceFor && `幫 ${advanceFor} 代墊`, note].filter(Boolean).join('：')
+
+// 取出與完成出發以負數、還款以 0 表示，金額欄直接加總就等於目前總金額。
 export function toCsv(transactions) {
   const rows = transactions.map((item) => {
     const date = new Date(item.createdAt)
@@ -16,9 +19,9 @@ export function toCsv(transactions) {
       `${toDay(date)} ${toTime(date)}`,
       item.by,
       TRANSACTION_TYPES[item.type],
-      item.type === 'deposit' ? item.amount : -item.amount,
+      item.type === 'deposit' ? item.amount : item.type === 'repay' ? 0 : -item.amount,
       toText(item.goalName ?? '未指定目標'),
-      toText(item.note),
+      toText(toNote(item)),
     ]
   })
   return [['日期時間', '操作人', '類型', '金額', '目標', '備註'], ...rows].map((row) => row.map(toCell).join(',')).join('\r\n')

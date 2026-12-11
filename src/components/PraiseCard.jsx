@@ -11,6 +11,11 @@ const PRAISES = [
   (role, amount) => `有 ${role} 真好～未來的我們先為這 ${amount} 說聲謝謝 🥰`,
 ]
 
+const REPAY_PRAISES = [
+  (role, amount) => `還款完成 ✨ ${role} 歸還了 ${amount}，有借有還感情更好 💕`,
+  (role, amount) => `${role} 的 ${amount} 已經還囉～謝謝你這麼貼心 🥰`,
+]
+
 const createHearts = () =>
   Array.from({ length: 16 }, (_, id) => ({
     id,
@@ -24,8 +29,11 @@ const createHearts = () =>
   }))
 
 // 存入成功後的誇讚小卡片，自動淡出或點一下關閉；不擋住後面的操作。
-export default function PraiseCard({ role, amount, onClose }) {
-  const [praise] = useState(() => PRAISES[Math.floor(Math.random() * PRAISES.length)])
+export default function PraiseCard({ role, amount, isRepay, onClose }) {
+  const [praise] = useState(() => {
+    const praises = isRepay ? REPAY_PRAISES : PRAISES
+    return praises[Math.floor(Math.random() * praises.length)]
+  })
   const [hearts] = useState(createHearts)
 
   useEffect(() => {

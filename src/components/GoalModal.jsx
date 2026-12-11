@@ -7,7 +7,7 @@ import { AmountInput, Field, FormFooter, NotesInput } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 import SubItems, { UNFINISHED_ITEM } from './SubItems.jsx'
 
-export default function GoalModal({ goal, onClose }) {
+export default function GoalModal({ goal, repayments, onClose }) {
   const [name, setName] = useState(goal?.name ?? '')
   const [target, setTarget] = useState(goal ? String(goal.targetAmount) : '')
   // 內項先改在草稿，按下儲存才一起寫入
@@ -56,7 +56,7 @@ export default function GoalModal({ goal, onClose }) {
         )}
         <div>
           <p className="mb-1.5 text-sm font-medium text-ink-soft">預算內項（選填）</p>
-          <SubItems items={subItems} onChange={setSubItems} mode={mode} onModeChange={changeMode} />
+          <SubItems items={subItems} repayments={repayments} onChange={setSubItems} mode={mode} onModeChange={changeMode} />
         </div>
         <Field label="預計出發日期（選填）">
           <input

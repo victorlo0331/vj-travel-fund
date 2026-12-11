@@ -117,8 +117,8 @@ service cloud.firestore {
     match /transactions/{transactionId} {
       function validTransaction() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt'])
-          && data.type in ['deposit', 'withdraw', 'trip']
+        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt', 'advanceFor', 'creditor'])
+          && data.type in ['deposit', 'withdraw', 'trip', 'repay']
           && data.by in ['V', 'J'] && data.by == memberRole()
           && validAmount(data.amount)
           && (data.goalId == null || data.goalId is string)
@@ -132,7 +132,23 @@ service cloud.firestore {
       function validRecord() {
         let data = request.resource.data;
         return data.type in ['deposit', 'withdraw'] && can(data.type, true)
+          && !('creditor' in data)
+          && (!('advanceFor' in data) || validAdvance())
           && (data.goalId == null || get(goalPath(data.goalId)).data.get('status', null) != 'completed');
+      }
+      // 代墊：指定目標的存入，並標記是幫對方付的
+      function validAdvance() {
+        let data = request.resource.data;
+        return data.type == 'deposit' && data.goalId is string
+          && data.advanceFor in ['V', 'J'] && data.advanceFor != data.by;
+      }
+      // 還款：還給對方，不影響基金總額，所以已出發的目標也可以還。是否超過欠款由前端檢查。
+      function validRepay() {
+        let data = request.resource.data;
+        return data.type == 'repay' && can('deposit', true)
+          && data.goalId is string && exists(goalPath(data.goalId))
+          && data.creditor in ['V', 'J'] && data.creditor != data.by
+          && !('advanceFor' in data);
       }
       // 出發結算：必須同時把目標標記為已完成
       function validTrip() {
@@ -154,7 +170,7 @@ service cloud.firestore {
         let data = request.resource.data;
         return isMember() && memberRole() == 'V'
           && data.diff(resource.data).affectedKeys().hasOnly(['goalId', 'goalName', 'subItemId'])
-          && resource.data.type in ['deposit', 'withdraw']
+          && resource.data.type in ['deposit', 'withdraw', 'repay']
           && (resource.data.goalId == null || !exists(tripPath(resource.data.goalId)))
           && data.goalId is string && exists(goalPath(data.goalId))
           && get(goalPath(data.goalId)).data.get('status', null) != 'completed'
@@ -162,7 +178,7 @@ service cloud.firestore {
           && (!('subItemId' in data) || (data.subItemId is string && data.subItemId.size() <= 100));
       }
 
-      allow create: if validTransaction() && (validRecord() || validTrip());
+      allow create: if validTransaction() && (validRecord() || validRepay() || validTrip());
       allow update: if validMove();
       allow delete: if can('deleteTransactions', false) && tripReleased();
     }

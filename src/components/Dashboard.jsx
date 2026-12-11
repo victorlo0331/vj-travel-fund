@@ -3,7 +3,7 @@ import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
 import { refreshDailyRates } from '../lib/currency.js'
 import { formatMoney } from '../lib/format.js'
-import { isCompleted, personalBalances, summarize } from '../lib/fund.js'
+import { personalBalances, summarize } from '../lib/fund.js'
 import { milestonesOf } from '../lib/milestones.js'
 import { isAdmin } from '../lib/permissions.js'
 import { usePermissions } from '../lib/usePermissions.js'
@@ -30,7 +30,7 @@ export default function Dashboard({ user, role }) {
   const [transactionType, setTransactionType] = useState(null)
   const [teasing, setTeasing] = useState(false)
   const [showMilestones, setShowMilestones] = useState(false)
-  const [praise, setPraise] = useState(null) // 剛存入的 { id, amount }
+  const [praise, setPraise] = useState(null) // 剛存入或還款的 { id, amount, isRepay }
   const closePraise = useCallback(() => setPraise(null), [])
 
   useEffect(
@@ -144,7 +144,7 @@ export default function Dashboard({ user, role }) {
       </main>
 
       <WhatsNewModal />
-      <div role="status">{praise && <PraiseCard key={praise.id} role={role} amount={praise.amount} onClose={closePraise} />}</div>
+      <div role="status">{praise && <PraiseCard key={praise.id} role={role} amount={praise.amount} isRepay={praise.isRepay} onClose={closePraise} />}</div>
       {showMilestones && <MilestonesModal milestones={milestones} onClose={() => setShowMilestones(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
@@ -161,9 +161,9 @@ export default function Dashboard({ user, role }) {
         <TransactionModal
           type={transactionType}
           role={role}
-          goals={fund.goals.filter((goal) => !isCompleted(goal))}
+          goals={fund.goals}
           summary={summary}
-          onDeposited={(amount) => setPraise({ id: Date.now(), amount })}
+          onDeposited={(amount, isRepay) => setPraise({ id: Date.now(), amount, isRepay })}
           onClose={() => setTransactionType(null)}
         />
       )}

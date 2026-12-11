@@ -1,7 +1,15 @@
 // 交易的 type：deposit（存入）／withdraw（取出）／trip（完成出發的結算）；by：V／J
 // V／J 的累積存入只計 deposit，取出與出發都只從共同基金扣除。
 // 目標被刪除後，其交易會自動歸入「未指定目標」。
-export const TRANSACTION_TYPES = { deposit: '存入', withdraw: '取出', trip: '完成出發' }
+export const TRANSACTION_TYPES = { deposit: '存入', withdraw: '取出', trip: '完成出發', repay: '代墊還款' }
+
+// 代墊：一筆帶有 advanceFor（被代墊的人）的存入，其他與一般存入相同。
+// 還款（repay）：by 還給 creditor。代墊時已經計入基金，所以只把累積存入從 creditor 移到 by，總金額與目標都不變。
+export const partnerOf = (role) => (role === 'V' ? 'J' : 'V')
+const beneficiaryOf = ({ by, advanceFor }) => advanceFor ?? by
+
+// 對基金總額的影響。
+const signedAmount = ({ type, amount }) => (type === 'deposit' ? amount : type === 'repay' ? 0 : -amount)
 
 export const isCompleted = (goal) => goal.status === 'completed'
 
@@ -20,6 +28,12 @@ export function findShortages(goals, before, after) {
   const buckets = [
     ...goals.map((goal) => ({ name: goal.name, from: before.goalBalances[goal.id], to: after.goalBalances[goal.id] })),
     { name: '未指定目標', from: before.unassigned, to: after.unassigned },
+    // 只處理代墊、卻留下還款，會變成還得比欠的多
+    ...Object.entries(after.debts).map(([key, { goalId, debtor, creditor, left }]) => ({
+      name: `${goals.find((goal) => goal.id === goalId)?.name ?? '已刪除的目標'}：${debtor} 還給 ${creditor} 的款項`,
+      from: before.debts[key]?.left ?? 0,
+      to: left,
+    })),
   ]
   // 原本就是負數、且沒有更糟的不擋，才有辦法把帳清乾淨
   return buckets.filter(({ from, to }) => to < 0 && to < from)
@@ -28,18 +42,68 @@ export function findShortages(goals, before, after) {
 export function summarize(goals, transactions) {
   const deposits = { V: 0, J: 0 }
   const goalBalances = Object.fromEntries(goals.map((goal) => [goal.id, 0]))
+  // 每個目標、每個欠款人還沒還的代墊：{ '目標:欠款人': { goalId, debtor, creditor, left } }
+  const debts = {}
   let total = 0
   let unassigned = 0
 
-  for (const { type, by, amount, goalId } of transactions) {
-    const signed = type === 'deposit' ? amount : -amount
-    if (type === 'deposit') deposits[by] += amount
+  function addDebt(goalId, debtor, amount) {
+    const debt = (debts[`${goalId}:${debtor}`] ??= { goalId, debtor, creditor: partnerOf(debtor), left: 0 })
+    debt.left += amount
+  }
+
+  for (const item of transactions) {
+    const { type, by, amount, goalId } = item
+    const signed = signedAmount(item)
+    if (type === 'deposit') {
+      deposits[by] += amount
+      if (item.advanceFor) addDebt(goalId, item.advanceFor, amount)
+    }
+    if (type === 'repay') {
+      deposits[by] += amount
+      deposits[item.creditor] -= amount
+      addDebt(goalId, by, -amount)
+    }
     total += signed
     if (goalId && goalId in goalBalances) goalBalances[goalId] += signed
     else unassigned += signed
   }
 
-  return { deposits, total, unassigned, goalBalances }
+  return { deposits, total, unassigned, goalBalances, debts }
+}
+
+// 某個目標的還款內項，由代墊與還款明細推算，不存在 goal.subItems，也不計入目標金額。
+// 同方向還沒還清時累加在同一項；還清後再代墊，會另起新的一項。
+export function repaymentsOf(goalId, transactions) {
+  const items = []
+  const credit = { V: 0, J: 0 } // 還款比代墊早時（例如明細被刪過），先留著抵下一筆代墊
+  const isOpen = (item) => item.repaidAmount < item.amount
+
+  function repay(debtor, amount) {
+    let rest = amount
+    for (const item of items) {
+      if (item.debtor !== debtor || !isOpen(item)) continue
+      const paid = Math.min(rest, item.amount - item.repaidAmount)
+      item.repaidAmount += paid
+      rest -= paid
+    }
+    credit[debtor] = rest
+  }
+
+  const ordered = transactions.filter((item) => item.goalId === goalId).sort((a, b) => a.createdAt - b.createdAt)
+  for (const { type, by, amount, advanceFor } of ordered) {
+    if (type === 'deposit' && advanceFor) {
+      const open = items.find((item) => item.debtor === advanceFor && isOpen(item))
+      if (open) open.amount += amount
+      else {
+        const id = `repay_${advanceFor}_${items.length}`
+        items.push({ id, isRepayment: true, debtor: advanceFor, creditor: by, amount, repaidAmount: 0 })
+      }
+      if (credit[advanceFor] > 0) repay(advanceFor, credit[advanceFor])
+    }
+    if (type === 'repay') repay(by, credit[by] + amount)
+  }
+  return items
 }
 
 // 把剩下的錢依兩人的存入比例分給 V 與 J。
@@ -49,15 +113,14 @@ function splitLeft(left, { V, J }) {
 }
 
 // 這個目標目前累積的錢，V 與 J 各佔多少；取出依存入比例分攤。
+// 代墊算在被代墊的人名下，才會優先推進他負責的內項。
 export function goalShares(goalId, transactions) {
   const deposits = { V: 0, J: 0 }
   let left = 0
   for (const item of transactions) {
     if (item.goalId !== goalId) continue
-    if (item.type === 'deposit') {
-      deposits[item.by] += item.amount
-      left += item.amount
-    } else left -= item.amount
+    if (item.type === 'deposit') deposits[beneficiaryOf(item)] += item.amount
+    left += signedAmount(item)
   }
   return splitLeft(Math.max(left, 0), deposits)
 }
@@ -65,13 +128,11 @@ export function goalShares(goalId, transactions) {
 // 明細可以用 subItemId 指定歸入哪個內項；回傳 { 內項 id: { V, J, net } }，net 已扣除指定到該內項的取出。
 export function earmarksOf(goalId, transactions) {
   const earmarks = {}
-  for (const { type, by, amount, goalId: id, subItemId } of transactions) {
-    if (id !== goalId || !subItemId) continue
-    const earmark = (earmarks[subItemId] ??= { V: 0, J: 0, net: 0 })
-    if (type === 'deposit') {
-      earmark[by] += amount
-      earmark.net += amount
-    } else earmark.net -= amount
+  for (const item of transactions) {
+    if (item.goalId !== goalId || !item.subItemId) continue
+    const earmark = (earmarks[item.subItemId] ??= { V: 0, J: 0, net: 0 })
+    if (item.type === 'deposit') earmark[beneficiaryOf(item)] += item.amount
+    earmark.net += signedAmount(item)
   }
   return earmarks
 }
@@ -85,7 +146,7 @@ export function personalBalances(goals, transactions) {
 
   const pools = new Map()
   const deposits = { V: 0, J: 0 }
-  for (const { type, by, amount, goalId } of transactions) {
+  for (const { type, by, creditor, amount, goalId } of transactions) {
     const key = separate.has(goalId) ? goalId : null
     if (!pools.has(key)) pools.set(key, { V: 0, J: 0, left: 0 })
     const pool = pools.get(key)
@@ -93,6 +154,11 @@ export function personalBalances(goals, transactions) {
       pool[by] += amount
       pool.left += amount
       deposits[by] += amount
+    } else if (type === 'repay') {
+      pool[by] += amount
+      pool[creditor] -= amount
+      deposits[by] += amount
+      deposits[creditor] -= amount
     } else {
       pool.left -= amount
     }

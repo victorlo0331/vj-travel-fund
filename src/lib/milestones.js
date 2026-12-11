@@ -19,7 +19,9 @@ const upcoming = (levels, value) => levels.find((level) => value < level.min)
 export function milestonesOf(person, transactions) {
   let net = 0
   let count = 0
-  for (const { type, by, amount } of transactions) {
+  for (const { type, by, creditor, amount } of transactions) {
+    // 還款後，這筆存款改算在還款人名下
+    if (type === 'repay') net += by === person ? amount : creditor === person ? -amount : 0
     if (by !== person) continue
     if (type === 'deposit') {
       net += amount

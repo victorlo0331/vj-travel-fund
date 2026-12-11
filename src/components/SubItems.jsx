@@ -3,7 +3,8 @@ import { formatMoney } from '../lib/format.js'
 import { MAX_AMOUNT, MAX_SUB_ITEMS, OWNERS, ownerOf, removeSubItem, sumSubItems, upsertSubItem } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput } from './FormParts.jsx'
-import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import { RepayTag } from './GoalProgress.jsx'
+import { LockIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import OwnerTag, { ownerTones } from './OwnerTag.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
@@ -163,9 +164,28 @@ function SubItemRow({ item, onTogglePaid, onEdit, onRemove }) {
   )
 }
 
+function LockedRepayment({ item }) {
+  return (
+    <li className="flex min-h-11 items-center gap-1 rounded-2xl bg-amber-soft/50 py-1.5 pr-3">
+      <span className="flex w-7 shrink-0 justify-center text-amber-deep [&_svg]:size-4">
+        <LockIcon />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <OwnerTag item={{ owner: item.debtor }} />
+          還款給 {item.creditor}
+          <RepayTag />
+          <span className="ml-auto text-sm font-medium text-amber-deep tabular-nums">{formatMoney(item.amount)}</span>
+        </p>
+        <p className="mt-0.5 text-xs text-ink-soft">代墊還款項目（不可刪除），不計入目標金額</p>
+      </div>
+    </li>
+  )
+}
+
 // 預算內項編輯器，「預算明細設定」與編輯目標的彈窗共用；只修改草稿，由彈窗負責儲存。
 // mode 是正在進行的動作：null、{ kind: 'add' }、{ kind: 'edit' | 'remove', id }。
-export default function SubItems({ items, onChange, mode, onModeChange }) {
+export default function SubItems({ items, repayments = [], onChange, mode, onModeChange }) {
   const close = () => onModeChange(null)
   const save = (item) => onChange(upsertSubItem(items, item))
 
@@ -208,6 +228,13 @@ export default function SubItems({ items, onChange, mode, onModeChange }) {
           <PlusIcon />
           新增內項
         </button>
+      )}
+      {repayments.length > 0 && (
+        <ul aria-label="代墊還款項目" className="space-y-1 pt-1">
+          {repayments.map((item) => (
+            <LockedRepayment key={item.id} item={item} />
+          ))}
+        </ul>
       )}
     </div>
   )

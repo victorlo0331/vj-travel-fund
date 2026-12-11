@@ -5,7 +5,7 @@ import { useSubmit } from '../lib/useSubmit.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
-export default function CompleteGoalModal({ goal, role, onClose, ...current }) {
+export default function CompleteGoalModal({ goal, role, debts, onClose, ...current }) {
   // 送出後即時資料會先變動，固定顯示送出當下的金額
   const [submitted, setSubmitted] = useState(null)
   const { balance, total } = submitted ?? current
@@ -29,6 +29,11 @@ export default function CompleteGoalModal({ goal, role, onClose, ...current }) {
           總金額：{formatMoney(total)} → <strong className="text-rose-deep">{formatMoney(total - balance)}</strong>
         </p>
         <p className="text-sm leading-relaxed text-ink-soft">完成後目標會鎖定，不能再存入或取出。如果誤按，刪除這筆出發明細就能復原。</p>
+        {debts.map(({ debtor, creditor, left }) => (
+          <p key={debtor} className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">
+            {debtor} 還有 {formatMoney(left)} 代墊款沒還給 {creditor}，出發後仍可從「存入」繼續還款。
+          </p>
+        ))}
         <FormFooter error={error} busy={busy || extra < 0} submitLabel="完成出發 ✈️" onCancel={onClose} />
       </form>
     </Modal>

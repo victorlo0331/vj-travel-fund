@@ -1,8 +1,9 @@
 import { formatDate, formatMoney } from '../lib/format.js'
+import { BudgetRows } from './GoalProgress.jsx'
 import { NotesButton } from './GoalTags.jsx'
 import { TrashIcon } from './Icons.jsx'
 
-export default function CompletedGoalItem({ goal, settledAmount, onNotes, onDelete }) {
+export default function CompletedGoalItem({ goal, settledAmount, repayments, onNotes, onDelete }) {
   return (
     <li className="relative overflow-hidden rounded-3xl border border-gold-light bg-linear-to-br from-blush-50 to-cream px-5 py-4 shadow-card">
       <div className="flex min-h-11 items-center">
@@ -27,6 +28,7 @@ export default function CompletedGoalItem({ goal, settledAmount, onNotes, onDele
           已完成出發 ✈️
         </p>
       </div>
+      <BudgetRows items={[]} repayments={repayments} />
     </li>
   )
 }

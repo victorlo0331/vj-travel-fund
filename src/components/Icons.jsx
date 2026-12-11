@@ -53,6 +53,11 @@ export const MoveIcon = () => (
     <path d="M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5" />
   </Icon>
 )
+export const LockIcon = () => (
+  <Icon>
+    <path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+  </Icon>
+)
 export const CheckIcon = () => (
   <Icon>
     <path d="M6 12.5l4 4 8-9" strokeWidth="2.6" />

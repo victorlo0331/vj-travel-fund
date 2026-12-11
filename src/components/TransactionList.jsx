@@ -13,6 +13,7 @@ const PAGE_SIZE = 10
 const kinds = {
   deposit: { label: TRANSACTION_TYPES.deposit, sign: '+ ', tone: 'text-rose-deep' },
   withdraw: { label: TRANSACTION_TYPES.withdraw, sign: '− ', tone: 'text-ink' },
+  repay: { sign: '', tone: 'text-amber-deep' },
   trip: { label: `${TRANSACTION_TYPES.trip} ✈️`, sign: '− ', tone: 'text-expense' },
 }
 
@@ -56,7 +57,10 @@ function TransactionItem({ item, place, managing, checked, onToggle }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p className="font-medium">
-              {item.by} {kind.label}
+              {item.by} {item.type === 'repay' ? `還款給 ${item.creditor} 💸` : kind.label}
+              {item.advanceFor && (
+                <span className="ml-1.5 inline-block rounded-full bg-amber-soft px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-deep">幫 {item.advanceFor} 代墊 🤝</span>
+              )}
             </p>
             <p className={`font-bold tabular-nums ${kind.tone}`}>
               {kind.sign}
@@ -66,6 +70,7 @@ function TransactionItem({ item, place, managing, checked, onToggle }) {
           <p className="text-sm break-words text-ink-soft">
             {item.type === 'trip' ? item.note : [place, item.note].filter(Boolean).join('：')}
           </p>
+          {item.type === 'repay' && <p className="text-xs text-ink-soft">代墊還款，不計入基金總額</p>}
           <time className="text-xs text-ink-soft tabular-nums" dateTime={new Date(item.createdAt).toISOString()}>
             {formatDateTime(item.createdAt)}
           </time>

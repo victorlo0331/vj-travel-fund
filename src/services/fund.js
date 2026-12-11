@@ -63,9 +63,22 @@ export function subscribe(onData, onError) {
   }
 }
 
-export function addTransaction({ type, by, amount, goalId, goalName, note }) {
+// advanceFor 只用於代墊的存入，creditor 只用於還款。
+export function addTransaction({ type, by, amount, goalId, goalName, note, advanceFor, creditor }) {
   const ref = doc(transactionsRef)
-  return commit((transaction) => transaction.set(ref, { type, by, amount, goalId, goalName, note, createdAt: serverTimestamp() }))
+  return commit((transaction) =>
+    transaction.set(ref, {
+      type,
+      by,
+      amount,
+      goalId,
+      goalName,
+      note,
+      createdAt: serverTimestamp(),
+      ...(advanceFor && { advanceFor }),
+      ...(creditor && { creditor }),
+    }),
+  )
 }
 
 // 刪除出發結算時會一併恢復的目標。

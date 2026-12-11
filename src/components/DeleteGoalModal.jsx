@@ -5,7 +5,7 @@ import { useSubmit } from '../lib/useSubmit.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
-export default function DeleteGoalModal({ goal, balance, linkedCount, canMove, onClose }) {
+export default function DeleteGoalModal({ goal, balance, debts, linkedCount, canMove, onClose }) {
   const { busy, error, run } = useSubmit(onClose)
 
   function submit(event) {
@@ -16,6 +16,14 @@ export default function DeleteGoalModal({ goal, balance, linkedCount, canMove, o
   return (
     <Modal title={`刪除「${goal.name}」？`} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
+        {debts.map(({ debtor, creditor, left }) => (
+          <p key={debtor} role="alert" className="rounded-2xl bg-amber-soft/60 px-4 py-3 leading-relaxed text-amber-deep">
+            <strong>
+              {debtor} 還有 {formatMoney(left)} 代墊款沒還給 {creditor}。
+            </strong>
+            刪除目標會一起遺失這筆欠款，請先還清{canMove && !isCompleted(goal) && '，或把紀錄移動到其他目標'}。
+          </p>
+        ))}
         {linkedCount === 0 ? (
           <p className="rounded-2xl bg-blush-50 px-4 py-3 leading-relaxed">
             <strong className="text-rose-deep">這個目標下已經沒有任何存提款紀錄</strong>，可以放心刪除 🌷
@@ -33,7 +41,7 @@ export default function DeleteGoalModal({ goal, balance, linkedCount, canMove, o
           </div>
         )}
         <p className="text-sm text-ink-soft">目標刪除後無法復原。</p>
-        <FormFooter error={error} busy={busy} submitLabel="刪除目標" onCancel={onClose} />
+        <FormFooter error={error} busy={busy || debts.length > 0} submitLabel="刪除目標" onCancel={onClose} />
       </form>
     </Modal>
   )
