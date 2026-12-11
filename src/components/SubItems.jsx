@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { formatMoney } from '../lib/format.js'
-import { MAX_AMOUNT, MAX_SUB_ITEMS, removeSubItem, sumSubItems, upsertSubItem } from '../lib/fund.js'
+import { MAX_AMOUNT, MAX_SUB_ITEMS, OWNERS, ownerOf, removeSubItem, sumSubItems, upsertSubItem } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput } from './FormParts.jsx'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import OwnerTag, { ownerTones } from './OwnerTag.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 export const UNFINISHED_ITEM = '還有一個內項沒完成，請先確認或取消。'
@@ -24,11 +25,12 @@ function ErrorText({ children }) {
 function SubItemForm({ item, items, onSave, onClose }) {
   const [name, setName] = useState(item?.name ?? '')
   const [amount, setAmount] = useState(item ? String(item.amount) : '')
+  const [owner, setOwner] = useState(item ? ownerOf(item) : 'shared')
   const { busy, error, setError, run } = useSubmit(onClose)
 
   function save() {
     if (busy) return
-    const next = { isPaid: false, ...item, id: item?.id ?? crypto.randomUUID(), name: name.trim(), amount: Number(amount) }
+    const next = { isPaid: false, ...item, id: item?.id ?? crypto.randomUUID(), name: name.trim(), amount: Number(amount), owner }
     if (!next.name) return setError('請輸入內項名稱。')
     if (next.amount <= 0) return setError('請輸入大於 0 的金額。')
     if (sumSubItems(upsertSubItem(items, next)) > MAX_AMOUNT) return setError(`內項加總不能超過 ${formatMoney(MAX_AMOUNT)}。`)
@@ -73,6 +75,22 @@ function SubItemForm({ item, items, onSave, onClose }) {
         />
         <AmountInput aria-label="內項金額" value={amount} onChange={setAmount} />
       </div>
+      <div role="group" aria-label="歸屬對象" className="flex items-center gap-2">
+        <span className="text-sm whitespace-nowrap text-ink-soft">歸屬對象</span>
+        {Object.entries(OWNERS).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={owner === key}
+            className={`min-h-9 min-w-10 rounded-full border px-2.5 text-sm font-medium whitespace-nowrap transition ${
+              owner === key ? `${ownerTones[key]} ring-2 ring-rose-deep ring-offset-1` : 'border-blush-200 bg-white text-ink-soft hover:bg-blush-50'
+            }`}
+            onClick={() => setOwner(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {items.length === 0 && <p className="text-sm text-ink-soft">加入後，目標金額會改為內項的加總。</p>}
       <ErrorText>{error}</ErrorText>
       <div className="flex justify-end gap-2">
@@ -114,29 +132,33 @@ function SubItemRow({ item, onTogglePaid, onEdit, onRemove }) {
   return (
     <li {...itemProps} className={`flex min-h-11 items-center gap-1 rounded-2xl ${isDragging ? 'relative z-10 bg-white shadow-lift' : ''}`}>
       {handle}
-      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
-        <span className="min-w-0 flex-1 break-words">{item.name}</span>
-        <span className="text-sm font-medium text-rose-deep tabular-nums sm:text-base">{formatMoney(item.amount)}</span>
-      </span>
-      <button
-        type="button"
-        aria-pressed={Boolean(item.isPaid)}
-        aria-label={`${item.name}已預訂或付清`}
-        className={`min-h-8 shrink-0 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
-          item.isPaid ? 'border-gold bg-gold text-white' : 'border-dashed border-blush-300 text-ink-soft hover:bg-white hover:text-rose-deep'
-        }`}
-        onClick={onTogglePaid}
-      >
-        {item.isPaid ? '已訂 ✓' : '未訂'}
-      </button>
-      <span className="flex">
-        <button type="button" className={smallIcon} aria-label={`編輯內項：${item.name}`} onClick={onEdit}>
-          <PencilIcon />
+      {/* 手機分成兩行：名稱一行，金額與按鈕一行 */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 py-1 sm:flex-nowrap sm:py-0">
+        <span className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto sm:flex-1">
+          <OwnerTag item={item} />
+          <span className="min-w-0 break-words">{item.name}</span>
+        </span>
+        <span className="mr-auto text-sm font-medium text-rose-deep tabular-nums sm:mr-1 sm:text-base">{formatMoney(item.amount)}</span>
+        <button
+          type="button"
+          aria-pressed={Boolean(item.isPaid)}
+          aria-label={`${item.name}已預訂或付清`}
+          className={`min-h-8 shrink-0 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
+            item.isPaid ? 'border-gold bg-gold text-white' : 'border-dashed border-blush-300 text-ink-soft hover:bg-white hover:text-rose-deep'
+          }`}
+          onClick={onTogglePaid}
+        >
+          {item.isPaid ? '已訂 ✓' : '未訂'}
         </button>
-        <button type="button" className={smallIcon} aria-label={`刪除內項：${item.name}`} onClick={onRemove}>
-          <TrashIcon />
-        </button>
-      </span>
+        <span className="flex">
+          <button type="button" className={smallIcon} aria-label={`編輯內項：${item.name}`} onClick={onEdit}>
+            <PencilIcon />
+          </button>
+          <button type="button" className={smallIcon} aria-label={`刪除內項：${item.name}`} onClick={onRemove}>
+            <TrashIcon />
+          </button>
+        </span>
+      </div>
     </li>
   )
 }
@@ -151,7 +173,7 @@ export default function SubItems({ items, onChange, mode, onModeChange }) {
     <div className="space-y-2 rounded-2xl bg-blush-50 p-3">
       {items.length === 0 && mode?.kind !== 'add' && <p className="px-1 text-sm text-ink-soft">還沒有內項，可以細分住宿、交通等預算。</p>}
       {items.length > 0 && <p className="px-1 text-sm text-ink-soft">點「未訂」可標記為已預訂或付清，記得按儲存。</p>}
-      {items.length > 1 && <p className="px-1 text-sm text-ink-soft">存款會依順序填滿每一項，拖曳可調整順序。</p>}
+      {items.length > 1 && <p className="px-1 text-sm text-ink-soft">存款會先填滿各自負責的項目，其餘依順序分配，拖曳可調整順序。</p>}
       {items.length > 0 && (
         <SortableList ids={items.map((item) => item.id)} onReorder={(ids) => onChange(ids.map((id) => items.find((item) => item.id === id)))} className="space-y-1">
           {items.map((item) => {

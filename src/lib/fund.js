@@ -25,6 +25,26 @@ export function summarize(goals, transactions) {
   return { deposits, total, unassigned, goalBalances }
 }
 
+// 把剩下的錢依兩人的存入比例分給 V 與 J。
+function splitLeft(left, { V, J }) {
+  const shareOfV = V + J > 0 ? Math.round((left * V) / (V + J)) : 0
+  return { V: shareOfV, J: left - shareOfV }
+}
+
+// 這個目標目前累積的錢，V 與 J 各佔多少；取出依存入比例分攤。
+export function goalShares(goalId, transactions) {
+  const deposits = { V: 0, J: 0 }
+  let left = 0
+  for (const item of transactions) {
+    if (item.goalId !== goalId) continue
+    if (item.type === 'deposit') {
+      deposits[item.by] += item.amount
+      left += item.amount
+    } else left -= item.amount
+  }
+  return splitLeft(Math.max(left, 0), deposits)
+}
+
 // V／J 的目前餘額：每個目標剩下的錢，依兩人存入該目標的比例計算，兩人相加等於目前總金額。
 // 完成出發會把目標扣到 0，所以兩人的餘額會各自扣掉自己存入的部分。
 export function personalBalances(goals, transactions) {
@@ -50,18 +70,21 @@ export function personalBalances(goals, transactions) {
   const balances = { V: 0, J: 0 }
   for (const pool of pools.values()) {
     // 只有取出、沒有存入的目標，改用兩人的總存入比例
-    const { V, J } = pool.V + pool.J > 0 ? pool : deposits
-    const shareOfV = V + J > 0 ? Math.round((pool.left * V) / (V + J)) : 0
-    balances.V += shareOfV
-    balances.J += pool.left - shareOfV
+    const share = splitLeft(pool.left, pool.V + pool.J > 0 ? pool : deposits)
+    balances.V += share.V
+    balances.J += share.J
   }
   return balances
 }
 
-// 預算內項：goal.subItems = [{ id, name, amount, isPaid }]，選填；isPaid 代表已預訂或付清，舊資料沒有時視為 false。
+// 預算內項：goal.subItems = [{ id, name, amount, isPaid, owner }]，選填。
+// isPaid 代表已預訂或付清，舊資料沒有時視為 false；owner 是負責人，舊資料沒有時視為 shared（共同）。
 // 有內項時，targetAmount 一律等於內項加總；上限需與 firestore.rules 一致。
 export const MAX_AMOUNT = 999999999
 export const MAX_SUB_ITEMS = 50
+
+export const OWNERS = { V: 'V', J: 'J', shared: '共同' }
+export const ownerOf = (item) => (item.owner in OWNERS ? item.owner : 'shared')
 
 export const sumSubItems = (items) => items.reduce((sum, item) => sum + item.amount, 0)
 
@@ -97,17 +120,31 @@ export function mergeSubItems(latest, before, after) {
   return merged.sort((a, b) => position(a) - position(b))
 }
 
-// 階段進度：目前累積金額依內項順序逐項填滿。
-// current 是正在存的那一項（第一個還沒填滿的），previous 是它前面剛完成的那一項。
-export function budgetProgress(subItems, balance) {
-  let covered = 0
-  let currentRemaining = 0
+// 把目標累積的錢（shares：V 與 J 各佔多少）分配到每個內項，每一塊錢只算一次：
+// 1. 兩人的錢先依順序填自己負責的內項。
+// 2. 剩下的合在一起，依順序填共同的內項；還沒存過這個目標的人，他的內項也在這一輪分配，不會一直是 0。
+// 3. 再有剩就填其他還沒滿的內項，所以目標達標時每一項都會填滿。
+// current 是第一個還沒填滿的內項，previous 是它前面剛完成的那一項。
+export function budgetProgress(subItems, shares) {
+  const filled = new Map(subItems.map((item) => [item, 0]))
+  function pour(money, accepts) {
+    for (const item of subItems.filter(accepts)) {
+      const added = Math.min(money, item.amount - filled.get(item))
+      filled.set(item, filled.get(item) + added)
+      money -= added
+    }
+    return money
+  }
+
+  let rest = pour(shares.V, (item) => ownerOf(item) === 'V') + pour(shares.J, (item) => ownerOf(item) === 'J')
+  rest = pour(rest, (item) => ownerOf(item) === 'shared' || shares[ownerOf(item)] === 0)
+  pour(rest, () => true)
+
   const items = subItems.map((item) => {
-    covered += item.amount
-    const done = balance >= covered
-    if (!done && currentRemaining === 0) currentRemaining = covered - balance
-    return { ...item, done }
+    const saved = filled.get(item)
+    return { ...item, saved, done: saved >= item.amount, percent: Math.floor((saved / item.amount) * 100) }
   })
   const index = items.findIndex((item) => !item.done)
-  return { items, current: items[index], previous: items[index - 1], currentRemaining }
+  const current = items[index]
+  return { items, current, previous: items[index - 1], currentRemaining: current ? current.amount - current.saved : 0 }
 }

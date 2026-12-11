@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { reorderGoals, setSubItemPaid } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { usePaidHint } from '../lib/usePaidHint.js'
-import { budgetProgress, isCompleted, tripIdOf } from '../lib/fund.js'
+import { budgetProgress, goalShares, isCompleted, tripIdOf } from '../lib/fund.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
@@ -10,17 +10,17 @@ import CompletedGoalItem from './CompletedGoalItem.jsx'
 import CurrencyModal from './CurrencyModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
-import { BudgetTags, StageMessage } from './GoalProgress.jsx'
+import { BudgetRows, StageMessage } from './GoalProgress.jsx'
 import { CountdownTag, NotesButton } from './GoalTags.jsx'
 import NotesModal from './NotesModal.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
+function GoalItem({ goal, balance, shares, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
-  const progress = budgetProgress(goal.subItems, balance)
+  const progress = budgetProgress(goal.subItems, shares)
 
   return (
     <li
@@ -68,7 +68,7 @@ function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onHintSeen, o
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
         </div>
-        <BudgetTags items={progress.items} current={progress.current} onTogglePaid={onTogglePaid} onHintSeen={onHintSeen} />
+        <BudgetRows items={progress.items} onTogglePaid={onTogglePaid} onHintSeen={onHintSeen} />
         <div className="mt-2 flex items-end gap-2">
           <p className="min-w-0 flex-1 py-1.5 text-sm leading-relaxed text-balance break-words text-ink-soft">
             <StageMessage progress={progress} remaining={remaining} />
@@ -168,6 +168,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               key={goal.id}
               goal={goal}
               balance={goalBalances[goal.id]}
+              shares={goalShares(goal.id, transactions)}
               onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
               onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
               onTogglePaid={canEdit ? (item) => handleTogglePaid(goal, item) : undefined}
