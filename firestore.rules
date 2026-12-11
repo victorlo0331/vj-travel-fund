@@ -196,13 +196,32 @@ service cloud.firestore {
       function validMove() {
         let data = request.resource.data;
         return isMember() && memberRole() == 'V'
-          && data.diff(resource.data).affectedKeys().hasOnly(['goalId', 'goalName', 'subItemId'])
+          && (movedOnly() || toAdvance() || toRepay())
           && resource.data.type in ['deposit', 'withdraw', 'repay']
           && (resource.data.goalId == null || !exists(tripPath(resource.data.goalId)))
           && data.goalId is string && exists(goalPath(data.goalId))
           && get(goalPath(data.goalId)).data.get('status', null) != 'completed'
           && data.goalName is string && data.goalName.size() <= 30
           && (!('subItemId' in data) || (data.subItemId is string && data.subItemId.size() <= 100));
+      }
+
+      function movedOnly() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['goalId', 'goalName', 'subItemId']);
+      }
+      // 移動時把一般存入轉為幫對方代墊
+      function toAdvance() {
+        let data = request.resource.data;
+        return resource.data.type == 'deposit' && !('advanceFor' in resource.data)
+          && data.diff(resource.data).affectedKeys().hasOnly(['goalId', 'goalName', 'subItemId', 'advanceFor'])
+          && data.advanceFor in ['V', 'J'] && data.advanceFor != data.by;
+      }
+      // 移動時把一般存入轉為還款給對方
+      function toRepay() {
+        let data = request.resource.data;
+        return resource.data.type == 'deposit' && !('advanceFor' in resource.data)
+          && data.diff(resource.data).affectedKeys().hasOnly(['goalId', 'goalName', 'subItemId', 'type', 'creditor'])
+          && data.type == 'repay' && data.creditor in ['V', 'J'] && data.creditor != data.by
+          && !('subItemId' in data);
       }
 
       allow create: if validTransaction() && (validRecord() || validRepay() || validTrip());

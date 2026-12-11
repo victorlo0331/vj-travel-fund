@@ -1,6 +1,6 @@
 import { collection, deleteField, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
-import { isCompleted, mergeSubItems, sumSubItems, tripIdOf } from '../lib/fund.js'
+import { isCompleted, mergeSubItems, movedRecord, sumSubItems, tripIdOf } from '../lib/fund.js'
 
 const goalsRef = collection(db, 'goals')
 const transactionsRef = collection(db, 'transactions')
@@ -97,13 +97,20 @@ export function deleteTransactions(ids, goals) {
   })
 }
 
-// 把明細改歸到另一個目標，可指定內項；只改歸屬欄位，操作人、金額、類型與時間都不變。
-// 各目標的累積金額由明細加總而來，會自動重算。
-export function moveTransactions(ids, goal, subItemId) {
+// 把明細改歸到另一個目標，可指定內項，也可把一般存入轉為代墊或還款（見 movedRecord）。
+// 操作人、金額與時間都不變；各目標的金額與還款項目由明細加總而來，會自動重算。
+export function moveTransactions(items, goal, options) {
   return commitBatch((batch) =>
-    ids.forEach((id) =>
-      batch.update(doc(transactionsRef, id), { goalId: goal.id, goalName: goal.name, subItemId: subItemId ?? deleteField() }),
-    ),
+    items.forEach((item) => {
+      const next = movedRecord(item, goal, options)
+      batch.update(doc(transactionsRef, item.id), {
+        goalId: next.goalId,
+        goalName: next.goalName,
+        subItemId: next.subItemId ?? deleteField(),
+        ...(next.type !== item.type && { type: next.type, creditor: next.creditor }),
+        ...(next.advanceFor !== item.advanceFor && { advanceFor: next.advanceFor }),
+      })
+    }),
   )
 }
 

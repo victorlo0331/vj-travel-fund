@@ -24,6 +24,20 @@ export const isSettled = ({ type, goalId }, transactions) =>
 export const MAX_MOVE = 500
 
 // 找出刪除或移動明細後會變成負數的目標（例如只處理存入、卻留下取出）。
+// 移動明細時可順便轉換用途：
+// keep 維持原性質；advance 轉為幫對方代墊；repay 轉為還給對方（這筆錢離開基金，拿去抵銷欠款）。
+// 只有一般存入（不是代墊）可以轉換。
+export const isPlainDeposit = (item) => item.type === 'deposit' && !item.advanceFor
+
+export function movedRecord(item, goal, { subItemId, mode = 'keep' }) {
+  const { subItemId: _, ...next } = { ...item, goalId: goal.id, goalName: goal.name }
+  if (mode === 'repay') return { ...next, type: 'repay', creditor: partnerOf(item.by) }
+  if (mode === 'advance') next.advanceFor = partnerOf(item.by)
+  return subItemId ? { ...next, subItemId } : next
+}
+
+export const isChangedBy = (item, next) => ['goalId', 'subItemId', 'type', 'advanceFor'].some((key) => item[key] !== next[key])
+
 export function findShortages(goals, before, after) {
   const buckets = [
     ...goals.map((goal) => ({ name: goal.name, from: before.goalBalances[goal.id], to: after.goalBalances[goal.id] })),
