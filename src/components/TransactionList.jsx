@@ -4,6 +4,7 @@ import { formatDateTime, formatMoney } from '../lib/format.js'
 import { TRANSACTION_TYPES } from '../lib/fund.js'
 import Avatar from './Avatar.jsx'
 import DeleteTransactionsModal from './DeleteTransactionsModal.jsx'
+import FilterMenu, { NO_FILTER, matchesFilter } from './FilterMenu.jsx'
 import { CheckIcon, DownloadIcon, TrashIcon } from './Icons.jsx'
 
 const PAGE_SIZE = 10
@@ -14,29 +15,9 @@ const kinds = {
   trip: { label: `${TRANSACTION_TYPES.trip} ✈️`, sign: '− ', tone: 'text-expense' },
 }
 
-const ALL = 'all'
-const personOptions = { [ALL]: '全部', V: 'V', J: 'J' }
-const typeOptions = { [ALL]: '全部類型', ...TRANSACTION_TYPES }
-
-function FilterPills({ label, options, value, onChange }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-      {Object.entries(options).map(([key, text]) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={value === key}
-          className={`min-h-9 min-w-9 rounded-full border px-3 text-sm whitespace-nowrap transition-colors ${
-            value === key ? 'border-rose-deep bg-rose-deep text-white' : 'border-blush-200 bg-white text-ink-soft hover:bg-blush-50 hover:text-rose-deep'
-          }`}
-          onClick={() => onChange(key)}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  )
-}
+// 標題列的小按鈕；手機寬度有限，只顯示文字
+const headerButton =
+  'btn gap-1 px-2 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep sm:px-2.5 [&_svg]:hidden [&_svg]:size-4 sm:[&_svg]:block'
 
 function Checkbox(props) {
   return (
@@ -89,24 +70,22 @@ function TransactionItem({ item, managing, checked, onToggle }) {
 
 export default function TransactionList({ goals, transactions, canDelete }) {
   const [limit, setLimit] = useState(PAGE_SIZE)
-  const [person, setPerson] = useState(ALL)
-  const [type, setType] = useState(ALL)
+  const [filter, setFilter] = useState(NO_FILTER)
   const [manageMode, setManageMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState(() => new Set())
   const [deletingIds, setDeletingIds] = useState(null)
 
   // 權限可能在管理途中被管理員關閉
   const managing = manageMode && canDelete
-  const filtered = transactions.filter((item) => (person === ALL || item.by === person) && (type === ALL || item.type === type))
+  const filtered = transactions.filter((item) => matchesFilter(item, filter))
   // 以目前篩選出的明細為準：不會刪到畫面上看不到的紀錄，對方剛刪掉的也會自動排除
   const selectedIds = filtered.filter((item) => checkedIds.has(item.id)).map((item) => item.id)
   const allSelected = filtered.length > 0 && selectedIds.length === filtered.length
   // 管理模式列出全部符合的明細，避免「全選」選到畫面上看不到的紀錄
   const visible = managing ? filtered : filtered.slice(0, limit)
 
-  function changeFilter(nextPerson, nextType) {
-    setPerson(nextPerson)
-    setType(nextType)
+  function changeFilter(next) {
+    setFilter(next)
     setLimit(PAGE_SIZE)
   }
 
@@ -129,15 +108,16 @@ export default function TransactionList({ goals, transactions, canDelete }) {
 
   return (
     <section aria-labelledby="transactions-title">
-      <div className="mb-4 flex min-h-11 items-center justify-between">
+      <div className="relative mb-4 flex min-h-11 items-center justify-between">
         <h2 id="transactions-title" className="text-xl font-bold">
           存提款明細
         </h2>
         {transactions.length > 0 && (
           <div className="-mr-2 flex">
+            <FilterMenu filter={filter} onChange={changeFilter} className={headerButton} />
             <button
               type="button"
-              className="btn gap-1 px-2.5 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep [&_svg]:size-4"
+              className={headerButton}
               title="下載全部明細（CSV，可用 Excel 開啟）"
               onClick={() => downloadCsv(transactions)}
             >
@@ -145,24 +125,13 @@ export default function TransactionList({ goals, transactions, canDelete }) {
               匯出備份
             </button>
             {canDelete && !managing && (
-              <button
-                type="button"
-                className="btn px-2.5 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep"
-                onClick={() => setManageMode(true)}
-              >
+              <button type="button" className={headerButton} onClick={() => setManageMode(true)}>
                 管理明細
               </button>
             )}
           </div>
         )}
       </div>
-
-      {transactions.length > 0 && (
-        <div className="mb-4 flex flex-wrap gap-x-4 gap-y-2">
-          <FilterPills label="篩選對象" options={personOptions} value={person} onChange={(next) => changeFilter(next, type)} />
-          <FilterPills label="篩選類型" options={typeOptions} value={type} onChange={(next) => changeFilter(person, next)} />
-        </div>
-      )}
 
       {managing && (
         <div
@@ -201,7 +170,7 @@ export default function TransactionList({ goals, transactions, canDelete }) {
       ) : filtered.length === 0 ? (
         <div className="card px-6 py-10 text-center text-ink-soft">
           <p>沒有符合篩選的紀錄。</p>
-          <button type="button" className="btn btn-secondary mt-4 text-sm" onClick={() => changeFilter(ALL, ALL)}>
+          <button type="button" className="btn btn-secondary mt-4 text-sm" onClick={() => changeFilter(NO_FILTER)}>
             顯示全部
           </button>
         </div>

@@ -43,6 +43,11 @@ export const DownloadIcon = () => (
     <path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14" />
   </Icon>
 )
+export const FilterIcon = () => (
+  <Icon>
+    <path d="M4 5h16l-6.2 7.5V19l-3.6-2v-4.5L4 5z" />
+  </Icon>
+)
 export const CheckIcon = () => (
   <Icon>
     <path d="M6 12.5l4 4 8-9" strokeWidth="2.6" />
