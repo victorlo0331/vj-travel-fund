@@ -35,15 +35,18 @@ export function BudgetRows({ items, onTogglePaid, onHintSeen }) {
               })}
               className={`block w-full rounded-xl px-2 py-2 text-left text-sm ${onTogglePaid ? 'transition-colors hover:bg-blush-100/70' : ''}`}
             >
-              <span className="flex items-start justify-between gap-3">
+              {/* 手機分成兩行：名稱一行，金額與百分比靠右一行 */}
+              <span className="flex flex-col gap-x-3 gap-y-1 sm:flex-row sm:items-start sm:justify-between">
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
                   <OwnerTag item={item} />
                   <span className="min-w-0 break-words">{item.name}</span>
                   {item.isPaid && <PaidBadge />}
                 </span>
                 <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
-                  <span className="font-medium text-rose-deep">{formatMoney(item.amount)}</span>
-                  <span className={`ml-2 inline-block min-w-9 text-xs ${item.done ? 'font-bold text-rose-deep' : 'text-ink-soft'}`}>{item.percent}%</span>
+                  <span className="sr-only">目標與已存金額：</span>
+                  <span className="text-ink-soft">{formatMoney(item.amount)} / </span>
+                  <span className="font-medium text-rose-deep">{formatMoney(item.saved)}</span>
+                  <span className={`ml-1 inline-block min-w-9 text-xs ${item.done ? 'font-bold text-rose-deep' : 'text-ink-soft'}`}>{item.percent}%</span>
                 </span>
               </span>
               <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-blush-100">
