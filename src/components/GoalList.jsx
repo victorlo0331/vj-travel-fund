@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { reorderGoals } from '../services/fund.js'
+import { reorderGoals, setSubItemPaid } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { budgetProgress, isCompleted, tripIdOf } from '../lib/fund.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
@@ -11,8 +11,8 @@ import GoalModal from './GoalModal.jsx'
 import { BudgetTags, StageMessage } from './GoalProgress.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
-// onEdit、onBudget、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, onEdit, onBudget, onDelete, onComplete }) {
+// onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
+function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
@@ -60,7 +60,7 @@ function GoalItem({ goal, balance, onEdit, onBudget, onDelete, onComplete }) {
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
         </div>
-        <BudgetTags items={progress.items} current={progress.current} />
+        <BudgetTags items={progress.items} current={progress.current} onTogglePaid={onTogglePaid} />
         <div className="mt-2 flex items-end gap-2">
           <p className="min-w-0 flex-1 py-1.5 text-sm leading-relaxed text-balance break-words text-ink-soft">
             <StageMessage progress={progress} remaining={remaining} />
@@ -109,6 +109,14 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
     })
   }
 
+  function handleTogglePaid(goal, item) {
+    setError('')
+    setSubItemPaid(goal, item.id, !item.isPaid).catch((cause) => {
+      console.error(cause)
+      setError(`「${item.name}」的已訂狀態沒有儲存成功，請再點一次。`)
+    })
+  }
+
   return (
     <section aria-labelledby="goals-title">
       <div className="mb-4 flex min-h-11 items-center justify-between">
@@ -136,6 +144,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               balance={goalBalances[goal.id]}
               onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
               onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
+              onTogglePaid={canEdit ? (item) => handleTogglePaid(goal, item) : undefined}
               onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
               onComplete={can.withdraw ? () => setModal({ kind: 'complete', goal }) : undefined}
             />
@@ -143,8 +152,11 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
         </SortableList>
       )}
       {completed.length > 0 && (
-        <>
-          <p className="mt-8 mb-3 font-medium text-ink-soft">已完成的旅程</p>
+        <section aria-labelledby="memories-title" className="mt-8 rounded-3xl bg-blush-50/70 p-3 sm:p-4">
+          <h3 id="memories-title" className="px-2 font-medium text-gold">
+            已出發回憶區
+          </h3>
+          <p className="mb-3 px-2 text-sm text-ink-soft">一起走過的 {completed.length} 趟旅程</p>
           <ul className="space-y-3">
             {completed.map((goal) => (
               <CompletedGoalItem
@@ -155,7 +167,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               />
             ))}
           </ul>
-        </>
+        </section>
       )}
       {can.withdraw && modal?.kind === 'complete' && (
         <CompleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />

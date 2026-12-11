@@ -1,6 +1,7 @@
 // 交易的 type：deposit（存入）／withdraw（取出）／trip（完成出發的結算）；by：V／J
 // V／J 的累積存入只計 deposit，取出與出發都只從共同基金扣除。
 // 目標被刪除後，其交易會自動歸入「未指定目標」。
+export const TRANSACTION_TYPES = { deposit: '存入', withdraw: '取出', trip: '完成出發' }
 
 export const isCompleted = (goal) => goal.status === 'completed'
 
@@ -24,7 +25,40 @@ export function summarize(goals, transactions) {
   return { deposits, total, unassigned, goalBalances }
 }
 
-// 預算內項：goal.subItems = [{ id, name, amount }]，選填。
+// V／J 的目前餘額：每個目標剩下的錢，依兩人存入該目標的比例計算，兩人相加等於目前總金額。
+// 完成出發會把目標扣到 0，所以兩人的餘額會各自扣掉自己存入的部分。
+export function personalBalances(goals, transactions) {
+  // 已出發的目標即使被刪除仍單獨計算，避免旅費攤到其他存款上
+  const separate = new Set(goals.map((goal) => goal.id))
+  for (const { type, goalId } of transactions) if (type === 'trip') separate.add(goalId)
+
+  const pools = new Map()
+  const deposits = { V: 0, J: 0 }
+  for (const { type, by, amount, goalId } of transactions) {
+    const key = separate.has(goalId) ? goalId : null
+    if (!pools.has(key)) pools.set(key, { V: 0, J: 0, left: 0 })
+    const pool = pools.get(key)
+    if (type === 'deposit') {
+      pool[by] += amount
+      pool.left += amount
+      deposits[by] += amount
+    } else {
+      pool.left -= amount
+    }
+  }
+
+  const balances = { V: 0, J: 0 }
+  for (const pool of pools.values()) {
+    // 只有取出、沒有存入的目標，改用兩人的總存入比例
+    const { V, J } = pool.V + pool.J > 0 ? pool : deposits
+    const shareOfV = V + J > 0 ? Math.round((pool.left * V) / (V + J)) : 0
+    balances.V += shareOfV
+    balances.J += pool.left - shareOfV
+  }
+  return balances
+}
+
+// 預算內項：goal.subItems = [{ id, name, amount, isPaid }]，選填；isPaid 代表已預訂或付清，舊資料沒有時視為 false。
 // 有內項時，targetAmount 一律等於內項加總；上限需與 firestore.rules 一致。
 export const MAX_AMOUNT = 999999999
 export const MAX_SUB_ITEMS = 50
@@ -37,10 +71,18 @@ export const upsertSubItem = (items, item) =>
 export const removeSubItem = (items, id) => items.filter((item) => item.id !== id)
 
 // 把 before → after 的修改（含順序）套用到最新的內項，保留對方在這段期間的變更。
+// 同一項只套用有改到的欄位，例如我改金額時，不會蓋掉對方剛標記的「已訂」。
 export function mergeSubItems(latest, before, after) {
   const has = (items, { id }) => items.some((item) => item.id === id)
   const removed = before.filter((item) => !has(after, item))
-  const changed = after.filter((item) => !before.includes(item))
+  const changed = after
+    .filter((item) => !before.includes(item))
+    .map((item) => {
+      const old = before.find(({ id }) => id === item.id)
+      const current = latest.find(({ id }) => id === item.id)
+      if (!old || !current) return item
+      return { ...current, ...Object.fromEntries(Object.entries(item).filter(([key, value]) => value !== old[key])) }
+    })
   const merged = changed.reduce(upsertSubItem, latest.filter((item) => !has(removed, item)))
 
   const oldOrder = before.filter((item) => has(after, item)).map(({ id }) => id)

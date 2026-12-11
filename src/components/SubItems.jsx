@@ -28,7 +28,7 @@ function SubItemForm({ item, items, onSave, onClose }) {
 
   function save() {
     if (busy) return
-    const next = { id: item?.id ?? crypto.randomUUID(), name: name.trim(), amount: Number(amount) }
+    const next = { isPaid: false, ...item, id: item?.id ?? crypto.randomUUID(), name: name.trim(), amount: Number(amount) }
     if (!next.name) return setError('請輸入內項名稱。')
     if (next.amount <= 0) return setError('請輸入大於 0 的金額。')
     if (sumSubItems(upsertSubItem(items, next)) > MAX_AMOUNT) return setError(`內項加總不能超過 ${formatMoney(MAX_AMOUNT)}。`)
@@ -108,14 +108,27 @@ function RemoveSubItem({ item, onRemove, onClose }) {
   )
 }
 
-function SubItemRow({ item, onEdit, onRemove }) {
+function SubItemRow({ item, onTogglePaid, onEdit, onRemove }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: item.id, name: item.name, handleClassName: 'h-9 w-7 hover:bg-white [&_svg]:size-4' })
 
   return (
     <li {...itemProps} className={`flex min-h-11 items-center gap-1 rounded-2xl ${isDragging ? 'relative z-10 bg-white shadow-lift' : ''}`}>
       {handle}
-      <span className="min-w-0 flex-1 break-words">{item.name}</span>
-      <span className="ml-1 font-medium text-rose-deep tabular-nums">{formatMoney(item.amount)}</span>
+      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
+        <span className="min-w-0 flex-1 break-words">{item.name}</span>
+        <span className="text-sm font-medium text-rose-deep tabular-nums sm:text-base">{formatMoney(item.amount)}</span>
+      </span>
+      <button
+        type="button"
+        aria-pressed={Boolean(item.isPaid)}
+        aria-label={`${item.name}已預訂或付清`}
+        className={`min-h-8 shrink-0 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors ${
+          item.isPaid ? 'border-gold bg-gold text-white' : 'border-dashed border-blush-300 text-ink-soft hover:bg-white hover:text-rose-deep'
+        }`}
+        onClick={onTogglePaid}
+      >
+        {item.isPaid ? '已訂 ✓' : '未訂'}
+      </button>
       <span className="flex">
         <button type="button" className={smallIcon} aria-label={`編輯內項：${item.name}`} onClick={onEdit}>
           <PencilIcon />
@@ -137,6 +150,7 @@ export default function SubItems({ items, onChange, mode, onModeChange }) {
   return (
     <div className="space-y-2 rounded-2xl bg-blush-50 p-3">
       {items.length === 0 && mode?.kind !== 'add' && <p className="px-1 text-sm text-ink-soft">還沒有內項，可以細分住宿、交通等預算。</p>}
+      {items.length > 0 && <p className="px-1 text-sm text-ink-soft">點「未訂」可標記為已預訂或付清，記得按儲存。</p>}
       {items.length > 1 && <p className="px-1 text-sm text-ink-soft">存款會依順序填滿每一項，拖曳可調整順序。</p>}
       {items.length > 0 && (
         <SortableList ids={items.map((item) => item.id)} onReorder={(ids) => onChange(ids.map((id) => items.find((item) => item.id === id)))} className="space-y-1">
@@ -147,6 +161,7 @@ export default function SubItems({ items, onChange, mode, onModeChange }) {
                 <SubItemRow
                   key={item.id}
                   item={item}
+                  onTogglePaid={() => save({ ...item, isPaid: !item.isPaid })}
                   onEdit={() => onModeChange({ kind: 'edit', id: item.id })}
                   onRemove={() => onModeChange({ kind: 'remove', id: item.id })}
                 />

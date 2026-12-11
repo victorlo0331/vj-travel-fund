@@ -28,6 +28,7 @@ export default function DeleteTransactionsModal({ ids, onDone, onClose, ...curre
   )
   const shortages = findShortages(goals, before, after)
   const blocked = shortages.length > 0
+  const hasTrip = transactions.some((item) => item.type === 'trip' && ids.includes(item.id))
   const reopened = findReopenedGoals(ids, goals)
 
   function submit(event) {
@@ -54,9 +55,11 @@ export default function DeleteTransactionsModal({ ids, onDone, onClose, ...curre
         ) : (
           <>
             <p className="leading-relaxed text-ink-soft">刪除後將同步回推對應目標的累積金額，且無法復原。</p>
-            {reopened.length > 0 && (
-              <p className="leading-relaxed">
-                其中包含完成出發的紀錄，{reopened.map((goal) => `「${goal.name}」`).join('、')}會恢復成未完成。
+            {hasTrip && (
+              <p role="alert" className="rounded-2xl border border-expense/30 px-4 py-3 leading-relaxed text-expense">
+                <strong>注意：選取的紀錄包含「完成出發」的結算。</strong>刪除後旅費會加回總金額
+                {reopened.length > 0 && `，${reopened.map((goal) => `「${goal.name}」`).join('、')}也會離開回憶區、恢復成未完成`}
+                。如果只是想清理明細，請取消並改為不勾選它。
               </p>
             )}
             <p className="rounded-2xl bg-blush-50 px-4 py-3 tabular-nums">

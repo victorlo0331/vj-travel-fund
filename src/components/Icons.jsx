@@ -38,6 +38,11 @@ export const SlidersIcon = () => (
     <circle cx="9" cy="17" r="2" />
   </Icon>
 )
+export const DownloadIcon = () => (
+  <Icon>
+    <path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14" />
+  </Icon>
+)
 export const CheckIcon = () => (
   <Icon>
     <path d="M6 12.5l4 4 8-9" strokeWidth="2.6" />

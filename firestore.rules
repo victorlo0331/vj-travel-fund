@@ -69,7 +69,7 @@ service cloud.firestore {
     }
 
     match /goals/{goalId} {
-      // 預算內項（選填）：[{ id, name, amount }]。規則無法逐項加總，
+      // 預算內項（選填）：[{ id, name, amount, isPaid }]。規則無法逐項加總，
       // 只檢查數量，加總與 targetAmount 一致由前端負責。
       function validSubItems(items) {
         return items is list && items.size() > 0 && items.size() <= 50;

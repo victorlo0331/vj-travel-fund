@@ -120,6 +120,10 @@ export const updateGoal = (goal, { name, targetAmount, subItems }) =>
 export const updateSubItems = (goal, subItems) =>
   changeGoal(goal.id, (latest) => ({ subItems: mergeSubItems(latest, goal.subItems, subItems) }))
 
+// 在卡片上直接切換「已訂」，只改這一項的標記。
+export const setSubItemPaid = (goal, itemId, isPaid) =>
+  changeGoal(goal.id, (latest) => ({ subItems: latest.map((item) => (item.id === itemId ? { ...item, isPaid } : item)) }))
+
 export const deleteGoal = (id) => commit((transaction) => transaction.delete(doc(goalsRef, id)))
 
 // 用 batch 讓畫面立即套用新順序，寫入失敗時 Firestore 會自動還原。

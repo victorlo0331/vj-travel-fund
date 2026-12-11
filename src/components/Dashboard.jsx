@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
-import { isCompleted, summarize } from '../lib/fund.js'
+import { isCompleted, personalBalances, summarize } from '../lib/fund.js'
 import { isAdmin } from '../lib/permissions.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
@@ -34,6 +34,8 @@ export default function Dashboard({ user, role }) {
     [],
   )
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
+
+  const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
 
   async function handleSignOut() {
     // 登出後就沒有權限寫入，所以先標記離線
@@ -113,6 +115,7 @@ export default function Dashboard({ user, role }) {
                 <div>
                   <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
                   <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
+                  <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
                 </div>
               </div>
             ))}
