@@ -92,7 +92,9 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 ### 匯率換算
 
 - 「旅遊目標」標題旁的「匯率換算 💱」開啟小視窗，支援台幣與 CNY、JPY、THB、KRW、USD 雙向換算。
-- 參考匯率寫在 `src/lib/currency.js`（更新時一併改 `RATES_DATE`）；使用者自訂的匯率只存在該裝置 `localStorage` 的 `vj_exchange_rates`。
+- 匯率每日自動抓取自 `https://open.er-api.com/v6/latest/TWD`（免金鑰，使用條款要求標示來源連結，不可移除）。進入網站與打開小視窗時檢查，跨日才重新抓取；也可手動重新整理。
+- 快取（含 `fetchedAt`）存在 `localStorage` 的 `vj_exchange_rates`，使用者自訂的匯率存在 `vj_custom_rates`，自訂優先於每日匯率。
+- 抓取失敗時依序退回上次快取、`src/lib/currency.js` 內建的參考匯率（更新時一併改 `FALLBACK_DATE`）。
 
 ### 版本更新提示
 

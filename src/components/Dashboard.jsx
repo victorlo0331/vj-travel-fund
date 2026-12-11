@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { signOut } from '../services/auth.js'
 import { subscribe } from '../services/fund.js'
+import { refreshDailyRates } from '../lib/currency.js'
 import { formatMoney } from '../lib/format.js'
 import { isCompleted, personalBalances, summarize } from '../lib/fund.js'
 import { milestonesOf } from '../lib/milestones.js'
@@ -40,6 +41,10 @@ export default function Dashboard({ user, role }) {
       }),
     [],
   )
+  // 進入網站時先在背景更新今日匯率；失敗不影響使用，打開換算視窗時會再試
+  useEffect(() => {
+    refreshDailyRates().catch((cause) => console.error('[匯率]', cause))
+  }, [])
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
 
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])

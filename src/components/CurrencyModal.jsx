@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { CURRENCIES, RATES_DATE, cleanDecimal, convert, loadCustomRates, saveCustomRates } from '../lib/currency.js'
+import { CURRENCIES, FALLBACK_DATE, cleanDecimal, convert, inverseRateOf, isToday, loadCustomRates, rateOf, saveCustomRates } from '../lib/currency.js'
+import { formatDate } from '../lib/format.js'
+import { useDailyRates } from '../lib/useDailyRates.js'
 import Modal from './Modal.jsx'
 
 function MoneyField({ label, code, value, onChange }) {
@@ -22,8 +24,17 @@ function MoneyField({ label, code, value, onChange }) {
   )
 }
 
+function describe(daily, status) {
+  if (status === 'loading') return '更新中…'
+  const failed = status === 'failed' ? '暫時無法更新，' : ''
+  if (!daily) return `${failed}使用 ${FALLBACK_DATE} 參考匯率`
+  if (isToday(daily.fetchedAt)) return failed ? `${failed}沿用今日匯率` : '今日已自動更新'
+  return `${failed}使用 ${formatDate(daily.fetchedAt)} 的匯率`
+}
+
 export default function CurrencyModal({ onClose }) {
   const [code, setCode] = useState(CURRENCIES[0].code)
+  const { daily, status, refresh } = useDailyRates()
   const [customRates, setCustomRates] = useState(loadCustomRates)
   // 正在輸入的匯率文字，可能還不完整（例如「0.」）
   const [rateDraft, setRateDraft] = useState(null)
@@ -31,7 +42,7 @@ export default function CurrencyModal({ onClose }) {
   const [input, setInput] = useState({ side: 'foreign', text: '1000' })
 
   const currency = CURRENCIES.find((item) => item.code === code)
-  const rateText = rateDraft ?? String(customRates[code] ?? currency.rate)
+  const rateText = rateDraft ?? String(customRates[code] ?? rateOf(currency, daily))
   const rate = Number(rateText)
   const foreign = input.side === 'foreign' ? input.text : convert(input.text, 'TWD', rate)
   const twd = input.side === 'TWD' ? input.text : convert(input.text, 'foreign', rate)
@@ -100,13 +111,34 @@ export default function CurrencyModal({ onClose }) {
             />
             <span className="text-ink-soft">TWD</span>
           </div>
-          <p className="mt-2 flex min-h-9 flex-wrap items-center gap-x-2 text-xs leading-relaxed text-ink-soft">
-            {customRates[code] ? '使用你自訂的匯率，已記在這台裝置。' : `${RATES_DATE} 的參考匯率，可直接修改；實際以銀行為準。`}
-            {customRates[code] && (
+          {customRates[code] ? (
+            <p className="mt-2 flex min-h-9 flex-wrap items-center gap-x-2 text-xs text-ink-soft">
+              正在使用你自訂的匯率
               <button type="button" className="min-h-9 rounded-full px-2 font-medium text-rose-deep hover:bg-blush-50" onClick={resetRate}>
-                恢復參考匯率
+                恢復今日即時匯率
               </button>
-            )}
+            </p>
+          ) : (
+            <p className="mt-2 flex min-h-9 items-center text-xs leading-relaxed text-ink-soft">可直接修改，試算銀行優惠或刷卡手續費。</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-blush-100 pt-3 text-xs text-ink-soft">
+          <p role="status" className="leading-relaxed tabular-nums">
+            1 TWD ≈ {inverseRateOf(currency, daily)} {code}・{describe(daily, status)}
+          </p>
+          <button
+            type="button"
+            className="-mx-2 min-h-9 rounded-full px-2 font-medium whitespace-nowrap text-rose-deep transition-colors hover:bg-blush-50 disabled:opacity-50"
+            disabled={status === 'loading'}
+            onClick={refresh}
+          >
+            重新整理匯率 🔄
+          </button>
+          <p className="w-full">
+            市場中間價，實際以銀行牌價為準。資料來源：
+            <a className="underline hover:text-rose-deep" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">
+              Exchange Rate API
+            </a>
           </p>
         </div>
         <button type="button" className="btn btn-primary w-full" onClick={onClose}>
