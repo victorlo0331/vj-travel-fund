@@ -1,4 +1,5 @@
 import { formatMoney } from '../lib/format.js'
+import PaidHint from './PaidHint.jsx'
 
 const Em = ({ children }) => <strong className="font-bold text-rose-deep tabular-nums">{children}</strong>
 
@@ -6,8 +7,8 @@ const PaidBadge = () => (
   <span className="ml-0.5 inline-block rounded-full bg-gold px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap text-white">已訂 ✓</span>
 )
 
-// 進度條下方的內項小字，已存到的打勾並淡化；有 onTogglePaid 時，點一下可切換「已訂」。
-export function BudgetTags({ items, current, onTogglePaid }) {
+// 進度條下方的內項小字，已存到的打勾並淡化；有 onTogglePaid 時，點一下可切換「已訂」；有 onHintSeen 時顯示操作提示。
+export function BudgetTags({ items, current, onTogglePaid, onHintSeen }) {
   if (items.length === 0) return null
   const Tag = onTogglePaid ? 'button' : 'span'
 
@@ -46,7 +47,7 @@ export function BudgetTags({ items, current, onTogglePaid }) {
           </li>
         ))}
       </ul>
-      {onTogglePaid && !items.some((item) => item.isPaid) && <p className="mt-1.5 text-xs text-ink-soft">訂好或付清了？點一下項目就能標記「已訂」。</p>}
+      {onHintSeen && <PaidHint onSeen={onHintSeen} />}
     </>
   )
 }

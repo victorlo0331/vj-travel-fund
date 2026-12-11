@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { reorderGoals, setSubItemPaid } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
+import { usePaidHint } from '../lib/usePaidHint.js'
 import { budgetProgress, isCompleted, tripIdOf } from '../lib/fund.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
@@ -15,7 +16,7 @@ import NotesModal from './NotesModal.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onNotes, onDelete, onComplete }) {
+function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
@@ -67,7 +68,7 @@ function GoalItem({ goal, balance, onEdit, onBudget, onTogglePaid, onNotes, onDe
             style={{ width: `${Math.min(percent, 100)}%` }}
           />
         </div>
-        <BudgetTags items={progress.items} current={progress.current} onTogglePaid={onTogglePaid} />
+        <BudgetTags items={progress.items} current={progress.current} onTogglePaid={onTogglePaid} onHintSeen={onHintSeen} />
         <div className="mt-2 flex items-end gap-2">
           <p className="min-w-0 flex-1 py-1.5 text-sm leading-relaxed text-balance break-words text-ink-soft">
             <StageMessage progress={progress} remaining={remaining} />
@@ -105,6 +106,9 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   const completed = goals.filter(isCompleted).sort((a, b) => b.completedAt - a.completedAt)
   const [modal, setModal] = useState(null)
   const [error, setError] = useState('')
+  const paidHint = usePaidHint()
+  // 提示只放在第一張有內項、但還沒標記過的卡片
+  const hintGoal = canEdit && paidHint.visible && active.find(({ subItems }) => subItems.length > 0 && !subItems.some((item) => item.isPaid))
   const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
   // 查看筆記時顯示最新內容，對方剛儲存的也看得到
@@ -120,6 +124,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
 
   function handleTogglePaid(goal, item) {
     setError('')
+    paidHint.dismiss()
     setSubItemPaid(goal, item.id, !item.isPaid).catch((cause) => {
       console.error(cause)
       setError(`「${item.name}」的已訂狀態沒有儲存成功，請再點一次。`)
@@ -166,6 +171,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
               onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
               onTogglePaid={canEdit ? (item) => handleTogglePaid(goal, item) : undefined}
+              onHintSeen={goal.id === hintGoal?.id ? paidHint.dismiss : undefined}
               onNotes={() => setModal({ kind: 'notes', goal })}
               onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
               onComplete={can.withdraw ? () => setModal({ kind: 'complete', goal }) : undefined}
