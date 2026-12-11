@@ -24,6 +24,9 @@ export default function DeleteGoalModal({ goal, balance, debts, linkedCount, can
             刪除目標會一起遺失這筆欠款，請先還清{canMove && !isCompleted(goal) && '，或把紀錄移動到其他目標'}。
           </p>
         ))}
+        {(goal.memoryNotes.V || goal.memoryNotes.J) && (
+          <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這張明信片上寫下的旅行小語，也會一起刪除。</p>
+        )}
         {linkedCount === 0 ? (
           <p className="rounded-2xl bg-blush-50 px-4 py-3 leading-relaxed">
             <strong className="text-rose-deep">這個目標下已經沒有任何存提款紀錄</strong>，可以放心刪除 🌷

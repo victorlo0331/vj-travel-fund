@@ -28,7 +28,7 @@ export default function CompleteGoalModal({ goal, role, debts, onClose, ...curre
         <p className="rounded-2xl bg-blush-50 px-4 py-3 tabular-nums">
           總金額：{formatMoney(total)} → <strong className="text-rose-deep">{formatMoney(total - balance)}</strong>
         </p>
-        <p className="text-sm leading-relaxed text-ink-soft">完成後目標會鎖定，不能再存入或取出。如果誤按，刪除這筆出發明細就能復原。</p>
+        <p className="text-sm leading-relaxed text-ink-soft">完成後會變成一張旅遊紀念明信片，目標會鎖定，不能再存入或取出。如果誤按，刪除這筆出發明細就能復原。</p>
         {debts.map(({ debtor, creditor, left }) => (
           <p key={debtor} className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">
             {debtor} 還有 {formatMoney(left)} 代墊款沒還給 {creditor}，出發後仍可從「存入」繼續還款。

@@ -76,7 +76,7 @@ service cloud.firestore {
       }
       function validGoal() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes'])
+        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ'])
           && data.name is string && data.name.size() > 0 && data.name.size() <= 30
           && validAmount(data.targetAmount)
           && data.order is number
@@ -100,14 +100,30 @@ service cloud.firestore {
           && request.resource.data.completedAt == request.time
           && existsAfter(tripPath(goalId));
       }
+      // 旅行小語：已出發的旅程，兩人只能寫自己那一格
+      function memoryKeys() {
+        return ['memoryNoteV', 'memoryNoteJ'];
+      }
+      function writingMemory() {
+        let data = request.resource.data;
+        let field = 'memoryNote' + memberRole();
+        return wasCompleted()
+          && data.diff(resource.data).affectedKeys().hasOnly([field])
+          && (!(field in data) || (data[field] is string && data[field].size() <= 500));
+      }
+      function memoryUnchanged() {
+        return !request.resource.data.diff(resource.data).affectedKeys().hasAny(memoryKeys());
+      }
       // 復原：必須同時刪除結算明細
       function reopening() {
         return wasCompleted() && onlyStatusChanged() && validGoal()
           && !existsAfter(tripPath(goalId));
       }
 
-      allow create: if can('editGoals', true) && validGoal();
-      allow update: if (can('editGoals', true) && !wasCompleted() && validGoal())
+      allow create: if can('editGoals', true) && validGoal()
+        && !request.resource.data.keys().hasAny(memoryKeys());
+      allow update: if (can('editGoals', true) && !wasCompleted() && validGoal() && memoryUnchanged())
+        || (isMember() && writingMemory())
         || (can('withdraw', true) && completing())
         || (can('deleteTransactions', false) && reopening());
       allow delete: if can('deleteGoals', true);

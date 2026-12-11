@@ -38,6 +38,7 @@ export function subscribe(onData, onError) {
           targetAmount,
           departureDate: data.departureDate ?? '',
           notes: data.notes ?? '',
+          memoryNotes: { V: data.memoryNoteV ?? '', J: data.memoryNoteJ ?? '' },
           completedAt: data.completedAt?.toMillis() ?? null,
         }
       })
@@ -178,6 +179,10 @@ export const updateGoal = (goal, { name, targetAmount, subItems, ...details }) =
 
 export const updateNotes = (goal, notes) =>
   changeGoal(goal.id, (latest, saved) => ({ subItems: latest, ...changedDetails(goal, saved, { notes }) }))
+
+// 已出發的旅程，各自寫自己的旅行小語（memoryNoteV、memoryNoteJ）；清空時移除欄位。
+export const saveMemoryNote = (id, role, text) =>
+  commit((transaction) => transaction.update(doc(goalsRef, id), { [`memoryNote${role}`]: text || deleteField() }))
 
 export const updateSubItems = (goal, subItems) =>
   changeGoal(goal.id, (latest) => ({ subItems: mergeSubItems(latest, goal.subItems, subItems) }))

@@ -7,13 +7,13 @@ import { isAdmin } from '../lib/permissions.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
-import CompletedGoalItem from './CompletedGoalItem.jsx'
 import CurrencyModal from './CurrencyModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
 import { BudgetRows, StageMessage } from './GoalProgress.jsx'
 import { CountdownTag, NotesButton } from './GoalTags.jsx'
 import NotesModal from './NotesModal.jsx'
+import PostcardItem from './PostcardItem.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
@@ -104,7 +104,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   const canEdit = can.editGoals
   const canDelete = can.deleteGoals
   const active = goals.filter((goal) => !isCompleted(goal))
-  const completed = goals.filter(isCompleted).sort((a, b) => b.completedAt - a.completedAt)
+  const completed = goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
   const [modal, setModal] = useState(null)
   const [error, setError] = useState('')
   const paidHint = usePaidHint()
@@ -113,6 +113,11 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
   const debtsOf = (goal) => Object.values(summary.debts).filter(({ goalId, left }) => goalId === goal.id && left > 0)
+  // 出發當時的內項進度：先不計結算，否則累積金額會是 0
+  function departedItems(goal) {
+    const saved = transactions.filter((item) => item.type !== 'trip')
+    return budgetProgress(goal.subItems, goalShares(goal.id, saved), earmarksOf(goal.id, saved)).items
+  }
   // 查看筆記時顯示最新內容，對方剛儲存的也看得到
   const notesGoal = modal?.kind === 'notes' && goals.find((goal) => goal.id === modal.goal.id)
 
@@ -192,12 +197,14 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
           <p className="mb-3 px-2 text-sm text-ink-soft">一起走過的 {completed.length} 趟旅程</p>
           <ul className="space-y-3">
             {completed.map((goal) => (
-              <CompletedGoalItem
+              <PostcardItem
                 key={goal.id}
                 goal={goal}
+                role={role}
                 settledAmount={transactions.find((item) => item.id === tripIdOf(goal.id))?.amount}
+                items={departedItems(goal)}
                 repayments={repaymentsOf(goal.id, transactions)}
-                onNotes={() => setModal({ kind: 'notes', goal })}
+                debts={debtsOf(goal)}
                 onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
               />
             ))}
