@@ -48,6 +48,11 @@ export const FilterIcon = () => (
     <path d="M4 5h16l-6.2 7.5V19l-3.6-2v-4.5L4 5z" />
   </Icon>
 )
+export const MoveIcon = () => (
+  <Icon>
+    <path d="M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5" />
+  </Icon>
+)
 export const CheckIcon = () => (
   <Icon>
     <path d="M6 12.5l4 4 8-9" strokeWidth="2.6" />

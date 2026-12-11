@@ -113,7 +113,7 @@ service cloud.firestore {
       allow delete: if can('deleteGoals', true);
     }
 
-    // 明細可以新增與刪除，但不能修改；操作人與時間不能造假。
+    // 明細可以新增與刪除；除了管理員 V 可以改歸屬的目標，其他內容都不能修改。操作人與時間不能造假。
     match /transactions/{transactionId} {
       function validTransaction() {
         let data = request.resource.data;
@@ -148,7 +148,22 @@ service cloud.firestore {
           || getAfter(goalPath(resource.data.goalId)).data.get('status', null) != 'completed';
       }
 
+      // 移動歸屬目標：只有 V 可以，且只能改目標與內項，金額、操作人、類型與時間都不變。
+      // 已出發的旅程（有結算明細）不能移入或移出。
+      function validMove() {
+        let data = request.resource.data;
+        return isMember() && memberRole() == 'V'
+          && data.diff(resource.data).affectedKeys().hasOnly(['goalId', 'goalName', 'subItemId'])
+          && resource.data.type in ['deposit', 'withdraw']
+          && (resource.data.goalId == null || !exists(tripPath(resource.data.goalId)))
+          && data.goalId is string && exists(goalPath(data.goalId))
+          && get(goalPath(data.goalId)).data.get('status', null) != 'completed'
+          && data.goalName is string && data.goalName.size() <= 30
+          && (!('subItemId' in data) || (data.subItemId is string && data.subItemId.size() <= 100));
+      }
+
       allow create: if validTransaction() && (validRecord() || validTrip());
+      allow update: if validMove();
       allow delete: if can('deleteTransactions', false) && tripReleased();
     }
 

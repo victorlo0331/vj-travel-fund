@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { reorderGoals, setSubItemPaid } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { usePaidHint } from '../lib/usePaidHint.js'
-import { budgetProgress, goalShares, isCompleted, tripIdOf } from '../lib/fund.js'
+import { budgetProgress, earmarksOf, goalShares, isCompleted, tripIdOf } from '../lib/fund.js'
+import { isAdmin } from '../lib/permissions.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
@@ -16,11 +17,11 @@ import NotesModal from './NotesModal.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, shares, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
+function GoalItem({ goal, balance, shares, earmarks, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
-  const progress = budgetProgress(goal.subItems, shares)
+  const progress = budgetProgress(goal.subItems, shares, earmarks)
 
   return (
     <li
@@ -169,6 +170,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
               goal={goal}
               balance={goalBalances[goal.id]}
               shares={goalShares(goal.id, transactions)}
+              earmarks={earmarksOf(goal.id, transactions)}
               onEdit={canEdit ? () => setModal({ kind: 'edit', goal }) : undefined}
               onBudget={canEdit ? () => setModal({ kind: 'budget', goal }) : undefined}
               onTogglePaid={canEdit ? (item) => handleTogglePaid(goal, item) : undefined}
@@ -206,7 +208,15 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
       )}
       {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} onClose={close} />}
       {canEdit && modal?.kind === 'budget' && <BudgetModal goal={modal.goal} onClose={close} />}
-      {canDelete && modal?.kind === 'delete' && <DeleteGoalModal goal={modal.goal} balance={goalBalances[modal.goal.id] ?? 0} onClose={close} />}
+      {canDelete && modal?.kind === 'delete' && (
+        <DeleteGoalModal
+          goal={modal.goal}
+          balance={goalBalances[modal.goal.id] ?? 0}
+          linkedCount={transactions.filter((item) => item.goalId === modal.goal.id).length}
+          canMove={isAdmin(role)}
+          onClose={close}
+        />
+      )}
     </section>
   )
 }

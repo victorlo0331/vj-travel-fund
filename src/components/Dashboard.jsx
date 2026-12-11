@@ -139,7 +139,7 @@ export default function Dashboard({ user, role }) {
 
         <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
           <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
-          <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} />
+          <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
         </div>
       </main>
 

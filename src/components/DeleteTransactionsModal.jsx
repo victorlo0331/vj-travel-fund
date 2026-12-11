@@ -1,20 +1,10 @@
 import { useState } from 'react'
 import { deleteTransactions, findReopenedGoals } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
-import { summarize } from '../lib/fund.js'
+import { findShortages, summarize } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
-
-// 找出刪除後會變成負數的目標（例如只刪存入、卻留下取出）。
-function findShortages(goals, before, after) {
-  const buckets = [
-    ...goals.map((goal) => ({ name: goal.name, from: before.goalBalances[goal.id], to: after.goalBalances[goal.id] })),
-    { name: '未指定目標', from: before.unassigned, to: after.unassigned },
-  ]
-  // 原本就是負數、且刪除後沒有更糟的不擋，才有辦法把帳清乾淨
-  return buckets.filter(({ from, to }) => to < 0 && to < from)
-}
 
 export default function DeleteTransactionsModal({ ids, onDone, onClose, ...current }) {
   // 送出後即時資料會先變動，固定顯示送出當下的金額

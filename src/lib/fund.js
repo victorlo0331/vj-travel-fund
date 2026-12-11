@@ -8,6 +8,23 @@ export const isCompleted = (goal) => goal.status === 'completed'
 // 每個目標只會有一筆出發結算，用固定 ID 對應，也能避免兩人同時按下而重複扣款。
 export const tripIdOf = (goalId) => `trip_${goalId}`
 
+// 出發結算，以及已結算目標的存取紀錄都已鎖定；目標卡片被刪除後也一樣，否則帳會對不起來。
+export const isSettled = ({ type, goalId }, transactions) =>
+  type === 'trip' || (goalId != null && transactions.some((item) => item.id === tripIdOf(goalId)))
+
+// Firestore 的 batch 一次最多寫入 500 份文件
+export const MAX_MOVE = 500
+
+// 找出刪除或移動明細後會變成負數的目標（例如只處理存入、卻留下取出）。
+export function findShortages(goals, before, after) {
+  const buckets = [
+    ...goals.map((goal) => ({ name: goal.name, from: before.goalBalances[goal.id], to: after.goalBalances[goal.id] })),
+    { name: '未指定目標', from: before.unassigned, to: after.unassigned },
+  ]
+  // 原本就是負數、且沒有更糟的不擋，才有辦法把帳清乾淨
+  return buckets.filter(({ from, to }) => to < 0 && to < from)
+}
+
 export function summarize(goals, transactions) {
   const deposits = { V: 0, J: 0 }
   const goalBalances = Object.fromEntries(goals.map((goal) => [goal.id, 0]))
@@ -43,6 +60,20 @@ export function goalShares(goalId, transactions) {
     } else left -= item.amount
   }
   return splitLeft(Math.max(left, 0), deposits)
+}
+
+// 明細可以用 subItemId 指定歸入哪個內項；回傳 { 內項 id: { V, J, net } }，net 已扣除指定到該內項的取出。
+export function earmarksOf(goalId, transactions) {
+  const earmarks = {}
+  for (const { type, by, amount, goalId: id, subItemId } of transactions) {
+    if (id !== goalId || !subItemId) continue
+    const earmark = (earmarks[subItemId] ??= { V: 0, J: 0, net: 0 })
+    if (type === 'deposit') {
+      earmark[by] += amount
+      earmark.net += amount
+    } else earmark.net -= amount
+  }
+  return earmarks
 }
 
 // V／J 的目前餘額：每個目標剩下的錢，依兩人存入該目標的比例計算，兩人相加等於目前總金額。
@@ -121,12 +152,24 @@ export function mergeSubItems(latest, before, after) {
 }
 
 // 把目標累積的錢（shares：V 與 J 各佔多少）分配到每個內項，每一塊錢只算一次：
+// 0. 有指定內項的存款（earmarks，見 earmarksOf）先填到該內項。
 // 1. 兩人的錢先依順序填自己負責的內項。
 // 2. 剩下的合在一起，依順序填共同的內項；還沒存過這個目標的人，他的內項也在這一輪分配，不會一直是 0。
 // 3. 再有剩就填其他還沒滿的內項，所以目標達標時每一項都會填滿。
 // current 是第一個還沒填滿的內項，previous 是它前面剛完成的那一項。
-export function budgetProgress(subItems, shares) {
+export function budgetProgress(subItems, shares, earmarks = {}) {
   const filled = new Map(subItems.map((item) => [item, 0]))
+  const left = { ...shares }
+  for (const item of subItems) {
+    const earmark = earmarks[item.id]
+    if (!earmark) continue
+    const added = Math.max(0, Math.min(earmark.net, item.amount, left.V + left.J))
+    // 依兩人指定的金額比例扣除，其中一人不夠時由另一人補上
+    const fromV = Math.max(added - left.J, Math.min(left.V, splitLeft(added, earmark).V))
+    left.V -= fromV
+    left.J -= added - fromV
+    filled.set(item, added)
+  }
   function pour(money, accepts) {
     for (const item of subItems.filter(accepts)) {
       const added = Math.min(money, item.amount - filled.get(item))
@@ -136,7 +179,7 @@ export function budgetProgress(subItems, shares) {
     return money
   }
 
-  let rest = pour(shares.V, (item) => ownerOf(item) === 'V') + pour(shares.J, (item) => ownerOf(item) === 'J')
+  let rest = pour(left.V, (item) => ownerOf(item) === 'V') + pour(left.J, (item) => ownerOf(item) === 'J')
   rest = pour(rest, (item) => ownerOf(item) === 'shared' || shares[ownerOf(item)] === 0)
   pour(rest, () => true)
 

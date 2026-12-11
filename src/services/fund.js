@@ -82,6 +82,16 @@ export function deleteTransactions(ids, goals) {
   })
 }
 
+// 把明細改歸到另一個目標，可指定內項；只改歸屬欄位，操作人、金額、類型與時間都不變。
+// 各目標的累積金額由明細加總而來，會自動重算。
+export function moveTransactions(ids, goal, subItemId) {
+  return commitBatch((batch) =>
+    ids.forEach((id) =>
+      batch.update(doc(transactionsRef, id), { goalId: goal.id, goalName: goal.name, subItemId: subItemId ?? deleteField() }),
+    ),
+  )
+}
+
 // 完成出發：鎖定目標，並新增一筆結算明細扣除旅費。
 export function completeGoal({ goal, amount, by }) {
   return commitBatch((batch) => {

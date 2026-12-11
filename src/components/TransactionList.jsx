@@ -5,7 +5,8 @@ import { TRANSACTION_TYPES } from '../lib/fund.js'
 import Avatar from './Avatar.jsx'
 import DeleteTransactionsModal from './DeleteTransactionsModal.jsx'
 import FilterMenu, { NO_FILTER, matchesFilter } from './FilterMenu.jsx'
-import { CheckIcon, DownloadIcon, TrashIcon } from './Icons.jsx'
+import { CheckIcon, DownloadIcon, MoveIcon, TrashIcon } from './Icons.jsx'
+import MoveTransactionsModal from './MoveTransactionsModal.jsx'
 
 const PAGE_SIZE = 10
 
@@ -34,7 +35,13 @@ function Checkbox(props) {
   )
 }
 
-function TransactionItem({ item, managing, checked, onToggle }) {
+// 歸屬的目標；有指定內項時一併顯示
+function placeOf(item, goals) {
+  const subItem = goals.find((goal) => goal.id === item.goalId)?.subItems.find(({ id }) => id === item.subItemId)
+  return [item.goalName ?? '未指定目標', subItem?.name].filter(Boolean).join('・')
+}
+
+function TransactionItem({ item, place, managing, checked, onToggle }) {
   const kind = kinds[item.type]
   // 管理模式下整列都可以點選
   const Row = managing ? 'label' : 'div'
@@ -57,7 +64,7 @@ function TransactionItem({ item, managing, checked, onToggle }) {
             </p>
           </div>
           <p className="text-sm break-words text-ink-soft">
-            {item.type === 'trip' ? item.note : [item.goalName ?? '未指定目標', item.note].filter(Boolean).join('：')}
+            {item.type === 'trip' ? item.note : [place, item.note].filter(Boolean).join('：')}
           </p>
           <time className="text-xs text-ink-soft tabular-nums" dateTime={new Date(item.createdAt).toISOString()}>
             {formatDateTime(item.createdAt)}
@@ -68,12 +75,13 @@ function TransactionItem({ item, managing, checked, onToggle }) {
   )
 }
 
-export default function TransactionList({ goals, transactions, canDelete }) {
+export default function TransactionList({ goals, transactions, canDelete, canMove }) {
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [filter, setFilter] = useState(NO_FILTER)
   const [manageMode, setManageMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState(() => new Set())
   const [deletingIds, setDeletingIds] = useState(null)
+  const [movingIds, setMovingIds] = useState(null)
 
   // 權限可能在管理途中被管理員關閉
   const managing = manageMode && canDelete
@@ -104,6 +112,11 @@ export default function TransactionList({ goals, transactions, canDelete }) {
     setDeletingIds(null)
     setCheckedIds(new Set())
     if (selectedIds.length === transactions.length) setManageMode(false)
+  }
+
+  function handleMoved() {
+    setMovingIds(null)
+    setCheckedIds(new Set())
   }
 
   return (
@@ -153,15 +166,28 @@ export default function TransactionList({ goals, transactions, canDelete }) {
           <button type="button" className="btn btn-secondary px-4 text-sm" onClick={exit}>
             完成
           </button>
-          <button
-            type="button"
-            className="btn btn-primary w-full text-sm"
-            disabled={selectedIds.length === 0}
-            onClick={() => setDeletingIds(selectedIds)}
-          >
-            <TrashIcon />
-            刪除選取項目
-          </button>
+          <div className="flex w-full gap-2">
+            {canMove && (
+              <button
+                type="button"
+                className="btn btn-secondary flex-1 gap-1.5 px-2 text-sm whitespace-nowrap"
+                disabled={selectedIds.length === 0}
+                onClick={() => setMovingIds(selectedIds)}
+              >
+                <MoveIcon />
+                移動至目標
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary flex-1 gap-1.5 px-2 text-sm whitespace-nowrap"
+              disabled={selectedIds.length === 0}
+              onClick={() => setDeletingIds(selectedIds)}
+            >
+              <TrashIcon />
+              刪除選取項目
+            </button>
+          </div>
         </div>
       )}
 
@@ -178,7 +204,14 @@ export default function TransactionList({ goals, transactions, canDelete }) {
         <div className="card overflow-hidden">
           <ul className="divide-y divide-blush-100">
             {visible.map((item) => (
-              <TransactionItem key={item.id} item={item} managing={managing} checked={managing && checkedIds.has(item.id)} onToggle={() => toggle(item.id)} />
+              <TransactionItem
+                key={item.id}
+                item={item}
+                place={placeOf(item, goals)}
+                managing={managing}
+                checked={managing && checkedIds.has(item.id)}
+                onToggle={() => toggle(item.id)}
+              />
             ))}
           </ul>
           {filtered.length > visible.length && (
@@ -193,6 +226,9 @@ export default function TransactionList({ goals, transactions, canDelete }) {
         </div>
       )}
 
+      {canMove && movingIds && (
+        <MoveTransactionsModal ids={movingIds} goals={goals} transactions={transactions} onDone={handleMoved} onClose={() => setMovingIds(null)} />
+      )}
       {canDelete && deletingIds && (
         <DeleteTransactionsModal
           ids={deletingIds}
