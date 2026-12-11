@@ -4,6 +4,12 @@ export const TITLES = [
   { min: 5000, name: '穩健存錢小能手', icon: '✨' },
   { min: 15000, name: '神隊友助攻王', icon: '💕' },
   { min: 30000, name: '頭等艙大富翁', icon: '👑' },
+  { min: 100000, name: '環球旅人', icon: '🧭' },
+  { min: 200000, name: '跳島探險家', icon: '🏝️' },
+  { min: 500000, name: '機票自由人', icon: '🛫' },
+  { min: 1000000, name: '寰宇收藏家', icon: '🌐' },
+  { min: 5000000, name: '環遊世界傳奇', icon: '🏆' },
+  { min: 10000000, name: '千萬旅神', icon: '✨👑' },
 ]
 
 // 依存入次數解鎖的小獎章，顯示在稱號後面。

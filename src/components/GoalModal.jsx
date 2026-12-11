@@ -4,6 +4,7 @@ import { formatMoney } from '../lib/format.js'
 import { sumSubItems } from '../lib/fund.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput, Field, FormFooter, NotesInput } from './FormParts.jsx'
+import CountryPicker from './CountryPicker.jsx'
 import Modal from './Modal.jsx'
 import SubItems, { UNFINISHED_ITEM } from './SubItems.jsx'
 
@@ -15,6 +16,7 @@ export default function GoalModal({ goal, repayments, onClose }) {
   const [mode, setMode] = useState(null)
   const [departureDate, setDepartureDate] = useState(goal?.departureDate ?? '')
   const [notes, setNotes] = useState(goal?.notes ?? '')
+  const [countryCode, setCountryCode] = useState(goal?.countryCode ?? '')
   const { busy, error, setError, run } = useSubmit(onClose)
   const hasSubItems = subItems.length > 0
 
@@ -31,6 +33,7 @@ export default function GoalModal({ goal, repayments, onClose }) {
       subItems,
       departureDate,
       notes: notes.trim(),
+      countryCode,
     }
     if (!values.name) return setError('請輸入目標名稱。')
     if (mode) return setError(UNFINISHED_ITEM)
@@ -44,6 +47,10 @@ export default function GoalModal({ goal, repayments, onClose }) {
         <Field label="想去哪裡">
           <input className="field" maxLength={30} autoFocus value={name} onChange={(event) => setName(event.target.value)} />
         </Field>
+        <div role="group" aria-label="國家／地區">
+          <p className="mb-1.5 text-sm font-medium text-ink-soft">國家／地區（選填）</p>
+          <CountryPicker value={countryCode} onChange={setCountryCode} />
+        </div>
         {hasSubItems ? (
           <div>
             <p className="mb-1.5 text-sm font-medium text-ink-soft">目標金額（內項加總）</p>

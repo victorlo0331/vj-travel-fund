@@ -152,7 +152,7 @@ export default function Dashboard({ user, role }) {
 
       <WhatsNewModal />
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
-      {showMilestones && <MilestonesModal milestones={milestones} onClose={() => setShowMilestones(false)} />}
+      {showMilestones && <MilestonesModal milestones={milestones} goals={fund.goals} transactions={fund.transactions} onClose={() => setShowMilestones(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
         <WithdrawTeaseModal

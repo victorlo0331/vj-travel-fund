@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { formatDate, formatMoney } from '../lib/format.js'
+import CountryFlagBadge, { CountryTag } from './CountryFlagBadge.jsx'
 import { BudgetRows } from './GoalProgress.jsx'
 import { TrashIcon } from './Icons.jsx'
 import MemoryNote from './MemoryNote.jsx'
@@ -12,7 +13,7 @@ function postmarkDate({ completedAt, departureDate }) {
 }
 
 // 已出發的旅程：旅遊紀念明信片。items 是出發當時的內項進度。
-export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onDelete }) {
+export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onDelete, onCountry }) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
   const hasDetails = items.length > 0 || repayments.length > 0 || goal.notes
@@ -24,13 +25,27 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
           <div className="min-w-0 flex-1 pt-2">
             <p className="text-xs tracking-widest text-gold">POSTCARD</p>
             <h3 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h3>
+            {(goal.countryCode || onCountry) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <CountryTag code={goal.countryCode} />
+                {onCountry && (
+                  <button
+                    type="button"
+                    className="min-h-8 rounded-full px-2 text-xs text-ink-soft transition-colors hover:bg-blush-50 hover:text-rose-deep"
+                    onClick={onCountry}
+                  >
+                    {goal.countryCode ? '更換國家' : '＋ 標記國家'}
+                  </button>
+                )}
+              </div>
+            )}
             {settledAmount != null && (
               <p className="mt-1 text-sm text-ink-soft tabular-nums">
                 總基金 <strong className="font-bold whitespace-nowrap text-rose-deep">{formatMoney(settledAmount)}</strong>
               </p>
             )}
           </div>
-          <Postmark date={postmarkDate(goal)} />
+          <Postmark date={postmarkDate(goal)} stamp={goal.countryCode && <CountryFlagBadge code={goal.countryCode} size="stamp" />} />
         </div>
 
         <div className="mt-4 grid items-start gap-3 sm:grid-cols-2">

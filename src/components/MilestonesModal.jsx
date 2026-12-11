@@ -1,6 +1,8 @@
 import { formatMoney } from '../lib/format.js'
 import { MEDALS, TITLES } from '../lib/milestones.js'
+import { countryStats } from '../lib/countries.js'
 import Avatar from './Avatar.jsx'
+import CountryAtlas from './CountryAtlas.jsx'
 import Modal from './Modal.jsx'
 
 const PEOPLE = ['V', 'J']
@@ -32,7 +34,7 @@ function Progress({ person, milestones }) {
             再存 <strong className="text-rose-deep tabular-nums">{formatMoney(nextTitle.min - net)}</strong> 解鎖「{nextTitle.name} {nextTitle.icon}」
           </>
         ) : (
-          '最高稱號已經到手，太厲害了 💕'
+          '千萬旅神就是你！最高稱號已經到手 ✨'
         )}
       </p>
       {nextMedal && (
@@ -61,7 +63,7 @@ function Gallery({ heading, levels, valueOf, describe }) {
                 <span className="block text-xs text-ink-soft tabular-nums">{describe(level)}</span>
               </span>
               {owners.length === 0 ? (
-                <span className="text-xs text-ink-soft">尚未解鎖</span>
+                <span className="text-xs whitespace-nowrap text-ink-soft">🔒 尚未解鎖</span>
               ) : (
                 <span className="flex gap-1">
                   {owners.map((person) => (
@@ -78,15 +80,16 @@ function Gallery({ heading, levels, valueOf, describe }) {
   )
 }
 
-export default function MilestonesModal({ milestones, onClose }) {
+export default function MilestonesModal({ milestones, goals, transactions, onClose }) {
   return (
-    <Modal title="雙人里程碑圖鑑 💕" onClose={onClose}>
+    <Modal title="雙人里程碑圖鑑 💕" wide onClose={onClose}>
       <div className="space-y-5">
-        <ul className="space-y-3">
+        <ul className="grid gap-3 sm:grid-cols-2">
           {PEOPLE.map((person) => (
             <Progress key={person} person={person} milestones={milestones[person]} />
           ))}
         </ul>
+        <CountryAtlas stats={countryStats(goals, transactions)} />
         <Gallery
           heading="存錢稱號"
           levels={TITLES}
@@ -95,7 +98,7 @@ export default function MilestonesModal({ milestones, onClose }) {
         />
         <Gallery heading="存入次數獎章" levels={MEDALS} valueOf={(person) => milestones[person].count} describe={({ min }) => `累積存入 ${min} 次`} />
         <p className="text-xs leading-relaxed text-ink-soft">淨存入是自己存入減去自己取出的金額，完成出發的旅費不會讓稱號降級。</p>
-        <button type="button" className="btn btn-primary w-full" onClick={onClose}>
+        <button type="button" className="btn btn-primary w-full sm:mx-auto sm:flex sm:max-w-xs" onClick={onClose}>
           繼續一起存錢
         </button>
       </div>

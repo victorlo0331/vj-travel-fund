@@ -76,14 +76,18 @@ service cloud.firestore {
       }
       function validGoal() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ'])
+        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ', 'countryCode'])
           && data.name is string && data.name.size() > 0 && data.name.size() <= 30
           && validAmount(data.targetAmount)
           && data.order is number
           && (!('subItems' in data) || validSubItems(data.subItems))
           // 選填：預計出發日期（YYYY-MM-DD）與旅遊小筆記
           && (!('departureDate' in data) || (data.departureDate is string && data.departureDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')))
-          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+          && validCountry(data);
+      }
+      function validCountry(data) {
+        return !('countryCode' in data) || (data.countryCode is string && data.countryCode.matches('[A-Z]{2}'));
       }
 
       allow read: if isMember();
@@ -114,6 +118,12 @@ service cloud.firestore {
       function memoryUnchanged() {
         return !request.resource.data.diff(resource.data).affectedKeys().hasAny(memoryKeys());
       }
+      // 已出發的旅程只能補上或修改國家
+      function settingCountry() {
+        return wasCompleted()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['countryCode'])
+          && validCountry(request.resource.data);
+      }
       // 復原：必須同時刪除結算明細
       function reopening() {
         return wasCompleted() && onlyStatusChanged() && validGoal()
@@ -124,6 +134,7 @@ service cloud.firestore {
         && !request.resource.data.keys().hasAny(memoryKeys());
       allow update: if (can('editGoals', true) && !wasCompleted() && validGoal() && memoryUnchanged())
         || (isMember() && writingMemory())
+        || (can('editGoals', true) && settingCountry())
         || (can('withdraw', true) && completing())
         || (can('deleteTransactions', false) && reopening());
       allow delete: if can('deleteGoals', true);

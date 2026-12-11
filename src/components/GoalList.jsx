@@ -7,6 +7,8 @@ import { isAdmin } from '../lib/permissions.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
+import { CountryTag } from './CountryFlagBadge.jsx'
+import CountryModal from './CountryModal.jsx'
 import CurrencyModal from './CurrencyModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
@@ -32,6 +34,7 @@ function GoalItem({ goal, balance, shares, earmarks, repayments, onEdit, onBudge
         {handle}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           <h3 className="max-w-full truncate text-lg font-bold">{goal.name}</h3>
+          <CountryTag code={goal.countryCode} />
           {goal.departureDate && <CountdownTag date={goal.departureDate} />}
           {goal.notes && <NotesButton goal={goal} onClick={onNotes} />}
         </div>
@@ -206,6 +209,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
                 repayments={repaymentsOf(goal.id, transactions)}
                 debts={debtsOf(goal)}
                 onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
+                onCountry={canEdit ? () => setModal({ kind: 'country', goal }) : undefined}
               />
             ))}
           </ul>
@@ -218,6 +222,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
       )}
       {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} repayments={modal.goal && repaymentsOf(modal.goal.id, transactions)} onClose={close} />}
       {canEdit && modal?.kind === 'budget' && <BudgetModal goal={modal.goal} repayments={repaymentsOf(modal.goal.id, transactions)} onClose={close} />}
+      {canEdit && modal?.kind === 'country' && <CountryModal goal={modal.goal} onClose={close} />}
       {canDelete && modal?.kind === 'delete' && (
         <DeleteGoalModal
           goal={modal.goal}

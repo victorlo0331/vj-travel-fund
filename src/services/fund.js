@@ -38,6 +38,7 @@ export function subscribe(onData, onError) {
           targetAmount,
           departureDate: data.departureDate ?? '',
           notes: data.notes ?? '',
+          countryCode: data.countryCode ?? '',
           memoryNotes: { V: data.memoryNoteV ?? '', J: data.memoryNoteJ ?? '' },
           completedAt: data.completedAt?.toMillis() ?? null,
         }
@@ -122,7 +123,7 @@ export function completeGoal({ goal, amount, by }) {
   })
 }
 
-export function addGoal({ name, targetAmount, subItems, departureDate, notes }) {
+export function addGoal({ name, targetAmount, subItems, departureDate, notes, countryCode }) {
   const ref = doc(goalsRef)
   // 以時間當排序值，必定排在重新排序過（0、1、2…）的目標之後
   return commit((transaction) =>
@@ -133,6 +134,7 @@ export function addGoal({ name, targetAmount, subItems, departureDate, notes }) 
       ...(subItems.length > 0 && { subItems }),
       ...(departureDate && { departureDate }),
       ...(notes && { notes }),
+      ...(countryCode && { countryCode }),
     }),
   )
 }
@@ -156,8 +158,9 @@ function changeGoal(id, change) {
 
 // 只寫入有改到的出發日期與筆記，清空時移除欄位。
 // 筆記是整段文字，無法自動合併；對方同時改過時不覆蓋，請使用者重新開啟。
-function changedDetails(goal, saved, { departureDate = goal.departureDate, notes = goal.notes }) {
+function changedDetails(goal, saved, { departureDate = goal.departureDate, notes = goal.notes, countryCode = goal.countryCode }) {
   const changes = {}
+  if (countryCode !== goal.countryCode) changes.countryCode = countryCode || deleteField()
   if (departureDate !== goal.departureDate) changes.departureDate = departureDate || deleteField()
   if (notes !== goal.notes) {
     if ((saved.notes ?? '') !== goal.notes) {
@@ -183,6 +186,9 @@ export const updateNotes = (goal, notes) =>
 // 已出發的旅程，各自寫自己的旅行小語（memoryNoteV、memoryNoteJ）；清空時移除欄位。
 export const saveMemoryNote = (id, role, text) =>
   commit((transaction) => transaction.update(doc(goalsRef, id), { [`memoryNote${role}`]: text || deleteField() }))
+
+// 已出發的旅程只能補上或修改國家，其他內容維持鎖定。
+export const setGoalCountry = (id, code) => commit((transaction) => transaction.update(doc(goalsRef, id), { countryCode: code || deleteField() }))
 
 export const updateSubItems = (goal, subItems) =>
   changeGoal(goal.id, (latest) => ({ subItems: mergeSubItems(latest, goal.subItems, subItems) }))
