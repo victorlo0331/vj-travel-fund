@@ -18,6 +18,9 @@
   --color-amber-soft: #fbe6d2;
   --color-amber: #dca06f;
   --color-amber-deep: #8f5a2c;
+  --color-peach-soft: #fde0d0;
+  --color-peach: #f3bfa5;
+  --color-peach-deep: #a1452f;
   --color-expense: #c62839;
   --color-online: #4cb782;
   --color-offline: #b8abae;
@@ -44,7 +47,7 @@
     }
   }
 
-  --animate-praise: praise 2.8s ease-out both;
+  --animate-praise: praise 3.3s ease-out both;
   @keyframes praise {
     0% {
       transform: scale(0.85);

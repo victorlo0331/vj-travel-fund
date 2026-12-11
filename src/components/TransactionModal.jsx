@@ -24,7 +24,7 @@ function ModePicker({ modes, value, onChange }) {
   )
 }
 
-export default function TransactionModal({ type, role, goals, summary, onDeposited, onClose }) {
+export default function TransactionModal({ type, role, goals, summary, onSaved, onClose }) {
   const isDeposit = type === 'deposit'
   const partner = partnerOf(role)
   const [goalId, setGoalId] = useState('')
@@ -64,7 +64,7 @@ export default function TransactionModal({ type, role, goals, summary, onDeposit
     if (!isDeposit && value > available) return setError(`這裡最多可以取出 ${formatMoney(available)}。`)
     if (isRepay && value > owed) return setError(`還沒還的代墊是 ${formatMoney(owed)}，不能還超過這個金額。`)
     run(async () => {
-      await addTransaction({
+      const record = {
         type: isRepay ? 'repay' : type,
         by: role,
         amount: value,
@@ -73,8 +73,9 @@ export default function TransactionModal({ type, role, goals, summary, onDeposit
         note: note.trim(),
         advanceFor: isAdvance ? partner : undefined,
         creditor: isRepay ? partner : undefined,
-      })
-      if (isDeposit) onDeposited(value, isRepay)
+      }
+      await addTransaction(record)
+      onSaved(record)
     })
   }
 

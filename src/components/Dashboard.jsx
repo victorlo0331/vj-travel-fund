@@ -6,6 +6,7 @@ import { formatMoney } from '../lib/format.js'
 import { personalBalances, summarize } from '../lib/fund.js'
 import { milestonesOf } from '../lib/milestones.js'
 import { isAdmin } from '../lib/permissions.js'
+import { nextQuip, quipContext } from '../lib/quips.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
@@ -30,7 +31,7 @@ export default function Dashboard({ user, role }) {
   const [transactionType, setTransactionType] = useState(null)
   const [teasing, setTeasing] = useState(false)
   const [showMilestones, setShowMilestones] = useState(false)
-  const [praise, setPraise] = useState(null) // 剛存入或還款的 { id, amount, isRepay }
+  const [praise, setPraise] = useState(null) // 剛存入或取出的 { key, isWithdraw, icon, text }
   const closePraise = useCallback(() => setPraise(null), [])
 
   useEffect(
@@ -50,6 +51,12 @@ export default function Dashboard({ user, role }) {
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
 
   const milestones = useMemo(() => fund && { V: milestonesOf('V', fund.transactions), J: milestonesOf('J', fund.transactions) }, [fund])
+
+  // 表單送出時就固定了這個函式，所以 fund 是這筆紀錄寫入之前的資料
+  function celebrate(record) {
+    const { icon, text } = nextQuip(quipContext({ ...fund, record, currentHour: new Date().getHours() }))
+    setPraise({ key: Date.now(), isWithdraw: record.type === 'withdraw', icon, text })
+  }
 
   async function handleSignOut() {
     // 登出後就沒有權限寫入，所以先標記離線
@@ -144,7 +151,7 @@ export default function Dashboard({ user, role }) {
       </main>
 
       <WhatsNewModal />
-      <div role="status">{praise && <PraiseCard key={praise.id} role={role} amount={praise.amount} isRepay={praise.isRepay} onClose={closePraise} />}</div>
+      <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {showMilestones && <MilestonesModal milestones={milestones} onClose={() => setShowMilestones(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
@@ -163,7 +170,7 @@ export default function Dashboard({ user, role }) {
           role={role}
           goals={fund.goals}
           summary={summary}
-          onDeposited={(amount, isRepay) => setPraise({ id: Date.now(), amount, isRepay })}
+          onSaved={celebrate}
           onClose={() => setTransactionType(null)}
         />
       )}
