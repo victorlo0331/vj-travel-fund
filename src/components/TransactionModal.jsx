@@ -88,6 +88,11 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
         <Field label="金額">
           <AmountInput value={amount} onChange={setAmount} autoFocus />
         </Field>
+        {isRepay && (
+          <p className="-mt-2 rounded-2xl border border-amber/40 bg-amber-soft/50 px-4 py-2.5 text-sm leading-relaxed text-amber-deep">
+            💡 溫馨提醒：這裡只會更新網站上的還款進度，別忘了也要實際轉帳或拿現金給對方喔！
+          </p>
+        )}
         <Field label="目標">
           <select className="field" value={goal?.id ?? ''} onChange={(event) => chooseGoal(event.target.value)}>
             <option value="">未指定目標</option>

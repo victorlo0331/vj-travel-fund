@@ -17,6 +17,7 @@ import MilestonesModal from './MilestonesModal.jsx'
 import PermissionsModal from './PermissionsModal.jsx'
 import PraiseCard from './PraiseCard.jsx'
 import PresenceBar from './PresenceBar.jsx'
+import RepayReminderModal from './RepayReminderModal.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
 import WhatsNewModal from './WhatsNewModal.jsx'
@@ -33,6 +34,7 @@ export default function Dashboard({ user, role }) {
   const [showMilestones, setShowMilestones] = useState(false)
   const [praise, setPraise] = useState(null) // 剛存入或取出的 { key, isWithdraw, icon, text }
   const closePraise = useCallback(() => setPraise(null), [])
+  const [repaid, setRepaid] = useState(null) // 剛登記的還款 { amount, creditor, settled }
 
   useEffect(
     () =>
@@ -54,6 +56,11 @@ export default function Dashboard({ user, role }) {
 
   // 表單送出時就固定了這個函式，所以 fund 是這筆紀錄寫入之前的資料
   function celebrate(record) {
+    // 還款改用提醒對話框，請對方記得實際轉帳
+    if (record.type === 'repay') {
+      const owed = summary.debts[`${record.goalId}:${record.by}`]?.left ?? 0
+      return setRepaid({ amount: record.amount, creditor: record.creditor, settled: record.amount >= owed })
+    }
     const { icon, text } = nextQuip(quipContext({ ...fund, record, currentHour: new Date().getHours() }))
     setPraise({ key: Date.now(), isWithdraw: record.type === 'withdraw', icon, text })
   }
@@ -152,6 +159,7 @@ export default function Dashboard({ user, role }) {
 
       <WhatsNewModal />
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
+      {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}
       {showMilestones && <MilestonesModal milestones={milestones} goals={fund.goals} transactions={fund.transactions} onClose={() => setShowMilestones(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
