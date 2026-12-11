@@ -15,6 +15,15 @@ const barTones = {
   shared: 'bg-linear-to-r from-blush-300 to-gold',
 }
 
+// 「已存 / 目標」，格式與卡片上方的主進度一致。
+const Amounts = ({ label, saved, target }) => (
+  <>
+    <span className="sr-only">{label}：</span>
+    <span className="font-bold text-rose-deep">{formatMoney(saved)}</span>
+    <span className="text-ink-soft"> / {formatMoney(target)}</span>
+  </>
+)
+
 export const RepayTag = () => (
   <span className="inline-block shrink-0 rounded-full bg-amber-soft px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap text-amber-deep">還款</span>
 )
@@ -34,9 +43,7 @@ function RepaymentRow({ item }) {
           {done && <span className="text-xs font-bold whitespace-nowrap text-amber-deep">已還清 ✓</span>}
         </span>
         <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
-          <span className="sr-only">應還與已還金額：</span>
-          <span className="text-ink-soft">{formatMoney(item.amount)} / </span>
-          <span className="font-medium text-amber-deep">{formatMoney(item.repaidAmount)}</span>
+          <Amounts label="已還與應還金額" saved={item.repaidAmount} target={item.amount} />
           <span className={`ml-1 inline-block min-w-9 text-xs ${done ? 'font-bold text-amber-deep' : 'text-ink-soft'}`}>{percent}%</span>
         </span>
       </div>
@@ -75,9 +82,7 @@ export function BudgetRows({ items, repayments, onTogglePaid, onHintSeen }) {
                   {item.isPaid && <PaidBadge />}
                 </span>
                 <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
-                  <span className="sr-only">目標與已存金額：</span>
-                  <span className="text-ink-soft">{formatMoney(item.amount)} / </span>
-                  <span className="font-medium text-rose-deep">{formatMoney(item.saved)}</span>
+                  <Amounts label="已存與目標金額" saved={item.saved} target={item.amount} />
                   <span className={`ml-1 inline-block min-w-9 text-xs ${item.done ? 'font-bold text-rose-deep' : 'text-ink-soft'}`}>{item.percent}%</span>
                 </span>
               </span>
