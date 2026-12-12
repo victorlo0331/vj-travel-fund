@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react'
+
 function NavIcon({ children }) {
   return (
     <svg className="size-5.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -63,10 +65,55 @@ export const TABS = [
   },
 ]
 
+const COUNT = TABS.length
+
 // iOS 液態玻璃風格的懸浮膠囊導覽列；選中的分頁背後有一顆會滑動的透光水滴。
-// indicatorRef：拖曳切換分頁時，TabPager 直接移動水滴跟著手指
+// 按住導覽列左右滑動時，水滴 1:1 跟著手指（或游標）移動並微微膨脹，經過的圖示像被透鏡放大；
+// 放手時吸附到最接近的分頁並切換。輕點一下照樣直接切換；鍵盤操作走按鈕的 click。
+// indicatorRef：拖曳主內容切換分頁時，TabPager 直接移動水滴跟著手指
 export default function BottomNav({ active, onChange, indicatorRef }) {
   const index = TABS.findIndex(({ key }) => key === active)
+  // 按住時水滴中心所在的位置，以分頁為單位（0 ～ COUNT - 1 的小數）；沒按住時為 null
+  const [lens, setLens] = useState(null)
+  const gridRef = useRef(null)
+  const pointer = useRef(null)
+  const hovered = lens == null ? null : Math.round(lens)
+
+  function lensAt(clientX) {
+    const rect = gridRef.current.getBoundingClientRect()
+    const width = rect.width / COUNT
+    const center = Math.max(width / 2, Math.min(rect.width - width / 2, clientX - rect.left))
+    return center / width - 0.5
+  }
+
+  function handlePointerDown(event) {
+    if (event.button !== 0 || pointer.current != null) return
+    pointer.current = event.pointerId
+    // 手指滑出按鈕也持續收到移動事件
+    gridRef.current.setPointerCapture(event.pointerId)
+    setLens(lensAt(event.clientX))
+  }
+  function handlePointerMove(event) {
+    if (event.pointerId !== pointer.current) return
+    const next = lensAt(event.clientX)
+    // 換到另一個分頁時輕輕震動一下（支援的裝置才有）
+    if (Math.round(next) !== hovered) navigator.vibrate?.(6)
+    setLens(next)
+  }
+  function handlePointerUp(event) {
+    if (event.pointerId !== pointer.current) return
+    pointer.current = null
+    const target = TABS[Math.round(lensAt(event.clientX))]
+    setLens(null)
+    if (target) onChange(target.key)
+  }
+  function handlePointerCancel(event) {
+    if (event.pointerId !== pointer.current) return
+    pointer.current = null
+    setLens(null)
+  }
+
+  const pressing = lens != null
 
   return (
     <>
@@ -80,26 +127,60 @@ export default function BottomNav({ active, onChange, indicatorRef }) {
     >
       {/* 玻璃上緣的反光 */}
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent" />
-      <div className="relative grid grid-cols-5">
+      <div
+        ref={gridRef}
+        className="relative grid touch-none grid-cols-5 select-none [-webkit-touch-callout:none]"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {/* 外層負責左右位置（按住時零延遲跟手，放手後柔和吸附），內層負責膨脹與玻璃質感 */}
         <span
           ref={indicatorRef}
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 w-1/5 rounded-full border border-white/70 bg-rose-400/20 shadow-inner backdrop-blur-md transition-transform duration-300 ease-out"
-          style={{ transform: `translateX(${index * 100}%)` }}
-        />
-        {TABS.map(({ key, label, icon, building }) => {
+          // 放手後的吸附動畫寫在 class；TabPager 拖曳時會暫時改 inline 的 transition，結束後清掉就回到這裡
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/5 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            transform: `translateX(${(pressing ? lens : index) * 100}%)`,
+            transition: pressing ? 'none' : undefined,
+          }}
+        >
+          <span
+            className={`block size-full rounded-full border backdrop-blur-md transition-[transform,background-color,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              pressing
+                ? 'scale-x-[1.12] scale-y-[1.08] border-white bg-rose-300/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-2px_6px_rgba(219,112,147,0.18),0_6px_20px_rgba(219,112,147,0.35)]'
+                : 'border-white/70 bg-rose-400/20 shadow-inner'
+            }`}
+          >
+            {/* 透鏡上緣的晶亮高光 */}
+            <span
+              className={`absolute inset-x-3 top-0.5 h-1/3 rounded-full bg-linear-to-b from-white/80 to-transparent transition-opacity duration-300 ${pressing ? 'opacity-100' : 'opacity-0'}`}
+            />
+          </span>
+        </span>
+        {TABS.map(({ key, label, icon, building }, i) => {
           const selected = key === active
+          // 按住時依與水滴中心的距離放大，正下方的選項轉為莓果紅
+          const near = pressing ? Math.max(0, 1 - Math.abs(lens - i)) : 0
+          const lit = pressing ? i === hovered : selected
+          const scale = pressing ? 1 + 0.22 * near : selected ? 1.1 : 1
           return (
             <button
               key={key}
               type="button"
               aria-current={selected ? 'page' : undefined}
-              className={`relative flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 transition-colors sm:px-2 duration-300 ${
-                selected ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
+              className={`relative flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 transition-colors duration-200 sm:px-2 ${
+                lit ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
               }`}
-              onClick={() => onChange(key)}
+              // 滑鼠與觸控由上面的按住滑動處理；這裡只處理鍵盤（Enter／空白鍵的 click 沒有點擊次數）
+              onClick={(event) => event.detail === 0 && onChange(key)}
             >
-              <span className={`relative transition-transform duration-300 ${selected ? 'scale-110' : ''}`}>
+              <span
+                className={`relative ${pressing ? '' : 'transition-transform duration-300'}`}
+                style={{ transform: `scale(${scale}) translateY(${pressing ? -2 * near : 0}px)` }}
+              >
                 {icon}
                 {building && (
                   <span aria-hidden="true" className="absolute -top-1.5 -right-2.5 text-[0.625rem] leading-none">
@@ -107,7 +188,10 @@ export default function BottomNav({ active, onChange, indicatorRef }) {
                   </span>
                 )}
               </span>
-              <span className={`max-w-full truncate text-[11px] leading-tight tracking-tight whitespace-nowrap sm:text-xs sm:tracking-normal ${selected ? 'font-bold' : 'font-medium'}`}>
+              <span
+                className={`max-w-full truncate text-[11px] leading-tight tracking-tight whitespace-nowrap sm:text-xs sm:tracking-normal ${lit ? 'font-bold' : 'font-medium'} ${pressing ? '' : 'transition-transform duration-300'}`}
+                style={{ transform: `scale(${pressing ? 1 + 0.08 * near : 1})` }}
+              >
                 {label}
                 {building && <span className="sr-only">（施工中）</span>}
               </span>
