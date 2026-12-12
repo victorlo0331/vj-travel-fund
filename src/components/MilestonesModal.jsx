@@ -48,7 +48,39 @@ function Progress({ person, milestones }) {
   )
 }
 
-function Gallery({ heading, levels, valueOf, describe }) {
+// 尚未解鎖的稱號：兩人各自離門檻還有多遠（V 暖琥珀金、J 莓果紅，跟頭像顏色一致）
+const BAR = { V: 'from-map-saving/70 to-gold', J: 'from-blush-300 to-map-departed' }
+
+function Distance({ level, valueOf, format }) {
+  return (
+    <span className="mt-1 block basis-full space-y-1 pl-8">
+      {PEOPLE.map((person) => {
+        const value = valueOf(person)
+        const percent = Math.min(100, Math.floor((value / level.min) * 100))
+        const left = Math.max(0, level.min - value)
+        return (
+          <span key={person} className="flex items-center gap-2 text-[0.6875rem] text-ink-soft tabular-nums">
+            <Avatar role={person} className="size-5 text-[0.6875rem]" />
+            <span
+              role="progressbar"
+              aria-label={`${person} 距離解鎖「${level.name}」`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              className="h-1.5 min-w-10 flex-1 overflow-hidden rounded-full bg-blush-100"
+            >
+              <span className={`block h-full rounded-full bg-linear-to-r ${BAR[person]}`} style={{ width: `${percent}%` }} />
+            </span>
+            <span className="w-8 shrink-0 text-right font-medium text-rose-deep">{percent}%</span>
+            <span className="shrink-0 whitespace-nowrap">還差 {format(left)}</span>
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+function Gallery({ heading, levels, valueOf, describe, format }) {
   return (
     <section>
       <h3 className="mb-1 text-sm font-medium text-ink-soft">{heading}</h3>
@@ -56,7 +88,7 @@ function Gallery({ heading, levels, valueOf, describe }) {
         {levels.map((level) => {
           const owners = PEOPLE.filter((person) => valueOf(person) >= level.min)
           return (
-            <li key={level.name} className="flex min-h-12 items-center gap-3 py-1.5">
+            <li key={level.name} className="flex min-h-12 flex-wrap items-center gap-x-3 py-2">
               <span aria-hidden="true" className={`text-xl ${owners.length === 0 ? 'opacity-40 grayscale' : ''}`}>
                 {level.icon}
               </span>
@@ -74,6 +106,8 @@ function Gallery({ heading, levels, valueOf, describe }) {
                   <span className="sr-only">{owners.join('、')} 已解鎖</span>
                 </span>
               )}
+              {/* 進度條獨立一行、對齊稱號名稱，手機窄螢幕也不會擠在「尚未解鎖」旁邊 */}
+              {format && owners.length === 0 && <Distance level={level} valueOf={valueOf} format={format} />}
             </li>
           )
         })}
@@ -98,6 +132,7 @@ export default function MilestonesModal({ milestones, goals, transactions, onClo
           levels={TITLES}
           valueOf={(person) => Math.max(milestones[person].net, 0)}
           describe={({ min }) => (min === 0 ? '開始一起存錢就擁有' : `淨存入滿 ${formatMoney(min)}`)}
+          format={formatMoney}
         />
         <Gallery heading="存入次數獎章" levels={MEDALS} valueOf={(person) => milestones[person].count} describe={({ min }) => `累積存入 ${min} 次`} />
         <p className="text-xs leading-relaxed text-ink-soft">淨存入是自己存入減去自己取出的金額，完成出發的旅費不會讓稱號降級。</p>
