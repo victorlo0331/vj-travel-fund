@@ -228,10 +228,11 @@ export default function Dashboard({ user, role }) {
   return (
     // 底部預留導覽列＋安全區域的高度，最後一張卡片不會被導覽列蓋住
     <div className="mx-auto w-full max-w-5xl px-4 pb-32 sm:px-6">
-      {/* 窄螢幕（約 375px）也維持單行：左邊兩人的在線狀態，右邊功能按鈕 */}
-      <div className="flex w-full min-w-0 flex-nowrap items-center justify-between gap-1.5 pt-4 sm:justify-end sm:gap-1">
+      {/* 整排靠右：在線狀態、功能按鈕與登出，窄螢幕（約 375px）也維持單行 */}
+      <div className="flex w-full min-w-0 flex-nowrap items-center justify-end gap-2 pt-4 whitespace-nowrap sm:gap-3">
         <PresenceBar role={role} online={online} />
-        <div className="flex shrink-0 items-center">
+        {/* 按鈕文字左右有內距，往右推出同樣的距離，讓「登出」的字與下方卡片右緣切齊 */}
+        <div className="-mr-2 flex shrink-0 items-center sm:-mr-3">
         {!installed && (
           <button type="button" className="btn shrink-0 px-2 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50 sm:px-3" onClick={() => setShowInstall(true)}>
             <span aria-hidden="true">📲</span>
