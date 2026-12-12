@@ -92,6 +92,13 @@
 }
 
 @layer base {
+  /* 像原生 App 一樣固定比例：允許上下左右捲動，但不讓雙指捏合或雙擊把整頁放大。
+     地圖特寫自己設 touch-action: none，由地圖接手縮放與拖曳。 */
+  html,
+  body,
+  #root {
+    touch-action: pan-x pan-y;
+  }
   body {
     @apply min-h-dvh bg-cream font-sans text-ink antialiased;
     /* 安裝成手機 App 全螢幕開啟時，避開瀏海、動態島與底部操作條 */

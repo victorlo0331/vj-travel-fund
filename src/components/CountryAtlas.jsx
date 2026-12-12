@@ -279,7 +279,7 @@ export default function CountryAtlas({ stats }) {
               </button>
             )}
             {zoomed && (admin1.status === 'missing' || admin1.status === 'error') && (
-              <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-white/90 px-3 py-2 text-center text-xs leading-relaxed text-ink-soft shadow-card">
+              <div className="absolute bottom-3 left-3 right-14 rounded-2xl bg-white/90 px-3 py-2 text-center text-xs leading-relaxed text-ink-soft shadow-card">
                 {admin1.status === 'missing' ? '這裡暫時還沒有細分的城市圖資，先看看國家輪廓 🌸' : '城市地圖暫時載入不了，先看看國家輪廓 🌸'}
                 {admin1.status === 'error' && (
                   <button type="button" className="ml-2 font-medium text-rose-deep underline underline-offset-2" onClick={admin1.retry}>

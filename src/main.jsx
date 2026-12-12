@@ -9,6 +9,12 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>,
 )
 
+// iPhone 的 Safari 不理會 user-scalable=no，另外擋下整頁的雙指縮放手勢。
+// 地圖的縮放用的是 pointer 事件，不受影響。
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(type, (event) => event.preventDefault(), { passive: false })
+}
+
 // 註冊 Service Worker，讓網站可以安裝成手機 App；開發時不註冊，以免快取干擾
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {

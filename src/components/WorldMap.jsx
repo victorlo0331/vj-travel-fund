@@ -165,17 +165,23 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   }, [focusCity, cities, showLayer, geometry, base])
 
   const [camera, setCamera] = useState({ ...WORLD, animate: false })
+  const cameraRef = useRef(camera)
   const [moving, setMoving] = useState(false)
-  useEffect(() => {
-    setCamera({ ...target, animate: true })
+  const movingTimer = useRef(null)
+  // 以動畫移動鏡頭；移動途中先藏起光暈與名牌，停下來再淡入
+  function glide(next) {
+    cameraRef.current = { ...next, animate: true }
+    setCamera(cameraRef.current)
     setMoving(true)
-    const timer = setTimeout(() => setMoving(false), CAMERA_MS)
-    return () => clearTimeout(timer)
-  }, [target])
+    clearTimeout(movingTimer.current)
+    movingTimer.current = setTimeout(() => setMoving(false), CAMERA_MS)
+  }
+  useEffect(() => glide(target), [target])
+  useEffect(() => () => clearTimeout(movingTimer.current), [])
   useEffect(() => setPicked(null), [focus])
 
-  // 特寫時支援滾輪、拖曳與雙指縮放；倍率限制在國家全貌的 0.6～40 倍
-  const cameraRef = useRef(camera)
+  // 特寫時支援滾輪、拖曳、雙指縮放與放大縮小按鈕；倍率限制在國家全貌的 0.6～40 倍
+  // （整頁鎖定縮放後，地圖仍可自己放大看細節）
   const limitRef = useRef(base)
   useEffect(() => {
     cameraRef.current = camera
@@ -463,6 +469,26 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
         >
           {tip.city} <span className="text-rose-deep">· 已出發 ✈️</span>
         </p>
+      )}
+      {zoomed && (
+        <div className="absolute right-2 bottom-2 flex flex-col overflow-hidden rounded-2xl border border-gold-light/70 bg-white/85 shadow-card backdrop-blur-sm">
+          {[
+            ['放大地圖', '＋', () => glide(zoomAround(cameraRef.current, [VIEW_WIDTH / 2, (TOP + VIEW_HEIGHT) / 2], 1.8))],
+            ['縮小地圖', '－', () => glide(zoomAround(cameraRef.current, [VIEW_WIDTH / 2, (TOP + VIEW_HEIGHT) / 2], 1 / 1.8))],
+            ['回到原本視角', '⟲', () => glide(target)],
+          ].map(([label, icon, action]) => (
+            <button
+              key={label}
+              type="button"
+              aria-label={label}
+              title={label}
+              className="flex size-9 items-center justify-center text-base font-bold text-rose-deep transition-colors not-last:border-b not-last:border-blush-100 hover:bg-blush-50"
+              onClick={action}
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
       )}
       {pickedRegion && (
         <p className="pointer-events-none absolute top-2 right-2 flex max-w-[55%] items-center gap-1.5 rounded-full border border-gold-light/70 bg-white/90 px-3 py-1 text-xs font-medium text-rose-deeper shadow-card backdrop-blur-sm">
