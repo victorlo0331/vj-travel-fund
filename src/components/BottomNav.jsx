@@ -68,9 +68,14 @@ export default function BottomNav({ active, onChange }) {
   const index = TABS.findIndex(({ key }) => key === active)
 
   return (
+    <>
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-[calc(5.5rem+env(safe-area-inset-bottom))] bg-linear-to-t from-cream via-cream/85 to-transparent"
+    />
     <nav
       aria-label="主要分頁"
-      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-30 w-[min(calc(100%-1.5rem),30rem)] -translate-x-1/2 rounded-full border border-white/80 bg-white/65 p-1.5 shadow-[0_8px_32px_rgba(219,112,147,0.18)] backdrop-blur-xl backdrop-saturate-150"
+      className="fixed inset-x-3 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-[30rem] rounded-full border border-white/80 bg-white/65 p-1.5 shadow-[0_8px_32px_rgba(219,112,147,0.18)] backdrop-blur-xl backdrop-saturate-150"
     >
       {/* 玻璃上緣的反光 */}
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent" />
@@ -87,7 +92,7 @@ export default function BottomNav({ active, onChange }) {
               key={key}
               type="button"
               aria-current={selected ? 'page' : undefined}
-              className={`relative flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 transition-colors duration-300 ${
+              className={`relative flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 transition-colors sm:px-2 duration-300 ${
                 selected ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
               }`}
               onClick={() => onChange(key)}
@@ -100,7 +105,7 @@ export default function BottomNav({ active, onChange }) {
                   </span>
                 )}
               </span>
-              <span className={`max-w-full truncate text-[0.625rem] leading-tight sm:text-[0.6875rem] ${selected ? 'font-bold' : 'font-medium'}`}>
+              <span className={`max-w-full truncate text-[11px] leading-tight tracking-tight whitespace-nowrap sm:text-xs sm:tracking-normal ${selected ? 'font-bold' : 'font-medium'}`}>
                 {label}
                 {building && <span className="sr-only">（施工中）</span>}
               </span>
@@ -109,5 +114,6 @@ export default function BottomNav({ active, onChange }) {
         })}
       </div>
     </nav>
+    </>
   )
 }

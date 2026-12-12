@@ -12,13 +12,13 @@ function StatusDot({ online }) {
 
 export default function PresenceBar({ role, online }) {
   return (
-    <ul aria-label="線上狀態" className="flex gap-1.5 sm:gap-2">
+    <ul aria-label="線上狀態" className="flex min-w-0 shrink-0 gap-1.5 sm:gap-2">
       {ROLES.map((person) => (
         <li
           key={person}
-          className="flex items-center gap-1.5 rounded-full border border-blush-100 bg-white py-1 pr-3 pl-1 text-xs whitespace-nowrap text-ink-soft shadow-card sm:text-sm"
+          className="flex shrink-0 items-center gap-1 rounded-full border border-blush-100 bg-white py-0.5 pr-2.5 pl-0.5 text-xs whitespace-nowrap text-ink-soft shadow-card sm:gap-1.5 sm:py-1 sm:pr-3 sm:pl-1 sm:text-sm"
         >
-          <Avatar role={person} className="size-8 text-base" />
+          <Avatar role={person} className="size-7 text-sm sm:size-8 sm:text-base" />
           <span className="sr-only">{person}</span>
           {person === role && <span className="font-medium text-ink">你</span>}
           <StatusDot online={online[person]} />

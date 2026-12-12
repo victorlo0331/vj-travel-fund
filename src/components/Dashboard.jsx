@@ -145,11 +145,14 @@ export default function Dashboard({ user, role }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-28 sm:px-6">
-      <div className="flex flex-wrap items-center justify-end gap-1 pt-4">
+    // 底部預留導覽列＋安全區域的高度，最後一張卡片不會被導覽列蓋住
+    <div className="mx-auto max-w-5xl px-4 pb-32 sm:px-6">
+      {/* 窄螢幕（約 375px）也維持單行：左邊兩人的在線狀態，右邊功能按鈕 */}
+      <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-4 sm:justify-end sm:gap-1">
         <PresenceBar role={role} online={online} />
+        <div className="flex shrink-0 items-center">
         {!installed && (
-          <button type="button" className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50" onClick={() => setShowInstall(true)}>
+          <button type="button" className="btn shrink-0 px-2 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50 sm:px-3" onClick={() => setShowInstall(true)}>
             <span aria-hidden="true">📲</span>
             <span className="sr-only sm:not-sr-only">安裝成手機 App</span>
           </button>
@@ -157,16 +160,17 @@ export default function Dashboard({ user, role }) {
         {isAdmin(role) && (
           <button
             type="button"
-            className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50"
+            className="btn shrink-0 px-2 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50 sm:px-3"
             onClick={() => setEditingPermissions(true)}
           >
             <SlidersIcon />
             <span className="sr-only sm:not-sr-only">權限設定</span>
           </button>
         )}
-        <button type="button" className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50" onClick={handleSignOut}>
+        <button type="button" className="btn shrink-0 px-2 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50 sm:px-3" onClick={handleSignOut}>
           登出
         </button>
+        </div>
       </div>
 
       <main key={tab} className="animate-tab-in">

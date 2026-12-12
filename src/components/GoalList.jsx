@@ -149,22 +149,25 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
   return (
     <section aria-labelledby="goals-title">
       <div className="mb-4 flex min-h-11 items-center justify-between">
-        <h2 id="goals-title" className="text-xl font-bold">
+        <h2 id="goals-title" className="shrink-0 text-xl font-bold whitespace-nowrap">
           旅遊目標
         </h2>
-        <div className="flex items-center gap-1">
+        <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             aria-label="匯率換算"
-            className="btn gap-1 px-2.5 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep"
+            className="btn shrink-0 gap-1 px-2.5 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep"
             onClick={() => setModal({ kind: 'currency' })}
           >
-            <span>
-              匯率<span className="hidden sm:inline">換算</span> 💱
+            <span className="whitespace-nowrap">
+              匯率<span className="hidden sm:inline">換算</span>
+            </span>
+            <span aria-hidden="true" className="shrink-0 leading-none">
+              💱
             </span>
           </button>
           {canEdit && (
-            <button type="button" className="btn btn-secondary px-4" onClick={() => setModal({ kind: 'edit' })}>
+            <button type="button" className="btn btn-secondary shrink-0 px-3.5 whitespace-nowrap sm:px-4" onClick={() => setModal({ kind: 'edit' })}>
               <PlusIcon />
               新增目標
             </button>
