@@ -1,0 +1,366 @@
+import { useEffect, useState } from 'react'
+import { isCompleted } from '../lib/fund.js'
+import { mapSearchUrl, taskProgress } from '../lib/tripTasks.js'
+import { deleteTaskCard, reorderTaskCards, reorderTaskItems, subscribeTaskCards, toggleTaskItem } from '../services/tripTasks.js'
+import CountryFlagBadge from './CountryFlagBadge.jsx'
+import { CountdownTag } from './GoalTags.jsx'
+import { CheckIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import Modal from './Modal.jsx'
+import OwnerTag from './OwnerTag.jsx'
+import SortableList, { useSortableItem } from './SortableList.jsx'
+import TaskCardModal from './TaskCardModal.jsx'
+
+function ProgressBar({ label, percent, thick = false }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      className={`overflow-hidden rounded-full bg-blush-100 ${thick ? 'h-3' : 'h-2'}`}
+    >
+      <div className="h-full rounded-full bg-linear-to-r from-blush-300 to-gold transition-[width] duration-500" style={{ width: `${percent}%` }} />
+    </div>
+  )
+}
+
+function Address({ address }) {
+  const [copied, setCopied] = useState(false)
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1600)
+    } catch {
+      window.prompt('複製這個地址：', address)
+    }
+  }
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs">
+      <button
+        type="button"
+        className="inline-flex min-h-7 max-w-full items-center gap-1 rounded-full text-left text-gold transition-colors hover:text-rose-deep"
+        title="點一下複製地址"
+        onClick={copy}
+      >
+        <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" />
+        </svg>
+        <span className="min-w-0 break-all">{address}</span>
+      </button>
+      <span role="status" className="font-medium text-rose-deep empty:hidden">
+        {copied ? '已複製 ✓' : ''}
+      </span>
+      <a
+        href={mapSearchUrl(address)}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex min-h-7 items-center rounded-full border border-gold-light/70 bg-white px-2 font-medium text-gold transition-colors hover:bg-blush-50 hover:text-rose-deep"
+      >
+        開啟地圖 ↗
+      </a>
+    </div>
+  )
+}
+
+function TaskItem({ item, onToggle }) {
+  const { itemProps, handle, isDragging } = useSortableItem({ id: item.id, name: item.name, handleClassName: 'h-9 w-7 hover:bg-white [&_svg]:size-4' })
+
+  return (
+    <li {...itemProps} className={`relative flex items-start gap-1 rounded-2xl py-1.5 pr-2 ${isDragging ? 'z-10 bg-white shadow-lift' : ''}`}>
+      {handle}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={item.done}
+        aria-label={`${item.name}：${item.done ? '已完成' : '未完成'}`}
+        className={`mt-1.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 [&_svg]:size-3.5 ${
+          item.done ? 'border-rose-deep bg-linear-to-br from-blush-300 to-rose-deep text-white shadow-card' : 'border-blush-300 bg-white text-transparent hover:border-rose-deep'
+        }`}
+        onClick={onToggle}
+      >
+        <CheckIcon />
+      </button>
+      <div className="min-w-0 flex-1 pl-1.5">
+        <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
+          <OwnerTag item={item} />
+          <span
+            className={`min-w-0 font-medium break-words transition-colors duration-300 ${item.done ? 'text-ink-soft/70 line-through decoration-blush-300 decoration-2' : ''}`}
+          >
+            {item.name}
+          </span>
+        </div>
+        {item.address && <Address address={item.address} />}
+        {item.note && <p className={`mt-1 rounded-xl bg-blush-50/80 px-2.5 py-1.5 text-xs leading-relaxed break-words text-ink-soft ${item.done ? 'opacity-60' : ''}`}>💬 {item.note}</p>}
+      </div>
+    </li>
+  )
+}
+
+function TaskCard({ card, onEdit, onDelete, onError }) {
+  const { itemProps, handle, isDragging } = useSortableItem({ id: card.id, name: card.title })
+  // 等伺服器確認前先套用排序與勾選，畫面才不會跳回去
+  const [pendingOrder, setPendingOrder] = useState(null)
+  const [pendingDone, setPendingDone] = useState({})
+
+  const position = (id) => (pendingOrder?.includes(id) ? pendingOrder.indexOf(id) : Infinity)
+  const items = (pendingOrder ? [...card.items].sort((a, b) => position(a.id) - position(b.id)) : card.items).map((item) =>
+    item.id in pendingDone ? { ...item, done: pendingDone[item.id] } : item,
+  )
+  const progress = taskProgress(items)
+
+  function reorder(ids) {
+    setPendingOrder(ids)
+    reorderTaskItems(card.id, ids)
+      .catch((cause) => {
+        console.error(cause)
+        onError('新順序沒有儲存成功，請再拖曳一次。')
+      })
+      .finally(() => setPendingOrder(null))
+  }
+
+  function toggle(item) {
+    const done = !item.done
+    setPendingDone((current) => ({ ...current, [item.id]: done }))
+    toggleTaskItem(card.id, item.id, done)
+      .catch((cause) => {
+        console.error(cause)
+        onError(cause.userMessage ?? '勾選沒有儲存成功，請確認網路後再試一次。')
+      })
+      .finally(() =>
+        setPendingDone((current) => {
+          const { [item.id]: _, ...rest } = current
+          return rest
+        }),
+      )
+  }
+
+  const complete = progress.total > 0 && progress.done === progress.total
+
+  return (
+    <li {...itemProps} className={`card relative py-4 pr-5 pl-2 ${isDragging ? 'z-10 shadow-lift' : ''}`}>
+      <div className="flex items-center">
+        {handle}
+        <h3 className="min-w-0 flex-1 truncate text-lg font-bold">
+          {card.title}
+          {complete && <span className="ml-2 align-middle text-sm">🎉</span>}
+        </h3>
+        <div className="-mr-3 flex shrink-0">
+          <button type="button" className="btn-icon" aria-label={`編輯${card.title}`} onClick={onEdit}>
+            <PencilIcon />
+          </button>
+          <button type="button" className="btn-icon" aria-label={`刪除${card.title}`} onClick={onDelete}>
+            <TrashIcon />
+          </button>
+        </div>
+      </div>
+      <div className="mt-1 pl-3">
+        <div className="flex items-baseline justify-between gap-3 tabular-nums">
+          <p className="text-sm text-ink-soft">
+            已完成 <strong className="text-rose-deep">{progress.done}</strong> / {progress.total} 項
+          </p>
+          <p className="text-sm font-medium text-gold">{progress.percent}%</p>
+        </div>
+        <div className="mt-2">
+          <ProgressBar label={`${card.title}完成進度`} percent={progress.percent} />
+        </div>
+        {items.length === 0 ? (
+          <button type="button" className="mt-3 w-full rounded-2xl border border-dashed border-blush-200 py-3 text-sm text-ink-soft transition-colors hover:bg-blush-50" onClick={onEdit}>
+            ＋ 新增第一個細項
+          </button>
+        ) : (
+          <SortableList ids={items.map((item) => item.id)} onReorder={reorder} className="mt-3 -ml-3 space-y-0.5">
+            {items.map((item) => (
+              <TaskItem key={item.id} item={item} onToggle={() => toggle(item)} />
+            ))}
+          </SortableList>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function DeleteCardModal({ card, onClose }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function confirm() {
+    setBusy(true)
+    try {
+      await deleteTaskCard(card.id)
+      onClose()
+    } catch (cause) {
+      console.error(cause)
+      setError('沒有刪除成功，請確認網路後再試一次。')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="刪除任務卡片？" onClose={onClose}>
+      <p className="leading-relaxed">
+        確定要刪除「<strong className="text-rose-deeper">{card.title}</strong>」嗎？裡面的 {card.items.length} 個細項會一起刪除，無法復原。
+      </p>
+      <p role="alert" className="mt-3 text-sm font-medium text-rose-deep empty:hidden">
+        {error}
+      </p>
+      <div className="mt-6 flex gap-3">
+        <button type="button" className="btn btn-secondary flex-1" onClick={onClose}>
+          取消
+        </button>
+        <button type="button" className="btn flex-1 bg-expense text-white hover:opacity-90" disabled={busy} onClick={confirm}>
+          刪除
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+export default function TripTasks({ goals, onGoHome }) {
+  const [cards, setCards] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const [chosenGoalId, setChosenGoalId] = useState(null)
+  const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete', card? }
+  const [error, setError] = useState('')
+
+  useEffect(
+    () =>
+      subscribeTaskCards(setCards, (cause) => {
+        console.error('[旅行任務]', cause.code, cause.message)
+        setFailed(true)
+      }),
+    [],
+  )
+
+  const active = goals.filter((goal) => !isCompleted(goal))
+  const goal = active.find((item) => item.id === chosenGoalId) ?? active[0]
+  const goalCards = cards && goal ? cards.filter((card) => card.goalId === goal.id) : []
+  // 編輯中的卡片以最新資料為準；對方刪掉時自動關閉
+  const editingCard = modal?.card && goalCards.find((card) => card.id === modal.card.id)
+  const overall = taskProgress(goalCards.flatMap((card) => card.items))
+
+  function reorder(ids) {
+    setError('')
+    reorderTaskCards(ids).catch((cause) => {
+      console.error(cause)
+      setError('新順序沒有儲存成功，請再拖曳一次。')
+    })
+  }
+
+  return (
+    <div className="space-y-6">
+      <header className="pt-2 text-center">
+        <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行任務</h1>
+        <p className="mt-2 text-sm text-ink-soft">把想做的事一項一項完成，旅程就在眼前 ✈️</p>
+      </header>
+
+      {active.length === 0 ? (
+        <div className="card px-6 py-10 text-center">
+          <p className="text-ink-soft">還沒有進行中的旅遊目標，先到主頁新增一個想一起去的地方吧。</p>
+          <button type="button" className="btn btn-primary mt-5" onClick={onGoHome}>
+            回主頁新增目標 💕
+          </button>
+        </div>
+      ) : (
+        <>
+          <nav aria-label="選擇旅程" className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
+            <div className="flex w-max gap-2 sm:w-auto sm:flex-wrap">
+              {active.map((item) => {
+                const selected = item.id === goal.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-all duration-300 ${
+                      selected
+                        ? 'border-rose-deep bg-linear-to-r from-blush-200 to-blush-100 text-rose-deeper shadow-card'
+                        : 'border-blush-200 bg-white text-ink-soft hover:border-blush-300 hover:text-rose-deep'
+                    }`}
+                    onClick={() => setChosenGoalId(item.id)}
+                  >
+                    <CountryFlagBadge code={item.countryCode} size="md" />
+                    {item.name}
+                  </button>
+                )
+              })}
+            </div>
+          </nav>
+
+          <section
+            aria-label={`${goal.name}整體任務進度`}
+            className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-6 shadow-card sm:px-7"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="min-w-0 text-lg font-bold break-words text-rose-deeper">{goal.name}</h2>
+              <span className="inline-flex shrink-0 items-center gap-1.5">
+                <CountryFlagBadge code={goal.countryCode} size="lg" />
+                {goal.departureDate && <CountdownTag date={goal.departureDate} />}
+              </span>
+            </div>
+            <div className="mt-4 flex items-end justify-between gap-3 tabular-nums">
+              <p className="text-sm text-ink-soft">
+                整體任務 已完成 <strong className="text-base text-rose-deep">{overall.done}</strong> / {overall.total} 項
+              </p>
+              <p className="text-3xl font-bold tracking-tight text-rose-deeper">{overall.percent}%</p>
+            </div>
+            <div className="mt-2">
+              <ProgressBar label="整體任務完成進度" percent={overall.percent} thick />
+            </div>
+          </section>
+
+          <section aria-labelledby="task-cards-title">
+            <div className="mb-4 flex min-h-11 items-center justify-between">
+              <h2 id="task-cards-title" className="text-xl font-bold">
+                任務卡片
+              </h2>
+              <button type="button" className="btn btn-secondary px-4" onClick={() => setModal({ kind: 'edit' })}>
+                <PlusIcon />
+                新增任務卡片
+              </button>
+            </div>
+            <p role="alert" className="mb-3 text-sm font-medium text-rose-deep empty:hidden">
+              {error}
+            </p>
+            {failed ? (
+              <p className="card px-6 py-10 text-center text-ink-soft">讀不到旅行任務，請重新整理再試一次。</p>
+            ) : !cards ? (
+              <p role="status" className="py-10 text-center text-ink-soft">
+                讀取中…
+              </p>
+            ) : goalCards.length === 0 ? (
+              <button
+                type="button"
+                className="card w-full px-6 py-10 text-center text-ink-soft transition-colors hover:bg-blush-50"
+                onClick={() => setModal({ kind: 'edit' })}
+              >
+                <span aria-hidden="true" className="block text-3xl">
+                  📝
+                </span>
+                <span className="mt-2 block">還沒有任務卡片，新增一張「行前證件與票券」或「必吃美食清單」吧！</span>
+              </button>
+            ) : (
+              <SortableList ids={goalCards.map((card) => card.id)} onReorder={reorder} className="space-y-3">
+                {goalCards.map((card) => (
+                  <TaskCard
+                    key={card.id}
+                    card={card}
+                    onEdit={() => setModal({ kind: 'edit', card })}
+                    onDelete={() => setModal({ kind: 'delete', card })}
+                    onError={setError}
+                  />
+                ))}
+              </SortableList>
+            )}
+          </section>
+        </>
+      )}
+
+      {modal?.kind === 'edit' && (!modal.card || editingCard) && <TaskCardModal goal={goal} card={editingCard} onClose={() => setModal(null)} />}
+      {modal?.kind === 'delete' && editingCard && <DeleteCardModal card={editingCard} onClose={() => setModal(null)} />}
+    </div>
+  )
+}

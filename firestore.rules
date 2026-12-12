@@ -83,6 +83,22 @@ service cloud.firestore {
       allow create, update: if isMember() && memberRole() == role && validQuickSettings();
     }
 
+    // 旅行任務卡片：tripTaskCards/{id} = { goalId, title, order, items }，兩人都可以新增、編輯、排序與刪除。
+    // 規則無法逐項檢查細項，只檢查數量（上限需與 src/lib/tripTasks.js 一致）。
+    match /tripTaskCards/{cardId} {
+      function validTaskCard() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['goalId', 'title', 'order', 'items'])
+          && data.goalId is string && data.goalId.size() <= 100
+          && data.title is string && data.title.size() > 0 && data.title.size() <= 30
+          && data.order is number
+          && data.items is list && data.items.size() <= 50;
+      }
+
+      allow read, delete: if isMember();
+      allow create, update: if isMember() && validTaskCard();
+    }
+
     match /goals/{goalId} {
       // 預算內項（選填）：[{ id, name, amount, isPaid, owner }]。規則無法逐項加總，
       // 只檢查數量，加總與 targetAmount 一致由前端負責。

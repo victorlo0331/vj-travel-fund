@@ -7,7 +7,7 @@ export default function UpdateBanner() {
     <>
       {/* 預留捲動空間，避免浮動條擋住頁面最下方的內容 */}
       {available && <div className="h-28" aria-hidden="true" />}
-      <div role="status" className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div role="status" className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))]">
         {available && (
           <div className="pointer-events-auto mx-auto flex max-w-lg animate-slide-up items-center gap-3 rounded-3xl border border-gold-light bg-linear-to-r from-blush-50 to-blush-100 py-3 pr-3 pl-5 shadow-lift">
             <p className="min-w-0 flex-1 text-sm leading-relaxed text-balance">

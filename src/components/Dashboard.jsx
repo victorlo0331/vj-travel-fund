@@ -14,6 +14,9 @@ import { isStandalone } from '../lib/useInstallPrompt.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
+import BottomNav from './BottomNav.jsx'
+import ComingSoon from './ComingSoon.jsx'
+import TripTasks from './TripTasks.jsx'
 import GoalList from './GoalList.jsx'
 import InstallAppModal from './InstallAppModal.jsx'
 import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
@@ -46,6 +49,8 @@ export default function Dashboard({ user, role }) {
   const today = useToday()
   const [editingQuick, setEditingQuick] = useState(false)
   const [showInstall, setShowInstall] = useState(false)
+  // 底部導覽列的分頁，只切換主內容，不重新整理網頁
+  const [tab, setTab] = useState('home')
   const [installed] = useState(isStandalone)
   const [paydayBusy, setPaydayBusy] = useState(false)
   const [paydayError, setPaydayError] = useState('')
@@ -107,6 +112,13 @@ export default function Dashboard({ user, role }) {
 
   const skipPayday = () => runPayday(() => skipPaydayMonth(role, reminder.cycleKey))
 
+  function changeTab(next) {
+    if (next === tab) return
+    setTab(next)
+    window.scrollTo({ top: 0 })
+  }
+  const goHome = () => changeTab('home')
+
   async function handleSignOut() {
     // 登出後就沒有權限寫入，所以先標記離線
     await leave()
@@ -133,7 +145,7 @@ export default function Dashboard({ user, role }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
+    <div className="mx-auto max-w-5xl px-4 pb-28 sm:px-6">
       <div className="flex flex-wrap items-center justify-end gap-1 pt-4">
         <PresenceBar role={role} online={online} />
         {!installed && (
@@ -157,57 +169,68 @@ export default function Dashboard({ user, role }) {
         </button>
       </div>
 
-      <header className="pt-4 pb-8 text-center sm:pb-10">
-        <h1 className="font-display text-4xl text-rose-deeper sm:text-6xl">V&J的旅遊基金</h1>
-      </header>
+      <main key={tab} className="animate-tab-in">
+        {tab === 'tasks' ? (
+          <TripTasks goals={fund.goals} onGoHome={goHome} />
+        ) : tab !== 'home' ? (
+          <ComingSoon tab={tab} onGoHome={goHome} />
+        ) : (
+          <>
+            <header className="pt-4 pb-8 text-center sm:pb-10">
+              <h1 className="font-display text-4xl text-rose-deeper sm:text-6xl">V&J的旅遊基金</h1>
+            </header>
 
-      <main className="space-y-10">
-        <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
-          <div className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
-            <h2 className="font-medium text-ink-soft">目前總金額</h2>
-            <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
-            {(can.deposit || can.withdraw) && (
-              <div className="mx-auto mt-7 flex max-w-sm gap-3">
-                {can.deposit && (
-                  <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
-                    <PlusIcon />
-                    存入
-                  </button>
-                )}
-                {can.withdraw && (
-                  <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTeasing(true)}>
-                    <MinusIcon />
-                    取出
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+            <div className="space-y-10">
+              <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
+                <div className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
+                  <h2 className="font-medium text-ink-soft">目前總金額</h2>
+                  <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
+                  {(can.deposit || can.withdraw) && (
+                    <div className="mx-auto mt-7 flex max-w-sm gap-3">
+                      {can.deposit && (
+                        <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
+                          <PlusIcon />
+                          存入
+                        </button>
+                      )}
+                      {can.withdraw && (
+                        <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTeasing(true)}>
+                          <MinusIcon />
+                          取出
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            {['V', 'J'].map((person) => (
-              <div key={person} className="card flex flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
-                <Avatar role={person} />
-                <div>
-                  <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
-                  <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
-                  <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
-                  <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(true)} />
+                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                  {['V', 'J'].map((person) => (
+                    <div key={person} className="card flex flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
+                      <Avatar role={person} />
+                      <div>
+                        <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
+                        <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
+                        <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
+                        <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(true)} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <div>
+                <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
+                <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
+                  <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
+                  <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
-
-        <div>
-          <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
-          <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
-            <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
-            <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
-          </div>
-        </div>
+            </div>
+          </>
+        )}
       </main>
 
+      <BottomNav active={tab} onChange={changeTab} />
       <WhatsNewModal />
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}

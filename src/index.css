@@ -47,6 +47,14 @@
     }
   }
 
+  --animate-tab-in: tab-in 0.35s ease-out;
+  @keyframes tab-in {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+  }
+
   --animate-praise: praise 3.3s ease-out both;
   @keyframes praise {
     0% {
@@ -125,6 +133,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-up,
+  .animate-tab-in,
   .animate-praise {
     animation: none;
   }
