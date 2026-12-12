@@ -25,7 +25,7 @@ const StateChip = ({ departed }) =>
 // 圖例用方塊，代表區塊填色
 const Swatch = ({ className }) => <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-[3px] ${className}`} />
 
-function Legend({ zoomed }) {
+function Legend({ zoomed, cities }) {
   return (
     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 px-2 text-xs text-ink-soft">
       <span className="flex items-center gap-1.5">
@@ -40,6 +40,15 @@ function Legend({ zoomed }) {
         <span className="flex items-center gap-1.5">
           <Swatch className="border border-rose-deep/35 bg-blush-100" />
           還沒列入目標
+        </span>
+      )}
+      {cities && (
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
+            <span className="absolute inset-0 animate-breathe rounded-full bg-blush-300" />
+            <span className="relative size-2.5 rounded-full border-[1.5px] border-white bg-rose-deep shadow-[0_0_0_1px_rgb(177_70_96/0.25)]" />
+          </span>
+          去過的城市
         </span>
       )}
     </div>
@@ -170,6 +179,7 @@ export default function CountryAtlas({ stats }) {
   const [zoomed, setZoomed] = useState(null)
   const [settled, setSettled] = useState(null)
   const departedCount = unlocked.filter((stat) => stat.departed).length
+  const visitedCities = unlocked.some((stat) => stat.trips.some((trip) => trip.departed && trip.city.trim()))
   const admin1 = useAdmin1(zoomed)
   const zoomedStat = zoomed ? stats[zoomed] : null
 
@@ -254,7 +264,7 @@ export default function CountryAtlas({ stats }) {
               </div>
             )}
           </div>
-          <Legend zoomed={revealed} />
+          <Legend zoomed={revealed} cities={visitedCities && !zoomed} />
         </div>
         <div role="status" className="mt-2 min-h-16 rounded-2xl bg-blush-50 px-4 py-3">
           {zoomedStat ? (
