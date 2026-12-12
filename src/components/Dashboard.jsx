@@ -146,9 +146,9 @@ export default function Dashboard({ user, role }) {
 
   return (
     // 底部預留導覽列＋安全區域的高度，最後一張卡片不會被導覽列蓋住
-    <div className="mx-auto max-w-5xl px-4 pb-32 sm:px-6">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-32 sm:px-6">
       {/* 窄螢幕（約 375px）也維持單行：左邊兩人的在線狀態，右邊功能按鈕 */}
-      <div className="flex flex-nowrap items-center justify-between gap-1.5 pt-4 sm:justify-end sm:gap-1">
+      <div className="flex w-full min-w-0 flex-nowrap items-center justify-between gap-1.5 pt-4 sm:justify-end sm:gap-1">
         <PresenceBar role={role} online={online} />
         <div className="flex shrink-0 items-center">
         {!installed && (
@@ -173,7 +173,7 @@ export default function Dashboard({ user, role }) {
         </div>
       </div>
 
-      <main key={tab} className="animate-tab-in">
+      <main key={tab} className="w-full min-w-0 animate-tab-in">
         {tab === 'tasks' ? (
           <TripTasks goals={fund.goals} onGoHome={goHome} />
         ) : tab !== 'home' ? (
@@ -186,7 +186,7 @@ export default function Dashboard({ user, role }) {
 
             <div className="space-y-10">
               <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
-                <div className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
+                <div className="mx-auto w-full rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
                   <h2 className="font-medium text-ink-soft">目前總金額</h2>
                   <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
                   {(can.deposit || can.withdraw) && (
@@ -207,11 +207,11 @@ export default function Dashboard({ user, role }) {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="mx-auto grid w-full grid-cols-2 gap-3 sm:gap-4">
                   {['V', 'J'].map((person) => (
-                    <div key={person} className="card flex flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
+                    <div key={person} className="card flex min-w-0 flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
                       <Avatar role={person} />
-                      <div>
+                      <div className="min-w-0 max-w-full">
                         <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
                         <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
                         <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
@@ -222,9 +222,9 @@ export default function Dashboard({ user, role }) {
                 </div>
               </section>
 
-              <div>
+              <div className="min-w-0">
                 <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
-                <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
+                <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
                   <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
                   <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
                 </div>
