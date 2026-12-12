@@ -212,6 +212,8 @@ const savedMode = () => {
 // cities：已著色的城市 [{ key, label, state, regions }]；focusCity：要飛躍聚焦的城市 key。
 export default function WorldMap({ stats, selected, focus, features, states, cities, focusCity, onSelect, onOpen, onPrefetch }) {
   const svgRef = useRef(null)
+  // 地圖框（含右下角按鈕與切換膠囊），滾輪在這個範圍內都用來縮放地圖
+  const frameRef = useRef(null)
   const zoomed = Boolean(focus)
   const unlocked = (country) => country && stats[country.code]?.unlocked
   const dots = useMemo(() => cityDots(stats), [stats])
@@ -342,18 +344,23 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
     return [(clientX - rect.left) * scale, (clientY - rect.top) * scale]
   }
 
-  // 國家特寫時滾輪縮放；全景時滾輪照常捲動頁面
+  // 游標在地圖框內滾動滾輪時直接縮放地圖（全景與國家特寫都是），不捲動外層頁面；移出地圖框就恢復正常捲動。
+  // 向上滾放大、向下滾縮小，以游標位置為中心，倍率限制同 zoomAround。
   useEffect(() => {
-    const svg = svgRef.current
-    if (!svg || !zoomed) return
+    const frameElement = frameRef.current
+    if (!frameElement) return
     function wheel(event) {
       event.preventDefault()
+      event.stopPropagation()
+      // 以行或頁為單位的滾輪換算成像素；觸控板雙指捏合（ctrlKey）的位移很小，放大靈敏度
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? VIEW_HEIGHT : 1
+      const delta = Math.max(-120, Math.min(120, event.deltaY * unit))
       stop()
-      setCamera(zoomAround(cameraRef.current, toView(event.clientX, event.clientY), Math.exp(-event.deltaY * 0.0015)))
+      setCamera(zoomAround(cameraRef.current, toView(event.clientX, event.clientY), Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015))))
     }
-    // React 的 onWheel 無法阻止頁面捲動，改用非被動的監聽
-    svg.addEventListener('wheel', wheel, { passive: false })
-    return () => svg.removeEventListener('wheel', wheel)
+    // React 的 onWheel 是被動監聽，preventDefault 無效，改用非被動的原生監聽
+    frameElement.addEventListener('wheel', wheel, { passive: false })
+    return () => frameElement.removeEventListener('wheel', wheel)
   }, [zoomed])
 
   // 手勢：全景時拖曳旋轉（平面地圖左右轉、上下平移；地球儀任意轉動），特寫時拖曳平移；兩指一律縮放
@@ -480,7 +487,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   const tipAt = tip && project(camera, projection(tip.at))
 
   return (
-    <div className="relative size-full overflow-hidden">
+    <div ref={frameRef} className="relative size-full overflow-hidden overscroll-contain">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}

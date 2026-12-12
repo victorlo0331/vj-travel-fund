@@ -301,7 +301,7 @@ export default function CountryAtlas({ stats }) {
           </div>
           <Legend zoomed={Boolean(zoomed)} cities={visitedCities && !zoomed} />
           <p className="mt-1 px-2 pb-1 text-[0.6875rem] text-ink-soft">
-            {zoomed ? '可以用滾輪或兩指縮放、拖曳地圖看細節 🔍' : '拖曳可以轉動世界，點亮起的國家就能放大看城市 🌍'}
+            {zoomed ? '可以用滾輪或兩指縮放、拖曳地圖看細節 🔍' : '拖曳可以轉動世界、滾輪或兩指縮放，點亮起的國家就能放大看城市 🌍'}
           </p>
         </div>
         <div role="status" className="mt-2 min-h-16 rounded-2xl bg-blush-50 px-4 py-3">
