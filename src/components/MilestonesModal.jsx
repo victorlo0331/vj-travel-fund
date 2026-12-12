@@ -48,7 +48,7 @@ function Progress({ person, milestones }) {
   )
 }
 
-// 尚未解鎖的稱號離門檻還有多遠（V 暖琥珀金、J 莓果紅，跟頭像顏色一致）。
+// 尚未解鎖的稱號與獎章離門檻還有多遠（format 決定還差的單位：金額或次數）（V 暖琥珀金、J 莓果紅，跟頭像顏色一致）。
 // people 只有一人時（從 V 或 J 的卡片點開）只畫那個人的一條，不加頭像
 const BAR = { V: 'from-map-saving/70 to-gold', J: 'from-blush-300 to-map-departed' }
 
@@ -58,7 +58,7 @@ function Distance({ level, valueOf, format, people }) {
     <span className="mt-1 block basis-full space-y-1 pl-8">
       {people.map((person) => {
         const value = valueOf(person)
-        const percent = Math.min(100, Math.floor((value / level.min) * 100))
+        const percent = level.min > 0 ? Math.min(100, Math.floor((value / level.min) * 100)) : 100
         const left = Math.max(0, level.min - value)
         return (
           <span key={person} className="flex items-center gap-2 text-[0.6875rem] text-ink-soft tabular-nums">
@@ -140,7 +140,14 @@ export default function MilestonesModal({ person, milestones, goals, transaction
           format={formatMoney}
           viewer={person}
         />
-        <Gallery heading="存入次數獎章" levels={MEDALS} valueOf={(person) => milestones[person].count} describe={({ min }) => `累積存入 ${min} 次`} />
+        <Gallery
+          heading="存入次數獎章"
+          levels={MEDALS}
+          valueOf={(person) => milestones[person].count}
+          describe={({ min }) => `累積存入 ${min} 次`}
+          format={(count) => `${count} 次`}
+          viewer={person}
+        />
         <p className="text-xs leading-relaxed text-ink-soft">淨存入是自己存入減去自己取出的金額，完成出發的旅費不會讓稱號降級。</p>
         <button type="button" className="btn btn-primary w-full sm:mx-auto sm:flex sm:max-w-xs" onClick={onClose}>
           繼續一起存錢
