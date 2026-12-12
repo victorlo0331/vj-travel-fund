@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { TABS } from './BottomNav.jsx'
 
 // 跟手拖曳切換分頁：手指或滑鼠左鍵左右拖曳時，目前頁面即時跟著移動，相鄰分頁從旁邊銜接進場，
@@ -29,7 +30,8 @@ const ENTER = {
   0: 'animate-tab-in',
 }
 
-export default function TabPager({ active, direction, onSwitch, renderPage, indicatorRef }) {
+// ref.slideTo(key)：點導覽列時用，舊頁面整頁滑出、新頁面從同一側整頁滑入，跟拖曳切換一樣
+export default function TabPager({ ref, active, direction, onSwitch, renderPage, indicatorRef }) {
   const index = KEYS.indexOf(active)
   // 拖曳中才畫出左右相鄰的分頁；top 是讓相鄰分頁對齊目前畫面頂端的位移
   const [peek, setPeek] = useState(null)
@@ -42,6 +44,41 @@ export default function TabPager({ active, direction, onSwitch, renderPage, indi
 
   const latest = useRef({})
   latest.current = { index, onSwitch }
+  // 點按切換後，新分頁滑進來再平滑捲回頂端
+  const scrollHome = useRef(false)
+
+  useImperativeHandle(ref, () => ({
+    slideTo(key) {
+      const { index: from, onSwitch: switchTo } = latest.current
+      const to = KEYS.indexOf(key)
+      const track = trackRef.current
+      const frame = frameRef.current
+      if (busy.current || gesture.current || to < 0 || to === from || !track || !frame) return
+      const padding = parseFloat(getComputedStyle(frame).paddingLeft) || 16
+      const distance = track.offsetWidth + padding * 2
+      const top = Math.max(0, -track.getBoundingClientRect().top)
+      busy.current = true
+      // 先把目標分頁畫在對應的一側，再整條軌道滑過去
+      flushSync(() => setPeek({ top, keys: [key] }))
+      track.style.transition = 'none'
+      track.style.transform = 'translateX(0px)'
+      track.getBoundingClientRect()
+      track.style.transition = `transform ${SETTLE_MS}ms ${EASE}`
+      track.style.transform = `translateX(${-Math.sign(to - from) * distance}px)`
+      const indicator = indicatorRef?.current
+      if (indicator) {
+        indicator.style.transition = `transform ${SETTLE_MS}ms ${EASE}`
+        indicator.style.transform = `translateX(${to * 100}%)`
+      }
+      window.setTimeout(() => {
+        busy.current = false
+        pendingScroll.current = top
+        scrollHome.current = true
+        switchTo(key, 'drag')
+        setPeek(null)
+      }, SETTLE_MS)
+    },
+  }))
 
   // 分頁換好（或回彈完）後，在畫面更新前把拖曳用的樣式清掉
   useLayoutEffect(() => {
@@ -59,6 +96,10 @@ export default function TabPager({ active, direction, onSwitch, renderPage, indi
         behavior: 'instant',
       })
       pendingScroll.current = 0
+    }
+    if (scrollHome.current) {
+      scrollHome.current = false
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
     }
   }, [active, peek, indicatorRef])
 
@@ -107,7 +148,7 @@ export default function TabPager({ active, direction, onSwitch, renderPage, indi
         g.top = Math.max(0, -track.getBoundingClientRect().top)
         g.origin = dx
         track.style.transition = 'none'
-        setPeek({ top: g.top })
+        setPeek({ top: g.top, keys: [KEYS[latest.current.index - 1], KEYS[latest.current.index + 1]] })
       }
       const travel = dx - g.origin
       const next = KEYS[latest.current.index + (travel < 0 ? 1 : -1)]
@@ -222,7 +263,7 @@ export default function TabPager({ active, direction, onSwitch, renderPage, indi
     }
   }, [indicatorRef])
 
-  const neighbors = peek ? [KEYS[index - 1], KEYS[index + 1]] : []
+  const neighbors = peek?.keys ?? []
 
   return (
     // 外框往左右延伸到容器內距，卡片陰影不會被裁掉；超出的相鄰分頁則裁在外框外

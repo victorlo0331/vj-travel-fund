@@ -55,6 +55,7 @@ export default function Dashboard({ user, role }) {
   // 上一次切換的方向：1 往右（新頁從右側滑入）、-1 往左（從左側滑入）、0 第一次進入、null 拖曳切換（不播動畫）
   const [direction, setDirection] = useState(0)
   const indicatorRef = useRef(null)
+  const pagerRef = useRef(null)
   const [installed] = useState(isStandalone)
   const [paydayBusy, setPaydayBusy] = useState(false)
   const [paydayError, setPaydayError] = useState('')
@@ -122,6 +123,11 @@ export default function Dashboard({ user, role }) {
     if (via === 'drag') {
       setDirection(null)
       setTab(next)
+      return
+    }
+    // 點導覽列：舊頁面整頁滑出、新頁面從同一側滑入，完成後 TabPager 以 'drag' 回呼切換
+    if (pagerRef.current) {
+      pagerRef.current.slideTo(next)
       return
     }
     const prevTabIndex = TABS.findIndex(({ key }) => key === tab)
@@ -248,7 +254,7 @@ export default function Dashboard({ user, role }) {
         </div>
       </div>
 
-      <TabPager active={tab} direction={direction} onSwitch={changeTab} renderPage={renderPage} indicatorRef={indicatorRef} />
+      <TabPager ref={pagerRef} active={tab} direction={direction} onSwitch={changeTab} renderPage={renderPage} indicatorRef={indicatorRef} />
 
       <BottomNav active={tab} onChange={changeTab} indicatorRef={indicatorRef} />
       <WhatsNewModal />
