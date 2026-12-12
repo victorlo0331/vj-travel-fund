@@ -333,12 +333,34 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   useEffect(() => {
     limitRef.current = base
   })
-  function zoomAround(current, [px, py], factor) {
+  // 縮放中心固定在地圖框正中央（特寫時扣掉上方按鈕列），雙指、滾輪與＋／－都一樣，不隨手指或游標位置偏移
+  function zoomCenter() {
+    return [VIEW_WIDTH / 2, (zoomed ? TOP + VIEW_HEIGHT : VIEW_HEIGHT) / 2]
+  }
+  function zoomAround(current, factor) {
     const limit = limitRef.current
     const [low, high] = zoomed ? [limit.k * 0.6, limit.k * 40] : [limit.k, limit.k * 8]
     const k = Math.min(high, Math.max(low, current.k * factor))
     const ratio = k / current.k
-    return { k, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio }
+    const [px, py] = zoomCenter()
+    return contain({ k, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio })
+  }
+  // 地圖不會被拖出框外：以「預設視角對著中心縮放」的位置為準，只允許放大多出來的範圍內移動。
+  // 回到預設比例（或更小）時自動回到正中央。地球儀與平面地圖的左右由旋轉處理，不平移。
+  function contain(camera) {
+    const base = limitRef.current
+    const [cx, cy] = zoomCenter()
+    const ratio = camera.k / base.k
+    const spare = Math.max(0, ratio - 1)
+    const height = zoomed ? VIEW_HEIGHT - TOP : VIEW_HEIGHT
+    const slackX = zoomed ? (spare * VIEW_WIDTH) / 2 : 0
+    const slackY = zoomed || mode === 'flat' ? (spare * height) / 2 : 0
+    const within = (value, center, slack) => Math.max(center - slack, Math.min(center + slack, value))
+    return {
+      k: camera.k,
+      x: within(camera.x, cx - (cx - base.x) * ratio, slackX),
+      y: within(camera.y, cy - (cy - base.y) * ratio, slackY),
+    }
   }
   function toView(clientX, clientY) {
     const rect = svgRef.current.getBoundingClientRect()
@@ -347,7 +369,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   }
 
   // 游標在地圖框內滾動滾輪時直接縮放地圖（全景與國家特寫都是），不捲動外層頁面；移出地圖框就恢復正常捲動。
-  // 向上滾放大、向下滾縮小，以游標位置為中心，倍率限制同 zoomAround。
+  // 向上滾放大、向下滾縮小，以地圖框中心為準，倍率限制同 zoomAround。
   useEffect(() => {
     const frameElement = frameRef.current
     if (!frameElement) return
@@ -358,20 +380,20 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? VIEW_HEIGHT : 1
       const delta = Math.max(-120, Math.min(120, event.deltaY * unit))
       stop()
-      setCamera(zoomAround(cameraRef.current, toView(event.clientX, event.clientY), Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015))))
+      setCamera(zoomAround(cameraRef.current, Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015))))
     }
     // React 的 onWheel 是被動監聽，preventDefault 無效，改用非被動的原生監聽
     frameElement.addEventListener('wheel', wheel, { passive: false })
     return () => frameElement.removeEventListener('wheel', wheel)
-  }, [zoomed])
+  }, [zoomed, mode])
 
-  // 手勢：全景時拖曳旋轉（平面地圖左右轉、上下平移；地球儀任意轉動），特寫時拖曳平移；兩指一律縮放
+  // 手勢：全景時拖曳旋轉（平面地圖左右轉、放大後上下平移；地球儀任意轉動），特寫時拖曳平移（不出框）；兩指只縮放、不平移
   const pointers = useRef(new Map())
   const travelled = useRef(0)
   const release = (event) => pointers.current.delete(event.pointerId)
   function drag([dx, dy]) {
     const current = cameraRef.current
-    if (zoomed) return setCamera({ ...current, x: current.x + dx, y: current.y + dy })
+    if (zoomed) return setCamera(contain({ ...current, x: current.x + dx, y: current.y + dy }))
     const [lambda, phi] = rotationRef.current
     if (mode === 'globe') {
       // 地球表面跟著手指走：拖過一個半徑約轉 57 度
@@ -379,8 +401,8 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
       return setRotation([lambda + dx * degrees, Math.max(-85, Math.min(85, phi - dy * degrees))])
     }
     setRotation([lambda + (dx / (FLAT_SCALE * current.k)) * (180 / Math.PI), 0])
-    // 平面地圖上下只在放大後平移，預設比例時世界剛好上下撐滿，不必移動
-    if (current.k > worldCamera('flat').k * 1.01) setCamera({ ...current, y: current.y + dy })
+    // 平面地圖上下只在放大後平移（範圍由 contain 限制），預設比例時世界剛好上下撐滿、固定置中
+    setCamera(contain({ ...current, y: current.y + dy }))
   }
   const gesture = {
     onPointerDown: (event) => {
@@ -399,12 +421,9 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
       stop()
       const after = [...pointers.current.values()].map(({ view }) => view)
       if (after.length >= 2) {
-        const middle = (points) => [(points[0][0] + points[1][0]) / 2, (points[0][1] + points[1][1]) / 2]
+        // 只看兩指距離的變化，兩指一起移動不會拖動地圖
         const distance = (points) => Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1
-        const [mx0, my0] = middle(before)
-        const [mx1, my1] = middle(after)
-        const current = cameraRef.current
-        setCamera(zoomAround({ ...current, x: current.x + mx1 - mx0, y: current.y + my1 - my0 }, [mx1, my1], distance(after) / distance(before)))
+        setCamera(zoomAround(cameraRef.current, distance(after) / distance(before)))
         return
       }
       drag([next.view[0] - previous.view[0], next.view[1] - previous.view[1]])
@@ -480,10 +499,9 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
     : []
   const pickedRegion = picked !== null && layerOn ? geometry[picked] : null
   const dimmed = (country) => zoomed && country?.code !== focus
-  const viewCenter = [VIEW_WIDTH / 2, (zoomed ? TOP + VIEW_HEIGHT : VIEW_HEIGHT) / 2]
   const controls = [
-    ['放大地圖', '＋', () => animate({ camera: zoomAround(cameraRef.current, viewCenter, 1.8), duration: 400 })],
-    ['縮小地圖', '－', () => animate({ camera: zoomAround(cameraRef.current, viewCenter, 1 / 1.8), duration: 400 })],
+    ['放大地圖', '＋', () => animate({ camera: zoomAround(cameraRef.current, 1.8), duration: 400 })],
+    ['縮小地圖', '－', () => animate({ camera: zoomAround(cameraRef.current, 1 / 1.8), duration: 400 })],
     ['重設視角', '⟲', () => animate({ camera: target, rotation: zoomed ? focusRotation : globe ? home : [home[0], 0] })],
   ]
   const tipAt = tip && project(camera, projection(tip.at))
