@@ -263,7 +263,7 @@ export default function CountryAtlas({ stats }) {
             已點亮 <strong className="text-rose-deep">{unlocked.length}</strong> / {COUNTRIES.length} 個國家・出發過 {departedCount} 個
           </p>
         </div>
-        <div className="overflow-hidden rounded-2xl border border-blush-100 bg-linear-to-br from-cream to-blush-50 p-2">
+        <div className="-mx-1 overflow-hidden rounded-2xl border border-blush-100 bg-linear-to-br from-cream to-blush-50 p-1 sm:mx-0">
           <div ref={mapRef} className="relative overflow-hidden rounded-xl" style={{ aspectRatio: MAP_ASPECT }}>
             <Suspense fallback={<div className="size-full animate-pulse rounded-xl bg-blush-50" />}>
               <WorldMap
@@ -300,7 +300,9 @@ export default function CountryAtlas({ stats }) {
             )}
           </div>
           <Legend zoomed={Boolean(zoomed)} cities={visitedCities && !zoomed} />
-          {zoomed && <p className="mt-1 px-2 text-[0.6875rem] text-ink-soft">可以用滾輪或兩指縮放、拖曳地圖看細節 🔍</p>}
+          <p className="mt-1 px-2 pb-1 text-[0.6875rem] text-ink-soft">
+            {zoomed ? '可以用滾輪或兩指縮放、拖曳地圖看細節 🔍' : '拖曳可以轉動世界，點亮起的國家就能放大看城市 🌍'}
+          </p>
         </div>
         <div role="status" className="mt-2 min-h-16 rounded-2xl bg-blush-50 px-4 py-3">
           {zoomedStat ? (
