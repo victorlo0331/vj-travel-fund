@@ -406,6 +406,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   }
   const gesture = {
     onPointerDown: (event) => {
+      event.stopPropagation()
       if (pointers.current.size === 0) travelled.current = 0
       pointers.current.set(event.pointerId, { view: toView(event.clientX, event.clientY), screen: [event.clientX, event.clientY] })
     },
@@ -505,13 +506,16 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
     ['重設視角', '⟲', () => animate({ camera: target, rotation: zoomed ? focusRotation : globe ? home : [home[0], 0] })],
   ]
   const tipAt = tip && project(camera, projection(tip.at))
+  // 手指在地圖上的操作全部交給地圖：特寫、地球儀，以及放大後的平面地圖（要能上下左右拖曳）。
+  // 只有預設比例的平面地圖讓瀏覽器處理上下滑動，彈窗才捲得動；放大後若仍交給瀏覽器，上下拖曳會被搶走、地圖拖不動
+  const grabbing = zoomed || globe || camera.k > base.k * 1.001
 
   return (
     <div ref={frameRef} data-no-swipe className="relative size-full overflow-hidden overscroll-contain">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
-        className={`block size-full select-none ${zoomed || globe ? 'touch-none' : 'touch-pan-y'} cursor-grab active:cursor-grabbing`}
+        className={`block size-full select-none ${grabbing ? 'touch-none' : 'touch-pan-y'} cursor-grab active:cursor-grabbing`}
         role="group"
         aria-label={
           zoomed
