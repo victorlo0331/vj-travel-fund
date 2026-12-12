@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
-import { matchRegions, placeLabel } from '../lib/cities.js'
+import { matchRegions } from '../lib/cities.js'
 import { COUNTRIES, countryOf } from '../lib/countries.js'
 import { formatMoney } from '../lib/format.js'
 import { prefetchAdmin1, useAdmin1 } from '../lib/useAdmin1.js'
@@ -10,8 +10,8 @@ const WorldMap = lazy(() => import('./WorldMap.jsx'))
 
 // 與 WorldMap 的 viewBox 一致
 const MAP_ASPECT = '800 / 440'
-// 同一組區塊（例如兩趟都去沖繩）只算一個城市
-const cityKeyOf = (trip) => trip.regions.join(',')
+// 同一組區塊（例如兩趟都去沖繩，或蘇州與南京都在江蘇省）只算一個地圖城市
+const cityKeyOf = (regions) => regions.join(',')
 
 const StateChip = ({ departed }) =>
   departed ? (
@@ -77,7 +77,7 @@ function Detail({ stat, onZoom }) {
 }
 
 // 點一下城市，地圖飛到那裡；再點一次回到整個國家
-function TripRow({ trip, focused, onFly }) {
+function TripRow({ trip, city, focused, onFly }) {
   const percent = trip.target > 0 ? Math.min(100, Math.floor((Math.max(trip.balance, 0) / trip.target) * 100)) : 0
   return (
     <li>
@@ -93,7 +93,7 @@ function TripRow({ trip, focused, onFly }) {
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline gap-1 text-sm break-words">
             <span className="min-w-0 flex-1">
-              <strong className="text-rose-deeper">{trip.city}</strong>
+              <strong className="text-rose-deeper">{city}</strong>
               <span className="text-ink-soft">・{trip.name}</span>
             </span>
             <span aria-hidden="true" className="shrink-0 text-xs text-gold">
@@ -123,12 +123,14 @@ function TripRow({ trip, focused, onFly }) {
 // 放大後的摘要：已著色的城市與對應目標進度，以及還沒能上色的原因
 function CitySummary({ stat, trips, status, focusCity, onFly }) {
   const ready = status === 'ready'
-  const colored = trips.filter((trip) => trip.unlocked && trip.regions.length > 0)
-  const departed = colored.filter((trip) => trip.departed)
-  const saving = colored.filter((trip) => !trip.departed)
-  const unmatched = ready ? trips.filter((trip) => trip.city && trip.regions.length === 0) : []
-  const waiting = trips.filter((trip) => !trip.unlocked && trip.regions.length > 0)
-  const noCity = trips.filter((trip) => !trip.city)
+  // 每個目標的每一座城市各一列
+  const places = trips.flatMap((trip) => trip.places.map((place) => ({ ...place, trip, key: `${trip.id}:${place.city}` })))
+  const colored = places.filter(({ trip, regions }) => trip.unlocked && regions.length > 0)
+  const departed = colored.filter(({ trip }) => trip.departed)
+  const saving = colored.filter(({ trip }) => !trip.departed)
+  const unmatched = ready ? places.filter(({ regions }) => regions.length === 0) : []
+  const waiting = trips.filter((trip) => !trip.unlocked && trip.places.some(({ regions }) => regions.length > 0))
+  const noCity = trips.filter((trip) => trip.places.length === 0)
 
   return (
     <div className="space-y-3">
@@ -140,7 +142,7 @@ function CitySummary({ stat, trips, status, focusCity, onFly }) {
             <StateChip departed={stat.departed} />
           </p>
           <p className="text-xs text-ink-soft tabular-nums">
-            已著色 {departed.length + saving.length} 個城市目標・出發過 {departed.length} 個
+            已著色 {departed.length + saving.length} 座城市・出發過 {departed.length} 座
           </p>
         </div>
       </div>
@@ -148,8 +150,8 @@ function CitySummary({ stat, trips, status, focusCity, onFly }) {
         <div>
           <p className="mb-1.5 text-xs font-medium text-rose-deep">已出發</p>
           <ul className="space-y-2">
-            {departed.map((trip) => (
-              <TripRow key={trip.id} trip={trip} focused={focusCity === cityKeyOf(trip)} onFly={() => onFly(cityKeyOf(trip))} />
+            {departed.map(({ key, trip, city, regions }) => (
+              <TripRow key={key} trip={trip} city={city} focused={focusCity === cityKeyOf(regions)} onFly={() => onFly(cityKeyOf(regions))} />
             ))}
           </ul>
         </div>
@@ -158,8 +160,8 @@ function CitySummary({ stat, trips, status, focusCity, onFly }) {
         <div>
           <p className="mb-1.5 text-xs font-medium text-amber-deep">存錢中</p>
           <ul className="space-y-2">
-            {saving.map((trip) => (
-              <TripRow key={trip.id} trip={trip} focused={focusCity === cityKeyOf(trip)} onFly={() => onFly(cityKeyOf(trip))} />
+            {saving.map(({ key, trip, city, regions }) => (
+              <TripRow key={key} trip={trip} city={city} focused={focusCity === cityKeyOf(regions)} onFly={() => onFly(cityKeyOf(regions))} />
             ))}
           </ul>
         </div>
@@ -168,12 +170,12 @@ function CitySummary({ stat, trips, status, focusCity, onFly }) {
         <ul className="space-y-1 border-t border-dashed border-gold-light pt-2 text-xs leading-relaxed text-ink-soft">
           {waiting.map((trip) => (
             <li key={trip.id}>
-              🐷 {placeLabel(trip.name, trip.city)}：存入第一筆就會幫{trip.city}上色
+              🐷 {trip.name}：存入第一筆就會幫{trip.cities.join('、')}上色
             </li>
           ))}
-          {unmatched.map((trip) => (
-            <li key={trip.id}>
-              🔎 {trip.name}：地圖上找不到「{trip.city}」，可以改填所在的縣市或省份
+          {unmatched.map(({ key, trip, city }) => (
+            <li key={key}>
+              🔎 {trip.name}：地圖上找不到「{city}」，可以改填所在的縣市或省份
             </li>
           ))}
           {noCity.length > 0 && <li>🏙️ {noCity.map((trip) => trip.name).join('、')}：還沒填城市，編輯旅遊目標就能幫城市上色</li>}
@@ -193,7 +195,7 @@ export default function CountryAtlas({ stats }) {
   const [focusCity, setFocusCity] = useState(null)
   const mapRef = useRef(null)
   const departedCount = unlocked.filter((stat) => stat.departed).length
-  const visitedCities = unlocked.some((stat) => stat.trips.some((trip) => trip.departed && trip.city.trim()))
+  const visitedCities = unlocked.some((stat) => stat.trips.some((trip) => trip.departed && trip.cities.length > 0))
   const admin1 = useAdmin1(zoomed)
   const zoomedStat = zoomed ? stats[zoomed] : null
 
@@ -208,7 +210,11 @@ export default function CountryAtlas({ stats }) {
   }, [unlockedCodes])
 
   const trips = useMemo(
-    () => (zoomedStat?.trips ?? []).map((trip) => ({ ...trip, regions: matchRegions(admin1.features, zoomed, trip.city) })),
+    () =>
+      (zoomedStat?.trips ?? []).map((trip) => {
+        const places = trip.cities.map((city) => ({ city, regions: matchRegions(admin1.features, zoomed, city) }))
+        return { ...trip, places, regions: [...new Set(places.flatMap(({ regions }) => regions))] }
+      }),
     [zoomedStat, admin1.features, zoomed],
   )
   // 每個區塊的填色：已出發優先，其次存錢中；還沒存過錢的目標不上色
@@ -226,10 +232,14 @@ export default function CountryAtlas({ stats }) {
   const cities = useMemo(() => {
     const result = new Map()
     for (const trip of trips) {
-      if (!trip.unlocked || trip.regions.length === 0) continue
-      const key = cityKeyOf(trip)
-      const state = trip.departed || result.get(key)?.state === 'departed' ? 'departed' : 'saving'
-      result.set(key, { key, label: trip.city, state, regions: trip.regions })
+      if (!trip.unlocked) continue
+      for (const { city, regions } of trip.places) {
+        if (regions.length === 0) continue
+        const key = cityKeyOf(regions)
+        const saved = result.get(key)
+        const labels = saved?.labels.includes(city) ? saved.labels : [...(saved?.labels ?? []), city]
+        result.set(key, { key, labels, label: labels.join('、'), state: trip.departed || saved?.state === 'departed' ? 'departed' : 'saving', regions })
+      }
     }
     return [...result.values()]
   }, [trips])

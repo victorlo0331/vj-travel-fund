@@ -18,12 +18,12 @@ export default function GoalModal({ goal, repayments, onClose }) {
   const [departureDate, setDepartureDate] = useState(goal?.departureDate ?? '')
   const [notes, setNotes] = useState(goal?.notes ?? '')
   const [countryCode, setCountryCode] = useState(goal?.countryCode ?? '')
-  const [city, setCity] = useState(goal?.city ?? '')
+  const [cities, setCities] = useState(goal?.cities ?? [])
   const { busy, error, setError, run } = useSubmit(onClose)
 
-  // 換了國家，原本的城市就不適用了
+  // 換了國家，原本選的城市就不適用了
   function changeCountry(code) {
-    if (code !== countryCode) setCity('')
+    if (code !== countryCode) setCities([])
     setCountryCode(code)
   }
   const hasSubItems = subItems.length > 0
@@ -42,7 +42,7 @@ export default function GoalModal({ goal, repayments, onClose }) {
       departureDate,
       notes: notes.trim(),
       countryCode,
-      city: countryCode ? city.trim() : '',
+      cities: countryCode ? cities : [],
     }
     if (!values.name) return setError('請輸入目標名稱。')
     if (mode) return setError(UNFINISHED_ITEM)
@@ -60,7 +60,7 @@ export default function GoalModal({ goal, repayments, onClose }) {
           <p className="mb-1.5 text-sm font-medium text-ink-soft">國家／地區（選填）</p>
           <CountryPicker value={countryCode} onChange={changeCountry} />
         </div>
-        <CityField countryCode={countryCode} value={city} onChange={setCity} />
+        <CityField countryCode={countryCode} value={cities} onChange={setCities} />
         {hasSubItems ? (
           <div>
             <p className="mb-1.5 text-sm font-medium text-ink-soft">目標金額（內項加總）</p>

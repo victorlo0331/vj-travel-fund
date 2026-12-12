@@ -1,7 +1,10 @@
-// 旅遊目標的城市（goal.city，選填，最多 30 字）與里程碑地圖的行政區比對。
+// 旅遊目標的城市（goal.cities，選填、可複選，最多 10 個、每個 30 字）與里程碑地圖的行政區比對。
+// 舊資料只有單一字串 city，讀取時已轉成陣列（見 services/fund.js）。
 // 行政區界線在 src/data/admin1/{國家代號}.json（由 scripts/build-admin1.mjs 產生），
 // 每個區塊有 n（中文名稱）與 a（各語言名稱與別名，以 | 分隔）。
 export const MAX_CITY = 30
+// 需與 firestore.rules 的 cities 上限一致
+export const MAX_CITIES = 10
 
 // 常見城市快速選項：[顯示名稱, 對應的行政區（英文名稱，省略代表直接比對名稱；'*' 代表整個國家）, 其他別名]
 // 城市本身不是一級行政區時（例如札幌、成都），指定它所在的縣／省，地圖才能填色。
@@ -155,5 +158,12 @@ export function cityPoint(code, city) {
   return (preset && COORDS[code]?.[preset.name]) ?? null
 }
 
-// 國家徽章上的文字：「日本 · 京都」
-export const placeLabel = (countryName, city) => (city ? `${countryName} · ${city}` : countryName)
+// 同一座城市不重複加入（「上海」與「上海市」、「臺北」與「台北」視為同一座）
+export const sameCity = (a, b) => score(keysOf(a), b) >= 2
+
+// 國家徽章上的文字：「中國 · 上海、蘇州」；超過 3 座城市時寫成「中國 · 上海、蘇州 等 4 城市」
+export function placeLabel(countryName, cities = []) {
+  if (cities.length === 0) return countryName
+  if (cities.length <= 3) return `${countryName} · ${cities.join('、')}`
+  return `${countryName} · ${cities.slice(0, 2).join('、')} 等 ${cities.length} 城市`
+}

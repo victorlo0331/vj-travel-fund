@@ -39,7 +39,8 @@ export function subscribe(onData, onError) {
           departureDate: data.departureDate ?? '',
           notes: data.notes ?? '',
           countryCode: data.countryCode ?? '',
-          city: data.city ?? '',
+          // 城市可複選；舊資料只有單一字串 city，讀取時轉成陣列
+          cities: data.cities ?? (data.city ? [data.city] : []),
           memoryNotes: { V: data.memoryNoteV ?? '', J: data.memoryNoteJ ?? '' },
           completedAt: data.completedAt?.toMillis() ?? null,
         }
@@ -135,7 +136,7 @@ export function completeGoal({ goal, amount, by }) {
   })
 }
 
-export function addGoal({ name, targetAmount, subItems, departureDate, notes, countryCode, city }) {
+export function addGoal({ name, targetAmount, subItems, departureDate, notes, countryCode, cities }) {
   const ref = doc(goalsRef)
   // 以時間當排序值，必定排在重新排序過（0、1、2…）的目標之後
   return commit((transaction) =>
@@ -147,7 +148,7 @@ export function addGoal({ name, targetAmount, subItems, departureDate, notes, co
       ...(departureDate && { departureDate }),
       ...(notes && { notes }),
       ...(countryCode && { countryCode }),
-      ...(countryCode && city && { city }),
+      ...(countryCode && cities.length > 0 && { cities }),
     }),
   )
 }
@@ -171,10 +172,13 @@ function changeGoal(id, change) {
 
 // 只寫入有改到的國家、城市、出發日期與筆記，清空時移除欄位。
 // 筆記是整段文字，無法自動合併；對方同時改過時不覆蓋，請使用者重新開啟。
-function changedDetails(goal, saved, { departureDate = goal.departureDate, notes = goal.notes, countryCode = goal.countryCode, city = goal.city }) {
+const sameList = (a, b) => a.length === b.length && a.every((item, index) => item === b[index])
+
+function changedDetails(goal, saved, { departureDate = goal.departureDate, notes = goal.notes, countryCode = goal.countryCode, cities = goal.cities }) {
   const changes = {}
   if (countryCode !== goal.countryCode) changes.countryCode = countryCode || deleteField()
-  if (city !== goal.city) changes.city = city || deleteField()
+  // 城市改存成 cities 陣列，同時移除舊的單一 city 欄位
+  if (!sameList(cities, goal.cities)) Object.assign(changes, { cities: cities.length > 0 ? cities : deleteField(), city: deleteField() })
   if (departureDate !== goal.departureDate) changes.departureDate = departureDate || deleteField()
   if (notes !== goal.notes) {
     if ((saved.notes ?? '') !== goal.notes) {
@@ -202,8 +206,10 @@ export const saveMemoryNote = (id, role, text) =>
   commit((transaction) => transaction.update(doc(goalsRef, id), { [`memoryNote${role}`]: text || deleteField() }))
 
 // 已出發的旅程只能補上或修改國家與城市，其他內容維持鎖定。
-export const setGoalCountry = (id, code, city) =>
-  commit((transaction) => transaction.update(doc(goalsRef, id), { countryCode: code || deleteField(), city: (code && city) || deleteField() }))
+export const setGoalCountry = (id, code, cities) =>
+  commit((transaction) =>
+    transaction.update(doc(goalsRef, id), { countryCode: code || deleteField(), cities: code && cities.length > 0 ? cities : deleteField(), city: deleteField() }),
+  )
 
 export const updateSubItems = (goal, subItems) =>
   changeGoal(goal.id, (latest) => ({ subItems: mergeSubItems(latest, goal.subItems, subItems) }))

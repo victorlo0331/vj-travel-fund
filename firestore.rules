@@ -107,7 +107,7 @@ service cloud.firestore {
       }
       function validGoal() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ', 'countryCode', 'city'])
+        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ', 'countryCode', 'city', 'cities'])
           && data.name is string && data.name.size() > 0 && data.name.size() <= 30
           && validAmount(data.targetAmount)
           && data.order is number
@@ -119,8 +119,9 @@ service cloud.firestore {
       }
       function validCountry(data) {
         return (!('countryCode' in data) || (data.countryCode is string && data.countryCode.matches('[A-Z]{2}')))
-          // 選填：城市（需先選國家）
-          && (!('city' in data) || ('countryCode' in data && data.city is string && data.city.size() > 0 && data.city.size() <= 30));
+          // 選填：城市（需先選國家）。cities 為複選清單（最多 10 個，需與 src/lib/cities.js 一致）；city 是舊版的單一城市
+          && (!('city' in data) || ('countryCode' in data && data.city is string && data.city.size() > 0 && data.city.size() <= 30))
+          && (!('cities' in data) || ('countryCode' in data && data.cities is list && data.cities.size() > 0 && data.cities.size() <= 10));
       }
 
       allow read: if isMember();
@@ -154,7 +155,7 @@ service cloud.firestore {
       // 已出發的旅程只能補上或修改國家與城市
       function settingCountry() {
         return wasCompleted()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['countryCode', 'city'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['countryCode', 'city', 'cities'])
           && validCountry(request.resource.data);
       }
       // 復原：必須同時刪除結算明細

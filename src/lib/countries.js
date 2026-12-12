@@ -77,7 +77,7 @@ export function searchCountries(text) {
 
 // 各國的解鎖狀態：必須有目標選了這個國家，且該目標有存入紀錄或已經出發。
 // 回傳 { 國家代號: { country, goals, trips, deposited, departed, unlocked } }
-// trips 是這個國家每個目標的城市與進度：{ id, name, city, departed, deposited, balance, target, unlocked }
+// trips 是這個國家每個目標的城市與進度：{ id, name, cities, departed, deposited, balance, target, unlocked }
 export function countryStats(goals, transactions, goalBalances = {}) {
   const stats = {}
   for (const goal of goals) {
@@ -93,7 +93,7 @@ export function countryStats(goals, transactions, goalBalances = {}) {
     stat.trips.push({
       id: goal.id,
       name: goal.name,
-      city: goal.city ?? '',
+      cities: goal.cities ?? [],
       departed,
       deposited,
       balance: goalBalances[goal.id] ?? 0,

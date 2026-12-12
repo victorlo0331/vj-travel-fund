@@ -27,7 +27,7 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
             <h3 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h3>
             {(goal.countryCode || onCountry) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                <CountryTag code={goal.countryCode} city={goal.city} />
+                <CountryTag code={goal.countryCode} cities={goal.cities} />
                 {onCountry && (
                   <button
                     type="button"

@@ -52,17 +52,19 @@ const PINS = [
 ]
 const CENTERS = new Map(PINS.map(({ country, at }) => [country.code, at]))
 
-// 已出發且填了城市的目標，在城市座標畫光點；沒收錄座標的城市退回國家中心。同一個城市只畫一個。
+// 已出發目標的每一座城市都在城市座標畫光點；沒收錄座標的城市退回國家中心。同一個城市只畫一個。
 function cityDots(stats) {
   const dots = new Map()
   for (const stat of Object.values(stats)) {
     const code = stat.country.code
     for (const trip of stat.trips) {
-      const city = trip.city.trim()
-      if (!trip.departed || !city || dots.has(`${code}:${city}`)) continue
-      const point = cityPoint(code, city)
-      const at = point ? projection(point) : CENTERS.get(code)
-      if (at) dots.set(`${code}:${city}`, { key: `${code}:${city}`, code, city, country: stat.country.name, at })
+      if (!trip.departed) continue
+      for (const city of trip.cities) {
+        if (dots.has(`${code}:${city}`)) continue
+        const point = cityPoint(code, city)
+        const at = point ? projection(point) : CENTERS.get(code)
+        if (at) dots.set(`${code}:${city}`, { key: `${code}:${city}`, code, city, country: stat.country.name, at })
+      }
     }
   }
   return [...dots.values()]

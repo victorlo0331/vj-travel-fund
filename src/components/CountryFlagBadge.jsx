@@ -22,8 +22,8 @@ export default function CountryFlagBadge({ code, size = 'md', className = '' }) 
   )
 }
 
-// 國旗＋國家名稱的小膠囊；有城市時顯示「日本 · 京都」
-export function CountryTag({ code, city, className = '' }) {
+// 國旗＋國家名稱的小膠囊；有城市時顯示「中國 · 上海、蘇州」
+export function CountryTag({ code, cities, className = '' }) {
   const country = countryOf(code)
   if (!country) return null
   return (
@@ -31,7 +31,7 @@ export function CountryTag({ code, city, className = '' }) {
       className={`inline-flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-gold-light/70 bg-white/80 py-0.5 pr-2.5 pl-1 text-xs font-medium whitespace-nowrap text-rose-deeper ${className}`}
     >
       <CountryFlagBadge code={country.code} size="sm" />
-      <span className="truncate">{placeLabel(country.name, city)}</span>
+      <span className="truncate">{placeLabel(country.name, cities)}</span>
     </span>
   )
 }
