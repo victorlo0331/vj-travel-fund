@@ -65,10 +65,25 @@
     }
   }
 
+  /* 切換分頁：依導覽列的方向從右側或左側滑入，搭配淡入 */
   --animate-tab-in: tab-in 0.35s ease-out;
   @keyframes tab-in {
     from {
       transform: translateY(10px);
+      opacity: 0;
+    }
+  }
+  --animate-tab-from-right: tab-from-right 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  @keyframes tab-from-right {
+    from {
+      transform: translateX(28px);
+      opacity: 0;
+    }
+  }
+  --animate-tab-from-left: tab-from-left 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  @keyframes tab-from-left {
+    from {
+      transform: translateX(-28px);
       opacity: 0;
     }
   }
@@ -166,6 +181,8 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-up,
   .animate-tab-in,
+  .animate-tab-from-right,
+  .animate-tab-from-left,
   .animate-praise {
     animation: none;
   }

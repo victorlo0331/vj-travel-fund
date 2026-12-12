@@ -489,7 +489,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   const tipAt = tip && project(camera, projection(tip.at))
 
   return (
-    <div ref={frameRef} className="relative size-full overflow-hidden overscroll-contain">
+    <div ref={frameRef} data-no-swipe className="relative size-full overflow-hidden overscroll-contain">
       <svg
         ref={svgRef}
         viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}

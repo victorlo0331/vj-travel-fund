@@ -124,6 +124,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 
 - 底部固定 iOS 液態玻璃風格的懸浮膠囊導覽列（`BottomNav`），以 `activeTab` 狀態局部切換主內容，不重新整理網頁；選中分頁背後有滑動的透光水滴，內容切換時淡入微滑動。
 - 由左至右：`home` 主頁（原本的基金儀表板）、`tasks` 旅行任務、`dev1` 美食口袋、`dev2` 回憶拍立得、`dev3` 神秘彩蛋；後三者帶 `🚧` 小徽章，進入施工中頁面（`ComingSoon`，各有自訂 SVG 插畫、開發進度條與回主頁按鈕）。
+- 切換分頁依 `TABS` 的順序判斷方向：往右的分頁從右側滑入（`animate-tab-from-right`，translateX(28px)→0），往左則從左側滑入，約 300ms、`cubic-bezier(0.22, 1, 0.36, 1)`，並平滑捲回頂部。手機在主內容區左右滑動（橫向超過 55px 且大於垂直位移的 1.5 倍）可切換分頁；起點在 `data-no-swipe`（世界地圖、旅程膠囊列）、彈窗、輸入框、拖曳把手、`touch-none` 元素或螢幕左右邊緣 20px 內時不攔截。新增需要橫向手勢的元件時加上 `data-no-swipe`。
 - 整頁鎖定縮放，像原生 App 一樣固定比例：`index.html` 的 viewport 設 `maximum-scale=1.0, user-scalable=no`，`html`／`body`／`#root` 為 `touch-action: pan-x pan-y`，iPhone 另在 `main.jsx` 擋下 `gesturestart` 等手勢事件。地圖特寫自己處理縮放（滾輪、拖曳、雙指與右下角＋／－／⟲ 按鈕）。
 - `html`／`body` 設 `overflow-x: clip`，任何超寬元素都不能把整頁撐寬（撐寬會讓內容看起來偏左）；主頁的單欄 grid 用 `grid-cols-1` 與 `*:min-w-0`，寬內容只在卡片內處理。
 - 主內容底部預留導覽列的空間（`pb-32`；導覽列左右 `inset-x-3`、字級 11px，下方有奶油色漸層讓捲到後面的內容淡出），頂部在線狀態列在窄螢幕（約 375px）維持單行不折行，「立即更新」浮動條顯示在導覽列上方。

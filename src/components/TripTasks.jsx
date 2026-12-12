@@ -266,7 +266,7 @@ export default function TripTasks({ goals, onGoHome }) {
         </div>
       ) : (
         <>
-          <nav aria-label="選擇旅程" className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
+          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
             <div className="flex w-max gap-2 sm:w-auto sm:flex-wrap">
               {active.map((item) => {
                 const selected = item.id === goal.id

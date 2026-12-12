@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { signOut } from '../services/auth.js'
 import { addTransaction, subscribe } from '../services/fund.js'
 import { skipPaydayMonth } from '../services/quickDeposits.js'
@@ -14,7 +14,7 @@ import { isStandalone } from '../lib/useInstallPrompt.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
-import BottomNav from './BottomNav.jsx'
+import BottomNav, { TABS } from './BottomNav.jsx'
 import ComingSoon from './ComingSoon.jsx'
 import TripTasks from './TripTasks.jsx'
 import GoalList from './GoalList.jsx'
@@ -51,6 +51,9 @@ export default function Dashboard({ user, role }) {
   const [showInstall, setShowInstall] = useState(false)
   // 底部導覽列的分頁，只切換主內容，不重新整理網頁
   const [tab, setTab] = useState('home')
+  // 上一次切換的方向：1 往右（新頁從右側滑入）、-1 往左（從左側滑入）、0 第一次進入
+  const [direction, setDirection] = useState(0)
+  const swipe = useRef(null)
   const [installed] = useState(isStandalone)
   const [paydayBusy, setPaydayBusy] = useState(false)
   const [paydayError, setPaydayError] = useState('')
@@ -114,8 +117,35 @@ export default function Dashboard({ user, role }) {
 
   function changeTab(next) {
     if (next === tab) return
+    const prevTabIndex = TABS.findIndex(({ key }) => key === tab)
+    const activeTabIndex = TABS.findIndex(({ key }) => key === next)
+    setDirection(activeTabIndex > prevTabIndex ? 1 : -1)
     setTab(next)
-    window.scrollTo({ top: 0 })
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  // 手機左右滑動切換分頁：手指往左滑到右邊的分頁、往右滑到左邊的分頁
+  function handleTouchStart(event) {
+    const touch = event.touches[0]
+    // 多指、彈窗、輸入框、地圖、拖曳把手與可橫向捲動的區域不攔截；螢幕邊緣留給瀏覽器的返回手勢
+    const skip =
+      event.touches.length > 1 ||
+      touch.clientX < 20 ||
+      touch.clientX > window.innerWidth - 20 ||
+      event.target.closest('[data-no-swipe], dialog, input, textarea, select, [contenteditable="true"], [aria-roledescription="sortable"], .touch-none')
+    swipe.current = skip ? null : { x: touch.clientX, y: touch.clientY }
+  }
+  function handleTouchEnd(event) {
+    const start = swipe.current
+    swipe.current = null
+    if (!start) return
+    const touch = event.changedTouches[0]
+    const deltaX = touch.clientX - start.x
+    const deltaY = touch.clientY - start.y
+    if (Math.abs(deltaX) <= 55 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.5) return
+    const index = TABS.findIndex(({ key }) => key === tab)
+    const next = TABS[index + (deltaX < 0 ? 1 : -1)]
+    if (next) changeTab(next.key)
   }
   const goHome = () => changeTab('home')
 
@@ -173,7 +203,13 @@ export default function Dashboard({ user, role }) {
         </div>
       </div>
 
-      <main key={tab} className="w-full min-w-0 animate-tab-in">
+      <main
+        key={tab}
+        className={`w-full min-w-0 ${direction > 0 ? 'animate-tab-from-right' : direction < 0 ? 'animate-tab-from-left' : 'animate-tab-in'}`}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={() => (swipe.current = null)}
+      >
         {tab === 'tasks' ? (
           <TripTasks goals={fund.goals} onGoHome={goHome} />
         ) : tab !== 'home' ? (
