@@ -2,7 +2,7 @@ import { countdownLabel } from '../lib/departure.js'
 
 export const CountdownTag = ({ date }) => (
   <span
-    className="rounded-full border border-blush-200 bg-linear-to-r from-blush-50 to-blush-100 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-rose-deep tabular-nums"
+    className="shrink-0 rounded-full border border-blush-200 bg-linear-to-r from-blush-50 to-blush-100 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-rose-deep tabular-nums"
     title={`預計 ${date.replaceAll('-', '/')} 出發`}
   >
     {countdownLabel(date)}

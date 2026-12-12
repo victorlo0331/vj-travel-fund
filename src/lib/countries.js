@@ -76,18 +76,32 @@ export function searchCountries(text) {
 }
 
 // 各國的解鎖狀態：必須有目標選了這個國家，且該目標有存入紀錄或已經出發。
-// 回傳 { 國家代號: { country, goals, deposited, departed, unlocked } }
-export function countryStats(goals, transactions) {
+// 回傳 { 國家代號: { country, goals, trips, deposited, departed, unlocked } }
+// trips 是這個國家每個目標的城市與進度：{ id, name, city, departed, deposited, balance, target, unlocked }
+export function countryStats(goals, transactions, goalBalances = {}) {
   const stats = {}
   for (const goal of goals) {
     const country = countryOf(goal.countryCode)
     if (!country) continue
-    const stat = (stats[country.code] ??= { country, goals: [], deposited: 0, departed: false, unlocked: false })
-    stat.goals.push(goal.name)
-    if (goal.status === 'completed') stat.departed = true
+    const stat = (stats[country.code] ??= { country, goals: [], trips: [], deposited: 0, departed: false, unlocked: false })
+    const departed = goal.status === 'completed'
+    let deposited = 0
     for (const item of transactions) {
-      if (item.goalId === goal.id && item.type === 'deposit') stat.deposited += item.amount
+      if (item.goalId === goal.id && item.type === 'deposit') deposited += item.amount
     }
+    stat.goals.push(goal.name)
+    stat.trips.push({
+      id: goal.id,
+      name: goal.name,
+      city: goal.city ?? '',
+      departed,
+      deposited,
+      balance: goalBalances[goal.id] ?? 0,
+      target: goal.targetAmount,
+      unlocked: departed || deposited > 0,
+    })
+    stat.deposited += deposited
+    if (departed) stat.departed = true
   }
   for (const stat of Object.values(stats)) stat.unlocked = stat.departed || stat.deposited > 0
   return stats

@@ -36,8 +36,8 @@ function GoalItem({ goal, balance, shares, earmarks, repayments, onEdit, onBudge
           <h3 className="max-w-full truncate text-lg font-bold">{goal.name}</h3>
           {/* 國旗與出發倒數一起換行，不會被拆成上下兩行 */}
           {(goal.countryCode || goal.departureDate) && (
-            <span className="inline-flex shrink-0 flex-nowrap items-center gap-1.5">
-              <CountryTag code={goal.countryCode} />
+            <span className="inline-flex max-w-full min-w-0 flex-nowrap items-center gap-1.5">
+              <CountryTag code={goal.countryCode} city={goal.city} />
               {goal.departureDate && <CountdownTag date={goal.departureDate} />}
             </span>
           )}

@@ -107,7 +107,7 @@ service cloud.firestore {
       }
       function validGoal() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ', 'countryCode'])
+        return data.keys().hasOnly(['name', 'targetAmount', 'order', 'subItems', 'departureDate', 'notes', 'memoryNoteV', 'memoryNoteJ', 'countryCode', 'city'])
           && data.name is string && data.name.size() > 0 && data.name.size() <= 30
           && validAmount(data.targetAmount)
           && data.order is number
@@ -118,7 +118,9 @@ service cloud.firestore {
           && validCountry(data);
       }
       function validCountry(data) {
-        return !('countryCode' in data) || (data.countryCode is string && data.countryCode.matches('[A-Z]{2}'));
+        return (!('countryCode' in data) || (data.countryCode is string && data.countryCode.matches('[A-Z]{2}')))
+          // 選填：城市（需先選國家）
+          && (!('city' in data) || ('countryCode' in data && data.city is string && data.city.size() > 0 && data.city.size() <= 30));
       }
 
       allow read: if isMember();
@@ -149,10 +151,10 @@ service cloud.firestore {
       function memoryUnchanged() {
         return !request.resource.data.diff(resource.data).affectedKeys().hasAny(memoryKeys());
       }
-      // 已出發的旅程只能補上或修改國家
+      // 已出發的旅程只能補上或修改國家與城市
       function settingCountry() {
         return wasCompleted()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['countryCode'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['countryCode', 'city'])
           && validCountry(request.resource.data);
       }
       // 復原：必須同時刪除結算明細

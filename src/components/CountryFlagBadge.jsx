@@ -1,3 +1,4 @@
+import { placeLabel } from '../lib/cities.js'
 import { countryOf } from '../lib/countries.js'
 
 // 正方形向量國旗（flag-icons，MIT），只打包清單中的國家
@@ -21,16 +22,16 @@ export default function CountryFlagBadge({ code, size = 'md', className = '' }) 
   )
 }
 
-// 國旗＋國家名稱的小膠囊
-export function CountryTag({ code, className = '' }) {
+// 國旗＋國家名稱的小膠囊；有城市時顯示「日本 · 京都」
+export function CountryTag({ code, city, className = '' }) {
   const country = countryOf(code)
   if (!country) return null
   return (
     <span
-      className={`inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full border border-gold-light/70 bg-white/80 py-0.5 pr-2.5 pl-1 text-xs font-medium whitespace-nowrap text-rose-deeper ${className}`}
+      className={`inline-flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-gold-light/70 bg-white/80 py-0.5 pr-2.5 pl-1 text-xs font-medium whitespace-nowrap text-rose-deeper ${className}`}
     >
       <CountryFlagBadge code={country.code} size="sm" />
-      {country.name}
+      <span className="truncate">{placeLabel(country.name, city)}</span>
     </span>
   )
 }

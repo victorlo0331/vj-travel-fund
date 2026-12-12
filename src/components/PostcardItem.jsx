@@ -27,14 +27,14 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
             <h3 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h3>
             {(goal.countryCode || onCountry) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                <CountryTag code={goal.countryCode} />
+                <CountryTag code={goal.countryCode} city={goal.city} />
                 {onCountry && (
                   <button
                     type="button"
                     className="min-h-8 rounded-full px-2 text-xs text-ink-soft transition-colors hover:bg-blush-50 hover:text-rose-deep"
                     onClick={onCountry}
                   >
-                    {goal.countryCode ? '更換國家' : '＋ 標記國家'}
+                    {goal.countryCode ? '更換地點' : '＋ 標記國家'}
                   </button>
                 )}
               </div>

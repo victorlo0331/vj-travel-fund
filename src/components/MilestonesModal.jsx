@@ -1,6 +1,8 @@
+import { useMemo } from 'react'
 import { formatMoney } from '../lib/format.js'
 import { MEDALS, TITLES } from '../lib/milestones.js'
 import { countryStats } from '../lib/countries.js'
+import { summarize } from '../lib/fund.js'
 import Avatar from './Avatar.jsx'
 import CountryAtlas from './CountryAtlas.jsx'
 import Modal from './Modal.jsx'
@@ -81,6 +83,7 @@ function Gallery({ heading, levels, valueOf, describe }) {
 }
 
 export default function MilestonesModal({ milestones, goals, transactions, onClose }) {
+  const stats = useMemo(() => countryStats(goals, transactions, summarize(goals, transactions).goalBalances), [goals, transactions])
   return (
     <Modal title="雙人里程碑圖鑑 💕" wide onClose={onClose}>
       <div className="space-y-5">
@@ -89,7 +92,7 @@ export default function MilestonesModal({ milestones, goals, transactions, onClo
             <Progress key={person} person={person} milestones={milestones[person]} />
           ))}
         </ul>
-        <CountryAtlas stats={countryStats(goals, transactions)} />
+        <CountryAtlas stats={stats} />
         <Gallery
           heading="存錢稱號"
           levels={TITLES}
