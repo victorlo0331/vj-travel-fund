@@ -1,7 +1,9 @@
-import { useUpdateAvailable } from '../lib/version.js'
+import { useState } from 'react'
+import { applyUpdate, useUpdateAvailable } from '../lib/version.js'
 
 export default function UpdateBanner() {
   const available = useUpdateAvailable()
+  const [updating, setUpdating] = useState(false)
 
   return (
     <>
@@ -14,8 +16,16 @@ export default function UpdateBanner() {
               <strong className="block text-base text-rose-deeper">有更新囉～ ✨</strong>
               發現新功能與優化，點此更新網頁
             </p>
-            <button type="button" className="btn btn-primary shrink-0" onClick={() => window.location.reload()}>
-              立即更新
+            <button
+              type="button"
+              className="btn btn-primary shrink-0"
+              disabled={updating}
+              onClick={() => {
+                setUpdating(true)
+                applyUpdate()
+              }}
+            >
+              {updating ? '更新中…' : '立即更新'}
             </button>
           </div>
         )}

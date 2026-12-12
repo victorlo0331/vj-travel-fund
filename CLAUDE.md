@@ -149,7 +149,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 ### 版本更新提示
 
 - 版本號為建置時間，由 `vite.config.js` 在每次 `npm run build` 自動寫入程式與 `dist/version.json`，不需手動修改。
-- 網頁開啟時每 60 秒與切回前景時檢查 `version.json`，有較新版本就顯示「立即更新」浮動條。
+- 網頁開啟時每 60 秒，以及切回分頁、`focus`、`pageshow`、`online` 時檢查 `version.json`（網址加時間戳＋`cache: 'no-store'`，2 秒內只查一次），有較新版本就顯示「立即更新」浮動條。按下後 `applyUpdate` 先 `registration.update()` 並清除所有離線快取（最多等 3 秒）再重新載入；`public/sw.js` 的頁面請求以 `no-store` 繞過瀏覽器快取。
 - 更新後第一次進入主畫面時，顯示「本次更新亮點 ✨」；已看過的版本記在 `localStorage` 的 `vj_seen_version`。
 
 ## 5. 開發規範

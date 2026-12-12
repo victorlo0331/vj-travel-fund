@@ -14,10 +14,11 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-async function networkFirst(request, fallbackUrl) {
+// 頁面本身（index.html）不經過瀏覽器的 HTTP 快取，否則部署後重新整理仍可能拿到約 10 分鐘內的舊頁面
+async function networkFirst(request, fallbackUrl, fresh = false) {
   const cache = await caches.open(CACHE)
   try {
-    const response = await fetch(request)
+    const response = await fetch(fresh ? new Request(request.url, { cache: 'no-store', credentials: 'same-origin' }) : request)
     if (response.ok) cache.put(fallbackUrl ?? request, response.clone())
     return response
   } catch (cause) {
@@ -42,7 +43,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || !request.url.startsWith(SCOPE)) return
   const path = request.url.slice(SCOPE.length)
   if (path.startsWith('version.json')) return
-  if (request.mode === 'navigate') return event.respondWith(networkFirst(request, SCOPE))
+  if (request.mode === 'navigate') return event.respondWith(networkFirst(request, SCOPE, true))
   if (path.startsWith('assets/')) return event.respondWith(cacheFirst(request))
   event.respondWith(networkFirst(request))
 })
