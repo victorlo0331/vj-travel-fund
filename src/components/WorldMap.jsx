@@ -67,7 +67,8 @@ const CENTERS = new Map([
   ...shapes.filter((shape) => byNumeric.has(shape.id)).map((shape) => [byNumeric.get(shape.id).code, geoCentroid(mainland(shape))]),
   ...COUNTRIES.filter((country) => country.point).map((country) => [country.code, country.point]),
 ])
-const PINS = [...CENTERS].map(([code, at]) => ({ country: COUNTRIES.find((item) => item.code === code), at }))
+// 世界地圖資料畫不出國界的小地區（香港、澳門、新加坡等），用一小塊圓形版圖代替，同樣填色、呼吸與點擊
+const ISLETS = COUNTRIES.filter((country) => country.point && !shapes.some((shape) => byNumeric.get(shape.id) === country))
 
 // 預設轉到點亮國家的中間（例如以亞洲為中心）；沒有點亮的國家時以台灣附近為中心
 function homeRotation(stats) {
@@ -190,9 +191,11 @@ function turn([l0, p0], [l1, p1], t) {
 }
 const sameRotation = (a, b) => Boolean(a && b) && Math.abs(((((a[0] - b[0]) % 360) + 540) % 360) - 180) < 0.01 && Math.abs(a[1] - b[1]) < 0.01
 
-const fillOf = (stat) => (stat?.departed ? 'fill-rose-deep' : 'fill-amber')
+// 國家狀態：已出發為莓果紅、只在存錢中為暖琥珀金；有存錢中的目標（包含去過後再次存錢）時整塊版圖柔和呼吸
+const fillOf = (stat) => (stat?.departed ? 'fill-map-departed text-map-departed' : 'fill-map-saving text-map-saving')
+const breathing = (stat, zoomed) => (stat?.saving && !zoomed ? 'motion-safe:animate-country-breathe' : '')
 const STATE_LABEL = { departed: '已出發 ✈️', saving: '存錢中 🐷' }
-const RING = { departed: 'stroke-rose-deep fill-rose-deep/10', saving: 'stroke-amber fill-amber/15' }
+const RING = { departed: 'stroke-map-departed fill-map-departed/10', saving: 'stroke-map-saving fill-map-saving/15' }
 const project = (camera, [x, y]) => [x * camera.k + camera.x, y * camera.k + camera.y]
 const percent = (value, total) => `${(value / total) * 100}%`
 const activate = (handler) => (event) => {
@@ -217,7 +220,6 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   const zoomed = Boolean(focus)
   const unlocked = (country) => country && stats[country.code]?.unlocked
   const dots = useMemo(() => cityDots(stats), [stats])
-  const dotted = new Set(dots.map((dot) => dot.code))
   const [tip, setTip] = useState(null)
   const [picked, setPicked] = useState(null)
   const [mode, setMode] = useState(savedMode)
@@ -419,8 +421,8 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   const interactive = (country) => ({
     role: 'button',
     tabIndex: zoomed ? -1 : 0,
-    'aria-label': `${country.name}，${stats[country.code].departed ? '已出發' : '存錢中'}，放大查看城市`,
-    className: `cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:stroke-ink ${fillOf(stats[country.code])}`,
+    'aria-label': `${country.name}，${stats[country.code].departed ? (stats[country.code].saving ? '已出發，正在存錢準備再次出發' : '已出發') : '存錢中'}，放大查看城市`,
+    className: `cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:stroke-ink ${fillOf(stats[country.code])} ${breathing(stats[country.code], zoomed)}`,
     onClick: () => onOpen(country.code),
     onPointerEnter: (event) => {
       onPrefetch(country.code)
@@ -587,7 +589,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
                     aria-pressed={picked === index}
                     vectorEffect="non-scaling-stroke"
                     strokeWidth={picked === index ? 2.4 : 1.4}
-                    className={`cursor-pointer outline-none transition-opacity hover:opacity-90 focus-visible:stroke-ink ${state === 'departed' ? 'fill-rose-deep' : 'fill-amber'} ${
+                    className={`cursor-pointer outline-none transition-opacity hover:opacity-90 focus-visible:stroke-ink ${state === 'departed' ? 'fill-map-departed' : 'fill-map-saving'} ${
                       picked === index ? 'stroke-ink/70' : state === 'departed' ? 'stroke-rose-deeper' : 'stroke-amber-deep'
                     }`}
                     onClick={() => selectRegion(index)}
@@ -604,20 +606,25 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
         <g className={`pointer-events-none transition-opacity duration-300 ${moving ? 'opacity-0' : 'opacity-100'}`}>
           {tiny.map(({ key, state, at: [x, y] }) => (
             <g key={key}>
-              <circle cx={x} cy={y} r="9" className={`animate-breathe [transform-box:fill-box] [transform-origin:center] ${state === 'departed' ? 'fill-blush-300' : 'fill-amber'}`} />
+              <circle cx={x} cy={y} r="9" className={`animate-breathe [transform-box:fill-box] [transform-origin:center] ${state === 'departed' ? 'fill-blush-300' : 'fill-map-saving'}`} />
               <circle cx={x} cy={y} r="14" strokeWidth="1.6" strokeDasharray="3 2.5" className={RING[state]} />
             </g>
           ))}
         </g>
-        {/* 每個點亮的國家都加上標記點，台灣、新加坡這類小地方也看得到、點得到；放大時先收起 */}
+        {/* 畫不出國界的小地區：一小塊圓形版圖，跟國家一樣填色與呼吸（不加白框標記）；放大時先收起 */}
         {!zoomed &&
-          PINS.filter(({ country, at }) => unlocked(country) && !dotted.has(country.code) && visible(at)).map(({ country, at }) => {
-            const [x, y] = project(camera, projection(at))
+          ISLETS.filter((country) => unlocked(country) && visible(country.point)).map((country) => {
+            const [x, y] = project(camera, projection(country.point))
             return (
               <g key={country.code} {...interactive(country)}>
-                <circle cx={x} cy={y} r="12" fill="transparent" />
-                {selected === country.code && <circle cx={x} cy={y} r="10" className="animate-ping fill-blush-300/50 [transform-box:fill-box] [transform-origin:center]" />}
-                <circle cx={x} cy={y} r={selected === country.code ? 6.5 : 5} strokeWidth="2" className={`${fillOf(stats[country.code])} stroke-white`} />
+                <circle cx={x} cy={y} r="10" fill="transparent" />
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={selected === country.code ? 4.5 : 3.5}
+                  strokeWidth={selected === country.code ? 1.5 : 0}
+                  className={`${fillOf(stats[country.code])} ${breathing(stats[country.code], zoomed)} stroke-rose-deeper`}
+                />
               </g>
             )
           })}
@@ -632,8 +639,8 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
                 <g key={dot.key} {...dotProps(dot)}>
                   <circle cx={x} cy={y} r="12" fill="transparent" />
                   <circle cx={x} cy={y} r="7" className="animate-breathe fill-blush-300 [transform-box:fill-box] [transform-origin:center]" />
-                  <circle cx={x} cy={y} r="7.5" className="fill-rose-deep/15" />
-                  <circle cx={x} cy={y} r={active ? 5.5 : 4.5} strokeWidth="1.8" className={`stroke-white ${active ? 'fill-rose-deeper' : 'fill-rose-deep'}`} />
+                  <circle cx={x} cy={y} r="7.5" className="fill-map-departed/15" />
+                  <circle cx={x} cy={y} r={active ? 5.5 : 4.5} strokeWidth="1.8" className={`stroke-white ${active ? 'fill-rose-deeper' : 'fill-map-departed'}`} />
                   <circle cx={x - 1.2} cy={y - 1.2} r="1.2" className="pointer-events-none fill-white/70" />
                 </g>
               )
@@ -648,7 +655,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
           } ${state === 'departed' ? 'text-rose-deeper' : 'text-amber-deep'}`}
           style={{ left: `calc(${percent(x, VIEW_WIDTH)} + 14px)`, top: percent(y, VIEW_HEIGHT) }}
         >
-          <span aria-hidden="true" className={`size-1.5 rounded-full ${state === 'departed' ? 'bg-rose-deep' : 'bg-amber'}`} />
+          <span aria-hidden="true" className={`size-1.5 rounded-full ${state === 'departed' ? 'bg-map-departed' : 'bg-map-saving'}`} />
           {label}
         </p>
       ))}

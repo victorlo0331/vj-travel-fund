@@ -76,14 +76,14 @@ export function searchCountries(text) {
 }
 
 // 各國的解鎖狀態：必須有目標選了這個國家，且該目標有存入紀錄或已經出發。
-// 回傳 { 國家代號: { country, goals, trips, deposited, departed, unlocked } }
+// 回傳 { 國家代號: { country, goals, trips, deposited, departed, saving, unlocked } }；saving 表示有已開始存錢、還沒出發的目標
 // trips 是這個國家每個目標的城市與進度：{ id, name, cities, departed, deposited, balance, target, unlocked }
 export function countryStats(goals, transactions, goalBalances = {}) {
   const stats = {}
   for (const goal of goals) {
     const country = countryOf(goal.countryCode)
     if (!country) continue
-    const stat = (stats[country.code] ??= { country, goals: [], trips: [], deposited: 0, departed: false, unlocked: false })
+    const stat = (stats[country.code] ??= { country, goals: [], trips: [], deposited: 0, departed: false, saving: false, unlocked: false })
     const departed = goal.status === 'completed'
     let deposited = 0
     for (const item of transactions) {
@@ -102,6 +102,8 @@ export function countryStats(goals, transactions, goalBalances = {}) {
     })
     stat.deposited += deposited
     if (departed) stat.departed = true
+    // 有還沒出發、且已經開始存錢的目標：地圖上整個國家會柔和呼吸
+    else if (deposited > 0) stat.saving = true
   }
   for (const stat of Object.values(stats)) stat.unlocked = stat.departed || stat.deposited > 0
   return stats

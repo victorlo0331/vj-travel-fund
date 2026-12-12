@@ -27,6 +27,24 @@
   --color-ink: #4a2f36;
   --color-ink-soft: #80616a;
 
+  /* 世界地圖的國家狀態：已出發（莓果紅）與存錢中（暖琥珀金） */
+  --color-map-departed: #b83358;
+  --color-map-saving: #e09f5a;
+
+  /* 存錢中的國家整塊版圖柔和呼吸：透明度起伏＋淡淡外光（光的顏色取 currentColor） */
+  --animate-country-breathe: country-breathe 2.5s ease-in-out infinite;
+  @keyframes country-breathe {
+    0%,
+    100% {
+      opacity: 1;
+      filter: drop-shadow(0 0 0 transparent);
+    }
+    50% {
+      opacity: 0.62;
+      filter: drop-shadow(0 0 2.5px currentColor);
+    }
+  }
+
   --animate-breathe: breathe 2.4s ease-in-out infinite;
   @keyframes breathe {
     0%,

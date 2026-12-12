@@ -23,17 +23,25 @@ const StateChip = ({ departed }) =>
 // 圖例用方塊，代表區塊填色
 const Swatch = ({ className }) => <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-[3px] ${className}`} />
 
-function Legend({ zoomed, cities }) {
+// 全景時的圖例與地圖一致：存錢中的國家會呼吸，已出發的穩定不動，去過又在存的莓果紅也會呼吸
+function Legend({ zoomed, cities, again }) {
+  const pulse = zoomed ? '' : 'motion-safe:animate-country-breathe'
   return (
     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 px-2 text-xs text-ink-soft">
       <span className="flex items-center gap-1.5">
-        <Swatch className="bg-rose-deep" />
+        <Swatch className="bg-map-departed" />
         已出發
       </span>
       <span className="flex items-center gap-1.5">
-        <Swatch className="bg-amber" />
+        <Swatch className={`bg-map-saving text-map-saving ${pulse}`} />
         存錢中
       </span>
+      {!zoomed && again && (
+        <span className="flex items-center gap-1.5">
+          <Swatch className={`bg-map-departed text-map-departed ${pulse}`} />
+          去過・再次存錢中
+        </span>
+      )}
       {zoomed && (
         <span className="flex items-center gap-1.5">
           <Swatch className="border border-rose-deep/35 bg-blush-100" />
@@ -44,7 +52,7 @@ function Legend({ zoomed, cities }) {
         <span className="flex items-center gap-1.5">
           <span aria-hidden="true" className="relative flex size-2.5 shrink-0">
             <span className="absolute inset-0 animate-breathe rounded-full bg-blush-300" />
-            <span className="relative size-2.5 rounded-full border-[1.5px] border-white bg-rose-deep shadow-[0_0_0_1px_rgb(177_70_96/0.25)]" />
+            <span className="relative size-2.5 rounded-full border-[1.5px] border-white bg-map-departed shadow-[0_0_0_1px_rgb(184_51_88/0.25)]" />
           </span>
           去過的城市
         </span>
@@ -89,7 +97,7 @@ function TripRow({ trip, city, focused, onFly }) {
         }`}
         onClick={onFly}
       >
-        <Swatch className={`mt-1.5 ${trip.departed ? 'bg-rose-deep' : 'bg-amber'}`} />
+        <Swatch className={`mt-1.5 ${trip.departed ? 'bg-map-departed' : 'bg-map-saving'}`} />
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline gap-1 text-sm break-words">
             <span className="min-w-0 flex-1">
@@ -299,7 +307,7 @@ export default function CountryAtlas({ stats }) {
               </div>
             )}
           </div>
-          <Legend zoomed={Boolean(zoomed)} cities={visitedCities && !zoomed} />
+          <Legend zoomed={Boolean(zoomed)} cities={visitedCities && !zoomed} again={unlocked.some((stat) => stat.departed && stat.saving)} />
           <p className="mt-1 px-2 pb-1 text-[0.6875rem] text-ink-soft">
             {zoomed ? '可以用滾輪或兩指縮放、拖曳地圖看細節 🔍' : '拖曳可以轉動世界、滾輪或兩指縮放，點亮起的國家就能放大看城市 🌍'}
           </p>
