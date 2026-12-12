@@ -123,7 +123,8 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 ### 底部導覽與分頁
 
 - 底部固定 iOS 液態玻璃風格的懸浮膠囊導覽列（`BottomNav`），以 `activeTab` 狀態局部切換主內容，不重新整理網頁；選中分頁背後有滑動的透光水滴，內容切換時淡入微滑動。
-- 導覽列可「按住滑動」選分頁：在膠囊上按住（觸控或滑鼠）左右滑動時，水滴依手指位置 1:1 跟隨（無過渡）並膨脹成玻璃透鏡，圖示與文字依與水滴中心的距離放大，最近的一項轉莓果紅；放手時吸附到最接近的分頁（380ms、`cubic-bezier(0.22, 1, 0.36, 1)`）並切換，輕點即直接切換。用 Pointer 事件與 `setPointerCapture`，膠囊加 `touch-none select-none`；按鈕的 `onClick` 只處理鍵盤（`event.detail === 0`）。水滴的吸附動畫寫在 class，TabPager 只暫時改 inline 樣式。
+- 導覽列可「按住滑動」選分頁：在膠囊上按住（觸控或滑鼠）左右滑動時，水滴依手指位置 1:1 跟隨（無過渡）並膨脹成玻璃透鏡，圖示與文字依與水滴中心的距離放大，最近的一項轉莓果紅。滑動超過 6px 後上方主畫面同步預覽：`BottomNav` 以 `onPreviewStart`／`onPreview(連續進度 0～4)`／`onPreviewEnd(最近的分頁)` 呼叫 `TabPager` 的 `beginPreview`／`preview`／`endPreview`，軌道每幀以短緩衝追上水滴的進度（按下就跳到遠處時也是滑過去），只畫出正經過與水滴指向的分頁。放手時水滴與軌道一起以 320ms、`cubic-bezier(0.22, 1, 0.36, 1)` 吸附並切換、平滑捲回頂部；沒有滑動的輕點走 `onChange`（`slideTo`）。用 Pointer 事件與 `setPointerCapture`，膠囊加 `touch-none select-none`；按鈕的 `onClick` 只處理鍵盤（`event.detail === 0`）。水滴的吸附動畫寫在 class，TabPager 只暫時改 inline 樣式。
+- `TabPager` 的軌道：操作時畫出的分頁放在自己的格子（相對目前分頁的位置 k，`left: calc(k * (100% + var(--pager-gap)))`，間隔等於左右內距相加），整條軌道用 `translate3d` 平移；平時只畫目前分頁。軌道不可加 `will-change` 或常駐 transform，否則分頁內的 `position: fixed` 會跑位。
 - 由左至右：`home` 主頁（原本的基金儀表板）、`tasks` 旅行任務、`dev1` 美食口袋、`dev2` 回憶拍立得、`dev3` 神秘彩蛋；後三者帶 `🚧` 小徽章，進入施工中頁面（`ComingSoon`，各有自訂 SVG 插畫、開發進度條與回主頁按鈕）。
 - 點導覽列（或回主頁按鈕）切換分頁時呼叫 `TabPager` 的 `slideTo(key)`：把目標分頁畫在對應的一側（依 `TABS` 順序，往右的分頁在右側），整條軌道以 320ms、`cubic-bezier(0.22, 1, 0.36, 1)` 整頁滑過去，舊頁面滑出、新頁面滑入，水滴同步移動，完成後平滑捲回頂部；動畫進行中再點會被忽略。只有第一次進入時播 `animate-tab-in`。
 - 分頁可跟手拖曳切換（`TabPager`，觸控與滑鼠左鍵）：移動超過 10px 且橫向大於縱向 1.2 倍才鎖定，之後阻止上下捲動；拖曳時畫出左右相鄰分頁（對齊目前畫面頂端），內容與導覽列水滴（`indicatorRef`）直接改樣式零延遲跟手。放手時距離超過 min(70px, 寬度 22%) 或速度超過 0.45px/ms 就吸附切換，否則回彈（320ms 同一條曲線）；第一頁與最後一頁往外拉有橡皮筋阻力。起點在 `data-no-swipe`（世界地圖、旅程膠囊列）、彈窗、輸入框、拖曳把手、`touch-none` 元素或螢幕左右邊緣 16px 內時不攔截；滑鼠拖曳後不觸發點擊。新增需要橫向手勢的元件時加上 `data-no-swipe`。

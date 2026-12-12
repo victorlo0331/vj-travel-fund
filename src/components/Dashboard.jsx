@@ -256,7 +256,14 @@ export default function Dashboard({ user, role }) {
 
       <TabPager ref={pagerRef} active={tab} direction={direction} onSwitch={changeTab} renderPage={renderPage} indicatorRef={indicatorRef} />
 
-      <BottomNav active={tab} onChange={changeTab} indicatorRef={indicatorRef} />
+      <BottomNav
+        active={tab}
+        onChange={changeTab}
+        indicatorRef={indicatorRef}
+        onPreviewStart={() => pagerRef.current?.beginPreview() ?? false}
+        onPreview={(progress) => pagerRef.current?.preview(progress)}
+        onPreviewEnd={(to) => pagerRef.current?.endPreview(to)}
+      />
       <WhatsNewModal />
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 function NavIcon({ children }) {
   return (
@@ -70,13 +70,19 @@ const COUNT = TABS.length
 // iOS 液態玻璃風格的懸浮膠囊導覽列；選中的分頁背後有一顆會滑動的透光水滴。
 // 按住導覽列左右滑動時，水滴 1:1 跟著手指（或游標）移動並微微膨脹，經過的圖示像被透鏡放大；
 // 放手時吸附到最接近的分頁並切換。輕點一下照樣直接切換；鍵盤操作走按鈕的 click。
+// 按住滑動時上方畫面同步跟著水滴移動：開始滑動時呼叫 onPreviewStart（回傳 true 表示畫面接手），
+// 之後每次移動以 onPreview(連續進度) 回報，放手時 onPreviewEnd(最近的分頁)；沒有滑動的輕點仍走 onChange。
 // indicatorRef：拖曳主內容切換分頁時，TabPager 直接移動水滴跟著手指
-export default function BottomNav({ active, onChange, indicatorRef }) {
+export default function BottomNav({ active, onChange, indicatorRef, onPreviewStart, onPreview, onPreviewEnd }) {
   const index = TABS.findIndex(({ key }) => key === active)
+  // 放手後畫面吸附中：水滴先停在選中的分頁，等切換完成
+  const [landing, setLanding] = useState(null)
+  useEffect(() => setLanding(null), [active])
   // 按住時水滴中心所在的位置，以分頁為單位（0 ～ COUNT - 1 的小數）；沒按住時為 null
   const [lens, setLens] = useState(null)
   const gridRef = useRef(null)
   const pointer = useRef(null)
+  const press = useRef(null)
   const hovered = lens == null ? null : Math.round(lens)
 
   function lensAt(clientX) {
@@ -89,6 +95,7 @@ export default function BottomNav({ active, onChange, indicatorRef }) {
   function handlePointerDown(event) {
     if (event.button !== 0 || pointer.current != null) return
     pointer.current = event.pointerId
+    press.current = { x: event.clientX, previewing: false }
     // 手指滑出按鈕也持續收到移動事件
     gridRef.current.setPointerCapture(event.pointerId)
     setLens(lensAt(event.clientX))
@@ -96,6 +103,13 @@ export default function BottomNav({ active, onChange, indicatorRef }) {
   function handlePointerMove(event) {
     if (event.pointerId !== pointer.current) return
     const next = lensAt(event.clientX)
+    // 開始滑動才讓上方畫面跟著預覽；只是按著或輕點不動畫面
+    const p = press.current
+    if (!p.moved && Math.abs(event.clientX - p.x) > 6) {
+      p.moved = true
+      p.previewing = Boolean(onPreviewStart?.())
+    }
+    if (p.previewing) onPreview?.(next)
     // 換到另一個分頁時輕輕震動一下（支援的裝置才有）
     if (Math.round(next) !== hovered) navigator.vibrate?.(6)
     setLens(next)
@@ -103,14 +117,18 @@ export default function BottomNav({ active, onChange, indicatorRef }) {
   function handlePointerUp(event) {
     if (event.pointerId !== pointer.current) return
     pointer.current = null
-    const target = TABS[Math.round(lensAt(event.clientX))]
+    const to = Math.round(lensAt(event.clientX))
     setLens(null)
-    if (target) onChange(target.key)
+    if (press.current.previewing) {
+      if (to !== index) setLanding(to)
+      onPreviewEnd?.(to)
+    } else if (TABS[to]) onChange(TABS[to].key)
   }
   function handlePointerCancel(event) {
     if (event.pointerId !== pointer.current) return
     pointer.current = null
     setLens(null)
+    if (press.current.previewing) onPreviewEnd?.(index)
   }
 
   const pressing = lens != null
@@ -141,9 +159,9 @@ export default function BottomNav({ active, onChange, indicatorRef }) {
           ref={indicatorRef}
           aria-hidden="true"
           // 放手後的吸附動畫寫在 class；TabPager 拖曳時會暫時改 inline 的 transition，結束後清掉就回到這裡
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/5 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/5 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{
-            transform: `translateX(${(pressing ? lens : index) * 100}%)`,
+            transform: `translateX(${(pressing ? lens : (landing ?? index)) * 100}%)`,
             transition: pressing ? 'none' : undefined,
           }}
         >
