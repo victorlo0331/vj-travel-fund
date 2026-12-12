@@ -16,6 +16,7 @@ import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
 import BottomNav, { TABS } from './BottomNav.jsx'
 import ComingSoon from './ComingSoon.jsx'
+import TabPager from './TabPager.jsx'
 import TripTasks from './TripTasks.jsx'
 import GoalList from './GoalList.jsx'
 import InstallAppModal from './InstallAppModal.jsx'
@@ -51,9 +52,9 @@ export default function Dashboard({ user, role }) {
   const [showInstall, setShowInstall] = useState(false)
   // 底部導覽列的分頁，只切換主內容，不重新整理網頁
   const [tab, setTab] = useState('home')
-  // 上一次切換的方向：1 往右（新頁從右側滑入）、-1 往左（從左側滑入）、0 第一次進入
+  // 上一次切換的方向：1 往右（新頁從右側滑入）、-1 往左（從左側滑入）、0 第一次進入、null 拖曳切換（不播動畫）
   const [direction, setDirection] = useState(0)
-  const swipe = useRef(null)
+  const indicatorRef = useRef(null)
   const [installed] = useState(isStandalone)
   const [paydayBusy, setPaydayBusy] = useState(false)
   const [paydayError, setPaydayError] = useState('')
@@ -115,8 +116,14 @@ export default function Dashboard({ user, role }) {
 
   const skipPayday = () => runPayday(() => skipPaydayMonth(role, reminder.cycleKey))
 
-  function changeTab(next) {
+  // via 為 'drag' 時是拖曳吸附切換：新頁面已經滑進畫面，不再播進場動畫，捲動位置由 TabPager 對齊
+  function changeTab(next, via) {
     if (next === tab) return
+    if (via === 'drag') {
+      setDirection(null)
+      setTab(next)
+      return
+    }
     const prevTabIndex = TABS.findIndex(({ key }) => key === tab)
     const activeTabIndex = TABS.findIndex(({ key }) => key === next)
     setDirection(activeTabIndex > prevTabIndex ? 1 : -1)
@@ -124,29 +131,6 @@ export default function Dashboard({ user, role }) {
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // 手機左右滑動切換分頁：手指往左滑到右邊的分頁、往右滑到左邊的分頁
-  function handleTouchStart(event) {
-    const touch = event.touches[0]
-    // 多指、彈窗、輸入框、地圖、拖曳把手與可橫向捲動的區域不攔截；螢幕邊緣留給瀏覽器的返回手勢
-    const skip =
-      event.touches.length > 1 ||
-      touch.clientX < 20 ||
-      touch.clientX > window.innerWidth - 20 ||
-      event.target.closest('[data-no-swipe], dialog, input, textarea, select, [contenteditable="true"], [aria-roledescription="sortable"], .touch-none')
-    swipe.current = skip ? null : { x: touch.clientX, y: touch.clientY }
-  }
-  function handleTouchEnd(event) {
-    const start = swipe.current
-    swipe.current = null
-    if (!start) return
-    const touch = event.changedTouches[0]
-    const deltaX = touch.clientX - start.x
-    const deltaY = touch.clientY - start.y
-    if (Math.abs(deltaX) <= 55 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.5) return
-    const index = TABS.findIndex(({ key }) => key === tab)
-    const next = TABS[index + (deltaX < 0 ? 1 : -1)]
-    if (next) changeTab(next.key)
-  }
   const goHome = () => changeTab('home')
 
   async function handleSignOut() {
@@ -173,6 +157,67 @@ export default function Dashboard({ user, role }) {
       </p>
     )
   }
+
+  // 分頁內容；TabPager 會畫出目前分頁，拖曳時另外畫出左右相鄰的分頁
+  const renderPage = (key) =>
+    key === 'tasks' ? (
+      <TripTasks goals={fund.goals} onGoHome={goHome} />
+    ) : key !== 'home' ? (
+      <ComingSoon tab={key} onGoHome={goHome} />
+    ) : (
+      <>
+        <header className="pt-4 pb-8 text-center sm:pb-10">
+          <h1 className="font-display text-4xl text-rose-deeper sm:text-6xl">V&J的旅遊基金</h1>
+        </header>
+
+        <div className="space-y-10">
+          <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
+            <div className="mx-auto w-full rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
+              <h2 className="font-medium text-ink-soft">目前總金額</h2>
+              <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
+              {(can.deposit || can.withdraw) && (
+                <div className="mx-auto mt-7 flex max-w-sm gap-3">
+                  {can.deposit && (
+                    <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
+                      <PlusIcon />
+                      存入
+                    </button>
+                  )}
+                  {can.withdraw && (
+                    <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTeasing(true)}>
+                      <MinusIcon />
+                      取出
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="mx-auto grid w-full grid-cols-2 gap-3 sm:gap-4">
+              {['V', 'J'].map((person) => (
+                <div key={person} className="card flex min-w-0 flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
+                  <Avatar role={person} />
+                  <div className="min-w-0 max-w-full">
+                    <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
+                    <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
+                    <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
+                    <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(true)} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="min-w-0">
+            <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
+            <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
+              <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
+              <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
+            </div>
+          </div>
+        </div>
+      </>
+    )
 
   return (
     // 底部預留導覽列＋安全區域的高度，最後一張卡片不會被導覽列蓋住
@@ -203,74 +248,9 @@ export default function Dashboard({ user, role }) {
         </div>
       </div>
 
-      <main
-        key={tab}
-        className={`w-full min-w-0 ${direction > 0 ? 'animate-tab-from-right' : direction < 0 ? 'animate-tab-from-left' : 'animate-tab-in'}`}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={() => (swipe.current = null)}
-      >
-        {tab === 'tasks' ? (
-          <TripTasks goals={fund.goals} onGoHome={goHome} />
-        ) : tab !== 'home' ? (
-          <ComingSoon tab={tab} onGoHome={goHome} />
-        ) : (
-          <>
-            <header className="pt-4 pb-8 text-center sm:pb-10">
-              <h1 className="font-display text-4xl text-rose-deeper sm:text-6xl">V&J的旅遊基金</h1>
-            </header>
+      <TabPager active={tab} direction={direction} onSwitch={changeTab} renderPage={renderPage} indicatorRef={indicatorRef} />
 
-            <div className="space-y-10">
-              <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
-                <div className="mx-auto w-full rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
-                  <h2 className="font-medium text-ink-soft">目前總金額</h2>
-                  <p className="mt-2 text-4xl font-bold tracking-tight text-rose-deeper tabular-nums sm:text-5xl">{formatMoney(summary.total)}</p>
-                  {(can.deposit || can.withdraw) && (
-                    <div className="mx-auto mt-7 flex max-w-sm gap-3">
-                      {can.deposit && (
-                        <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
-                          <PlusIcon />
-                          存入
-                        </button>
-                      )}
-                      {can.withdraw && (
-                        <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTeasing(true)}>
-                          <MinusIcon />
-                          取出
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="mx-auto grid w-full grid-cols-2 gap-3 sm:gap-4">
-                  {['V', 'J'].map((person) => (
-                    <div key={person} className="card flex min-w-0 flex-col items-center gap-2 px-2 py-5 text-center sm:flex-row sm:gap-4 sm:px-7 sm:text-left">
-                      <Avatar role={person} />
-                      <div className="min-w-0 max-w-full">
-                        <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
-                        <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
-                        <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
-                        <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(true)} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <div className="min-w-0">
-                <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
-                <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
-                  <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
-                  <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-      </main>
-
-      <BottomNav active={tab} onChange={changeTab} />
+      <BottomNav active={tab} onChange={changeTab} indicatorRef={indicatorRef} />
       <WhatsNewModal />
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}

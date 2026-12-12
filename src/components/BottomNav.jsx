@@ -64,7 +64,8 @@ export const TABS = [
 ]
 
 // iOS 液態玻璃風格的懸浮膠囊導覽列；選中的分頁背後有一顆會滑動的透光水滴。
-export default function BottomNav({ active, onChange }) {
+// indicatorRef：拖曳切換分頁時，TabPager 直接移動水滴跟著手指
+export default function BottomNav({ active, onChange, indicatorRef }) {
   const index = TABS.findIndex(({ key }) => key === active)
 
   return (
@@ -81,6 +82,7 @@ export default function BottomNav({ active, onChange }) {
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-6 top-0 h-px bg-linear-to-r from-transparent via-white to-transparent" />
       <div className="relative grid grid-cols-5">
         <span
+          ref={indicatorRef}
           aria-hidden="true"
           className="absolute inset-y-0 left-0 w-1/5 rounded-full border border-white/70 bg-rose-400/20 shadow-inner backdrop-blur-md transition-transform duration-300 ease-out"
           style={{ transform: `translateX(${index * 100}%)` }}
