@@ -86,6 +86,8 @@
 @layer base {
   body {
     @apply min-h-dvh bg-cream font-sans text-ink antialiased;
+    /* 安裝成手機 App 全螢幕開啟時，避開瀏海、動態島與底部操作條 */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   button:not(:disabled),
   select {

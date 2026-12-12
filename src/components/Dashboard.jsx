@@ -10,10 +10,12 @@ import { isAdmin } from '../lib/permissions.js'
 import { nextQuip, quipContext } from '../lib/quips.js'
 import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
 import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
+import { isStandalone } from '../lib/useInstallPrompt.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
 import GoalList from './GoalList.jsx'
+import InstallAppModal from './InstallAppModal.jsx'
 import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
 import MilestoneBadge from './MilestoneBadge.jsx'
 import MilestonesModal from './MilestonesModal.jsx'
@@ -43,6 +45,8 @@ export default function Dashboard({ user, role }) {
   const quickSettings = useQuickSettings(role)
   const today = useToday()
   const [editingQuick, setEditingQuick] = useState(false)
+  const [showInstall, setShowInstall] = useState(false)
+  const [installed] = useState(isStandalone)
   const [paydayBusy, setPaydayBusy] = useState(false)
   const [paydayError, setPaydayError] = useState('')
 
@@ -132,6 +136,12 @@ export default function Dashboard({ user, role }) {
     <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
       <div className="flex flex-wrap items-center justify-end gap-1 pt-4">
         <PresenceBar role={role} online={online} />
+        {!installed && (
+          <button type="button" className="btn px-3 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50" onClick={() => setShowInstall(true)}>
+            <span aria-hidden="true">📲</span>
+            <span className="sr-only sm:not-sr-only">安裝成手機 App</span>
+          </button>
+        )}
         {isAdmin(role) && (
           <button
             type="button"
@@ -202,6 +212,7 @@ export default function Dashboard({ user, role }) {
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}
       {showMilestones && <MilestonesModal milestones={milestones} goals={fund.goals} transactions={fund.transactions} onClose={() => setShowMilestones(false)} />}
+      {showInstall && <InstallAppModal onClose={() => setShowInstall(false)} />}
       {editingQuick && <QuickSettingsModal role={role} settings={quickSettings} goals={fund.goals} onClose={() => setEditingQuick(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
