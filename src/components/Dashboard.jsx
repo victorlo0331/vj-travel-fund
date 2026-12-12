@@ -42,7 +42,8 @@ export default function Dashboard({ user, role }) {
   const [failed, setFailed] = useState(false)
   const [transactionType, setTransactionType] = useState(null)
   const [teasing, setTeasing] = useState(false)
-  const [showMilestones, setShowMilestones] = useState(false)
+  // 從誰的卡片點開里程碑圖鑑（'V' 或 'J'），沒開時為 null
+  const [showMilestones, setShowMilestones] = useState(null)
   const [praise, setPraise] = useState(null) // 剛存入或取出的 { key, isWithdraw, icon, text }
   const closePraise = useCallback(() => setPraise(null), [])
   const [repaid, setRepaid] = useState(null) // 剛登記的還款 { amount, creditor, settled }
@@ -207,7 +208,7 @@ export default function Dashboard({ user, role }) {
                     <h3 className="text-sm text-ink-soft">{person} 累積存入金額</h3>
                     <p className="text-xl font-bold tabular-nums sm:text-3xl">{formatMoney(summary.deposits[person])}</p>
                     <p className="mt-1 text-xs text-ink-soft tabular-nums sm:text-sm">目前餘額 {formatMoney(balances[person])}</p>
-                    <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(true)} />
+                    <MilestoneBadge person={person} milestones={milestones[person]} onClick={() => setShowMilestones(person)} />
                   </div>
                 </div>
               ))}
@@ -268,7 +269,9 @@ export default function Dashboard({ user, role }) {
       <WhatsNewModal />
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}
-      {showMilestones && <MilestonesModal milestones={milestones} goals={fund.goals} transactions={fund.transactions} onClose={() => setShowMilestones(false)} />}
+      {showMilestones && (
+        <MilestonesModal person={showMilestones} milestones={milestones} goals={fund.goals} transactions={fund.transactions} onClose={() => setShowMilestones(null)} />
+      )}
       {showInstall && <InstallAppModal onClose={() => setShowInstall(false)} />}
       {editingQuick && <QuickSettingsModal role={role} settings={quickSettings} goals={fund.goals} onClose={() => setEditingQuick(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
