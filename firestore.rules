@@ -68,6 +68,21 @@ service cloud.firestore {
       allow create, update: if isMember() && memberRole() == 'V' && validPermissions();
     }
 
+    // 各自的發薪日與快捷存款模板：userSettings/{V|J} = { payday, templates, skippedMonth }
+    // 只能讀寫自己的設定。規則無法逐項檢查模板，只檢查數量（上限需與 src/lib/quickDeposits.js 一致）。
+    match /userSettings/{role} {
+      function validQuickSettings() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['payday', 'templates', 'skippedMonth'])
+          && (!('payday' in data) || (data.payday is int && data.payday >= 1 && data.payday <= 31))
+          && (!('templates' in data) || (data.templates is list && data.templates.size() <= 10))
+          && (!('skippedMonth' in data) || (data.skippedMonth is string && data.skippedMonth.matches('[0-9]{4}-[0-9]{2}')));
+      }
+
+      allow read: if isMember() && memberRole() == role;
+      allow create, update: if isMember() && memberRole() == role && validQuickSettings();
+    }
+
     match /goals/{goalId} {
       // 預算內項（選填）：[{ id, name, amount, isPaid, owner }]。規則無法逐項加總，
       // 只檢查數量，加總與 targetAmount 一致由前端負責。
@@ -144,13 +159,16 @@ service cloud.firestore {
     match /transactions/{transactionId} {
       function validTransaction() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt', 'advanceFor', 'creditor', 'createdBy'])
+        return data.keys().hasOnly(['type', 'by', 'amount', 'goalId', 'goalName', 'note', 'createdAt', 'advanceFor', 'creditor', 'createdBy', 'subItemId', 'templateId'])
           && data.type in ['deposit', 'withdraw', 'trip', 'repay']
           && data.by in ['V', 'J'] && validActor()
           && validAmount(data.amount)
           && (data.goalId == null || data.goalId is string)
           && (data.goalName == null || data.goalName is string)
           && data.note is string && data.note.size() <= 60
+          // 選填：指定歸入的內項，以及用了哪個快捷存款模板
+          && (!('subItemId' in data) || (data.subItemId is string && data.subItemId.size() <= 100))
+          && (!('templateId' in data) || (data.templateId is string && data.templateId.size() <= 100))
           && data.createdAt == request.time;
       }
 

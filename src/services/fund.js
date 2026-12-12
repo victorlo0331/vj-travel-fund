@@ -66,7 +66,8 @@ export function subscribe(onData, onError) {
 }
 
 // advanceFor 只用於代墊的存入，creditor 只用於還款；createdBy 是管理員代對方新增時的實際操作人。
-export function addTransaction({ type, by, amount, goalId, goalName, note, advanceFor, creditor, createdBy }) {
+// subItemId 指定歸入的內項；templateId 是用快捷存款模板存入時的模板，用來判斷本月是否已經存過。
+export function addTransaction({ type, by, amount, goalId, goalName, note, advanceFor, creditor, createdBy, subItemId, templateId }) {
   const ref = doc(transactionsRef)
   return commit((transaction) =>
     transaction.set(ref, {
@@ -80,6 +81,8 @@ export function addTransaction({ type, by, amount, goalId, goalName, note, advan
       ...(advanceFor && { advanceFor }),
       ...(creditor && { creditor }),
       ...(createdBy && { createdBy }),
+      ...(subItemId && { subItemId }),
+      ...(templateId && { templateId }),
     }),
   )
 }

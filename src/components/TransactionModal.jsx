@@ -3,6 +3,7 @@ import { addTransaction } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { isCompleted, partnerOf } from '../lib/fund.js'
 import { isAdmin } from '../lib/permissions.js'
+import { resolveTemplate } from '../lib/quickDeposits.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput, Field, FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
@@ -37,6 +38,39 @@ function ActorPicker({ role, proxy, onChange }) {
   )
 }
 
+// 存入彈窗最上方的快捷模板，點一下自動填好目標、內項與金額。
+function TemplateChips({ templates, selectedId, onPick, onEdit }) {
+  return (
+    <div className="-mt-1 rounded-2xl bg-linear-to-br from-blush-50 to-amber-soft/50 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium text-rose-deeper">⚡ 快捷存款模板</p>
+        <button type="button" className="min-h-9 shrink-0 rounded-full px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-white hover:text-rose-deep" onClick={onEdit}>
+          ⚙️ 設定發薪日與模板
+        </button>
+      </div>
+      {templates.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {templates.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              aria-pressed={selectedId === template.id}
+              className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-blush-200 bg-white px-3 text-sm font-medium text-ink shadow-card transition-colors hover:border-rose-deep hover:text-rose-deep aria-pressed:border-rose-deep aria-pressed:bg-rose-deep aria-pressed:text-white"
+              onClick={() => onPick(template)}
+            >
+              {template.isMonthlyPrimary && <span aria-label="發薪日主打">🌟</span>}
+              <span className="truncate">{template.label}</span>
+              <span className="tabular-nums opacity-80">{formatMoney(template.amount)}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-1 text-xs text-ink-soft">把常存的金額與目標存成模板，下次點一下就填好。</p>
+      )}
+    </div>
+  )
+}
+
 // 選了目標才會出現：一般存入、幫對方代墊，以及有欠款時的還款。
 function ModePicker({ modes, value, onChange }) {
   return (
@@ -55,7 +89,7 @@ function ModePicker({ modes, value, onChange }) {
   )
 }
 
-export default function TransactionModal({ type, role, goals, summary, onSaved, onClose }) {
+export default function TransactionModal({ type, role, goals, summary, templates = [], onEditTemplates, onSaved, onClose }) {
   const isDeposit = type === 'deposit'
   const [proxy, setProxy] = useState(false)
   const canProxy = isDeposit && isAdmin(role)
@@ -66,6 +100,8 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
   const [chosenMode, setChosenMode] = useState('normal')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
+  const [subItemId, setSubItemId] = useState('')
+  const [picked, setPicked] = useState(null) // 點選的快捷模板
   const { busy, error, setError, run } = useSubmit(onClose)
 
   const owedOf = (goal) => Math.max(summary.debts[`${goal.id}:${actor}`]?.left ?? 0, 0)
@@ -85,6 +121,26 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
   const mode = isDeposit ? (modes.find(({ key }) => key === chosenMode) ?? modes[0])?.key : undefined
   const isRepay = mode === 'repay'
   const isAdvance = mode === 'advance'
+  // 只有進行中目標的一般存入與代墊可以指定內項；對方可能剛好刪掉選到的內項
+  const subItems = isDeposit && goal && !isCompleted(goal) && !isRepay ? goal.subItems : []
+  const subItem = subItems.find((item) => item.id === subItemId)
+  // 用模板填好後沒有再改動，才記為透過模板存入
+  const usedTemplate =
+    picked && actor === role && mode === 'normal' && Number(amount) === picked.amount && (goal?.id ?? null) === (picked.goal?.id ?? null) && (subItem?.id ?? null) === (picked.subItem?.id ?? null)
+      ? picked
+      : null
+
+  function pickTemplate(template) {
+    const { goal: target, subItem: item } = resolveTemplate(template, goals)
+    setPicked({ id: template.id, amount: template.amount, goal: target, subItem: item })
+    setProxy(false)
+    setGoalId(target?.id ?? '')
+    setSubItemId(item?.id ?? '')
+    setChosenMode('normal')
+    setAmount(String(template.amount))
+    if (!note.trim()) setNote(template.label)
+    setError('')
+  }
 
   function chooseActor(next) {
     setProxy(next)
@@ -94,6 +150,7 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
 
   function chooseGoal(id) {
     setGoalId(id)
+    setSubItemId('')
     setChosenMode('normal')
     setError('')
   }
@@ -115,6 +172,8 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
         note: note.trim(),
         advanceFor: isAdvance ? partner : undefined,
         creditor: isRepay ? partner : undefined,
+        subItemId: subItem?.id,
+        templateId: usedTemplate?.id,
       }
       await addTransaction(record)
       onSaved(record)
@@ -124,6 +183,7 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
   return (
     <Modal title={isDeposit ? '存入基金' : '從基金取出'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
+        {isDeposit && onEditTemplates && <TemplateChips templates={templates} selectedId={usedTemplate?.id} onPick={pickTemplate} onEdit={onEditTemplates} />}
         <p className="text-sm text-ink-soft">
           這筆會記錄為 <strong className="text-ink">{actor}</strong> {isRepay ? `還款給 ${partner}` : isDeposit ? '存入' : '取出'}。
         </p>
@@ -155,6 +215,18 @@ export default function TransactionModal({ type, role, goals, summary, onSaved, 
             )}
           </select>
         </Field>
+        {subItems.length > 0 && (
+          <Field label="內項（選填）">
+            <select className="field" value={subItem?.id ?? ''} onChange={(event) => setSubItemId(event.target.value)}>
+              <option value="">依進度自動分配</option>
+              {subItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {mode && <ModePicker modes={modes} value={mode} onChange={setChosenMode} />}
         {isAdvance && (
           <p className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">

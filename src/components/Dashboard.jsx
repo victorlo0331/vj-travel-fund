@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { signOut } from '../services/auth.js'
-import { subscribe } from '../services/fund.js'
+import { addTransaction, subscribe } from '../services/fund.js'
+import { skipPaydayMonth } from '../services/quickDeposits.js'
 import { refreshDailyRates } from '../lib/currency.js'
 import { formatMoney } from '../lib/format.js'
 import { personalBalances, summarize } from '../lib/fund.js'
 import { milestonesOf } from '../lib/milestones.js'
 import { isAdmin } from '../lib/permissions.js'
 import { nextQuip, quipContext } from '../lib/quips.js'
+import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
+import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
@@ -14,9 +17,11 @@ import GoalList from './GoalList.jsx'
 import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
 import MilestoneBadge from './MilestoneBadge.jsx'
 import MilestonesModal from './MilestonesModal.jsx'
+import PaydayBanner from './PaydayBanner.jsx'
 import PermissionsModal from './PermissionsModal.jsx'
 import PraiseCard from './PraiseCard.jsx'
 import PresenceBar from './PresenceBar.jsx'
+import QuickSettingsModal from './QuickSettingsModal.jsx'
 import RepayReminderModal from './RepayReminderModal.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
@@ -35,6 +40,11 @@ export default function Dashboard({ user, role }) {
   const [praise, setPraise] = useState(null) // 剛存入或取出的 { key, isWithdraw, icon, text }
   const closePraise = useCallback(() => setPraise(null), [])
   const [repaid, setRepaid] = useState(null) // 剛登記的還款 { amount, creditor, settled }
+  const quickSettings = useQuickSettings(role)
+  const today = useToday()
+  const [editingQuick, setEditingQuick] = useState(false)
+  const [paydayBusy, setPaydayBusy] = useState(false)
+  const [paydayError, setPaydayError] = useState('')
 
   useEffect(
     () =>
@@ -52,6 +62,11 @@ export default function Dashboard({ user, role }) {
 
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
 
+  const reminder = useMemo(
+    () => (fund && can.deposit ? paydayReminder(quickSettings, role, fund.goals, fund.transactions, new Date(today)) : null),
+    [fund, can.deposit, quickSettings, role, today],
+  )
+
   const milestones = useMemo(() => fund && { V: milestonesOf('V', fund.transactions), J: milestonesOf('J', fund.transactions) }, [fund])
 
   // 表單送出時就固定了這個函式，所以 fund 是這筆紀錄寫入之前的資料
@@ -64,6 +79,29 @@ export default function Dashboard({ user, role }) {
     const { icon, text } = nextQuip(quipContext({ ...fund, record, currentHour: new Date().getHours() }))
     setPraise({ key: Date.now(), isWithdraw: record.type === 'withdraw', icon, text })
   }
+
+  // 發薪日橫幅：直接用主打模板存入，或本月先略過
+  async function runPayday(action) {
+    setPaydayBusy(true)
+    setPaydayError('')
+    try {
+      await action()
+    } catch (cause) {
+      console.error(cause)
+      setPaydayError(cause.code === 'permission-denied' ? '沒有儲存成功（permission-denied），請稍後再試。' : '沒有儲存成功，請確認網路後再試一次。')
+    } finally {
+      setPaydayBusy(false)
+    }
+  }
+
+  const depositByTemplate = () =>
+    runPayday(async () => {
+      const record = templateRecord(reminder.template, fund.goals, role)
+      await addTransaction(record)
+      celebrate(record)
+    })
+
+  const skipPayday = () => runPayday(() => skipPaydayMonth(role, reminder.cycleKey))
 
   async function handleSignOut() {
     // 登出後就沒有權限寫入，所以先標記離線
@@ -151,9 +189,12 @@ export default function Dashboard({ user, role }) {
           </div>
         </section>
 
-        <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
-          <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
-          <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
+        <div>
+          <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
+          <div className="grid items-start gap-10 lg:grid-cols-2 lg:gap-6">
+            <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
+            <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
+          </div>
         </div>
       </main>
 
@@ -161,6 +202,7 @@ export default function Dashboard({ user, role }) {
       <div role="status">{praise && <PraiseCard key={praise.key} isWithdraw={praise.isWithdraw} icon={praise.icon} text={praise.text} onClose={closePraise} />}</div>
       {repaid && <RepayReminderModal {...repaid} onClose={() => setRepaid(null)} />}
       {showMilestones && <MilestonesModal milestones={milestones} goals={fund.goals} transactions={fund.transactions} onClose={() => setShowMilestones(false)} />}
+      {editingQuick && <QuickSettingsModal role={role} settings={quickSettings} goals={fund.goals} onClose={() => setEditingQuick(false)} />}
       {editingPermissions && <PermissionsModal permissions={partner} onClose={() => setEditingPermissions(false)} />}
       {can.withdraw && teasing && (
         <WithdrawTeaseModal
@@ -178,6 +220,8 @@ export default function Dashboard({ user, role }) {
           role={role}
           goals={fund.goals}
           summary={summary}
+          templates={quickSettings.templates}
+          onEditTemplates={() => setEditingQuick(true)}
           onSaved={celebrate}
           onClose={() => setTransactionType(null)}
         />
