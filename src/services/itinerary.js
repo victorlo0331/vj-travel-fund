@@ -2,7 +2,7 @@ import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { MAX_STOPS } from '../lib/itinerary.js'
 
-// tripItineraries/{goalId} = { items: [{ id, kind, name, note?, city?, lat?, lng? }], mode?, engine? }
+// tripItineraries/{goalId} = { items: [{ id, kind, name, note?, city?, day?, lat?, lng? }], mode?, engine? }
 // 修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
 const itinerariesRef = collection(db, 'tripItineraries')
 
@@ -22,10 +22,11 @@ export function subscribeItinerary(goalId, onData, onError) {
 }
 
 // 只存有填的欄位
-const cleanStop = ({ id, kind, name, note, city, lat, lng }) => ({
+const cleanStop = ({ id, kind, name, note, city, day, lat, lng }) => ({
   id,
   kind,
   name,
+  ...(Number.isInteger(day) && day >= 1 && day <= 99 && { day }),
   ...(note && { note }),
   ...(city && { city }),
   ...(Number.isFinite(lat) && Number.isFinite(lng) && { lat, lng }),

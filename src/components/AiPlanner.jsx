@@ -42,7 +42,11 @@ function PlanStop({ stop, index, total, onToggle, onKind, onMove }) {
   return (
     <div
       className={`flex items-center gap-1 rounded-2xl border py-1 pr-1 pl-1.5 transition-opacity ${
-        stop.kind === 'stay' ? 'border-gold-light/70 bg-linear-to-r from-amber-soft/50 to-white' : 'border-blush-100 bg-linear-to-r from-blush-50 to-white'
+        stop.pending
+          ? 'border-dashed border-gold-light bg-white/80'
+          : stop.kind === 'stay'
+            ? 'border-gold-light/70 bg-linear-to-r from-amber-soft/50 to-white'
+            : 'border-blush-100 bg-linear-to-r from-blush-50 to-white'
       } ${stop.checked ? '' : 'opacity-45'}`}
     >
       <label className="flex size-9 shrink-0 cursor-pointer items-center justify-center">
@@ -57,7 +61,12 @@ function PlanStop({ stop, index, total, onToggle, onKind, onMove }) {
         <span aria-hidden="true">{kind.icon}</span>
       </button>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-1.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          {stop.day && (
+            <span className="shrink-0 rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-1.5 text-[10px] leading-4 font-bold text-white tabular-nums">
+              Day {stop.day}
+            </span>
+          )}
           <span className={`min-w-0 font-medium break-words ${stop.checked ? '' : 'line-through decoration-blush-300'}`}>{stop.name}</span>
           {stop.city && <span className="rounded-full border border-gold-light/60 bg-white/90 px-1.5 text-[11px] font-medium text-gold">{stop.city}</span>}
         </div>
@@ -121,7 +130,7 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
     setAdding(true)
     setError('')
     try {
-      const added = await onAdd(picked.map(({ name, kind, city, note }) => ({ id: newStopId(), name, kind, city, note })))
+      const added = await onAdd(picked.map(({ name, kind, city, note, day }) => ({ id: newStopId(), name, kind, city, note, ...(day && { day }) })))
       setPlan(null)
       setText('')
       setNotice(added < picked.length ? `已帶入 ${added} 站，行程最多 50 站，其餘沒有加入。` : `已依序帶入 ${added} 站，可以繼續拖曳排序或開地圖導航 ✨`)
@@ -163,7 +172,10 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
       {busy && <Thinking />}
 
       {plan && plan.stops.length > 0 && (
-        <section aria-label="AI 規劃預覽" className="animate-tab-in space-y-2 rounded-2xl border border-white/80 bg-white/70 p-3 shadow-card backdrop-blur-sm">
+        <section
+          aria-label="AI 規劃預覽"
+          className="animate-tab-in mb-4 scroll-mb-36 space-y-2 rounded-2xl border border-white/80 bg-white/70 p-3 shadow-card backdrop-blur-sm"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex min-h-6 items-center rounded-full px-2.5 text-[11px] font-bold ${
@@ -179,6 +191,7 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
           {plan.reason && (
             <div className="rounded-xl bg-amber-soft/50 px-3 py-2 text-xs leading-relaxed text-amber-deep">
               <p>{FALLBACK_REASONS[plan.reason]}</p>
+              {plan.errorCode && <p className="mt-0.5 font-mono text-[10px] text-amber-deep/80">錯誤代碼：{plan.errorCode}</p>}
               {plan.reason === 'notready' && (
                 <p className="mt-1">
                   到{' '}
@@ -194,7 +207,7 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
                   <a href={APP_CHECK_CONSOLE} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2 hover:text-rose-deep">
                     Firebase Console 的 App Check ↗
                   </a>{' '}
-                  確認網站的 reCAPTCHA 設定，完成後就能使用 AI 規劃。
+                  確認網頁應用程式的 reCAPTCHA Enterprise 設定，並確認金鑰的允許網域包含目前的網址（{window.location.hostname}），完成後就能使用 AI 規劃。
                 </p>
               )}
             </div>
@@ -203,6 +216,15 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
           <ol className="space-y-0.5">
             {plan.stops.map((stop, index) => (
               <li key={stop.key}>
+                {stop.day && stop.day !== plan.stops[index - 1]?.day && (
+                  <p className="flex items-center gap-2 pt-2 pb-1 text-xs font-bold text-rose-deeper" aria-hidden="true">
+                    <span>
+                      Day {stop.day}
+                      {stop.city && <span className="font-medium text-gold"> · {stop.city}</span>}
+                    </span>
+                    <span className="h-px flex-1 bg-linear-to-r from-blush-200 to-transparent" />
+                  </p>
+                )}
                 {index > 0 && <PlanLeg from={plan.stops[index - 1]} to={stop} />}
                 <PlanStop
                   stop={stop}
@@ -215,7 +237,8 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
               </li>
             ))}
           </ol>
-          <div className="flex gap-2 pt-1">
+          {/* 預覽很長時按鈕固定在導覽列上方，不會被懸浮導覽列擋住 */}
+          <div className="sticky bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-10 -mx-3 -mb-3 flex gap-2 rounded-b-2xl border-t border-white/80 bg-white/85 px-3 pt-2.5 pb-3 backdrop-blur-md">
             <button type="button" className="btn btn-secondary min-h-11 px-4" onClick={() => setPlan(null)}>
               清除
             </button>

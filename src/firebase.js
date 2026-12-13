@@ -19,9 +19,10 @@ export const app = initializeApp(firebaseConfig)
 // App Check：Firebase AI Logic 開啟了強制驗證，網頁需以 reCAPTCHA Enterprise 取得 App Check 權杖才能呼叫 Gemini。
 // 這是公開的 reCAPTCHA 網站金鑰（不是密鑰），對應 Firebase Console → App Check 登記的網頁應用程式。
 const RECAPTCHA_ENTERPRISE_SITE_KEY = '6Ldht0YuAAAAAHUwGboJaKUdfH58Xp2BkTE-2Ao2'
-if (typeof window !== 'undefined') {
-  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY), isTokenAutoRefreshEnabled: true })
-}
+export const appCheck =
+  typeof window !== 'undefined'
+    ? initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY), isTokenAutoRefreshEnabled: true })
+    : null
 
 export const auth = getAuth(app)
 auth.languageCode = 'zh-TW'

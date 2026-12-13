@@ -405,6 +405,11 @@ function StopItem({ stop, index, total, engine, cities, status, leg, onMove, onU
             >
               <span aria-hidden="true">{kind.icon}</span>
             </button>
+            {stop.day && (
+              <span className="shrink-0 rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-1.5 text-[10px] leading-4 font-bold text-white tabular-nums">
+                Day {stop.day}
+              </span>
+            )}
             <a
               href={placeUrl(engine, stop)}
               target="_blank"
