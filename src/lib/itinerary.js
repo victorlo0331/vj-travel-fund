@@ -5,7 +5,8 @@ import { cityOptions, sameCity } from './cities.js'
 // - { kind: 'day', day, city? }：天數標記，讓空白的天與當天城市也能保存
 // - { kind: 'stay', day, nights?, pending? }：住宿，nights 為連住晚數（自動顯示在後續天數）
 // - { kind: 'spot' | 'food' | 'transport', day, time?, duration?, bestTimeTip? }：當天的行程卡片
-// - 沒有 day 的項目放在「待排靈感池」
+// - 沒有 day 的住宿與行程卡片放在「待排靈感池」
+// - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
 // 共同欄位：id、name、note?、city?、lat?、lng?
 export const MAX_STOPS = 50
 export const MAX_STOP_NAME = 40
@@ -58,7 +59,9 @@ export function stayOfDay(items, day) {
 }
 
 export const placesOfDay = (items, day) => items.filter((item) => item.day === day && PLACE_KINDS.includes(item.kind))
-export const poolOf = (items) => items.filter((item) => !item.day && item.kind !== 'day')
+// 住宿與行程卡片（不含天數標記、航班與入境備忘錄）
+export const isPlanItem = (item) => Boolean(STOP_KINDS[item.kind])
+export const poolOf = (items) => items.filter((item) => !item.day && isPlanItem(item))
 
 // 刪除某一天：當天的項目移回待排靈感池，後面的天數往前補
 export function removeDay(items, day) {
@@ -271,12 +274,19 @@ export function parsePool(text, { cities = [], countryCode } = {}) {
   const result = []
   let section = ''
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(LIST_MARK, '').trim()
+    let line = raw.replace(LIST_MARK, '').trim()
     const heading = line.replace(/[：:]\s*$/, '').trim()
     const city = known.find((name) => sameCity(heading, name))
     if (city) {
       section = city
       continue
+    }
+    // 「蘇州：拙政園、平江路」同一行寫城市與地點
+    const inline = line.match(/^([^：:、,，]{2,8})[：:]\s*(.+)$/)
+    const inlineCity = inline && known.find((name) => sameCity(inline[1].trim(), name))
+    if (inlineCity) {
+      section = inlineCity
+      line = inline[2]
     }
     for (const part of splitLine(line)) {
       let name = part.replace(LIST_MARK, '').trim()

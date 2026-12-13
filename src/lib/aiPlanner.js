@@ -4,6 +4,18 @@
 import { app } from '../firebase.js'
 import { countryOf } from './countries.js'
 import {
+  DEPARTURE_BUFFER,
+  arrivalPlan,
+  departurePlan,
+  defaultGuide,
+  flightLabel,
+  flightOf,
+  guideOf,
+  isMetaItem,
+  splitDateTime,
+  toGuideSections,
+} from './flights.js'
+import {
   MAX_STOP_NAME,
   MAX_STOP_NOTE,
   MAX_STOPS,
@@ -12,6 +24,7 @@ import {
   dayCountOf,
   cityOfDay,
   hasPoint,
+  isPlanItem,
   nearestOrder,
   newStopId,
   parsePool,
@@ -62,6 +75,18 @@ const GEM = {
   required: ['name', 'kind', 'reason'],
 }
 
+// 入境與通關備忘錄：必備證件與申報、隨身／託運與海關禁忌、落地首站交通與當地必備
+const GUIDE_SECTION = {
+  type: 'object',
+  properties: {
+    icon: { type: 'string', description: '一個 emoji，依序為 🛂、🧳、🚇' },
+    title: { type: 'string', description: '依序為「必備證件與申報」「隨身／託運與海關禁忌」「落地首站交通與當地必備」' },
+    items: { type: 'array', maxItems: 6, items: { type: 'string', description: '一項可勾選的具體提醒，40 字以內' } },
+  },
+  required: ['icon', 'title', 'items'],
+}
+const GUIDE_SCHEMA = { type: 'object', properties: { entryGuide: { type: 'array', items: GUIDE_SECTION } }, required: ['entryGuide'] }
+
 // 整趟排程：每一天的城市、住宿、時間軸與私房推薦
 const SCHEDULE_SCHEMA = {
   type: 'object',
@@ -81,8 +106,9 @@ const SCHEDULE_SCHEMA = {
         required: ['day', 'city', 'stay', 'stops', 'hiddenGems'],
       },
     },
+    entryGuide: { type: 'array', description: '入境與通關備忘錄，固定三組', items: GUIDE_SECTION },
   },
-  required: ['summary', 'days'],
+  required: ['summary', 'days', 'entryGuide'],
 }
 
 // 單日順路最佳化：回傳新的順序（用原本的編號）與每站的時間、錯峰建議
@@ -119,6 +145,28 @@ function tripContext(goal, engine) {
   ].join('\n')
 }
 
+// 航班帶來的頭尾日限制
+function flightContext(items) {
+  const out = flightOf(items, 'out')
+  const back = flightOf(items, 'back')
+  const arrival = arrivalPlan(out)
+  const departure = departurePlan(back)
+  return [
+    out ? `去程航班：${flightLabel(out)}${out.toTerminal ? ` T${out.toTerminal}` : ''}，${splitDateTime(out.arrive).date} ${arrival?.arrive ?? ''} 抵達。` : '',
+    arrival
+      ? `Day 1 入境領行李與進市區後，最早 ${arrival.ready} 才能開始行程；Day 1 的第一站時間不可早於 ${arrival.ready}，並以入住或順路的輕鬆行程為主。`
+      : '',
+    back
+      ? `回程航班：${flightLabel(back)}${back.fromTerminal ? ` T${back.fromTerminal}` : ''}，${splitDateTime(back.depart).date} ${departure?.depart ?? ''} 起飛。`
+      : '',
+    departure
+      ? `最後一天國際線需提前 ${DEPARTURE_BUFFER.checkIn / 60} 小時報到，最晚 ${departure.leave} 出發往機場；最後一天的行程必須在 ${departure.leave} 前結束，不要排超時的景點。`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 const RULES = [
   '- 錯峰：每個景點都要給 bestTimeTip，具體說明人潮尖峰、開門時間、光線或夜景最美的時段，並把它排進當天最合適的時間（例如熱門景點排開門時段，夜景排傍晚以後，美食避開正餐尖峰）。',
   '- 順路私房推薦 hiddenGems：每天 2～3 個步行或順路可達的小眾地點、在地老店或避開人潮的拍攝點，必須真實存在，不要與行程中已有的地點重複。',
@@ -126,7 +174,7 @@ const RULES = [
   '- 所有文字使用繁體中文，語氣溫暖簡潔。',
 ]
 
-function schedulePrompt({ goal, engine, places, dayCount }) {
+function schedulePrompt({ goal, engine, places, dayCount, items }) {
   const list = places.map(
     (place, index) =>
       `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}`,
@@ -134,6 +182,7 @@ function schedulePrompt({ goal, engine, places, dayCount }) {
   return [
     '你是 V 與 J 這對情侶的在地旅遊顧問，擅長排出順路、錯峰的分天行程。',
     tripContext(goal, engine),
+    flightContext(items),
     list.length ? `想去的地點與住宿（請全部排進行程，住宿放在 stay）：\n${list.join('\n')}` : '',
     dayCount ? `目前規劃了 ${dayCount} 天，除非使用者另外說明，請排成 ${dayCount} 天。` : '依使用者描述的天數排；沒有說明時依地點數量合理安排天數。',
     '規則：',
@@ -141,22 +190,29 @@ function schedulePrompt({ goal, engine, places, dayCount }) {
     '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」。一日遊當晚回原本的住宿。',
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
     '- 每天 3～6 站為宜，travelToNext 是到下一站的交通方式與分鐘數，最後一站為 none、0。',
+    '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
     ...RULES,
   ]
     .filter(Boolean)
     .join('\n')
 }
 
-function optimizePrompt({ goal, engine, day, city, stay, places }) {
+function optimizePrompt({ goal, engine, day, city, stay, places, items }) {
+  const arrival = day === 1 ? arrivalPlan(flightOf(items, 'out')) : null
+  const departure = day === dayCountOf(items) ? departurePlan(flightOf(items, 'back')) : null
   return [
     '你是 V 與 J 這對情侶的在地旅遊顧問。請把下面這一天的行程重新排成最順路、最能避開人潮的順序。',
     tripContext(goal, engine),
+    arrival ? `這天搭飛機抵達，最早 ${arrival.ready} 才能開始行程，第一站時間不可早於它。` : '',
+    departure ? `這天要搭飛機回程，最晚 ${departure.leave} 要出發往機場，所有行程須在這之前結束。` : '',
     `Day ${day}${city ? `（${city}）` : ''}${stay ? `，當晚住宿：${stay}（從這裡出發、最後回到這裡）` : ''}。`,
     `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.name}`).join('\n')}`,
     '規則：',
     '- order 要包含每一個原本的編號剛好一次，依建議的造訪順序排列，並給每站建議抵達時間與停留分鐘數。',
     ...RULES,
-  ].join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 const clipTime = (time) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time ?? '').trim()) ? String(time).trim() : '')
@@ -169,6 +225,11 @@ const cleanGems = (gems) =>
     .map((gem) => ({ name: clip(gem?.name, MAX_STOP_NAME), kind: PLACE_KINDS.includes(gem?.kind) ? gem.kind : 'spot', reason: clip(gem?.reason, MAX_TIP) }))
     .filter((gem) => gem.name)
     .slice(0, 3)
+
+const cleanGuide = (sections) =>
+  toGuideSections(
+    (Array.isArray(sections) ? sections : []).slice(0, 4).map((section) => ({ icon: clip(section?.icon, 4), title: section?.title, items: section?.items })),
+  )
 
 function cleanSchedule(plan) {
   const days = (Array.isArray(plan?.days) ? plan.days : [])
@@ -192,7 +253,7 @@ function cleanSchedule(plan) {
       gems: cleanGems(day?.hiddenGems),
     }))
     .filter((day) => day.stops.length || day.stay)
-  return { summary: clip(plan?.summary, 200), days }
+  return { summary: clip(plan?.summary, 200), days, entryGuide: cleanGuide(plan?.entryGuide) }
 }
 
 let modelPromise = null
@@ -281,7 +342,7 @@ function fallbackOf(cause) {
 }
 
 // 本機初稿：依城市分組，每天最多 4 站並依距離排序，住宿連住該城市的天數
-function localSchedule(places, goal) {
+function localSchedule(places, goal, dayCount = 0) {
   const cityOf = (place) => place.city || goal.cities?.[0] || ''
   const cities = [...new Set(places.map(cityOf))]
   const days = []
@@ -305,6 +366,8 @@ function localSchedule(places, goal) {
     // 同城市多間住宿時，多出來的也排進最後一天之後的天數
     for (const stay of stays.slice(count)) days.push({ day: days.length + 1, city, stay: stay.name, stops: [], gems: [] })
   }
+  // 已經設好的天數（例如依航班建立）比初稿多時補上空白的天，回到第一天的城市與住宿（通常也是回程機場所在）
+  while (days.length < dayCount) days.push({ day: days.length + 1, city: days[0]?.city ?? '', stay: days[0]?.stay ?? '', stops: [], gems: [] })
   return { summary: days.length ? `先依城市分成 ${days.length} 天、每天依距離排好順序，之後可以再用「🪄 本日順路最佳化」細調。` : '', days }
 }
 
@@ -312,23 +375,23 @@ function localSchedule(places, goal) {
 // 回傳 { source: 'ai' | 'local', summary, days, reason?, errorCode? }
 export async function planSchedule({ text, items }, { goal, engine }) {
   const typed = parsePool(text ?? '', { cities: goal.cities, countryCode: goal.countryCode }).map((place) => ({ ...place, id: newStopId() }))
-  const places = [...items.filter((item) => item.kind !== 'day' && item.day).sort((a, b) => a.day - b.day), ...poolOf(items)]
+  const places = [...items.filter((item) => isPlanItem(item) && item.day).sort((a, b) => a.day - b.day), ...poolOf(items)]
   const dayCount = dayCountOf(items)
   try {
     const plan = cleanSchedule(
-      await askAi(schedulePrompt({ goal, engine, places, dayCount }), SCHEDULE_SCHEMA, text?.trim() || '請把清單裡的地點排成分天行程。'),
+      await askAi(schedulePrompt({ goal, engine, places, dayCount, items }), SCHEDULE_SCHEMA, text?.trim() || '請把清單裡的地點排成分天行程。'),
     )
     if (plan.days.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
     return { source: 'ai', ...plan }
   } catch (cause) {
-    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal) }
+    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal, dayCount) }
   }
 }
 
 // 把排程換成行程項目：沿用同名地點原本的 id 與經緯度；同一家住宿連續出現就合併成連住 N 晚。
 // 回傳新的完整 items（沒排進去的待排地點留在靈感池）與每天的私房推薦。
 export function applySchedule(items, plan) {
-  const sources = items.filter((item) => item.kind !== 'day')
+  const sources = items.filter(isPlanItem)
   const used = new Set()
   const reuse = (name, kind) => {
     const key = name.toLowerCase()
@@ -364,7 +427,10 @@ export function applySchedule(items, plan) {
     }
   }
   const leftovers = sources.filter((item) => !used.has(item.id) && !item.day)
-  const all = [...next, ...leftovers]
+  // 航班保留；AI 有產生入境備忘錄、而且還沒有備忘錄時一併加入（已有的勾選紀錄不覆蓋）
+  const meta = items.filter(isMetaItem)
+  const guide = !guideOf(items) && plan.entryGuide?.length ? [{ id: newStopId(), kind: 'guide', sections: plan.entryGuide }] : []
+  const all = [...meta, ...guide, ...next, ...leftovers]
   return { items: all.slice(0, MAX_STOPS), dropped: Math.max(0, all.length - MAX_STOPS), gems: Object.fromEntries(plan.days.map((day) => [day.day, day.gems])) }
 }
 
@@ -380,7 +446,7 @@ export async function optimizeDay(items, day, { goal, engine }) {
   let fallback = null
   try {
     const result = await askAi(
-      optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places }),
+      optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places, items }),
       OPTIMIZE_SCHEMA,
       '請排出這一天最順路、避開人潮的順序。',
     )
@@ -407,6 +473,31 @@ export async function optimizeDay(items, day, { goal, engine }) {
   let index = 0
   const next = items.map((item) => (item.day === day && PLACE_KINDS.includes(item.kind) ? ordered[index++] : item))
   return { source: fallback ? 'local' : 'ai', summary, items: next, gems, ...fallback }
+}
+
+// 入境與通關備忘錄：AI 依目的地與航班產生；不能用時改用內建範本。
+// 回傳 { source, sections, reason?, errorCode? }
+export async function generateEntryGuide(items, { goal, engine }) {
+  try {
+    const result = await askAi(
+      [
+        '你是熟悉各國入境規定的旅遊顧問，旅客是從台灣出發的 V 與 J。',
+        tripContext(goal, engine),
+        flightContext(items),
+        '請列出入境與通關備忘錄三組：🛂 必備證件與申報（例如台胞證、Visit Japan Web、入境卡）；🧳 隨身／託運與海關禁忌（例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶）；🚇 落地首站交通與當地必備（依抵達機場給機場快線、磁浮或地鐵轉乘建議，以及支付寶／微信或交通卡準備）。',
+        '每組 3～5 項，每項是一句可勾選的具體提醒，繁體中文、40 字以內。規定可能變動的項目請加上「出發前再確認」。',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      GUIDE_SCHEMA,
+      '請產生入境與通關備忘錄。',
+    )
+    const sections = cleanGuide(result?.entryGuide)
+    if (sections.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
+    return { source: 'ai', sections }
+  } catch (cause) {
+    return { source: 'local', ...fallbackOf(cause), sections: defaultGuide(goal.countryCode) }
+  }
 }
 
 export const FALLBACK_REASONS = {

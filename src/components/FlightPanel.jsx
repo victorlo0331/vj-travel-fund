@@ -1,0 +1,319 @@
+import { useState } from 'react'
+import { generateEntryGuide } from '../lib/aiPlanner.js'
+import {
+  ARRIVAL_BUFFER,
+  DEPARTURE_BUFFER,
+  arrivalPlan,
+  departurePlan,
+  flightLabel,
+  flightOf,
+  guideOf,
+  parseBooking,
+  splitDateTime,
+  tripDays,
+} from '../lib/flights.js'
+import { dayCountOf, newStopId, withDays } from '../lib/itinerary.js'
+
+const EMPTY = { no: '', from: '', fromTerminal: '', to: '', toTerminal: '', depart: '', arrive: '' }
+const formOf = (flight) => ({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((key) => [key, flight?.[key] ?? ''])) })
+const hasValue = (form) => Object.values(form).some((value) => String(value).trim())
+
+function FlightFields({ title, icon, value, onChange }) {
+  const set = (key) => (event) =>
+    onChange({ ...value, [key]: key === 'no' || key === 'from' || key === 'to' ? event.target.value.toUpperCase() : event.target.value })
+  const field = 'field mt-1 min-h-10 w-full text-sm'
+  return (
+    <fieldset className="space-y-2 rounded-2xl border border-white/80 bg-white/70 p-3">
+      <legend className="px-1 text-sm font-bold text-rose-deeper">
+        {icon} {title}
+      </legend>
+      <label className="block text-xs text-ink-soft">
+        航班編號
+        <input className={field} value={value.no} maxLength={10} onChange={set('no')} placeholder="例如 CI501" autoCapitalize="characters" />
+      </label>
+      <div className="grid grid-cols-[1fr_4.5rem] gap-2">
+        <label className="text-xs text-ink-soft">
+          出發機場
+          <input className={field} value={value.from} maxLength={20} onChange={set('from')} placeholder="TPE 或 桃園機場" />
+        </label>
+        <label className="text-xs text-ink-soft">
+          航廈
+          <input className={field} value={value.fromTerminal} maxLength={4} onChange={set('fromTerminal')} placeholder="1" />
+        </label>
+        <label className="text-xs text-ink-soft">
+          抵達機場
+          <input className={field} value={value.to} maxLength={20} onChange={set('to')} placeholder="PVG 或 浦東機場" />
+        </label>
+        <label className="text-xs text-ink-soft">
+          航廈
+          <input className={field} value={value.toTerminal} maxLength={4} onChange={set('toTerminal')} placeholder="2" />
+        </label>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="text-xs text-ink-soft">
+          當地起飛時間
+          <input type="datetime-local" className={field} value={value.depart} onChange={set('depart')} />
+        </label>
+        <label className="text-xs text-ink-soft">
+          當地抵達時間
+          <input type="datetime-local" className={field} value={value.arrive} onChange={set('arrive')} />
+        </label>
+      </div>
+    </fieldset>
+  )
+}
+
+function FlightSummary({ flight, icon, title }) {
+  if (!flight)
+    return (
+      <p className="text-xs text-ink-soft">
+        {icon} 尚未設定{title}
+      </p>
+    )
+  const depart = splitDateTime(flight.depart)
+  const arrive = splitDateTime(flight.arrive)
+  return (
+    <div className="min-w-0 rounded-2xl bg-white/80 px-3 py-2 shadow-card">
+      <p className="text-[11px] font-bold text-gold">
+        {icon} {title}
+      </p>
+      <p className="font-bold break-words text-ink">{flightLabel(flight) || '航班資訊'}</p>
+      <p className="text-xs text-ink-soft tabular-nums">
+        {depart.date && `${depart.date.slice(5).replace('-', '/')} `}
+        {depart.time || '--:--'}
+        {flight.fromTerminal && ` T${flight.fromTerminal}`} → {arrive.time || '--:--'}
+        {flight.toTerminal && ` T${flight.toTerminal}`}
+      </p>
+    </div>
+  )
+}
+
+// 入境與通關備忘錄：可勾選，兩人同步
+function EntryGuide({ guide, busy, onGenerate, onToggle, renderReason, result }) {
+  const all = guide?.sections.flatMap((section) => section.items) ?? []
+  const done = all.filter((item) => item.done).length
+  return (
+    <section aria-labelledby="entry-guide-title" className="space-y-2.5 rounded-2xl border border-white/80 bg-linear-to-br from-white/90 to-blush-50/80 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 id="entry-guide-title" className="font-bold">
+          🛂 入境與通關備忘錄
+        </h4>
+        {all.length > 0 && (
+          <span className="rounded-full bg-blush-100 px-2 py-0.5 text-[11px] font-bold text-rose-deeper tabular-nums">
+            已完成 {done}／{all.length}
+          </span>
+        )}
+        <button type="button" className="btn btn-secondary ml-auto min-h-9 px-3 text-xs" disabled={busy} onClick={onGenerate}>
+          {busy ? '整理中…' : guide ? '✨ 重新產生' : '✨ 產生備忘錄'}
+        </button>
+      </div>
+      {result && renderReason(result)}
+      {!guide ? (
+        <p className="text-xs leading-relaxed text-ink-soft">
+          依目的地與航班，整理必備證件與申報、隨身／託運與海關禁忌、落地首站交通與當地必備，出發前一項一項勾掉 ✅
+        </p>
+      ) : (
+        <div className="grid gap-2 lg:grid-cols-3">
+          {guide.sections.map((section) => (
+            <div key={section.title} className="rounded-xl bg-white/80 p-2.5">
+              <p className="text-sm font-bold text-rose-deeper">
+                {section.icon} {section.title}
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {section.items.map((item) => (
+                  <li key={item.id}>
+                    <label className="flex cursor-pointer items-start gap-2 rounded-lg px-1 py-1 text-xs leading-relaxed hover:bg-blush-50">
+                      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-rose-deep" checked={item.done} onChange={() => onToggle(item.id)} />
+                      <span className={item.done ? 'text-ink-soft line-through decoration-blush-300' : 'text-ink'}>{item.text}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-[11px] text-ink-soft/80">※ 入境規定可能隨時變動，出發前請再以官方公告為準。</p>
+    </section>
+  )
+}
+
+// ✈️ 航班與入境資訊：去回程航班驅動 Day 1 與最後一天的時間，並附上可勾選的入境備忘錄
+export default function FlightPanel({ goal, engine, items, onRun, renderReason }) {
+  const out = flightOf(items, 'out')
+  const back = flightOf(items, 'back')
+  const guide = guideOf(items)
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState(null)
+  const [paste, setPaste] = useState('')
+  const [pasteHint, setPasteHint] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [guideResult, setGuideResult] = useState(null)
+  const arrival = arrivalPlan(out)
+  const departure = departurePlan(back)
+  const days = tripDays(out, back)
+  const dayCount = dayCountOf(items)
+
+  function edit() {
+    setForm({ out: formOf(out), back: formOf(back) })
+    setPasteHint('')
+    setOpen(true)
+  }
+
+  function fill() {
+    const parsed = parseBooking(paste)
+    if (!parsed.out) return setPasteHint('沒有找到航班資訊，請手動填寫 ✍️')
+    setForm((current) => ({
+      out: { ...current.out, ...Object.fromEntries(Object.entries(parsed.out).filter(([, value]) => value)) },
+      back: parsed.back ? { ...current.back, ...Object.fromEntries(Object.entries(parsed.back).filter(([, value]) => value)) } : current.back,
+    }))
+    setPasteHint(`已自動填入${parsed.back ? '去程與回程' : '去程'}，請檢查時間是否正確 ✨`)
+  }
+
+  function save(event) {
+    event.preventDefault()
+    const flights = ['out', 'back']
+      .filter((dir) => hasValue(form[dir]))
+      .map((dir) => ({
+        id: flightOf(items, dir)?.id ?? newStopId(),
+        kind: 'flight',
+        dir,
+        ...Object.fromEntries(Object.entries(form[dir]).map(([key, value]) => [key, String(value).trim()])),
+      }))
+    onRun((latest) => [...flights, ...latest.filter((item) => item.kind !== 'flight')], '航班沒有儲存成功，請再試一次。').then((ok) => ok && setForm(null))
+  }
+
+  async function generate() {
+    setBusy(true)
+    setGuideResult(null)
+    try {
+      const result = await generateEntryGuide(items, { goal, engine })
+      setGuideResult(result.reason ? result : null)
+      await onRun(
+        (latest) => [...latest.filter((item) => item.kind !== 'guide'), { id: guide?.id ?? newStopId(), kind: 'guide', sections: result.sections }],
+        '備忘錄沒有儲存成功。',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggle = (id) =>
+    onRun(
+      (latest) =>
+        latest.map((item) =>
+          item.kind === 'guide'
+            ? {
+                ...item,
+                sections: item.sections.map((section) => ({
+                  ...section,
+                  items: section.items.map((entry) => (entry.id === id ? { ...entry, done: !entry.done } : entry)),
+                })),
+              }
+            : item,
+        ),
+      '勾選沒有儲存成功。',
+    )
+
+  return (
+    <section
+      aria-labelledby="flight-title"
+      className="space-y-3 rounded-2xl border border-white/80 bg-linear-to-br from-blush-50/90 via-white/80 to-amber-soft/40 p-3 sm:p-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id="flight-title" className="font-bold">
+          ✈️ 航班與入境資訊
+        </h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          className="ml-auto text-xs font-medium text-rose-deep hover:underline"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? '收合' : out || back ? '查看入境備忘錄' : '展開設定'}
+        </button>
+      </div>
+
+      {form ? (
+        <form className="animate-tab-in space-y-3" onSubmit={save}>
+          <div className="space-y-2 rounded-2xl border border-dashed border-blush-300 bg-white/60 p-3">
+            <label className="block text-xs font-medium text-ink-soft" htmlFor="booking-text">
+              📋 貼上訂票確認信或行程單文字，自動填入
+            </label>
+            <textarea
+              id="booking-text"
+              className="field min-h-20 w-full resize-y text-sm"
+              value={paste}
+              onChange={(event) => setPaste(event.target.value)}
+              placeholder={'例如：\n2027/03/12 CI501 TPE T1 08:10 → PVG T2 10:00\n2027/03/16 CI502 PVG T2 11:20 → TPE T1 13:05'}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn btn-secondary min-h-9 px-3 text-sm" disabled={!paste.trim()} onClick={fill}>
+                自動填入
+              </button>
+              <p role="status" className="text-xs text-ink-soft">
+                {pasteHint}
+              </p>
+            </div>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <FlightFields title="去程航班" icon="🛫" value={form.out} onChange={(out) => setForm((current) => ({ ...current, out }))} />
+            <FlightFields title="回程航班" icon="🛬" value={form.back} onChange={(back) => setForm((current) => ({ ...current, back }))} />
+          </div>
+          {/* 長表單的按鈕固定在懸浮導覽列上方 */}
+          <div className="sticky bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-10 -mx-3 -mb-3 flex gap-2 rounded-b-2xl border-t border-white/80 bg-white/90 px-3 pt-2.5 pb-3 backdrop-blur-md sm:-mx-4 sm:-mb-4 sm:px-4">
+            <button type="button" className="btn btn-secondary min-h-11 px-4" onClick={() => setForm(null)}>
+              取消
+            </button>
+            <button type="submit" className="btn btn-primary min-h-11 flex-1">
+              儲存航班
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <FlightSummary flight={out} icon="🛫" title="去程" />
+            <FlightSummary flight={back} icon="🛬" title="回程" />
+          </div>
+          {(arrival || departure) && (
+            <ul className="space-y-1 text-xs text-ink-soft">
+              {arrival && (
+                <li>
+                  🛬 Day 1 約 <strong className="text-rose-deeper tabular-nums">{arrival.ready}</strong> 可開始行程（入境領行李約 {ARRIVAL_BUFFER.immigration}{' '}
+                  分＋進市區約 {ARRIVAL_BUFFER.transfer} 分）
+                </li>
+              )}
+              {departure && (
+                <li>
+                  🛫 最後一天最晚 <strong className="text-rose-deeper tabular-nums">{departure.leave}</strong> 出發往機場（提前 {DEPARTURE_BUFFER.checkIn / 60}{' '}
+                  小時報到＋車程約 {DEPARTURE_BUFFER.transfer} 分）
+                </li>
+              )}
+            </ul>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn btn-secondary min-h-9 px-3 text-sm" onClick={edit}>
+              {out || back ? '✏️ 編輯航班' : '＋ 設定航班'}
+            </button>
+            {days > dayCount && (
+              <button
+                type="button"
+                className="btn btn-primary min-h-9 px-3 text-sm"
+                onClick={() => onRun((latest) => withDays(latest, days), '天數沒有建立成功。')}
+              >
+                依航班建立 {days} 天行程
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      {open && !form && (
+        <div className="animate-tab-in">
+          <EntryGuide guide={guide} busy={busy} onGenerate={generate} onToggle={toggle} renderReason={renderReason} result={guideResult} />
+        </div>
+      )}
+    </section>
+  )
+}

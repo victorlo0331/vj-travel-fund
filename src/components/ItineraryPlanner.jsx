@@ -20,6 +20,7 @@ import {
   formatKm,
   formatMinutes,
   hasPoint,
+  isPlanItem,
   moveToDay,
   newStopId,
   parsePool,
@@ -36,6 +37,8 @@ import { AI_LOGIC_CONSOLE, APP_CHECK_CONSOLE, FALLBACK_REASONS, applySchedule, o
 import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
+import FlightPanel from './FlightPanel.jsx'
+import { ARRIVAL_BUFFER, DEPARTURE_BUFFER, arrivalPlan, departurePlan, flightOf, timeToMinutes } from '../lib/flights.js'
 
 const DayMap = lazy(() => import('./DayMap.jsx'))
 
@@ -71,6 +74,71 @@ function withStay(items, day, { name, pending }) {
 }
 
 // 最佳化只帶回時間、停留與錯峰建議
+// ---- 頭尾日的航班卡片 ----
+function FlightStep({ icon, title, children, tone }) {
+  return (
+    <div className={`flex items-start gap-2.5 rounded-2xl border p-3 shadow-card ${tone}`}>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-xl shadow-card" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1 text-xs leading-relaxed text-ink-soft">
+        <p className="text-sm font-bold text-ink">{title}</p>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function ArrivalCard({ flight, plan }) {
+  return (
+    <FlightStep
+      icon="🛬"
+      title={`航班抵達 ${plan.arrive}${flight.to ? ` · ${flight.to}` : ''}${flight.toTerminal ? ` T${flight.toTerminal}` : ''}`}
+      tone="border-blush-200 bg-linear-to-br from-blush-50 to-white"
+    >
+      <p className="tabular-nums">
+        🛂 入境領行李約 {ARRIVAL_BUFFER.immigration} 分（{plan.landed}）→ 🚇 進市區約 {ARRIVAL_BUFFER.transfer} 分
+      </p>
+      <p className="mt-0.5">
+        實際可開始行程：<strong className="text-base text-rose-deeper tabular-nums">{plan.ready}</strong>
+        {plan.overnight && '（已是隔天，建議直接入住休息）'}
+      </p>
+    </FlightStep>
+  )
+}
+
+function DepartureCard({ flight, plan, from, engine, mode }) {
+  const airport = { name: flight.from || '機場', city: '' }
+  return (
+    <FlightStep icon="🛫" title={`前往機場登機 · 最晚 ${plan.leave} 出發`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
+      <p className="tabular-nums">
+        🚇 往機場約 {DEPARTURE_BUFFER.transfer} 分 → 🧳 {plan.checkIn} 前報到（提前 {DEPARTURE_BUFFER.checkIn / 60} 小時）→ ✈️ {plan.depart} 起飛
+        {flight.no && ` · ${flight.no}`}
+        {flight.fromTerminal && ` T${flight.fromTerminal}`}
+      </p>
+      {from && (
+        <a
+          href={routeUrl(engine, from, airport, mode)}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-1 inline-block font-medium text-rose-deep hover:underline"
+        >
+          導航到機場 ↗
+        </a>
+      )}
+    </FlightStep>
+  )
+}
+
+// 太早或太晚、可能和航班衝突的行程卡片
+function flightWarning(place, arrival, departure) {
+  const start = timeToMinutes(place.time)
+  if (start === null) return ''
+  if (arrival && start < timeToMinutes(arrival.ready)) return `早於 ${arrival.ready} 可開始行程的時間`
+  if (departure && start + (place.duration ?? 0) > timeToMinutes(departure.leave)) return `可能趕不上飛機，${departure.leave} 前要出發往機場`
+  return ''
+}
+
 const pick = ({ time, duration, bestTimeTip }) => ({ ...(time && { time }), ...(duration && { duration }), ...(bestTimeTip && { bestTimeTip }) })
 
 const dayOptions = (count) => Array.from({ length: count }, (_, index) => index + 1)
@@ -461,7 +529,25 @@ function PlaceEditor({ place, onSave, onCancel }) {
 
 const ACTION = 'inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-white'
 
-function PlaceCard({ place, number, total, day, dayCount, engine, cities, active, status, leg, onSelect, onMove, onMoveDay, onUpdate, onRemove, onRetry }) {
+function PlaceCard({
+  place,
+  number,
+  total,
+  day,
+  dayCount,
+  engine,
+  cities,
+  active,
+  status,
+  leg,
+  warning,
+  onSelect,
+  onMove,
+  onMoveDay,
+  onUpdate,
+  onRemove,
+  onRetry,
+}) {
   const [editing, setEditing] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300' })
   const nextKind = PLACE_KINDS[(PLACE_KINDS.indexOf(place.kind) + 1) % PLACE_KINDS.length]
@@ -530,6 +616,7 @@ function PlaceCard({ place, number, total, day, dayCount, engine, cities, active
               </p>
             )}
             {place.note && <p className="mt-1 text-xs break-words text-ink-soft">💬 {place.note}</p>}
+            {warning && <p className="mt-1 text-[11px] font-medium text-expense">⚠️ {warning}</p>}
           </div>
           <div className="flex shrink-0 flex-col items-center [&_.btn-icon]:size-8 [&_svg]:size-4" onClick={stop}>
             <button
@@ -766,7 +853,7 @@ function AiSchedule({ goal, engine, items, onApply }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
-  const hasInput = text.trim() || items.some((item) => item.kind !== 'day')
+  const hasInput = text.trim() || items.some(isPlanItem)
 
   async function run() {
     setBusy(true)
@@ -902,11 +989,15 @@ export default function ItineraryPlanner({ goal }) {
   const places = useMemo(() => placesOfDay(items, day), [items, day])
   const { stay } = stayOfDay(items, day)
   const country = countryOf(goal.countryCode)
+  const outFlight = flightOf(items, 'out')
+  const backFlight = flightOf(items, 'back')
+  const arrival = day === 1 ? arrivalPlan(outFlight) : null
+  const departure = dayCount > 0 && day === dayCount ? departurePlan(backFlight) : null
 
   // 還沒有經緯度的項目依序定位；成功後寫回 Firestore，兩人都不用再查一次
   useEffect(() => {
     for (const stop of items) {
-      if (stop.kind === 'day' || stop.pending || hasPoint(stop) || asked.current.has(askKey(stop))) continue
+      if (!isPlanItem(stop) || stop.pending || hasPoint(stop) || asked.current.has(askKey(stop))) continue
       asked.current.add(askKey(stop))
       setLocate((current) => ({ ...current, [stop.id]: 'loading' }))
       geocode({ name: stop.name, city: stop.city, countryCode: goal.countryCode })
@@ -1107,6 +1198,8 @@ export default function ItineraryPlanner({ goal }) {
           </p>
         ) : (
           <>
+            <FlightPanel goal={goal} engine={engine} items={items} onRun={run} renderReason={(result) => <ReasonBox result={result} />} />
+
             <DayTabs items={items} dayCount={dayCount} selected={day} onSelect={setSelected} onAdd={addDay} canAdd={items.length < MAX_STOPS} />
 
             {notice && (
@@ -1156,6 +1249,8 @@ export default function ItineraryPlanner({ goal }) {
                   </div>
                 </div>
                 {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會移回待排靈感池，後面的天數往前補。</p>}
+
+                {arrival && <ArrivalCard flight={outFlight} plan={arrival} />}
 
                 <StayCard
                   items={items}
@@ -1234,6 +1329,7 @@ export default function ItineraryPlanner({ goal }) {
                           cities={cities}
                           active={activeId === place.id}
                           status={locate[place.id]}
+                          warning={flightWarning(place, arrival, departure)}
                           leg={from(index) && <Leg from={from(index)} to={place} mode={mode} engine={engine} label={index === 0 ? '從住宿出發' : ''} />}
                           onSelect={setActiveId}
                           onMove={(step) => move(index, step)}
@@ -1245,6 +1341,16 @@ export default function ItineraryPlanner({ goal }) {
                       ))}
                     </SortableList>
                   </div>
+                )}
+
+                {departure && (
+                  <DepartureCard
+                    flight={backFlight}
+                    plan={departure}
+                    from={places.at(-1) ?? (stay && !stay.pending ? stay : null)}
+                    engine={engine}
+                    mode={mode}
+                  />
                 )}
 
                 <Gems gems={gems[day]} onAdd={addGem} />

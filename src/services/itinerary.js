@@ -1,5 +1,6 @@
 import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
+import { FLIGHT_FIELDS } from '../lib/flights.js'
 import { MAX_STOPS, STOP_KINDS } from '../lib/itinerary.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
@@ -22,6 +23,23 @@ const dayNumber = (day) => Number.isInteger(day) && day >= 1 && day <= 99
 // 只存有填的欄位
 function cleanItem(item) {
   if (item.kind === 'day') return { id: item.id, kind: 'day', day: item.day, ...(item.city && { city: item.city }) }
+  if (item.kind === 'flight')
+    return {
+      id: item.id,
+      kind: 'flight',
+      dir: item.dir === 'back' ? 'back' : 'out',
+      ...Object.fromEntries(FLIGHT_FIELDS.filter((key) => item[key]).map((key) => [key, String(item[key])])),
+    }
+  if (item.kind === 'guide')
+    return {
+      id: item.id,
+      kind: 'guide',
+      sections: (item.sections ?? []).map(({ icon, title, items }) => ({
+        icon,
+        title,
+        items: items.map(({ id, text, done }) => ({ id, text, done: Boolean(done) })),
+      })),
+    }
   return {
     id: item.id,
     kind: STOP_KINDS[item.kind] ? item.kind : 'spot',
