@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FALLBACK_REASONS, planTrip } from '../lib/aiPlanner.js'
+import { AI_LOGIC_CONSOLE, APP_CHECK_CONSOLE, FALLBACK_REASONS, planTrip } from '../lib/aiPlanner.js'
 import { MAP_ENGINES, STOP_KINDS, TRAVEL_MODES, formatMinutes, newStopId } from '../lib/itinerary.js'
 import { ChevronDownIcon, ChevronUpIcon } from './Icons.jsx'
 
@@ -176,7 +176,29 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
               已勾選 {picked.length}／{plan.stops.length} 站
             </span>
           </div>
-          {plan.reason && <p className="rounded-xl bg-amber-soft/50 px-3 py-2 text-xs text-amber-deep">{FALLBACK_REASONS[plan.reason]}</p>}
+          {plan.reason && (
+            <div className="rounded-xl bg-amber-soft/50 px-3 py-2 text-xs leading-relaxed text-amber-deep">
+              <p>{FALLBACK_REASONS[plan.reason]}</p>
+              {plan.reason === 'notready' && (
+                <p className="mt-1">
+                  到{' '}
+                  <a href={AI_LOGIC_CONSOLE} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2 hover:text-rose-deep">
+                    Firebase Console 的 AI Logic ↗
+                  </a>{' '}
+                  按「開始使用」並選擇 Gemini Developer API，啟用後再按一次「AI 產生規劃」就好。
+                </p>
+              )}
+              {plan.reason === 'appcheck' && (
+                <p className="mt-1">
+                  請到{' '}
+                  <a href={APP_CHECK_CONSOLE} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2 hover:text-rose-deep">
+                    Firebase Console 的 App Check ↗
+                  </a>{' '}
+                  確認網站的 reCAPTCHA 設定，完成後就能使用 AI 規劃。
+                </p>
+              )}
+            </div>
+          )}
           {plan.summary && <p className="text-xs leading-relaxed text-ink-soft">{plan.summary}</p>}
           <ol className="space-y-0.5">
             {plan.stops.map((stop, index) => (

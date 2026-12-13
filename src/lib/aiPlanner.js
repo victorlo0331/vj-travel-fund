@@ -1,12 +1,12 @@
 // AI 智慧行程規劃：把口語描述整理成有順序的住宿／景點清單。
-// 透過 Firebase Cloud Functions 的 generateItinerary 呼叫 Gemini（functions/index.js），金鑰只存在 Firebase 後台，前端不經手。
-// 服務還沒開通、連不上或沒有結果時，改用規則整理出可用的初稿。
+// 用 Firebase AI Logic（firebase/ai，Gemini Developer API）直接呼叫 Gemini，不需要自己的 Gemini 金鑰或 Cloud Functions。
+// 還沒在 Firebase Console 啟用 AI Logic、連不上或沒有結果時，改用規則整理出可用的初稿。
 import { app } from '../firebase.js'
 import { sameCity, cityOptions } from './cities.js'
 import { countryOf } from './countries.js'
 import { LIST_MARK, MAX_STOP_NAME, MAX_STOP_NOTE, MAX_STOPS, TRAVEL_MODES, guessCity, guessKind, splitLine } from './itinerary.js'
 
-// 舊版把 AI 金鑰存在瀏覽器，改用 Firebase 後清掉
+// 舊版把 AI 金鑰存在瀏覽器，現在不需要了，清掉
 try {
   localStorage.removeItem('vj_ai_key')
 } catch {
@@ -18,52 +18,127 @@ const clip = (text, max) =>
     .trim()
     .slice(0, max)
 
-// 再檢查一次 Cloud Function 回傳的內容
+// gemini-2.5-flash 已不開放給新專案，依 Google 的建議改用 gemini-3.5-flash-lite
+const MODEL = 'gemini-3.5-flash-lite'
+const MODES = ['transit', 'driving', 'walking']
+export const AI_LOGIC_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/ailogic'
+export const APP_CHECK_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/appcheck'
+
+// Gemini 輸出的格式；最後一站的 travelToNext.mode 為 none
+const PLAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: '一兩句話說明這份規劃的動線安排，繁體中文' },
+    stops: {
+      type: 'array',
+      maxItems: MAX_STOPS,
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '地圖上搜得到的地點正式名稱，不加城市前綴' },
+          kind: { type: 'string', enum: ['stay', 'spot'] },
+          city: { type: 'string', description: '所屬城市，繁體中文，例如 上海' },
+          note: { type: 'string', description: '建議停留時間或小提醒，20 字以內，可為空字串' },
+          travelToNext: {
+            type: 'object',
+            properties: {
+              mode: { type: 'string', enum: [...MODES, 'none'] },
+              minutes: { type: 'integer', description: '到下一站的預估分鐘數，最後一站為 0' },
+              tip: { type: 'string', description: '交通小提示，例如「搭地鐵 2 號線」，20 字以內，可為空字串' },
+            },
+            required: ['mode', 'minutes', 'tip'],
+          },
+        },
+        required: ['name', 'kind', 'city', 'note', 'travelToNext'],
+      },
+    },
+  },
+  required: ['summary', 'stops'],
+}
+
+function systemPrompt({ goal, engine, existing }) {
+  const country = countryOf(goal.countryCode)
+  const cities = goal.cities ?? []
+  return [
+    '你是 V 與 J 這對情侶的旅遊行程規劃小幫手。請把使用者口語、零散的想法整理成一份有順序、動線順暢的住宿與景點清單。',
+    `旅程：「${goal.name}」${country ? `，國家：${country.name}` : ''}${cities.length ? `，城市：${cities.join('、')}` : ''}。`,
+    '規則：',
+    '- 只放使用者提到或明確想要的地點；使用者只說了類型（例如「想住外灘附近的飯店」）時，可以推薦一間具體、真實存在的地點，並在 note 註明「推薦」。不要編造不存在的地點。',
+    '- 依城市分段，跨城市時把同一城市的站點排在一起；每到一個城市先安排住宿，再依地理位置排出不走回頭路的景點順序。',
+    '- name 用該地點在地圖上搜得到的正式名稱（繁體中文），不要加上城市名稱；city 用繁體中文。',
+    `- travelToNext 是到下一站的建議交通方式與預估時間。${
+      engine === 'amap'
+        ? '這是中國行程，交通習慣以地鐵、打車（滴滴）與高鐵為主，預估時間參考高德地圖。'
+        : '預估時間參考 Google 地圖，依當地習慣選擇大眾運輸、開車／計程車或步行。'
+    }跨城市移動選 transit 並在 tip 寫高鐵或火車。最後一站的 mode 為 none、minutes 為 0。`,
+    existing.length ? `- 行程清單裡已經有：${existing.join('、')}，不要重複列出，新的站點會接在它們後面。` : '',
+    `- 最多 ${MAX_STOPS} 站。summary、note、tip 都用繁體中文，語氣溫暖簡潔。`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+// 檢查並整理 Gemini 回傳的內容
 function cleanPlan(plan) {
   const stops = (Array.isArray(plan?.stops) ? plan.stops : [])
-    .map((stop) => ({
-      name: clip(stop.name, MAX_STOP_NAME),
-      kind: stop.kind === 'stay' ? 'stay' : 'spot',
-      city: clip(stop.city, 30),
-      note: clip(stop.note, MAX_STOP_NOTE),
-      leg:
-        stop.leg && TRAVEL_MODES[stop.leg.mode]
-          ? { mode: stop.leg.mode, minutes: Math.max(1, Math.round(stop.leg.minutes) || 1), tip: clip(stop.leg.tip, 40) }
-          : null,
-    }))
+    .map((stop) => {
+      const leg = stop?.travelToNext
+      return {
+        name: clip(stop?.name, MAX_STOP_NAME),
+        kind: stop?.kind === 'stay' ? 'stay' : 'spot',
+        city: clip(stop?.city, 30),
+        note: clip(stop?.note, MAX_STOP_NOTE),
+        leg: leg && MODES.includes(leg.mode) ? { mode: leg.mode, minutes: Math.max(1, Math.round(Number(leg.minutes)) || 1), tip: clip(leg.tip, 40) } : null,
+      }
+    })
     .filter((stop) => stop.name)
     .slice(0, MAX_STOPS)
   return { summary: clip(plan?.summary, 200), stops }
 }
 
-// 呼叫 Cloud Function；失敗時丟出帶有 reason 的錯誤，由呼叫端退回規則整理
-async function askAi(text, { goal, engine, existing }) {
-  const { getFunctions, httpsCallable } = await import('firebase/functions')
-  const call = httpsCallable(getFunctions(app, 'asia-east1'), 'generateItinerary', { timeout: 120_000 })
+let modelPromise = null
+
+// 延遲載入 firebase/ai，第一次使用時才初始化
+function loadModel() {
+  modelPromise ??= import('firebase/ai').then(({ getAI, getGenerativeModel, GoogleAIBackend }) => {
+    const ai = getAI(app, { backend: new GoogleAIBackend() })
+    return (systemInstruction) =>
+      getGenerativeModel(ai, {
+        model: MODEL,
+        systemInstruction,
+        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: PLAN_SCHEMA },
+      })
+  })
+  return modelPromise.catch((cause) => {
+    modelPromise = null
+    throw cause
+  })
+}
+
+// 把錯誤分類成畫面上的提示
+function reasonOf(cause) {
+  if (cause instanceof SyntaxError) return 'unavailable'
+  const message = String(cause?.message ?? '')
+  const status = cause?.customErrorData?.status ?? Number(message.match(/\[(\d{3})\s/)?.[1])
+  if (cause?.code === 'api-not-enabled' || /SERVICE_DISABLED|has not been used|is disabled/i.test(message)) return 'notready'
+  if (status === 401 || /App Check/i.test(message)) return 'appcheck'
+  if (status === 404) return 'model'
+  if (status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(message)) return 'busy'
+  if (status === 403) return 'notready'
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline'
+  return cause?.code === 'fetch-error' ? 'offline' : 'unavailable'
+}
+
+async function askAi(text, context) {
   try {
-    const { data } = await call({
-      text,
-      goal: { name: goal.name, country: countryOf(goal.countryCode)?.name ?? '', cities: goal.cities ?? [] },
-      engine,
-      existing,
-    })
-    const plan = cleanPlan(data)
+    const model = (await loadModel())(systemPrompt(context))
+    const result = await model.generateContent(text)
+    const plan = cleanPlan(JSON.parse(result.response.text()))
     if (plan.stops.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
     return plan
   } catch (cause) {
-    if (cause.reason) throw cause
-    const reason =
-      {
-        'functions/resource-exhausted': 'busy',
-        'functions/unauthenticated': 'denied',
-        'functions/permission-denied': 'denied',
-        'functions/unavailable': 'offline',
-        'functions/deadline-exceeded': 'offline',
-        // 函式還沒部署時，瀏覽器通常回報 internal 或 not-found
-        'functions/internal': 'notready',
-        'functions/not-found': 'notready',
-      }[cause.code] ?? 'offline'
-    throw Object.assign(cause, { reason })
+    if (!cause.reason) cause.reason = reasonOf(cause)
+    throw cause
   }
 }
 
@@ -117,11 +192,16 @@ export function roughPlan(text, { goal, existing = [] }) {
       const city = mentioned(raw)
       if (city) section = city
       const match = raw.match(NOTE)
-      const name = tidyName(match ? match[1] : raw).slice(0, MAX_STOP_NAME)
+      // 「想去上海住外灘」「蘇州看拙政園」拿掉城市與前面的字；「上海虹橋站」這種以城市開頭的地名保留
+      const body = match ? match[1] : raw
+      const at = city ? body.indexOf(city) : -1
+      const cut = at >= 0 ? body.slice(at + city.length) : ''
+      const name = tidyName(at >= 0 && (at > 0 || /^[住看逛玩吃去的待]/.test(cut)) && tidyName(cut).length >= 2 ? cut : body).slice(0, MAX_STOP_NAME)
       const key = name.toLowerCase()
       if (name.length < 2 || DURATION.test(name) || known.some((item) => sameCity(name, item)) || seen.has(key)) continue
       seen.add(key)
-      const note = (match ? match[2] : /附近/.test(raw) ? raw.split('的')[0].replace(LEADING, '') : '').trim().slice(0, MAX_STOP_NOTE)
+      const near = raw.match(/([^、，,的]{2,12}附近)的/)
+      const note = (match ? match[2] : near ? tidyName(near[1].replace(city ?? '', '')) + '附近' : '').trim().slice(0, MAX_STOP_NOTE)
       stops.push({ name, note, kind: guessKind(name), city: guessCity(raw, cities) ?? section, leg: null })
     }
   }
@@ -138,10 +218,12 @@ export function roughPlan(text, { goal, existing = [] }) {
 }
 
 export const FALLBACK_REASONS = {
-  notready: 'AI 規劃服務還沒開通，先用智慧整理幫你排好初稿 🧭',
-  denied: 'AI 規劃需要先登入並選好 V／J 身分，先用智慧整理幫你排好初稿 🧭',
+  notready: 'AI 智慧規劃還沒啟用，先用智慧整理幫你排好初稿 🧭',
+  appcheck: 'AI 智慧規劃還差最後一步設定，先用智慧整理幫你排好初稿 🧭',
+  model: 'AI 模型暫時無法使用，先用智慧整理幫你排好初稿 🧭',
   busy: 'AI 現在有點忙，先用智慧整理幫你排好初稿，稍後可以再試一次 🧭',
   offline: 'AI 暫時連不上，先用智慧整理幫你排好初稿 🧭',
+  unavailable: 'AI 這次沒有順利整理完成，先用智慧整理幫你排好初稿 🧭',
   empty: 'AI 沒有找到可以加入的地點，先用智慧整理試試看 🧭',
 }
 

@@ -145,10 +145,10 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 名稱含飯店、酒店、旅館、民宿、旅店、客棧、Hotel、Inn、Resort 等字樣自動歸為住宿（`guessKind`），其餘為景點。送出前以膠囊預覽，點膠囊可切換住宿／景點。
 - 輸入區可切換「⚡ 快速帶入」與「✨ AI 智慧規劃」（`InputPanel`，選擇記在 `localStorage` 的 `vj_planner_input`）。
 - AI 智慧規劃（`AiPlanner`、`src/lib/aiPlanner.js`）：以口語描述產生規劃，預覽中可勾選、上下移動、切換住宿／景點，再「一鍵全部帶入行程」（`addStops`）。每站有名稱、類型、城市、備註，以及到下一站的建議交通與預估時間（只在原本相鄰的兩站仍相鄰時顯示）。
-  - 透過 Firebase Cloud Functions 的 callable 函式 `generateItinerary`（`functions/index.js`，區域 `asia-east1`）呼叫 Gemini（`@google/genai`，預設 `gemini-2.5-flash`，可在 `functions/.env` 以 `GEMINI_MODEL` 更換），`responseJsonSchema` 產生結構化 JSON。系統提示帶入旅程國家、城市、地圖引擎（中國對齊高德與地鐵／滴滴／高鐵習慣，其他對齊 Google 地圖）與清單中已有的站點。前端以 `firebase/functions` 的 `httpsCallable` 延遲載入呼叫。
-  - 函式只允許 `users/{uid}` 已有 `role`（V／J）的登入成員使用，並限制輸入長度與輸出數量。
-  - Gemini API 金鑰只存在 Firebase Secret Manager 的 `GEMINI_API_KEY`，絕對不可寫進 repo、程式碼、前端或 Firestore。
-  - 函式還沒部署、連不上、忙碌或沒有結果時，改用 `roughPlan`（拆出地點、去掉口語連接詞與動詞、句中提到城市就切換段落、每個城市住宿在前），並以 `FALLBACK_REASONS` 顯示友善提示，不顯示錯誤。
+  - 用 Firebase AI Logic（`firebase/ai`，`getAI(app, { backend: new GoogleAIBackend() })`，延遲載入）在前端直接呼叫 Gemini，不需要 Gemini 金鑰或 Cloud Functions。模型為 `gemini-3.5-flash-lite`（`gemini-2.5-flash` 已不開放給此專案），`responseMimeType: 'application/json'` 加 `responseJsonSchema`。系統提示帶入旅程國家、城市、地圖引擎（中國對齊高德與地鐵／滴滴／高鐵習慣，其他對齊 Google 地圖）與清單中已有的站點。
+  - 此專案的 AI Logic 開啟 App Check 強制驗證：`src/firebase.js` 的 `APP_CHECK`（`provider`：`'enterprise'` 或 `'v3'`，`siteKey`：reCAPTCHA 網站金鑰，公開值）填入後才會 `initializeAppCheck`；留空時呼叫會得到 401。
+  - 不可在任何地方要求或寫入個人 Gemini API 金鑰。
+  - AI Logic 未啟用、App Check 未設定、模型不可用、忙碌、連不上或沒有結果時，改用 `roughPlan`（拆出地點、去掉口語連接詞與動詞、句中提到城市就切換段落並去掉城市前綴、每個城市住宿在前），並以 `FALLBACK_REASONS` 顯示友善提示（未啟用與 App Check 附 Firebase Console 連結），不顯示錯誤。
 - 加入後點站點圖示可直接切換住宿／景點，點城市小標籤（`CityTag`，旅程有多個城市時為下拉選單）可改城市，鉛筆按鈕展開編輯（類別、名稱、備註、刪除）；名稱或城市改了會清掉經緯度重新定位（`updateStop`）。
 - 排序可拖曳把手或上移／下移，排序先套用在畫面上。
 - 定位用 OpenStreetMap Nominatim（`src/lib/geocode.js`，排隊每 1.1 秒一次，結果快取在 `localStorage` 的 `vj_geocode_cache`），成功後把 `lat`／`lng` 寫回站點；找不到時顯示可重試的提示。需保留 OpenStreetMap 來源標示。
@@ -161,12 +161,6 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 頂部以膠囊切換進行中的旅遊目標（顯示國旗與出發倒數），並顯示整體完成進度（所有卡片的已完成細項 ÷ 總細項）。
 - 卡片與卡片內的細項都能拖曳排序；勾選與細項排序先套用在畫面上，修改時用 transaction 讀取最新內容再寫入，避免兩人同時編輯互相覆蓋。
 - 細項的地址可一鍵複製或開啟 Google 地圖搜尋。
-
-### Cloud Functions
-
-- `functions/` 為 Firebase Cloud Functions（Node 22、ES module），需要 Blaze 方案。部署只用 `firebase deploy --only functions`。
-- `firebase.json` 刻意只設定 functions、不含 Firestore 規則：repo 的 `firestore.rules` 只有 V_EMAIL／J_EMAIL 代稱，用 CLI 部署會蓋掉後台的真實白名單；規則仍在 Firebase 後台手動發布。
-- GitHub Pages 的部署流程只建置前端，不會部署 functions；改了 `functions/` 要另外執行部署指令。
 
 ### 匯率換算
 
