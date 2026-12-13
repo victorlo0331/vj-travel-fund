@@ -99,6 +99,21 @@ service cloud.firestore {
       allow create, update: if isMember() && validTaskCard();
     }
 
+    // 行程規劃器：tripItineraries/{goalId} = { items, mode?, engine? }，兩人都可以新增、排序與刪除。
+    // 規則無法逐項檢查站點，只檢查數量（上限需與 src/lib/itinerary.js 一致）。
+    match /tripItineraries/{goalId} {
+      function validItinerary() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['items', 'mode', 'engine'])
+          && data.items is list && data.items.size() <= 50
+          && (!('mode' in data) || data.mode in ['transit', 'driving', 'walking'])
+          && (!('engine' in data) || data.engine in ['amap', 'google']);
+      }
+
+      allow read, delete: if isMember();
+      allow create, update: if isMember() && validItinerary();
+    }
+
     match /goals/{goalId} {
       // 預算內項（選填）：[{ id, name, amount, isPaid, owner }]。規則無法逐項加總，
       // 只檢查數量，加總與 targetAmount 一致由前端負責。

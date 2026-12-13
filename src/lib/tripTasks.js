@@ -1,4 +1,4 @@
-// 旅行任務：每張卡片屬於一個旅遊目標，裡面有多個細項。上限需與 firestore.rules 一致。
+// 旅行分頁的任務卡片：每張卡片屬於一個旅遊目標，裡面有多個細項。上限需與 firestore.rules 一致。
 export const MAX_TASK_ITEMS = 50
 export const MAX_CARD_TITLE = 30
 export const MAX_ITEM_NAME = 40

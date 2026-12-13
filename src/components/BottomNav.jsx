@@ -20,7 +20,7 @@ export const TABS = [
   },
   {
     key: 'tasks',
-    label: '旅行任務',
+    label: '旅行',
     icon: (
       <NavIcon>
         <rect x="5" y="4" width="14" height="17" rx="3" />

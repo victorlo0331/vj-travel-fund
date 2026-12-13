@@ -3,6 +3,7 @@ import { isCompleted } from '../lib/fund.js'
 import { mapSearchUrl, taskProgress } from '../lib/tripTasks.js'
 import { deleteTaskCard, reorderTaskCards, reorderTaskItems, subscribeTaskCards, toggleTaskItem } from '../services/tripTasks.js'
 import CountryFlagBadge from './CountryFlagBadge.jsx'
+import ItineraryPlanner from './ItineraryPlanner.jsx'
 import { CountdownTag } from './GoalTags.jsx'
 import { CheckIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import Modal from './Modal.jsx'
@@ -253,8 +254,8 @@ export default function TripTasks({ goals, onGoHome }) {
   return (
     <div className="space-y-6">
       <header className="pt-2 text-center">
-        <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行任務</h1>
-        <p className="mt-2 text-sm text-ink-soft">把想做的事一項一項完成，旅程就在眼前 ✈️</p>
+        <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行</h1>
+        <p className="mt-2 text-sm text-ink-soft">排好行程、把想做的事一項一項完成，旅程就在眼前 ✈️</p>
       </header>
 
       {active.length === 0 ? (
@@ -311,6 +312,8 @@ export default function TripTasks({ goals, onGoHome }) {
               <ProgressBar label="整體任務完成進度" percent={overall.percent} thick />
             </div>
           </section>
+
+          <ItineraryPlanner goal={goal} />
 
           <section aria-labelledby="task-cards-title">
             <div className="mb-4 flex min-h-11 items-center justify-between">

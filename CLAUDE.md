@@ -125,14 +125,27 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 底部固定 iOS 液態玻璃風格的懸浮膠囊導覽列（`BottomNav`），以 `activeTab` 狀態局部切換主內容，不重新整理網頁；選中分頁背後有滑動的透光水滴，內容切換時淡入微滑動。
 - 導覽列可「按住滑動」選分頁：在膠囊上按住（觸控或滑鼠）左右滑動時，水滴依手指位置 1:1 跟隨（無過渡）並膨脹成玻璃透鏡，圖示與文字依與水滴中心的距離放大，最近的一項轉莓果紅。滑動超過 6px 後上方主畫面同步預覽：`BottomNav` 以 `onPreviewStart`／`onPreview(連續進度 0～4)`／`onPreviewEnd(最近的分頁)` 呼叫 `TabPager` 的 `beginPreview`／`preview`／`endPreview`，軌道每幀以短緩衝追上水滴的進度（按下就跳到遠處時也是滑過去），只畫出正經過與水滴指向的分頁。放手時水滴與軌道一起以 320ms、`cubic-bezier(0.22, 1, 0.36, 1)` 吸附並切換、平滑捲回頂部；沒有滑動的輕點走 `onChange`（`slideTo`）。用 Pointer 事件與 `setPointerCapture`，膠囊加 `touch-none select-none`；按鈕的 `onClick` 只處理鍵盤（`event.detail === 0`）。水滴的吸附動畫寫在 class，TabPager 只暫時改 inline 樣式。
 - `TabPager` 的軌道：操作時畫出的分頁放在自己的格子（相對目前分頁的位置 k，`left: calc(k * (100% + var(--pager-gap)))`，間隔等於左右內距相加），整條軌道用 `translate3d` 平移；平時只畫目前分頁。軌道不可加 `will-change` 或常駐 transform，否則分頁內的 `position: fixed` 會跑位。
-- 由左至右：`home` 主頁（原本的基金儀表板）、`tasks` 旅行任務、`dev1` 美食口袋、`dev2` 回憶拍立得、`dev3` 神秘彩蛋；後三者帶 `🚧` 小徽章，進入施工中頁面（`ComingSoon`，各有自訂 SVG 插畫、開發進度條與回主頁按鈕）。
+- 由左至右：`home` 主頁（原本的基金儀表板）、`tasks` 旅行、`dev1` 美食口袋、`dev2` 回憶拍立得、`dev3` 神秘彩蛋；後三者帶 `🚧` 小徽章，進入施工中頁面（`ComingSoon`，各有自訂 SVG 插畫、開發進度條與回主頁按鈕）。
 - 點導覽列（或回主頁按鈕）切換分頁時呼叫 `TabPager` 的 `slideTo(key)`：把目標分頁畫在對應的一側（依 `TABS` 順序，往右的分頁在右側），整條軌道以 320ms、`cubic-bezier(0.22, 1, 0.36, 1)` 整頁滑過去，舊頁面滑出、新頁面滑入，水滴同步移動，完成後平滑捲回頂部；動畫進行中再點會被忽略。只有第一次進入時播 `animate-tab-in`。
 - 分頁可跟手拖曳切換（`TabPager`，觸控與滑鼠左鍵）：移動超過 10px 且橫向大於縱向 1.2 倍才鎖定，之後阻止上下捲動；拖曳時畫出左右相鄰分頁（對齊目前畫面頂端），內容與導覽列水滴（`indicatorRef`）直接改樣式零延遲跟手。放手時距離超過 min(70px, 寬度 22%) 或速度超過 0.45px/ms 就吸附切換，否則回彈（320ms 同一條曲線）；第一頁與最後一頁往外拉有橡皮筋阻力。起點在 `data-no-swipe`（世界地圖、旅程膠囊列）、彈窗、輸入框、拖曳把手、`touch-none` 元素或螢幕左右邊緣 16px 內時不攔截；滑鼠拖曳後不觸發點擊。新增需要橫向手勢的元件時加上 `data-no-swipe`。
 - 整頁鎖定縮放，像原生 App 一樣固定比例：`index.html` 的 viewport 設 `maximum-scale=1.0, user-scalable=no`，`html`／`body`／`#root` 為 `touch-action: pan-x pan-y`，iPhone 另在 `main.jsx` 擋下 `gesturestart` 等手勢事件。地圖特寫自己處理縮放（滾輪、拖曳、雙指與右下角＋／－／⟲ 按鈕）。
 - `html`／`body` 設 `overflow-x: clip`，任何超寬元素都不能把整頁撐寬（撐寬會讓內容看起來偏左）；主頁的單欄 grid 用 `grid-cols-1` 與 `*:min-w-0`，寬內容只在卡片內處理。
 - 主內容底部預留導覽列的空間（`pb-32`；導覽列左右 `inset-x-3`、字級 11px，下方有奶油色漸層讓捲到後面的內容淡出），頂部在線狀態列整排靠右（`justify-end`，按鈕群以 `-mr-2 sm:-mr-3` 抵銷內距，讓「登出」與卡片右緣切齊），在窄螢幕（約 375px）維持單行不折行，「立即更新」浮動條顯示在導覽列上方。
 
-### 旅行任務
+### 旅行
+
+- 分頁標題與導覽列標籤為「旅行」（分頁 key 仍是 `tasks`）。
+
+#### 行程規劃器
+
+- 位在選中旅程的進度卡片下方、「任務卡片」上方（`ItineraryPlanner`）。資料存在 `tripItineraries/{goalId}`：`{ items: [{ id, kind: 'stay' | 'spot', name, note?, city?, lat?, lng? }], mode?, engine? }`，兩人都可新增、排序與刪除；最多 50 站，上限與估算邏輯在 `src/lib/itinerary.js`。修改一律用 transaction 讀取最新內容再寫入。
+- 新增時選類別（🏨 住宿／📍 景點）、名稱與選填備註（停留天數／時間）；旅程有多個城市時可選所在城市，國家與城市作為定位範圍。
+- 排序可拖曳把手或上移／下移，排序先套用在畫面上。
+- 定位用 OpenStreetMap Nominatim（`src/lib/geocode.js`，排隊每 1.1 秒一次，結果快取在 `localStorage` 的 `vj_geocode_cache`），成功後把 `lat`／`lng` 寫回站點；找不到時顯示可重試的提示。需保留 OpenStreetMap 來源標示。
+- 相鄰兩站依交通方式（`mode`：transit／driving／walking，兩人共用）以直線距離 × 繞路倍率估算時間與距離（`estimateLeg`），附口語小提示；未定位時顯示友善提示，仍可開地圖。
+- 地圖引擎：目標國家為中國（`CN`）時預設高德地圖，其他（含港澳台）預設 Google 地圖（`autoEngine`）；可手動切換，選回自動的那個時移除 `engine` 欄位。高德用 `uri.amap.com/navigation`（`coordinate=wgs84`，未定位時改搜尋終點），Google 用 `google.com/maps/dir/?api=1`。
+
+#### 任務卡片
 
 - 資料存在 `tripTaskCards/{id}`：`{ goalId, title, order, items: [{ id, name, address?, owner, note?, done }] }`，兩人都可新增、編輯、排序與刪除；細項最多 50 個，上限定義在 `src/lib/tripTasks.js`。
 - 頂部以膠囊切換進行中的旅遊目標（顯示國旗與出發倒數），並顯示整體完成進度（所有卡片的已完成細項 ÷ 總細項）。
