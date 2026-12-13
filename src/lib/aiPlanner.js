@@ -1,17 +1,24 @@
-// AI 智慧行程規劃：把口語描述整理成有順序的住宿／景點清單。
-// 用 Firebase AI Logic（firebase/ai，Gemini Developer API）直接呼叫 Gemini，不需要自己的 Gemini 金鑰或 Cloud Functions。
-// 還沒在 Firebase Console 啟用 AI Logic、連不上或沒有結果時，改用規則整理出可用的初稿。
+// AI 智慧排程與在地顧問：用 Firebase AI Logic（firebase/ai，Gemini Developer API）直接呼叫 Gemini，
+// 不需要自己的 Gemini 金鑰或 Cloud Functions。輸出分天的時間軸、錯峰建議（bestTimeTip）與順路私房推薦（hiddenGems）。
+// AI 暫時無法使用時，改用 localSchedule 依城市與距離排出初稿。
 import { app } from '../firebase.js'
-import { sameCity, cityOptions } from './cities.js'
 import { countryOf } from './countries.js'
-import { LIST_MARK, MAX_STOP_NAME, MAX_STOP_NOTE, MAX_STOPS, TRAVEL_MODES, guessCity, guessKind, splitLine } from './itinerary.js'
-
-// 舊版把 AI 金鑰存在瀏覽器，現在不需要了，清掉
-try {
-  localStorage.removeItem('vj_ai_key')
-} catch {
-  // 無法存取時略過
-}
+import {
+  MAX_STOP_NAME,
+  MAX_STOP_NOTE,
+  MAX_STOPS,
+  MAX_TIP,
+  PLACE_KINDS,
+  dayCountOf,
+  cityOfDay,
+  hasPoint,
+  nearestOrder,
+  newStopId,
+  parsePool,
+  placesOfDay,
+  poolOf,
+  stayOfDay,
+} from './itinerary.js'
 
 const clip = (text, max) =>
   String(text ?? '')
@@ -24,81 +31,168 @@ const MODES = ['transit', 'driving', 'walking']
 export const AI_LOGIC_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/ailogic'
 export const APP_CHECK_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/appcheck'
 
-// Gemini 輸出的格式；最後一站的 travelToNext.mode 為 none
-const PLAN_SCHEMA = {
+const TIME = { type: 'string', description: '建議抵達時間，24 小時制 HH:MM，例如 08:30' }
+const PLACE = {
   type: 'object',
   properties: {
-    summary: { type: 'string', description: '一兩句話說明這份規劃的動線安排，繁體中文' },
-    stops: {
+    name: { type: 'string', description: '地點完整名稱；使用者寫的名稱（含括號分店名）原樣保留' },
+    kind: { type: 'string', enum: PLACE_KINDS },
+    time: TIME,
+    duration: { type: 'integer', description: '建議停留分鐘數' },
+    bestTimeTip: { type: 'string', description: '⏰ 最佳錯峰時段與避坑提示，30 字以內，例如「8:30 開門就進，避開 10 點後的團客」' },
+    note: { type: 'string', description: '小備註，20 字以內，可為空字串' },
+    travelToNext: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: [...MODES, 'none'] },
+        minutes: { type: 'integer' },
+      },
+      required: ['mode', 'minutes'],
+    },
+  },
+  required: ['name', 'kind', 'time', 'duration', 'bestTimeTip', 'note', 'travelToNext'],
+}
+const GEM = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: '真實存在、地圖搜得到的小眾地點或在地老店' },
+    kind: { type: 'string', enum: PLACE_KINDS },
+    reason: { type: 'string', description: '推薦理由與怎麼順路過去，30 字以內，例如「從豫園步行 5 分鐘，在地人吃的生煎」' },
+  },
+  required: ['name', 'kind', 'reason'],
+}
+
+// 整趟排程：每一天的城市、住宿、時間軸與私房推薦
+const SCHEDULE_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: '一兩句話說明整體動線，繁體中文' },
+    days: {
       type: 'array',
-      maxItems: MAX_STOPS,
       items: {
         type: 'object',
         properties: {
-          day: { type: 'integer', description: '第幾天（從 1 開始）；無法判斷時為 0' },
-          name: { type: 'string', description: '地點完整名稱；使用者寫了完整店名（含括號分店名）時原樣保留' },
-          kind: { type: 'string', enum: ['stay', 'spot'] },
-          city: { type: 'string', description: '所屬城市，繁體中文，例如 上海' },
-          note: { type: 'string', description: '建議停留時間或小提醒，20 字以內，可為空字串' },
-          travelToNext: {
-            type: 'object',
-            properties: {
-              mode: { type: 'string', enum: [...MODES, 'none'] },
-              minutes: { type: 'integer', description: '到下一站的預估分鐘數，最後一站為 0' },
-              tip: { type: 'string', description: '交通小提示，例如「搭地鐵 2 號線」，20 字以內，可為空字串' },
-            },
-            required: ['mode', 'minutes', 'tip'],
-          },
+          day: { type: 'integer' },
+          city: { type: 'string', description: '當天主要城市，繁體中文' },
+          stay: { type: 'string', description: '當晚住宿完整名稱；還沒決定時為「住宿待確認」；不需要住宿時為空字串' },
+          stops: { type: 'array', items: PLACE },
+          hiddenGems: { type: 'array', maxItems: 3, items: GEM },
         },
-        required: ['day', 'name', 'kind', 'city', 'note', 'travelToNext'],
+        required: ['day', 'city', 'stay', 'stops', 'hiddenGems'],
       },
     },
   },
-  required: ['summary', 'stops'],
+  required: ['summary', 'days'],
 }
 
-function systemPrompt({ goal, engine, existing }) {
+// 單日順路最佳化：回傳新的順序（用原本的編號）與每站的時間、錯峰建議
+const OPTIMIZE_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: '一句話說明調整重點，繁體中文' },
+    order: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer', description: '原本清單中的編號（從 1 開始）' },
+          time: TIME,
+          duration: { type: 'integer' },
+          bestTimeTip: PLACE.properties.bestTimeTip,
+        },
+        required: ['index', 'time', 'duration', 'bestTimeTip'],
+      },
+    },
+    hiddenGems: { type: 'array', maxItems: 3, items: GEM },
+  },
+  required: ['summary', 'order', 'hiddenGems'],
+}
+
+function tripContext(goal, engine) {
   const country = countryOf(goal.countryCode)
   const cities = goal.cities ?? []
   return [
-    '你是 V 與 J 這對情侶的旅遊行程規劃小幫手。請把使用者口語、零散的想法整理成一份有順序、動線順暢的住宿與景點清單。',
-    `旅程：「${goal.name}」${country ? `，國家：${country.name}` : ''}${cities.length ? `，城市：${cities.join('、')}` : ''}。`,
+    `旅程：「${goal.name}」${country ? `，國家：${country.name}` : ''}${cities.length ? `，城市：${cities.join('、')}` : ''}${goal.departureDate ? `，出發日 ${goal.departureDate}` : ''}。`,
+    engine === 'amap'
+      ? '這是中國行程：交通以地鐵、打車（滴滴）與高鐵為主，時間參考高德地圖；景點常需要提前在公眾號或小程序預約，人潮尖峰多在 10:00～16:00 與假日。'
+      : '交通時間參考 Google 地圖，依當地習慣選擇大眾運輸、計程車或步行。',
+  ].join('\n')
+}
+
+const RULES = [
+  '- 錯峰：每個景點都要給 bestTimeTip，具體說明人潮尖峰、開門時間、光線或夜景最美的時段，並把它排進當天最合適的時間（例如熱門景點排開門時段，夜景排傍晚以後，美食避開正餐尖峰）。',
+  '- 順路私房推薦 hiddenGems：每天 2～3 個步行或順路可達的小眾地點、在地老店或避開人潮的拍攝點，必須真實存在，不要與行程中已有的地點重複。',
+  '- name 保留使用者寫的完整名稱，包括括號裡的分店名稱；使用者沒寫完整名稱時用地圖搜得到的正式名稱（繁體中文）。不要編造不存在的地點。',
+  '- 所有文字使用繁體中文，語氣溫暖簡潔。',
+]
+
+function schedulePrompt({ goal, engine, places, dayCount }) {
+  const list = places.map(
+    (place, index) =>
+      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}`,
+  )
+  return [
+    '你是 V 與 J 這對情侶的在地旅遊顧問，擅長排出順路、錯峰的分天行程。',
+    tripContext(goal, engine),
+    list.length ? `想去的地點與住宿（請全部排進行程，住宿放在 stay）：\n${list.join('\n')}` : '',
+    dayCount ? `目前規劃了 ${dayCount} 天，除非使用者另外說明，請排成 ${dayCount} 天。` : '依使用者描述的天數排；沒有說明時依地點數量合理安排天數。',
     '規則：',
-    '- 只放使用者提到或明確想要的地點；使用者只說了類型（例如「想住外灘附近的飯店」）時，可以推薦一間具體、真實存在的地點，並在 note 註明「推薦」。不要編造不存在的地點。',
-    '- 依天數編排（day 從 1 開始）：使用者有寫「第一天」「Day 2」等天數時照著安排；沒寫時依天數長度與地理位置，合理分配到每一天（例如 Day 1 上海市區 → Day 2 蘇州一日遊 → Day 3～5 回上海）。同一天的景點排出不走回頭路的順序。',
-    '- 每天的住宿放在當天最後（第一天可以先入住放行李再出門）；同一家住宿連住多晚時，每晚都列一次並在 note 寫「續住」。跨城市一日遊當晚回原本住宿時，也要列出回程的住宿。',
-    '- 使用者寫「住宿待確認／待定」時，列一站 kind 為 stay、name 為「第X天住宿（待確認）」（X 用中文數字）的提醒，不要省略。',
-    '- name 保留使用者寫的完整名稱，包括括號裡的分店名稱（例如「上海雲和夜泊飯店（上海武寧路環球港店）」）；括號裡只是「(飯店)」「(景點)」這類類別標記時，用它判斷 kind，不放進 name。使用者沒寫完整名稱時，用地圖上搜得到的正式名稱（繁體中文）。city 用繁體中文。',
-    `- travelToNext 是到下一站的建議交通方式與預估時間。${
-      engine === 'amap'
-        ? '這是中國行程，交通習慣以地鐵、打車（滴滴）與高鐵為主，預估時間參考高德地圖。'
-        : '預估時間參考 Google 地圖，依當地習慣選擇大眾運輸、開車／計程車或步行。'
-    }跨城市移動選 transit 並在 tip 寫高鐵或火車。最後一站的 mode 為 none、minutes 為 0。`,
-    existing.length ? `- 行程清單裡已經有：${existing.join('、')}，不要重複列出，新的站點會接在它們後面。` : '',
-    `- 最多 ${MAX_STOPS} 站。summary、note、tip 都用繁體中文，語氣溫暖簡潔。`,
+    '- 自動分天與順路排序：依城市移動與住宿位置編排合理動線（例如 Day 1 上海市區 → Day 2 蘇州一日遊 → Day 3 回上海），同一天不走回頭路，跨城市移動以高鐵為主並在當天行程加一站 kind 為 transport 的車站。',
+    '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」。一日遊當晚回原本的住宿。',
+    '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
+    '- 每天 3～6 站為宜，travelToNext 是到下一站的交通方式與分鐘數，最後一站為 none、0。',
+    ...RULES,
   ]
     .filter(Boolean)
     .join('\n')
 }
 
-// 檢查並整理 Gemini 回傳的內容
-function cleanPlan(plan) {
-  const stops = (Array.isArray(plan?.stops) ? plan.stops : [])
-    .map((stop) => {
-      const leg = stop?.travelToNext
-      const day = Math.round(Number(stop?.day))
-      return {
-        day: day >= 1 && day <= 99 ? day : null,
-        name: clip(stop?.name, MAX_STOP_NAME),
-        kind: stop?.kind === 'stay' ? 'stay' : 'spot',
-        city: clip(stop?.city, 30),
-        note: clip(stop?.note, MAX_STOP_NOTE),
-        leg: leg && MODES.includes(leg.mode) ? { mode: leg.mode, minutes: Math.max(1, Math.round(Number(leg.minutes)) || 1), tip: clip(leg.tip, 40) } : null,
-      }
-    })
-    .filter((stop) => stop.name)
-    .slice(0, MAX_STOPS)
-  return { summary: clip(plan?.summary, 200), stops }
+function optimizePrompt({ goal, engine, day, city, stay, places }) {
+  return [
+    '你是 V 與 J 這對情侶的在地旅遊顧問。請把下面這一天的行程重新排成最順路、最能避開人潮的順序。',
+    tripContext(goal, engine),
+    `Day ${day}${city ? `（${city}）` : ''}${stay ? `，當晚住宿：${stay}（從這裡出發、最後回到這裡）` : ''}。`,
+    `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.name}`).join('\n')}`,
+    '規則：',
+    '- order 要包含每一個原本的編號剛好一次，依建議的造訪順序排列，並給每站建議抵達時間與停留分鐘數。',
+    ...RULES,
+  ].join('\n')
+}
+
+const clipTime = (time) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time ?? '').trim()) ? String(time).trim() : '')
+const clipDuration = (minutes) => {
+  const value = Math.round(Number(minutes))
+  return value >= 10 && value <= 720 ? value : null
+}
+const cleanGems = (gems) =>
+  (Array.isArray(gems) ? gems : [])
+    .map((gem) => ({ name: clip(gem?.name, MAX_STOP_NAME), kind: PLACE_KINDS.includes(gem?.kind) ? gem.kind : 'spot', reason: clip(gem?.reason, MAX_TIP) }))
+    .filter((gem) => gem.name)
+    .slice(0, 3)
+
+function cleanSchedule(plan) {
+  const days = (Array.isArray(plan?.days) ? plan.days : [])
+    .map((day, index) => ({
+      day: index + 1,
+      city: clip(day?.city, 30),
+      stay: clip(day?.stay, MAX_STOP_NAME),
+      stops: (Array.isArray(day?.stops) ? day.stops : [])
+        .map((stop) => ({
+          name: clip(stop?.name, MAX_STOP_NAME),
+          kind: PLACE_KINDS.includes(stop?.kind) ? stop.kind : 'spot',
+          time: clipTime(stop?.time),
+          duration: clipDuration(stop?.duration),
+          bestTimeTip: clip(stop?.bestTimeTip, MAX_TIP),
+          note: clip(stop?.note, MAX_STOP_NOTE),
+          leg: MODES.includes(stop?.travelToNext?.mode)
+            ? { mode: stop.travelToNext.mode, minutes: Math.max(1, Math.round(Number(stop.travelToNext.minutes)) || 1) }
+            : null,
+        }))
+        .filter((stop) => stop.name),
+      gems: cleanGems(day?.hiddenGems),
+    }))
+    .filter((day) => day.stops.length || day.stay)
+  return { summary: clip(plan?.summary, 200), days }
 }
 
 let modelPromise = null
@@ -107,11 +201,11 @@ let modelPromise = null
 function loadModel() {
   modelPromise ??= import('firebase/ai').then(({ getAI, getGenerativeModel, GoogleAIBackend }) => {
     const ai = getAI(app, { backend: new GoogleAIBackend() })
-    return (systemInstruction) =>
+    return (systemInstruction, schema) =>
       getGenerativeModel(ai, {
         model: MODEL,
         systemInstruction,
-        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: PLAN_SCHEMA },
+        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
       })
   })
   return modelPromise.catch((cause) => {
@@ -143,30 +237,36 @@ function errorCodeOf(cause) {
   )
 }
 
-// App Check 驗證失敗時，再取一次權杖找出真正原因（reCAPTCHA 網域、節流、App ID 不符…）並印在 console
+// App Check 驗證失敗時找出真正原因（reCAPTCHA 設定、App Check 未登記金鑰…）並印在 console。
+// SDK 第一次失敗後只會回報 appCheck/throttled，所以優先使用 firebase.js 記下的第一次錯誤與其 HTTP 狀態。
 async function diagnoseAppCheck(cause) {
   try {
-    const [{ getToken }, { appCheck }] = await Promise.all([import('firebase/app-check'), import('../firebase.js')])
+    const [{ getToken }, { appCheck, appCheckFailure }] = await Promise.all([import('firebase/app-check'), import('../firebase.js')])
     if (!appCheck) return 'appcheck-not-initialized'
-    const { token } = await getToken(appCheck, false)
-    console.error(
-      '[App Check] 已取得權杖但被 AI Logic 拒絕：請確認 App Check 登記的網頁應用程式與 reCAPTCHA Enterprise 網站金鑰相符。',
-      token ? `（權杖長度 ${token.length}）` : '',
-    )
-    return 'token-rejected'
+    try {
+      const { token } = await getToken(appCheck, false)
+      console.error(
+        '[App Check] 已取得權杖但被 AI Logic 拒絕：請確認 App Check 登記的網頁應用程式與 reCAPTCHA Enterprise 網站金鑰相符。',
+        token ? `（權杖長度 ${token.length}）` : '',
+      )
+      return 'token-rejected'
+    } catch (error) {
+      const first = appCheckFailure.error ?? error
+      const status = first?.customData?.httpStatus ?? error?.customData?.httpStatus
+      console.error('[App Check] 取得權杖失敗：', first?.code, first?.message, first?.customData ?? '', '｜AI 錯誤：', cause?.message)
+      return [first?.code ?? error?.code ?? 'token-error', status ? `HTTP ${status}` : ''].filter(Boolean).join(' ')
+    }
   } catch (error) {
-    console.error('[App Check] 取得權杖失敗：', error?.code, error?.message, error?.customData ?? '', cause)
-    return error?.code ?? 'token-error'
+    console.error('[App Check] 無法診斷：', error)
+    return 'diagnose-failed'
   }
 }
 
-async function askAi(text, context) {
+async function askAi(systemInstruction, schema, text) {
   try {
-    const model = (await loadModel())(systemPrompt(context))
+    const model = (await loadModel())(systemInstruction, schema)
     const result = await model.generateContent(text)
-    const plan = cleanPlan(JSON.parse(result.response.text()))
-    if (plan.stops.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
-    return plan
+    return JSON.parse(result.response.text())
   } catch (cause) {
     if (!cause.reason) cause.reason = reasonOf(cause)
     if (cause.reason === 'appcheck') cause.detail = await diagnoseAppCheck(cause)
@@ -174,234 +274,147 @@ async function askAi(text, context) {
   }
 }
 
-// 口語裡常見的連接詞與動詞，整理時拿掉
-const LONG_CONNECTORS = /還有|然後|再來|接著|以及|最後|另外|\s+and\s+|&/g
-const SHORT_CONNECTORS = new Set(['和', '跟', '與', '及'])
-const LEADING = /^(?:我們|我|也|還|先|再|會|預計|計畫|打算|想要|想|要|順便|一定要|必去|去|到|逛逛|逛|看看|看|住在|住|玩|吃|在)+/
-const TRAILING = /(?:附近|一下|看看|逛逛|走走|玩玩|吧|啦|喔|哦|呀|～|~)+$/
-const DURATION = /(?:\d+|[一二兩三四五六七八九十半])\s*(?:天|晚|日|夜|小時|個小時)/
-// 「第一天」「第 2 天」「Day 3」「D4」
-const DAY_MARK = /^\s*(?:第\s*([一二兩三四五六七八九十\d]+)\s*[天日晚]|day\s*(\d+)|d(\d+)(?![a-z]))\s*[：:，,、.．]?\s*/i
-// 括號裡只是類別標記，例如「(飯店)」
-const KIND_TAG = /^(?:飯店|酒店|旅館|民宿|住宿|hotel|景點|景点|spot)$/i
-// 括號裡是分店名稱，屬於地點名稱的一部分，例如「（上海武寧路環球港店）」
-const BRANCH = /店|館|號|樓|廣場|中心|branch/i
-const PENDING = /(?:住宿|飯店|酒店|旅館|民宿)?\s*(?:待確認?|待定|未定|還沒訂|再決定|tbd)/i
-const TRAILING_GROUP = /\s*[（(]([^()（）]*)[)）]\s*$/
-const VERB_AFTER_CITY = /^[住看逛玩吃去的待在]/
-
-const DIGITS = { 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
-function dayNumber(text) {
-  if (/^\d+$/.test(text)) return Number(text)
-  if (text === '十') return 10
-  const [tens, ones] = text.split('十')
-  if (ones === undefined) return DIGITS[tens] ?? 0
-  return (tens ? (DIGITS[tens] ?? 0) : 1) * 10 + (DIGITS[ones] ?? 0)
+function fallbackOf(cause) {
+  const errorCode = cause.reason === 'empty' ? null : errorCodeOf(cause)
+  console.error('[AI 行程規劃]', cause.reason, errorCode, cause.message)
+  return { reason: cause.reason ?? 'offline', errorCode }
 }
 
-const CHINESE = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九']
-const chineseDay = (day) =>
-  day < 10 ? CHINESE[day] : day < 20 ? `十${CHINESE[day - 10]}` : day < 100 ? `${CHINESE[Math.floor(day / 10)]}十${CHINESE[day % 10]}` : String(day)
-
-function tidyName(name) {
-  let current = name
-    .replace(LIST_MARK, '')
-    .replace(/^.*[：:]/, '')
-    .trim()
-  // 「外灘附近的和平飯店」取「的」後面的名稱
-  const tail = current.split('的').pop().trim()
-  if (tail.length >= 2) current = tail
-  for (let round = 0; round < 3; round += 1) {
-    const next = current.replace(LEADING, '').replace(TRAILING, '').trim()
-    if (next.length < 2) break
-    current = next
-  }
-  return current
-}
-
-// 拆單字連接詞（和、跟…）時，兩邊都要還是像樣的地名，「雲和夜泊飯店」「和平飯店」才不會被切斷
-function splitShortConnectors(segment, known) {
-  const core = (piece) =>
-    known
-      .reduce((text, city) => text.replaceAll(city, ''), piece.replace(/[（(][^()（）]*[)）]/g, ''))
-      .replace(LIST_MARK, '')
-      .replace(LEADING, '')
-      .replace(TRAILING, '')
-      .trim()
-  let depth = 0
-  for (let index = 0; index < segment.length; index += 1) {
-    const char = segment[index]
-    if (char === '(' || char === '（') depth += 1
-    if (char === ')' || char === '）') depth = Math.max(0, depth - 1)
-    if (depth > 0 || !SHORT_CONNECTORS.has(char)) continue
-    const left = segment.slice(0, index)
-    const right = segment.slice(index + 1)
-    // 「外灘附近的和平飯店」：「的」後面接的是名稱開頭，不是連接詞
-    if (/的\s*$/.test(left)) continue
-    if (core(left).length >= 2 && core(right).length >= 2) return [left, ...splitShortConnectors(right, known)]
-  }
-  return [segment]
-}
-
-// 拆出一個地點：括號裡的類別標記決定住宿／景點，分店名稱保留在名稱裡，其他括號內容當成備註
-function parseItem(raw, city) {
-  let body = raw
-  let kind = null
-  const notes = []
-  for (let match = body.match(TRAILING_GROUP); match; match = body.match(TRAILING_GROUP)) {
-    const inside = match[1].trim()
-    if (KIND_TAG.test(inside)) kind = /景/.test(inside) || /spot/i.test(inside) ? 'spot' : 'stay'
-    else if (BRANCH.test(inside) && !DURATION.test(inside)) break
-    else if (inside) notes.unshift(inside)
-    body = body.slice(0, match.index)
-  }
-  const open = body.search(/[（(]/)
-  let head = open >= 0 ? body.slice(0, open) : body
-  const branch = open >= 0 ? body.slice(open).trim() : ''
-  // 「想去上海住外灘」「蘇州看拙政園」拿掉城市與前面的字；「上海雲和夜泊飯店」這種以城市開頭的店名保留
-  const at = city ? head.indexOf(city) : -1
-  if (at >= 0 && VERB_AFTER_CITY.test(head.slice(at + city.length)) && tidyName(head.slice(at + city.length)).length >= 2) head = head.slice(at + city.length)
-  const name = (tidyName(head) + branch).slice(0, MAX_STOP_NAME)
-  const near = raw.match(/([^、，,的]{2,12}附近)的/)
-  if (near) notes.unshift(tidyName(near[1].replace(city ?? '', '')) + '附近')
-  return { name, kind: kind ?? guessKind(name), note: notes.join('、').slice(0, MAX_STOP_NOTE) }
-}
-
-// 依天數排出動線：每天先去景點、晚上回當天的住宿（第一天先入住放行李）；沒寫天數的景點分配到同城市的日子
-function arrangeByDay(stops, dayCity, fallbackCity) {
-  const lastDay = Math.max(...stops.map((stop) => stop.day ?? 0), ...Object.keys(dayCity).map(Number))
-  const cityOf = []
-  for (let day = 1; day <= lastDay; day += 1) cityOf[day] = dayCity[day] ?? cityOf[day - 1] ?? fallbackCity
-  const days = Array.from({ length: lastDay + 1 }, () => ({ stays: [], spots: [] }))
-  for (const stop of stops.filter((item) => item.day)) days[stop.day][stop.kind === 'stay' ? 'stays' : 'spots'].push(stop)
-
-  const loose = stops.filter((item) => !item.day)
-  for (const city of [...new Set(loose.map((stop) => stop.city))]) {
-    const group = loose.filter((stop) => stop.city === city)
-    let matching = cityOf.flatMap((name, day) => (day > 0 && name === city ? [day] : []))
-    if (matching.length === 0) {
-      days.push({ stays: [], spots: [] })
-      cityOf.push(city)
-      matching = [days.length - 1]
+// 本機初稿：依城市分組，每天最多 4 站並依距離排序，住宿連住該城市的天數
+function localSchedule(places, goal) {
+  const cityOf = (place) => place.city || goal.cities?.[0] || ''
+  const cities = [...new Set(places.map(cityOf))]
+  const days = []
+  for (const city of cities) {
+    const group = places.filter((place) => cityOf(place) === city)
+    const stays = group.filter((place) => place.kind === 'stay')
+    const spots = group.filter((place) => place.kind !== 'stay')
+    const count = Math.max(1, Math.ceil(spots.length / 4))
+    const ordered = nearestOrder(stays[0], spots)
+    for (let index = 0; index < count; index += 1) {
+      days.push({
+        day: days.length + 1,
+        city,
+        stay: (stays[Math.min(index, stays.length - 1)] ?? {}).name ?? '',
+        stops: ordered
+          .slice(index * 4, index * 4 + 4)
+          .map((place) => ({ name: place.name, kind: place.kind, time: '', duration: null, bestTimeTip: '', note: place.note ?? '', leg: null })),
+        gems: [],
+      })
     }
-    const stays = group.filter((stop) => stop.kind === 'stay')
-    const spots = group.filter((stop) => stop.kind !== 'stay')
-    days[matching[0]].stays.unshift(...stays.map((stop) => ({ ...stop, day: matching[0] })))
-    const share = Math.ceil(spots.length / matching.length)
-    matching.forEach((day, index) => days[day].spots.push(...spots.slice(index * share, (index + 1) * share).map((stop) => ({ ...stop, day }))))
+    // 同城市多間住宿時，多出來的也排進最後一天之後的天數
+    for (const stay of stays.slice(count)) days.push({ day: days.length + 1, city, stay: stay.name, stops: [], gems: [] })
   }
+  return { summary: days.length ? `先依城市分成 ${days.length} 天、每天依距離排好順序，之後可以再用「🪄 本日順路最佳化」細調。` : '', days }
+}
 
-  // 同一家住宿連續出現（例如第二天少寫了「上海」前綴）視為續住，名稱統一成第一次寫的完整名稱
-  const sameStay = (a, b) => a && b && (a === b || a.endsWith(b) || b.endsWith(a))
-  let previousStay = ''
-  const ordered = days.flatMap(({ stays, spots }, day) => {
-    if (day === 0) return []
-    const marked = stays.map((stop) => {
-      if (stop.pending || !sameStay(stop.name, previousStay)) return stop
-      const name = previousStay.length >= stop.name.length ? previousStay : stop.name
-      return { ...stop, name, note: stop.note.includes('續住') ? stop.note : ['續住', stop.note].filter(Boolean).join('、') }
+// 整趟排程。places 為目前所有行程項目與待排靈感池，text 為口語需求。
+// 回傳 { source: 'ai' | 'local', summary, days, reason?, errorCode? }
+export async function planSchedule({ text, items }, { goal, engine }) {
+  const typed = parsePool(text ?? '', { cities: goal.cities, countryCode: goal.countryCode }).map((place) => ({ ...place, id: newStopId() }))
+  const places = [...items.filter((item) => item.kind !== 'day' && item.day).sort((a, b) => a.day - b.day), ...poolOf(items)]
+  const dayCount = dayCountOf(items)
+  try {
+    const plan = cleanSchedule(
+      await askAi(schedulePrompt({ goal, engine, places, dayCount }), SCHEDULE_SCHEMA, text?.trim() || '請把清單裡的地點排成分天行程。'),
+    )
+    if (plan.days.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
+    return { source: 'ai', ...plan }
+  } catch (cause) {
+    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal) }
+  }
+}
+
+// 把排程換成行程項目：沿用同名地點原本的 id 與經緯度；同一家住宿連續出現就合併成連住 N 晚。
+// 回傳新的完整 items（沒排進去的待排地點留在靈感池）與每天的私房推薦。
+export function applySchedule(items, plan) {
+  const sources = items.filter((item) => item.kind !== 'day')
+  const used = new Set()
+  const reuse = (name, kind) => {
+    const key = name.toLowerCase()
+    const found = sources.find((item) => !used.has(item.id) && item.name.toLowerCase() === key)
+    if (found) used.add(found.id)
+    const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, ...base } = found ?? {}
+    return { id: newStopId(), ...base, name, kind }
+  }
+  const next = []
+  let lastStay = null
+  for (const day of plan.days) {
+    next.push({ id: newStopId(), kind: 'day', day: day.day, ...(day.city && { city: day.city }) })
+    const pending = !day.stay || /待確認|待定|未定/.test(day.stay)
+    if (day.stay && !pending && lastStay && lastStay.name === day.stay && lastStay.day + (lastStay.nights ?? 1) === day.day) {
+      lastStay.nights = (lastStay.nights ?? 1) + 1
+    } else if (day.stay) {
+      lastStay = pending ? { id: newStopId(), kind: 'stay', name: '住宿待確認', pending: true, day: day.day } : { ...reuse(day.stay, 'stay'), day: day.day }
+      if (day.city && !lastStay.city) lastStay.city = day.city
+      next.push(lastStay)
+      if (pending) lastStay = null
+    }
+    for (const stop of day.stops) {
+      const place = reuse(stop.name, stop.kind)
+      next.push({
+        ...place,
+        day: day.day,
+        city: place.city || day.city,
+        ...(stop.time && { time: stop.time }),
+        ...(stop.duration && { duration: stop.duration }),
+        ...(stop.bestTimeTip && { bestTimeTip: stop.bestTimeTip }),
+        ...(stop.note && !place.note && { note: stop.note }),
+      })
+    }
+  }
+  const leftovers = sources.filter((item) => !used.has(item.id) && !item.day)
+  const all = [...next, ...leftovers]
+  return { items: all.slice(0, MAX_STOPS), dropped: Math.max(0, all.length - MAX_STOPS), gems: Object.fromEntries(plan.days.map((day) => [day.day, day.gems])) }
+}
+
+// 本日順路最佳化：AI 重排當天順序並補上時間與錯峰建議；不能用時依距離從住宿出發排序。
+// 回傳 { source, summary, items（整份新的 items）, gems, reason?, errorCode? }
+export async function optimizeDay(items, day, { goal, engine }) {
+  const places = placesOfDay(items, day)
+  const { stay } = stayOfDay(items, day)
+  const city = cityOfDay(items, day)
+  let ordered
+  let summary
+  let gems = []
+  let fallback = null
+  try {
+    const result = await askAi(
+      optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places }),
+      OPTIMIZE_SCHEMA,
+      '請排出這一天最順路、避開人潮的順序。',
+    )
+    const seen = new Set()
+    ordered = (Array.isArray(result?.order) ? result.order : []).flatMap((entry) => {
+      const place = places[Math.round(Number(entry?.index)) - 1]
+      if (!place || seen.has(place.id)) return []
+      seen.add(place.id)
+      const time = clipTime(entry.time)
+      const duration = clipDuration(entry.duration)
+      const bestTimeTip = clip(entry.bestTimeTip, MAX_TIP)
+      return [{ ...place, ...(time && { time }), ...(duration && { duration }), ...(bestTimeTip && { bestTimeTip }) }]
     })
-    if (stays.length) previousStay = marked.at(-1).name
-    return day === 1 ? [...marked, ...spots] : [...spots, ...marked]
-  })
-  const route = cityOf.map((city, day) => (day > 0 && (days[day].stays.length || days[day].spots.length) ? `Day ${day} ${city}` : '')).filter(Boolean)
-  return { stops: ordered, route }
-}
-
-// 規則版規劃：拆出地點、判斷住宿／景點與城市。
-// 有寫「第一天」「Day 2」時依天數排出跨城市動線；沒有天數時依城市分段，每個城市住宿在前。
-// 句子提到某個城市（「然後去蘇州玩一天」）就切換到那個城市；單獨一行的城市名稱或空行會結束目前的天數。
-export function roughPlan(text, { goal, existing = [] }) {
-  const cities = goal.cities ?? []
-  const known = [...cities, ...cityOptions(goal.countryCode).filter((name) => !cities.some((city) => sameCity(name, city)))]
-  const mentioned = (segment) => known.find((city) => segment.includes(city) || (city.length > 2 && segment.includes(city.replace(/[市縣县]$/, ''))))
-  const taken = new Set(existing.map((name) => name.toLowerCase()))
-  const seen = new Set()
-  const stops = []
-  const dayCity = {}
-  let section = cities[0] ?? ''
-  let day = null
-
-  for (const rawLine of text.replace(/[。！!？?]/g, '\n').split(/\r?\n/)) {
-    let line = rawLine.trim()
-    if (!line) {
-      day = null
-      continue
-    }
-    const mark = line.match(DAY_MARK)
-    if (mark) {
-      day = dayNumber(mark[1] ?? mark[2] ?? mark[3]) || null
-      line = line.slice(mark[0].length)
-    }
-    // 「第四天住宿待確」保留成待確認的住宿提醒
-    if (PENDING.test(line) && tidyName(line.replace(PENDING, '')).length < 2) {
-      const city = mentioned(line) ?? (day && dayCity[day]) ?? section
-      const name = day ? `第${chineseDay(day)}天住宿（待確認）` : '住宿（待確認）'
-      if (!seen.has(name)) stops.push({ name, kind: 'stay', city, note: '', day, pending: true })
-      seen.add(name)
-      continue
-    }
-    const segments = splitLine(line.replace(LONG_CONNECTORS, '、')).flatMap((segment) => splitShortConnectors(segment, known))
-    for (const segment of segments) {
-      const raw = segment.trim()
-      if (!raw) continue
-      const city = mentioned(raw)
-      if (city) {
-        section = city
-        if (day) dayCity[day] ??= city
-      }
-      const item = parseItem(raw, city)
-      if (item.name.length < 2 || DURATION.test(item.name) || known.some((name) => sameCity(item.name, name))) {
-        // 單獨一行的城市名稱是新段落，結束目前的天數
-        if (!mark && city && segments.length === 1) day = null
-        continue
-      }
-      const key = `${item.name.toLowerCase()}|${day ?? ''}`
-      if (seen.has(key) || (!day && taken.has(item.name.toLowerCase()))) continue
-      seen.add(key)
-      const stopCity = guessCity(raw, cities) ?? city ?? section
-      if (day) dayCity[day] ??= stopCity
-      stops.push({ ...item, city: stopCity, day })
-    }
+    if (ordered.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
+    ordered.push(...places.filter((place) => !seen.has(place.id)))
+    summary = clip(result.summary, 200)
+    gems = cleanGems(result.hiddenGems)
+  } catch (cause) {
+    fallback = fallbackOf(cause)
+    ordered = nearestOrder(stay, places)
+    const located = places.filter(hasPoint).length
+    summary = located > 1 ? `依距離從${stay && hasPoint(stay) ? '住宿' : '第一站'}出發，排成最近的下一站順序。` : '地點還在定位中，定位完成後就能依距離排序。'
   }
-
-  if (stops.some((stop) => stop.day)) {
-    const { stops: ordered, route } = arrangeByDay(stops, dayCity, cities[0] ?? section)
-    return {
-      summary: `依天數排出 ${route.length} 天、${ordered.length} 站：${route.join(' → ')}。每天先逛景點、晚上回住宿，加入後會自動定位並估算交通時間。`,
-      stops: ordered.slice(0, MAX_STOPS).map((stop) => ({ ...stop, leg: null })),
-    }
-  }
-
-  const order = [...new Set(stops.map((stop) => stop.city))]
-  const sorted = order.flatMap((city) => {
-    const group = stops.filter((stop) => stop.city === city)
-    return [...group.filter((stop) => stop.kind === 'stay'), ...group.filter((stop) => stop.kind !== 'stay')]
-  })
-  return {
-    summary: sorted.length ? `依城市分段整理出 ${sorted.length} 站，每個城市先安排住宿再排景點，加入後會自動定位並估算交通時間。` : '',
-    stops: sorted.slice(0, MAX_STOPS).map((stop) => ({ ...stop, leg: null })),
-  }
+  let index = 0
+  const next = items.map((item) => (item.day === day && PLACE_KINDS.includes(item.kind) ? ordered[index++] : item))
+  return { source: fallback ? 'local' : 'ai', summary, items: next, gems, ...fallback }
 }
 
 export const FALLBACK_REASONS = {
-  notready: 'AI 智慧規劃還沒啟用，先用智慧整理幫你排好初稿 🧭',
-  appcheck: 'AI 智慧規劃還差最後一步設定，先用智慧整理幫你排好初稿 🧭',
-  model: 'AI 模型暫時無法使用，先用智慧整理幫你排好初稿 🧭',
-  busy: 'AI 現在有點忙，先用智慧整理幫你排好初稿，稍後可以再試一次 🧭',
-  offline: 'AI 暫時連不上，先用智慧整理幫你排好初稿 🧭',
-  unavailable: 'AI 這次沒有順利整理完成，先用智慧整理幫你排好初稿 🧭',
-  empty: 'AI 沒有找到可以加入的地點，先用智慧整理試試看 🧭',
-}
-
-// 回傳 { source: 'ai' | 'rough', summary, stops, reason?, errorCode? }
-export async function planTrip(text, { goal, engine, existing }) {
-  const context = { goal, engine, existing }
-  try {
-    return { source: 'ai', ...(await askAi(text, context)) }
-  } catch (cause) {
-    const errorCode = cause.reason === 'empty' ? null : errorCodeOf(cause)
-    console.error('[AI 行程規劃]', cause.reason, errorCode, cause.message)
-    return { source: 'rough', reason: cause.reason ?? 'offline', errorCode, ...roughPlan(text, context) }
-  }
+  notready: 'AI 顧問還沒啟用，先用距離幫你排好初稿 🧭',
+  appcheck: 'AI 顧問還差最後一步設定，先用距離幫你排好初稿 🧭',
+  model: 'AI 模型暫時無法使用，先用距離幫你排好初稿 🧭',
+  busy: 'AI 現在有點忙，先用距離幫你排好初稿，稍後可以再試一次 🧭',
+  offline: 'AI 暫時連不上，先用距離幫你排好初稿 🧭',
+  unavailable: 'AI 這次沒有順利完成，先用距離幫你排好初稿 🧭',
+  empty: 'AI 沒有找到可以安排的地點，先用距離幫你排好初稿 🧭',
 }

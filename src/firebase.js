@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app'
-import { ReCaptchaEnterpriseProvider, initializeAppCheck } from 'firebase/app-check'
+import { ReCaptchaEnterpriseProvider, initializeAppCheck, onTokenChanged } from 'firebase/app-check'
 import { getAuth } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 
@@ -23,6 +23,21 @@ export const appCheck =
   typeof window !== 'undefined'
     ? initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY), isTokenAutoRefreshEnabled: true })
     : null
+
+// 第一次取得 App Check 權杖失敗時的真正原因。之後 SDK 只會回報 appCheck/throttled（重新整理頁面才會重試），所以先記下來方便排查。
+export const appCheckFailure = { error: null }
+if (appCheck) {
+  onTokenChanged(
+    appCheck,
+    () => {
+      appCheckFailure.error = null
+    },
+    (error) => {
+      appCheckFailure.error ??= error
+      console.error('[App Check] 取得權杖失敗（第一次）：', error?.code, error?.message, error?.customData ?? '')
+    },
+  )
+}
 
 export const auth = getAuth(app)
 auth.languageCode = 'zh-TW'

@@ -18,7 +18,7 @@ export default function Modal({ title, wide = false, onClose, children }) {
       onPointerDown={(event) => event.target === ref.current && ref.current.close()}
       className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-3xl bg-white text-ink shadow-lift`}
     >
-      <div className="p-6 sm:p-7">
+      <div className="p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-7 sm:pb-[calc(1.75rem+env(safe-area-inset-bottom))]">
         <h2 id={titleId} className="mb-5 text-xl font-bold break-words">
           {title}
         </h2>

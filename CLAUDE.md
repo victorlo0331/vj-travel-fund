@@ -138,25 +138,19 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 
 #### 行程規劃器
 
-- 位在選中旅程的進度卡片下方、「任務卡片」上方（`ItineraryPlanner`）。資料存在 `tripItineraries/{goalId}`：`{ items: [{ id, kind: 'stay' | 'spot', name, note?, city?, day?, lat?, lng? }], mode?, engine? }`，兩人都可新增、排序與刪除；最多 50 站，上限與估算邏輯在 `src/lib/itinerary.js`。修改一律用 transaction 讀取最新內容再寫入。
-- 多城市旅程共用同一份連貫清單（可跨城市排序與估算跨城交通），輸入框不選城市，上方以 `placeLabel` 顯示完整搜尋範圍（如「中國 · 上海、蘇州」）與目前的地圖模式。
-- 快速輸入框（`QuickAddForm`，可換行、隨內容長高）一次輸入或貼上多個地點，同一行以 `、` `,` `，` `/` `／` `；` `;` 分隔、也可換行（括號內不拆，括號內容當成備註），去掉清單符號、空項與重複後，用 `addStops` 依輸入順序一次加入（超過 50 站的部分不加入並提示）。Enter 送出、Shift＋Enter 換行、輸入法選字中不觸發。拆解邏輯在 `parseStops`。
-- 城市標題段落：單獨一行的城市名稱（可加結尾 `：`／`:`、`【】`、`#` 或清單符號；也可寫成「上海：外灘、豫園」）視為段落標題、不當成地點，套用到後面的地點直到下一個標題。先比對旅程的城市，再比對該國的常見城市（`cityOptions`，以 `sameCity` 比對簡繁與市字尾）。每站城市的優先順序：名稱提到旅程中的城市（`guessCity`）> 段落標題 > 旅程的第一個城市。
-- 名稱含飯店、酒店、旅館、民宿、旅店、客棧、Hotel、Inn、Resort 等字樣自動歸為住宿（`guessKind`），其餘為景點。送出前以膠囊預覽，點膠囊可切換住宿／景點。
-- 輸入區可切換「⚡ 快速帶入」與「✨ AI 智慧規劃」（`InputPanel`，選擇記在 `localStorage` 的 `vj_planner_input`）。
-- AI 智慧規劃（`AiPlanner`、`src/lib/aiPlanner.js`）：以口語描述產生規劃，預覽中可勾選、上下移動、切換住宿／景點，再「一鍵全部帶入行程」（`addStops`）。每站有名稱、類型、城市、備註，以及到下一站的建議交通與預估時間（只在原本相鄰的兩站仍相鄰時顯示）。
-  - 用 Firebase AI Logic（`firebase/ai`，`getAI(app, { backend: new GoogleAIBackend() })`，延遲載入）在前端直接呼叫 Gemini，不需要 Gemini 金鑰或 Cloud Functions。模型為 `gemini-3.5-flash-lite`（`gemini-2.5-flash` 已不開放給此專案），`responseMimeType: 'application/json'` 加 `responseJsonSchema`。系統提示帶入旅程國家、城市、地圖引擎（中國對齊高德與地鐵／滴滴／高鐵習慣，其他對齊 Google 地圖）與清單中已有的站點。
-  - 此專案的 AI Logic 開啟 App Check 強制驗證：`src/firebase.js` 以 `ReCaptchaEnterpriseProvider`（reCAPTCHA Enterprise 網站金鑰，公開值）`initializeAppCheck`。Firestore 也會一併帶上 App Check 權杖。
-  - 不可在任何地方要求或寫入個人 Gemini API 金鑰。
-  - AI Logic 未啟用、App Check 未設定、模型不可用、忙碌、連不上或沒有結果時，改用 `roughPlan`，並以 `FALLBACK_REASONS` 顯示友善提示（未啟用與 App Check 附 Firebase Console 連結）與精簡錯誤代碼（`errorCodeOf`，例如 `401 · appCheck/recaptcha-error`）。App Check 失敗時 `diagnoseAppCheck` 會再取一次權杖，把真正原因印在 console。
-  - `roughPlan`：拆出地點、去掉口語連接詞與動詞（單字連接詞「和／跟／與／及」只有兩邊都是像樣地名、且前面不是「的」時才拆，避免切斷「雲和夜泊飯店」「和平飯店」）、句中提到城市就切換段落。括號由後往前處理：「(飯店)」「(景點)」等類別標記決定住宿／景點、含店／館／號等字的分店名保留在名稱裡、其餘當備註。以城市開頭的店名（「上海雲和夜泊飯店」）保留，城市後面接動詞（「去蘇州看拙政園」）才去掉城市。
-  - 有「第一天／第 2 天／Day 3／D4」時依天數排列（`arrangeByDay`）：每天的城市取當天第一個提到的城市（沒有則沿用前一天）；沒寫天數的景點平均分配到同城市的日子，沒有對應日子的城市接在最後；第一天住宿在前、其他天景點在前住宿在後；同一家住宿連續出現（含少寫城市前綴）統一名稱並標「續住」；「住宿待確／待定」保留成「第X天住宿（待確認）」。單獨一行的城市名稱或空行會結束目前的天數。沒有天數時依城市分段、住宿在前。
-  - 站點可帶 `day`（1～99），預覽以「Day X · 城市」分段並在卡片上顯示 Day 標籤，帶入後行程清單也顯示。預覽底部按鈕列 sticky 在導覽列上方（`bottom-[calc(5.75rem+env(safe-area-inset-bottom))]`）。
-- 加入後點站點圖示可直接切換住宿／景點，點城市小標籤（`CityTag`，旅程有多個城市時為下拉選單）可改城市，鉛筆按鈕展開編輯（類別、名稱、備註、刪除）；名稱或城市改了會清掉經緯度重新定位（`updateStop`）。
-- 排序可拖曳把手或上移／下移，排序先套用在畫面上。
-- 定位用 OpenStreetMap Nominatim（`src/lib/geocode.js`，排隊每 1.1 秒一次，結果快取在 `localStorage` 的 `vj_geocode_cache`），成功後把 `lat`／`lng` 寫回站點；找不到時顯示可重試的提示。需保留 OpenStreetMap 來源標示。
-- 相鄰兩站依交通方式（`mode`：transit／driving／walking，兩人共用）以直線距離 × 繞路倍率估算時間與距離（`estimateLeg`），附口語小提示；未定位時顯示友善提示，仍可開地圖。
-- 地圖引擎：目標國家為中國（`CN`）時預設高德地圖，其他（含港澳台）預設 Google 地圖（`autoEngine`）；可手動切換，選回自動的那個時移除 `engine` 欄位。高德用 `uri.amap.com/navigation`（`coordinate=wgs84`，未定位時改搜尋終點），Google 用 `google.com/maps/dir/?api=1`。
+- 位在選中旅程的進度卡片下方、「任務卡片」上方（`ItineraryPlanner`），為視覺化的分天行程：頂部天數導覽列、每日時間軸、待排靈感池、AI 排程與當日路線地圖。
+- 資料存在 `tripItineraries/{goalId}`：`{ items, mode?, engine? }`，`items` 為平面清單（順序即畫面順序，格式說明在 `src/lib/itinerary.js` 開頭）：`{ kind: 'day', day, city? }` 天數標記；`{ kind: 'stay', day, nights?, pending? }` 住宿；`{ kind: 'spot' | 'food' | 'transport', day, time?, duration?, bestTimeTip? }` 行程卡片；沒有 `day` 的項目在待排靈感池；共同欄位 `id`、`name`、`note?`、`city?`、`lat?`、`lng?`。最多 50 個項目（含天數標記，與 `firestore.rules` 一致，規則只檢查數量）。修改一律用 `changeItems(goalId, transform)`：transaction 讀取最新內容後套用純函式（`moveToDay`、`reorderDay`、`removeDay`、`withDays` 等），畫面先套用同一個 transform。
+- 天數導覽列（`DayTabs`，`data-no-swipe`）橫向捲動，顯示 Day N、當天城市與站數，可新增天；刪除某天時當天項目移回靈感池、後面天數往前補。當天城市可在 Day 標題旁修改。
+- 住宿卡片（`StayCard`）固定在當天時間軸頂端，完整顯示含括號的名稱；可設定「連住 N 晚」（`nights`，後續天數自動顯示「續住」，需要時自動補天數）、標記「住宿待確認」（`pending`）、從靈感池選住宿。每天只有一筆住宿，新設定時原本的移回靈感池。
+- 行程卡片（`PlaceCard`）：編號、時間、名稱、分類（點一下循環切換景點／美食／交通）、停留時間、「⏰ 錯峰時段與避坑提示」膠囊、備註，以及拖曳、上下移動、「📅 移到…」（其他天或靈感池）、編輯與刪除。相鄰卡片（含從住宿出發的第一段）之間為交通連接條（`Leg`，`estimateLeg` 估算＋導航連結）。
+- 待排靈感池（`PoolPanel`）：快速輸入以 `parsePool` 拆分（換行或 `、` `,` `，` `/` `；` 分隔，括號內不拆；單獨一行的城市名稱套用到下面的地點；`(飯店)` 等標記決定分類，分店括號保留在名稱），`guessKind` 自動辨識住宿／美食／交通／景點；每項可「加入 Day N」或刪除。
+- AI（`src/lib/aiPlanner.js`，Firebase AI Logic、`gemini-3.5-flash-lite`、`responseJsonSchema`）：`planSchedule` 把目前行程、靈感池與口語需求排成分天行程（城市、住宿、時間、停留、`bestTimeTip`、交通與每天 2～3 個 `hiddenGems`），預覽後「套用到行程」以 `applySchedule` 重建所有天數（沿用同名項目的 id 與經緯度、連續同一住宿合併成 `nights`、沒用到的靈感池項目保留）。單日「🪄 本日順路最佳化」用 `optimizeDay`。中國行程以高德、地鐵／滴滴／高鐵習慣提示。AI 無法使用時改用距離排序（`localSchedule`、`nearestOrder`），並以 `FALLBACK_REASONS` 與錯誤代碼（`errorCodeOf`）提示。
+- 順路私房推薦（`Gems`）存在這台裝置的 `localStorage` `vj_itinerary_gems`（依旅程與天數），「＋加入行程」塞進當天時間軸。
+- 此專案的 AI Logic 開啟 App Check 強制驗證：`src/firebase.js` 以 `ReCaptchaEnterpriseProvider`（Fraud Defense／reCAPTCHA Enterprise 網站金鑰，公開值）`initializeAppCheck`。App Check 失敗時 `diagnoseAppCheck` 把真正原因印在 console；SDK 第一次失敗後只回報 `appCheck/throttled`（重新整理頁面即解除），所以 `src/firebase.js` 以 `onTokenChanged` 記下第一次的錯誤（`appCheckFailure`）。不可在任何地方要求或寫入個人 Gemini API 金鑰。
+- 當日路線地圖（`DayMap`，Leaflet＋OpenStreetMap 圖資，延遲載入）可展開／收合，依順序畫編號標記（住宿為 🏨）與連線，點標記高亮並捲到對應卡片；容器加 `isolate` 避免圖層蓋過導覽列。
+- 定位用 OpenStreetMap Nominatim（`src/lib/geocode.js`，排隊每 1.1 秒一次，快取在 `localStorage` 的 `vj_geocode_cache`），成功後把 `lat`／`lng` 寫回項目；名稱或城市改了會清掉經緯度重新定位（`updateItem`）。需保留 OpenStreetMap 來源標示。
+- 交通方式 `mode`（transit／driving／walking，兩人共用）以直線距離 × 繞路倍率估算（`estimateLeg`）。地圖引擎：中國（`CN`）預設高德，其他預設 Google（`autoEngine`），選回自動時移除 `engine`。高德用 `uri.amap.com/navigation`（`coordinate=wgs84`），Google 用 `google.com/maps/dir/?api=1`。
+- 固定在底部的按鈕列（如 AI 預覽的「套用到行程」）sticky 在導覽列上方（`bottom-[calc(5.75rem+env(safe-area-inset-bottom))]`）；`Modal` 內容底部也預留 `safe-area-inset-bottom`。
 
 #### 任務卡片
 

@@ -1,44 +1,31 @@
 import { cityOptions, sameCity } from './cities.js'
 
-// 行程規劃器：每個旅遊目標一份住宿／景點清單，依順序估算相鄰兩站的交通。上限需與 firestore.rules 一致。
+// 行程規劃器：每個旅遊目標一份分天行程，存在 tripItineraries/{goalId}.items（上限需與 firestore.rules 一致）。
+// items 是一個平面清單，順序就是畫面順序：
+// - { kind: 'day', day, city? }：天數標記，讓空白的天與當天城市也能保存
+// - { kind: 'stay', day, nights?, pending? }：住宿，nights 為連住晚數（自動顯示在後續天數）
+// - { kind: 'spot' | 'food' | 'transport', day, time?, duration?, bestTimeTip? }：當天的行程卡片
+// - 沒有 day 的項目放在「待排靈感池」
+// 共同欄位：id、name、note?、city?、lat?、lng?
 export const MAX_STOPS = 50
 export const MAX_STOP_NAME = 40
 export const MAX_STOP_NOTE = 60
+export const MAX_TIP = 60
+export const MAX_DAYS = 30
 
 export const STOP_KINDS = {
-  stay: { icon: '🏨', label: '住宿' },
-  spot: { icon: '📍', label: '景點' },
+  spot: { icon: '📍', label: '景點', tone: 'border-blush-100 from-blush-50' },
+  food: { icon: '🍜', label: '美食', tone: 'border-peach/60 from-peach-soft/60' },
+  transport: { icon: '🚄', label: '交通', tone: 'border-gold-light/60 from-blush-50' },
+  stay: { icon: '🏨', label: '住宿', tone: 'border-gold-light/70 from-amber-soft/60' },
 }
+export const PLACE_KINDS = ['spot', 'food', 'transport']
 
 // 交通方式：detour 是直線距離換算成實際路程的倍率，speed 為市區／長途的平均時速（km/h），wait 為等車或叫車的分鐘數
 export const TRAVEL_MODES = {
-  transit: {
-    icon: '🚇',
-    label: '大眾運輸／地鐵',
-    detour: 1.3,
-    speed: [22, 60],
-    wait: 8,
-    google: 'transit',
-    amap: 'bus',
-  },
-  driving: {
-    icon: '🚗',
-    label: '打車／自駕',
-    detour: 1.35,
-    speed: [26, 60],
-    wait: 4,
-    google: 'driving',
-    amap: 'car',
-  },
-  walking: {
-    icon: '🚶',
-    label: '步行',
-    detour: 1.2,
-    speed: [4.5, 4.5],
-    wait: 0,
-    google: 'walking',
-    amap: 'walk',
-  },
+  transit: { icon: '🚇', label: '大眾運輸／地鐵', detour: 1.3, speed: [22, 60], wait: 8, google: 'transit', amap: 'bus' },
+  driving: { icon: '🚗', label: '打車／自駕', detour: 1.35, speed: [26, 60], wait: 4, google: 'driving', amap: 'car' },
+  walking: { icon: '🚶', label: '步行', detour: 1.2, speed: [4.5, 4.5], wait: 0, google: 'walking', amap: 'walk' },
 }
 export const DEFAULT_MODE = 'transit'
 
@@ -52,10 +39,81 @@ export const autoEngine = (countryCode) => (countryCode === 'CN' ? 'amap' : 'goo
 
 export const newStopId = () => `stop_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
-const hasPoint = (stop) => Number.isFinite(stop?.lat) && Number.isFinite(stop?.lng)
+export const hasPoint = (stop) => Number.isFinite(stop?.lat) && Number.isFinite(stop?.lng)
+
+// ---- 分天結構 ----
+
+// 共有幾天：天數標記與已排項目中最大的天數
+export const dayCountOf = (items) => Math.max(0, ...items.filter((item) => item.day).map((item) => item.day))
+
+export const cityOfDay = (items, day) =>
+  items.find((item) => item.kind === 'day' && item.day === day)?.city || items.find((item) => item.day === day && item.kind !== 'day' && item.city)?.city || ''
+
+// 當晚的住宿：當天設定的住宿，或前幾天設定、連住到今晚的住宿
+export function stayOfDay(items, day) {
+  const own = items.find((item) => item.kind === 'stay' && item.day === day)
+  if (own) return { stay: own, carried: false }
+  const carried = items.find((item) => item.kind === 'stay' && item.day < day && item.day + (item.nights ?? 1) > day)
+  return carried ? { stay: carried, carried: true } : { stay: null, carried: false }
+}
+
+export const placesOfDay = (items, day) => items.filter((item) => item.day === day && PLACE_KINDS.includes(item.kind))
+export const poolOf = (items) => items.filter((item) => !item.day && item.kind !== 'day')
+
+// 刪除某一天：當天的項目移回待排靈感池，後面的天數往前補
+export function removeDay(items, day) {
+  return items.flatMap((item) => {
+    if (!item.day) return [item]
+    if (item.day === day) {
+      if (item.kind === 'day') return []
+      const { day: _, nights: __, ...rest } = item
+      return [rest]
+    }
+    return [item.day > day ? { ...item, day: item.day - 1 } : item]
+  })
+}
+
+// 依 ids 順序重排某一天的行程卡片，其他項目位置不變
+export function reorderDay(items, day, ids) {
+  const position = (item) => ids.indexOf(item.id)
+  const sorted = placesOfDay(items, day).sort((a, b) => position(a) - position(b))
+  let index = 0
+  return items.map((item) => (item.day === day && PLACE_KINDS.includes(item.kind) ? sorted[index++] : item))
+}
+
+// 移到某一天的最後（day 為 null 時移回待排靈感池）
+export function moveToDay(items, id, day) {
+  const target = items.find((item) => item.id === id)
+  if (!target) return items
+  const { day: _, nights: __, time: ___, ...rest } = target
+  const moved = day ? { ...rest, day, ...(target.kind === 'stay' && target.nights && { nights: target.nights }) } : rest
+  const others = items.filter((item) => item.id !== id)
+  // 住宿每天只有一筆，移入時把原本的住宿移回待排靈感池
+  const cleaned =
+    moved.kind === 'stay' && day
+      ? others.map((item) => {
+          if (item.kind !== 'stay' || item.day !== day) return item
+          const { day: _, nights: __, ...pooled } = item
+          return pooled
+        })
+      : others
+  return withDays([...cleaned, moved], day ?? 0)
+}
+
+// 確保 1～upTo 天都有天數標記（新增天數、連住延長到後面的天數時使用）
+export function withDays(items, upTo) {
+  const missing = []
+  for (let day = 1; day <= upTo; day += 1) {
+    if (!items.some((item) => item.kind === 'day' && item.day === day))
+      missing.push({ id: newStopId(), kind: 'day', day, ...(cityOfDay(items, day) && { city: cityOfDay(items, day) }) })
+  }
+  return missing.length ? [...missing, ...items] : items
+}
+
+// ---- 交通估算 ----
 
 // 兩點的球面直線距離（公里）
-function haversine(a, b) {
+export function haversine(a, b) {
   const rad = (deg) => (deg * Math.PI) / 180
   const dLat = rad(b.lat - a.lat)
   const dLng = rad(b.lng - a.lng)
@@ -72,6 +130,13 @@ export function formatMinutes(minutes) {
 
 export const formatKm = (km) => (km < 1 ? `約 ${Math.max(10, Math.round((km * 1000) / 10) * 10)} 公尺` : `約 ${km < 10 ? km.toFixed(1) : Math.round(km)} 公里`)
 
+export function formatDuration(minutes) {
+  if (!minutes) return ''
+  if (minutes < 60) return `${minutes} 分鐘`
+  const hours = minutes / 60
+  return Number.isInteger(hours) ? `${hours} 小時` : `${hours.toFixed(1)} 小時`
+}
+
 // 估算相鄰兩站的路程。還沒定位的站點回傳 null，畫面改顯示提示。
 export function estimateLeg(from, to, modeKey) {
   if (!hasPoint(from) || !hasPoint(to)) return null
@@ -81,19 +146,33 @@ export function estimateLeg(from, to, modeKey) {
   const hours = Math.min(km, 15) / mode.speed[0] + Math.max(km - 15, 0) / mode.speed[1]
   const raw = Math.round(hours * 60 + (km > 0.3 ? mode.wait : 0))
   const minutes = raw > 30 ? Math.round(raw / 5) * 5 : raw
-  return { km, minutes, tip: legTip(from, to, modeKey, km) }
+  return { km, minutes, tip: legTip(modeKey, km) }
 }
 
-function legTip(from, to, modeKey, km) {
+function legTip(modeKey, km) {
   if (km < 0.15) return '就在附近，走幾步就到 👣'
   if (km > 50) return '跨城市的長途移動，建議改搭高鐵或飛機 🚄'
   if (modeKey === 'walking' && km > 3) return '走路有點遠，可以改搭地鐵或打車 🚕'
   if (modeKey !== 'walking' && km < 1) return `距離很近，散步過去大約 ${Math.max(1, Math.round((km / 4.5) * 60))} 分鐘 🌸`
-  if (from.kind === 'stay' && to.kind === 'spot') return '從住宿出發，開始今天的冒險 ☀️'
-  if (from.kind === 'spot' && to.kind === 'stay') return '逛完回住宿好好休息 🌙'
-  if (from.kind === 'stay' && to.kind === 'stay') return '換住宿日，記得退房與寄放行李 🧳'
-  return '下一站，繼續出發 💕'
+  return ''
 }
+
+// 從住宿出發，每次走向最近的下一站（還沒定位的站點維持原本的相對順序，排在最後）
+export function nearestOrder(start, places) {
+  const located = places.filter(hasPoint)
+  const rest = places.filter((place) => !hasPoint(place))
+  const ordered = []
+  let current = hasPoint(start) ? start : located[0]
+  const remaining = [...located]
+  while (remaining.length) {
+    remaining.sort((a, b) => haversine(current, a) - haversine(current, b))
+    current = remaining.shift()
+    ordered.push(current)
+  }
+  return [...ordered, ...rest]
+}
+
+// ---- 地圖連結 ----
 
 // 地點的搜尋字串：名稱加上城市，讓地圖找得更準
 const placeText = (stop) => [stop.name, stop.city].filter(Boolean).join(' ')
@@ -103,54 +182,43 @@ export function routeUrl(engine, from, to, modeKey) {
   if (engine === 'amap') {
     if (hasPoint(from) && hasPoint(to)) {
       const point = (stop) => `${stop.lng},${stop.lat},${stop.name}`
-      const params = new URLSearchParams({
-        from: point(from),
-        to: point(to),
-        mode: mode.amap,
-        coordinate: 'wgs84',
-        callnative: '1',
-        src: 'vj-travel-fund',
-      })
+      const params = new URLSearchParams({ from: point(from), to: point(to), mode: mode.amap, coordinate: 'wgs84', callnative: '1', src: 'vj-travel-fund' })
       return `https://uri.amap.com/navigation?${params}`
     }
     // 還沒定位時，改用高德搜尋終點
     return placeUrl('amap', to)
   }
-  const params = new URLSearchParams({
-    api: '1',
-    origin: placeText(from),
-    destination: placeText(to),
-    travelmode: mode.google,
-  })
+  const params = new URLSearchParams({ api: '1', origin: placeText(from), destination: placeText(to), travelmode: mode.google })
   return `https://www.google.com/maps/dir/?${params}`
 }
 
 export function placeUrl(engine, stop) {
   if (engine === 'amap') {
     if (hasPoint(stop)) {
-      const params = new URLSearchParams({
-        position: `${stop.lng},${stop.lat}`,
-        name: stop.name,
-        coordinate: 'wgs84',
-        callnative: '1',
-        src: 'vj-travel-fund',
-      })
+      const params = new URLSearchParams({ position: `${stop.lng},${stop.lat}`, name: stop.name, coordinate: 'wgs84', callnative: '1', src: 'vj-travel-fund' })
       return `https://uri.amap.com/marker?${params}`
     }
-    const params = new URLSearchParams({
-      keyword: stop.name,
-      callnative: '1',
-      src: 'vj-travel-fund',
-    })
+    const params = new URLSearchParams({ keyword: stop.name, callnative: '1', src: 'vj-travel-fund' })
     if (stop.city) params.set('city', stop.city)
     return `https://uri.amap.com/search?${params}`
   }
   return `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: placeText(stop) })}`
 }
 
-// 名稱看起來是住宿就自動歸類為住宿，其餘為景點
+// ---- 待排靈感池的快速輸入 ----
+
+// 名稱看起來是住宿、美食或交通就自動分類，其餘為景點
 const STAY_WORDS = /飯店|酒店|旅館|民宿|旅店|客棧|賓館|饭店|旅馆|客栈|宾馆|青旅|青年旅舍|\b(?:hotel|inn|resort|hostel|ryokan|guesthouse)\b/i
-export const guessKind = (name) => (STAY_WORDS.test(name) ? 'stay' : 'spot')
+const FOOD_WORDS =
+  /餐廳|餐厅|小吃|美食|麵|面館|面馆|小籠|生煎|火鍋|火锅|咖啡|cafe|茶館|茶馆|酒吧|\bbar\b|甜品|甜點|燒烤|烧烤|夜市|飯館|饭馆|食堂|老店|本幫菜|本帮菜|早餐|點心|点心/i
+const TRANSPORT_WORDS = /機場|机场|火車站|火车站|高鐵站|高铁站|車站|车站|虹橋站|虹桥站|地鐵站|地铁站|碼頭|码头|\bairport\b|\bstation\b/i
+
+export function guessKind(name) {
+  if (STAY_WORDS.test(name)) return 'stay'
+  if (TRANSPORT_WORDS.test(name)) return 'transport'
+  if (FOOD_WORDS.test(name)) return 'food'
+  return 'spot'
+}
 
 // 名稱裡提到旅程中的某個城市時，歸到那個城市（例如「蘇州拙政園」）
 export function guessCity(name, cities) {
@@ -163,7 +231,7 @@ const OPEN = new Set(['(', '（'])
 const CLOSE = new Set([')', '）'])
 
 // 一行裡的多個地點：括號裡的分隔符號不拆
-export function splitLine(line) {
+function splitLine(line) {
   const parts = []
   let current = ''
   let depth = 0
@@ -178,42 +246,52 @@ export function splitLine(line) {
   return [...parts, current]
 }
 
-export const LIST_MARK = /^\s*(?:\d+\s*[.)．、]|[-•*・●▪︎#>])\s*/
-
-// 城市標題：「上海」「上海：」「【蘇州】」「## 杭州市」；也可以寫成「上海：外灘、豫園」。
-// 先比對旅程的城市，再比對該國的常見城市（簡繁、市字尾都視為相同）。回傳 { city, rest } 或 null。
-function cityHeading(line, known) {
-  const match = line.replace(LIST_MARK, '').match(/^[【[「]?\s*([^：:【】[\]「」]+?)\s*[】\]」]?\s*(?:[：:]\s*(.*))?$/)
-  if (!match) return null
-  const city = known.find((name) => sameCity(match[1], name))
-  return city ? { city, rest: match[2] ?? '' } : null
+const LIST_MARK = /^\s*(?:\d+\s*[.)．、]|[-•*・●▪︎#>])\s*/
+// 括號裡只是類別標記，例如「(飯店)」「（美食）」
+const KIND_TAGS = {
+  飯店: 'stay',
+  酒店: 'stay',
+  旅館: 'stay',
+  民宿: 'stay',
+  住宿: 'stay',
+  hotel: 'stay',
+  景點: 'spot',
+  景点: 'spot',
+  美食: 'food',
+  餐廳: 'food',
+  交通: 'transport',
 }
+const TRAILING_TAG = /\s*[（(]\s*([^()（）]{1,6})\s*[)）]\s*$/
 
-// 把一次輸入的多個地點拆開：可用、，/；或換行分隔，括號內容當成備註；去掉空白、清單符號與重複的地點。
-// 單獨一行的城市名稱是段落標題，套用到後面的地點，直到下一個城市標題。
-// 每個地點的城市：名稱提到旅程中的城市 > 段落標題 > 旅程的第一個城市。
-export function parseStops(text, { cities = [], countryCode } = {}) {
+// 待排靈感池的快速輸入：每行或用「、，/；」分隔一個地點；括號裡的分店名保留，「(飯店)」這類標記用來分類。
+// 單獨一行的城市名稱（可加冒號）會套用到下面的地點。
+export function parsePool(text, { cities = [], countryCode } = {}) {
   const known = [...cities, ...cityOptions(countryCode).filter((name) => !cities.some((city) => sameCity(name, city)))]
   const seen = new Set()
-  const stops = []
+  const result = []
   let section = ''
   for (const raw of text.split(/\r?\n/)) {
-    let line = raw.trim()
-    const heading = line && cityHeading(line, known)
-    if (heading) {
-      section = heading.city
-      line = heading.rest
+    const line = raw.replace(LIST_MARK, '').trim()
+    const heading = line.replace(/[：:]\s*$/, '').trim()
+    const city = known.find((name) => sameCity(heading, name))
+    if (city) {
+      section = city
+      continue
     }
     for (const part of splitLine(line)) {
-      const item = part.replace(LIST_MARK, '').trim()
-      const match = item.match(/^(.*?)\s*[（(]([^()（）]*)[)）]\s*$/)
-      const name = (match ? match[1] : item).trim().slice(0, MAX_STOP_NAME)
-      const note = (match ? match[2] : '').trim().slice(0, MAX_STOP_NOTE)
+      let name = part.replace(LIST_MARK, '').trim()
+      let kind = null
+      const tag = name.match(TRAILING_TAG)
+      if (tag && KIND_TAGS[tag[1].toLowerCase()]) {
+        kind = KIND_TAGS[tag[1].toLowerCase()]
+        name = name.slice(0, tag.index).trim()
+      }
+      name = name.slice(0, MAX_STOP_NAME)
       const key = name.toLowerCase()
-      if (!name || seen.has(key)) continue
+      if (name.length < 2 || seen.has(key)) continue
       seen.add(key)
-      stops.push({ name, note, kind: guessKind(name), city: guessCity(name, cities) ?? (section || cities[0] || '') })
+      result.push({ name, kind: kind ?? guessKind(name), city: guessCity(name, cities) ?? section ?? '' })
     }
   }
-  return stops
+  return result
 }
