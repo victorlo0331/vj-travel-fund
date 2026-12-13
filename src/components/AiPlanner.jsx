@@ -1,57 +1,7 @@
 import { useState } from 'react'
-import { FALLBACK_REASONS, planTrip, readAiKey, saveAiKey } from '../lib/aiPlanner.js'
+import { FALLBACK_REASONS, planTrip } from '../lib/aiPlanner.js'
 import { MAP_ENGINES, STOP_KINDS, TRAVEL_MODES, formatMinutes, newStopId } from '../lib/itinerary.js'
 import { ChevronDownIcon, ChevronUpIcon } from './Icons.jsx'
-
-function AiSettings({ onClose }) {
-  const [key, setKey] = useState(readAiKey)
-  const [saved, setSaved] = useState(false)
-
-  function save(value) {
-    saveAiKey(value.trim())
-    setKey(value.trim())
-    setSaved(true)
-    setTimeout(onClose, 900)
-  }
-
-  return (
-    <div className="space-y-2 rounded-2xl border border-blush-200 bg-white/90 p-3 text-xs text-ink-soft shadow-card">
-      <p className="font-medium text-rose-deeper">⚙️ AI 設定</p>
-      <p className="leading-relaxed">
-        貼上 Claude API 金鑰就能使用 AI 規劃（到{' '}
-        <a href="https://platform.claude.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-rose-deep">
-          Claude 開發者平台
-        </a>{' '}
-        申請，使用量依平台計費）。金鑰只存在這台裝置的瀏覽器，不會上傳或同步給對方；沒有設定時會改用智慧整理。
-      </p>
-      <div className="flex gap-2">
-        <input
-          type="password"
-          className="field min-h-10 min-w-0 flex-1 text-sm"
-          aria-label="Claude API 金鑰"
-          autoComplete="off"
-          placeholder="sk-ant-…"
-          value={key}
-          onChange={(event) => {
-            setKey(event.target.value)
-            setSaved(false)
-          }}
-        />
-        <button type="button" className="btn btn-primary min-h-10 shrink-0 px-4 text-sm" onClick={() => save(key)}>
-          儲存
-        </button>
-      </div>
-      <div className="flex items-center justify-between">
-        <button type="button" className="min-h-8 font-medium text-gold underline-offset-2 hover:text-rose-deep hover:underline" onClick={() => save('')}>
-          清除金鑰
-        </button>
-        <span role="status" className="font-medium text-rose-deep">
-          {saved ? (key.trim() ? '已儲存 ✓' : '已清除 ✓') : ''}
-        </span>
-      </div>
-    </div>
-  )
-}
 
 function Thinking() {
   return (
@@ -136,11 +86,9 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null) // { source, reason?, summary, stops: [{ key, nextKey, checked, ... }] }
-  const [settings, setSettings] = useState(false)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const hasKey = Boolean(readAiKey())
 
   async function generate(event) {
     event.preventDefault()
@@ -208,21 +156,10 @@ export default function AiPlanner({ goal, engine, existing, room, onAdd }) {
           <button type="submit" className="btn btn-primary min-h-11 px-5" disabled={busy || room <= 0}>
             ✨ {busy ? '整理中…' : 'AI 產生規劃'}
           </button>
-          <button
-            type="button"
-            className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs font-medium text-gold transition-colors hover:text-rose-deep"
-            aria-expanded={settings}
-            onClick={() => setSettings(!settings)}
-          >
-            ⚙️ AI 設定
-            <span className={`size-1.5 rounded-full ${hasKey ? 'bg-online' : 'bg-offline'}`} aria-hidden="true" />
-            <span className="sr-only">{hasKey ? '（已設定）' : '（未設定）'}</span>
-          </button>
           <span className="ml-auto text-[11px] text-ink-soft">交通建議對齊{MAP_ENGINES[engine].label}</span>
         </div>
       </form>
 
-      {settings && <AiSettings onClose={() => setSettings(false)} />}
       {busy && <Thinking />}
 
       {plan && plan.stops.length > 0 && (

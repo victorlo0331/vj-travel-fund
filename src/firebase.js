@@ -13,7 +13,7 @@ const firebaseConfig = {
   measurementId: 'G-N9V3JJVPR2',
 }
 
-const app = initializeApp(firebaseConfig)
+export const app = initializeApp(firebaseConfig)
 
 export const auth = getAuth(app)
 auth.languageCode = 'zh-TW'

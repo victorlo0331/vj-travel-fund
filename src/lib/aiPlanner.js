@@ -1,84 +1,16 @@
 // AI 智慧行程規劃：把口語描述整理成有順序的住宿／景點清單。
-// 有設定 Claude API 金鑰時呼叫模型產生結構化 JSON；沒有金鑰或連不上時，改用規則整理出可用的初稿。
-// 金鑰只存在這台裝置的 localStorage（vj_ai_key），不會寫進程式碼或 Firestore。
+// 透過 Firebase Cloud Functions 的 generateItinerary 呼叫 Gemini（functions/index.js），金鑰只存在 Firebase 後台，前端不經手。
+// 服務還沒開通、連不上或沒有結果時，改用規則整理出可用的初稿。
+import { app } from '../firebase.js'
 import { sameCity, cityOptions } from './cities.js'
 import { countryOf } from './countries.js'
 import { LIST_MARK, MAX_STOP_NAME, MAX_STOP_NOTE, MAX_STOPS, TRAVEL_MODES, guessCity, guessKind, splitLine } from './itinerary.js'
 
-const KEY_STORAGE = 'vj_ai_key'
-const MODEL = 'claude-opus-5-5'
-
-export function readAiKey() {
-  try {
-    return localStorage.getItem(KEY_STORAGE) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-export function saveAiKey(key) {
-  try {
-    if (key) localStorage.setItem(KEY_STORAGE, key)
-    else localStorage.removeItem(KEY_STORAGE)
-  } catch {
-    // 無痕模式等無法儲存時，只在這次使用
-  }
-}
-
-// 模型輸出的格式；最後一站的 travelToNext.mode 為 none
-const PLAN_SCHEMA = {
-  type: 'object',
-  properties: {
-    summary: { type: 'string', description: '一兩句話說明這份規劃的動線安排，繁體中文' },
-    stops: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', description: '地圖上搜得到的地點正式名稱，不加城市前綴' },
-          kind: { type: 'string', enum: ['stay', 'spot'] },
-          city: { type: 'string', description: '所屬城市，繁體中文，例如 上海' },
-          note: { type: 'string', description: '建議停留時間或小提醒，20 字以內，可為空字串' },
-          travelToNext: {
-            type: 'object',
-            properties: {
-              mode: { type: 'string', enum: ['transit', 'driving', 'walking', 'none'] },
-              minutes: { type: 'integer', description: '到下一站的預估分鐘數，最後一站為 0' },
-              tip: { type: 'string', description: '交通小提示，例如「搭地鐵 2 號線」，20 字以內，可為空字串' },
-            },
-            required: ['mode', 'minutes', 'tip'],
-            additionalProperties: false,
-          },
-        },
-        required: ['name', 'kind', 'city', 'note', 'travelToNext'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['summary', 'stops'],
-  additionalProperties: false,
-}
-
-function systemPrompt({ goal, engine, existing }) {
-  const country = countryOf(goal.countryCode)
-  const china = engine === 'amap'
-  return [
-    '你是 V 與 J 這對情侶的旅遊行程規劃小幫手。請把使用者口語、零散的想法整理成一份有順序、動線順暢的住宿與景點清單。',
-    `旅程：「${goal.name}」${country ? `，國家：${country.name}` : ''}${goal.cities?.length ? `，城市：${goal.cities.join('、')}` : ''}。`,
-    '規則：',
-    '- 只放使用者提到或明確想要的地點；使用者只說了類型（例如「想住外灘附近的飯店」）時，可以推薦一間具體、真實存在的地點，並在 note 註明「推薦」。不要編造不存在的地點。',
-    '- 依城市分段，跨城市時把同一城市的站點排在一起；每到一個城市先安排住宿，再依地理位置排出不走回頭路的景點順序。',
-    '- name 用該地點在地圖上搜得到的正式名稱（繁體中文），不要加上城市名稱；city 用繁體中文。',
-    `- travelToNext 是到下一站的建議交通方式與預估時間。${
-      china
-        ? '這是中國行程，交通習慣以地鐵、打車（滴滴）與高鐵為主，預估時間參考高德地圖。'
-        : '預估時間參考 Google 地圖，依當地習慣選擇大眾運輸、開車／計程車或步行。'
-    }跨城市移動選 transit 並在 tip 寫高鐵或火車。最後一站的 mode 為 none、minutes 為 0。`,
-    existing.length ? `- 行程清單裡已經有：${existing.join('、')}，不要重複列出，新的站點會接在它們後面。` : '',
-    `- 最多 ${MAX_STOPS} 站。summary、note、tip 都用繁體中文，語氣溫暖簡潔。`,
-  ]
-    .filter(Boolean)
-    .join('\n')
+// 舊版把 AI 金鑰存在瀏覽器，改用 Firebase 後清掉
+try {
+  localStorage.removeItem('vj_ai_key')
+} catch {
+  // 無法存取時略過
 }
 
 const clip = (text, max) =>
@@ -86,16 +18,17 @@ const clip = (text, max) =>
     .trim()
     .slice(0, max)
 
+// 再檢查一次 Cloud Function 回傳的內容
 function cleanPlan(plan) {
-  const stops = (plan?.stops ?? [])
+  const stops = (Array.isArray(plan?.stops) ? plan.stops : [])
     .map((stop) => ({
       name: clip(stop.name, MAX_STOP_NAME),
       kind: stop.kind === 'stay' ? 'stay' : 'spot',
       city: clip(stop.city, 30),
       note: clip(stop.note, MAX_STOP_NOTE),
       leg:
-        stop.travelToNext && TRAVEL_MODES[stop.travelToNext.mode]
-          ? { mode: stop.travelToNext.mode, minutes: Math.max(1, Math.round(stop.travelToNext.minutes) || 0), tip: clip(stop.travelToNext.tip, 40) }
+        stop.leg && TRAVEL_MODES[stop.leg.mode]
+          ? { mode: stop.leg.mode, minutes: Math.max(1, Math.round(stop.leg.minutes) || 1), tip: clip(stop.leg.tip, 40) }
           : null,
     }))
     .filter((stop) => stop.name)
@@ -103,33 +36,34 @@ function cleanPlan(plan) {
   return { summary: clip(plan?.summary, 200), stops }
 }
 
-// 呼叫 Claude；失敗時丟出帶有 reason 的錯誤，由呼叫端退回規則整理
-async function askClaude(text, context, apiKey) {
-  const { default: Anthropic } = await import('@anthropic-ai/sdk')
-  // 這是兩人自用的網站，金鑰由使用者自己輸入並只存在本機，所以允許在瀏覽器直接呼叫
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 90_000 })
+// 呼叫 Cloud Function；失敗時丟出帶有 reason 的錯誤，由呼叫端退回規則整理
+async function askAi(text, { goal, engine, existing }) {
+  const { getFunctions, httpsCallable } = await import('firebase/functions')
+  const call = httpsCallable(getFunctions(app, 'asia-east1'), 'generateItinerary', { timeout: 120_000 })
   try {
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: PLAN_SCHEMA } },
-      system: systemPrompt(context),
-      messages: [{ role: 'user', content: text }],
+    const { data } = await call({
+      text,
+      goal: { name: goal.name, country: countryOf(goal.countryCode)?.name ?? '', cities: goal.cities ?? [] },
+      engine,
+      existing,
     })
-    if (response.stop_reason === 'refusal') throw Object.assign(new Error('refusal'), { reason: 'refusal' })
-    if (response.stop_reason === 'max_tokens') throw Object.assign(new Error('max_tokens'), { reason: 'unavailable' })
-    const json = response.content.find((block) => block.type === 'text')?.text
-    const plan = cleanPlan(JSON.parse(json))
+    const plan = cleanPlan(data)
     if (plan.stops.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
     return plan
   } catch (cause) {
     if (cause.reason) throw cause
-    if (cause instanceof Anthropic.AuthenticationError || cause instanceof Anthropic.PermissionDeniedError) throw Object.assign(cause, { reason: 'key' })
-    if (cause instanceof Anthropic.RateLimitError) throw Object.assign(cause, { reason: 'busy' })
-    if (cause instanceof SyntaxError) throw Object.assign(cause, { reason: 'unavailable' })
-    throw Object.assign(cause, { reason: 'offline' })
+    const reason =
+      {
+        'functions/resource-exhausted': 'busy',
+        'functions/unauthenticated': 'denied',
+        'functions/permission-denied': 'denied',
+        'functions/unavailable': 'offline',
+        'functions/deadline-exceeded': 'offline',
+        // 函式還沒部署時，瀏覽器通常回報 internal 或 not-found
+        'functions/internal': 'notready',
+        'functions/not-found': 'notready',
+      }[cause.code] ?? 'offline'
+    throw Object.assign(cause, { reason })
   }
 }
 
@@ -204,24 +138,20 @@ export function roughPlan(text, { goal, existing = [] }) {
 }
 
 export const FALLBACK_REASONS = {
-  nokey: '還沒設定 AI 金鑰，先用智慧整理幫你排好初稿 🧭',
-  key: 'AI 金鑰無法使用，請到「AI 設定」確認；先用智慧整理幫你排好初稿 🧭',
+  notready: 'AI 規劃服務還沒開通，先用智慧整理幫你排好初稿 🧭',
+  denied: 'AI 規劃需要先登入並選好 V／J 身分，先用智慧整理幫你排好初稿 🧭',
   busy: 'AI 現在有點忙，先用智慧整理幫你排好初稿，稍後可以再試一次 🧭',
   offline: 'AI 暫時連不上，先用智慧整理幫你排好初稿 🧭',
-  unavailable: 'AI 這次沒有順利整理完成，先用智慧整理幫你排好初稿 🧭',
-  refusal: 'AI 這次無法處理這段描述，先用智慧整理幫你排好初稿 🧭',
   empty: 'AI 沒有找到可以加入的地點，先用智慧整理試試看 🧭',
 }
 
 // 回傳 { source: 'ai' | 'rough', summary, stops, reason? }
 export async function planTrip(text, { goal, engine, existing }) {
   const context = { goal, engine, existing }
-  const apiKey = readAiKey()
-  if (!apiKey) return { source: 'rough', reason: 'nokey', ...roughPlan(text, context) }
   try {
-    return { source: 'ai', ...(await askClaude(text, context, apiKey)) }
+    return { source: 'ai', ...(await askAi(text, context)) }
   } catch (cause) {
-    console.error('[AI 行程規劃]', cause)
+    console.error('[AI 行程規劃]', cause.code ?? cause.reason, cause.message)
     return { source: 'rough', reason: cause.reason ?? 'offline', ...roughPlan(text, context) }
   }
 }
