@@ -163,7 +163,7 @@ const OPEN = new Set(['(', '（'])
 const CLOSE = new Set([')', '）'])
 
 // 一行裡的多個地點：括號裡的分隔符號不拆
-function splitLine(line) {
+export function splitLine(line) {
   const parts = []
   let current = ''
   let depth = 0
@@ -178,7 +178,7 @@ function splitLine(line) {
   return [...parts, current]
 }
 
-const LIST_MARK = /^\s*(?:\d+\s*[.)．、]|[-•*・●▪︎#>])\s*/
+export const LIST_MARK = /^\s*(?:\d+\s*[.)．、]|[-•*・●▪︎#>])\s*/
 
 // 城市標題：「上海」「上海：」「【蘇州】」「## 杭州市」；也可以寫成「上海：外灘、豫園」。
 // 先比對旅程的城市，再比對該國的常見城市（簡繁、市字尾都視為相同）。回傳 { city, rest } 或 null。

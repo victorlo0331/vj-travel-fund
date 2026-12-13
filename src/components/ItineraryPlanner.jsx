@@ -21,6 +21,7 @@ import {
 } from '../lib/itinerary.js'
 import { addStops, removeStop, reorderStops, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateStop } from '../services/itinerary.js'
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import AiPlanner from './AiPlanner.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 const errorText = (cause, fallback) =>
@@ -90,6 +91,64 @@ function EngineBadge({ engine }) {
   )
 }
 
+function ScopeRow({ goal, engine }) {
+  const country = countryOf(goal.countryCode)
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      <span className="min-w-0 truncate text-xs text-ink-soft" title="新增的地點會在這個範圍內搜尋">
+        🔎 搜尋範圍：{country ? placeLabel(country.name, goal.cities ?? []) : '全世界'}
+      </span>
+      <EngineBadge engine={engine} />
+    </div>
+  )
+}
+
+const INPUT_KEY = 'vj_planner_input'
+
+// 輸入方式：快速帶入（貼上清單）或 AI 智慧規劃（口語描述），選擇記在這台裝置
+function InputPanel({ goal, engine, stops }) {
+  const [mode, setMode] = useState(() => {
+    try {
+      return localStorage.getItem(INPUT_KEY) === 'ai' ? 'ai' : 'quick'
+    } catch {
+      return 'quick'
+    }
+  })
+  const add = (items) => addStops(goal.id, items)
+
+  function choose(next) {
+    setMode(next)
+    try {
+      localStorage.setItem(INPUT_KEY, next)
+    } catch {
+      // 無法儲存時只在這次使用
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <Segmented
+        label="輸入方式"
+        name={`input-${goal.id}`}
+        value={mode}
+        onChange={choose}
+        options={[
+          { key: 'quick', text: '⚡ 快速帶入' },
+          { key: 'ai', text: '✨ AI 智慧規劃' },
+        ]}
+      />
+      {mode === 'quick' ? (
+        <QuickAddForm goal={goal} count={stops.length} engine={engine} onAdd={add} />
+      ) : (
+        <div className="space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 backdrop-blur-sm sm:p-4">
+          <ScopeRow goal={goal} engine={engine} />
+          <AiPlanner goal={goal} engine={engine} existing={stops.map(({ name }) => name)} room={MAX_STOPS - stops.length} onAdd={add} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 // 快速輸入：一次輸入或貼上多個地點，自動拆開、判斷住宿／景點與城市，依序加入行程
 function QuickAddForm({ goal, count, engine, onAdd }) {
   const cities = goal.cities ?? []
@@ -99,7 +158,6 @@ function QuickAddForm({ goal, count, engine, onAdd }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const box = useRef(null)
-  const country = countryOf(goal.countryCode)
   const room = MAX_STOPS - count
   const parsed = parseStops(text, { cities, countryCode: goal.countryCode }).map((stop) => ({
     ...stop,
@@ -146,13 +204,7 @@ function QuickAddForm({ goal, count, engine, onAdd }) {
 
   return (
     <form className="space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 backdrop-blur-sm sm:p-4" onSubmit={submit}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="min-w-0 truncate text-xs text-ink-soft" title="新增的地點會在這個範圍內搜尋">
-          🔎 搜尋範圍：
-          {country ? placeLabel(country.name, cities) : '全世界'}
-        </span>
-        <EngineBadge engine={engine} />
-      </div>
+      <ScopeRow goal={goal} engine={engine} />
       <div className="flex items-end gap-2">
         <textarea
           ref={box}
@@ -562,7 +614,7 @@ export default function ItineraryPlanner({ goal }) {
           />
         </div>
 
-        <QuickAddForm goal={goal} count={stops.length} engine={engine} onAdd={(items) => addStops(goal.id, items)} />
+        <InputPanel goal={goal} engine={engine} stops={stops} />
 
         {stops.length > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-2">
