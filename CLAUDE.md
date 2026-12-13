@@ -139,7 +139,9 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 #### 行程規劃器
 
 - 位在選中旅程的進度卡片下方、「任務卡片」上方（`ItineraryPlanner`）。資料存在 `tripItineraries/{goalId}`：`{ items: [{ id, kind: 'stay' | 'spot', name, note?, city?, lat?, lng? }], mode?, engine? }`，兩人都可新增、排序與刪除；最多 50 站，上限與估算邏輯在 `src/lib/itinerary.js`。修改一律用 transaction 讀取最新內容再寫入。
-- 新增時選類別（🏨 住宿／📍 景點）、名稱與選填備註（停留天數／時間）；旅程有多個城市時可選所在城市，國家與城市作為定位範圍。
+- 快速輸入框（`QuickAddForm`，可換行、隨內容長高）一次輸入或貼上多個地點，以 `、` `,` `，` `/` `／` `；` `;` 或換行分隔（括號內不拆，括號內容當成備註），去掉清單符號、空項與重複後，用 `addStops` 依輸入順序一次加入（超過 50 站的部分不加入並提示）。Enter 送出、Shift＋Enter 換行、輸入法選字中不觸發。拆解邏輯在 `parseStops`。
+- 名稱含飯店、酒店、旅館、民宿、旅店、客棧、Hotel、Inn、Resort 等字樣自動歸為住宿（`guessKind`），其餘為景點；城市預設為輸入框上方選的城市，名稱提到旅程中的其他城市就歸到那個城市（`guessCity`）。送出前以膠囊預覽，點膠囊可切換住宿／景點。輸入框上方顯示搜尋範圍與目前的地圖模式。
+- 加入後點站點圖示可直接切換住宿／景點，鉛筆按鈕展開編輯（類別、名稱、備註、城市、刪除）；名稱或城市改了會清掉經緯度重新定位（`updateStop`）。
 - 排序可拖曳把手或上移／下移，排序先套用在畫面上。
 - 定位用 OpenStreetMap Nominatim（`src/lib/geocode.js`，排隊每 1.1 秒一次，結果快取在 `localStorage` 的 `vj_geocode_cache`），成功後把 `lat`／`lng` 寫回站點；找不到時顯示可重試的提示。需保留 OpenStreetMap 來源標示。
 - 相鄰兩站依交通方式（`mode`：transit／driving／walking，兩人共用）以直線距離 × 繞路倍率估算時間與距離（`estimateLeg`），附口語小提示；未定位時顯示友善提示，仍可開地圖。
