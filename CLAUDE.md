@@ -146,7 +146,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 輸入區可切換「⚡ 快速帶入」與「✨ AI 智慧規劃」（`InputPanel`，選擇記在 `localStorage` 的 `vj_planner_input`）。
 - AI 智慧規劃（`AiPlanner`、`src/lib/aiPlanner.js`）：以口語描述產生規劃，預覽中可勾選、上下移動、切換住宿／景點，再「一鍵全部帶入行程」（`addStops`）。每站有名稱、類型、城市、備註，以及到下一站的建議交通與預估時間（只在原本相鄰的兩站仍相鄰時顯示）。
   - 用 Firebase AI Logic（`firebase/ai`，`getAI(app, { backend: new GoogleAIBackend() })`，延遲載入）在前端直接呼叫 Gemini，不需要 Gemini 金鑰或 Cloud Functions。模型為 `gemini-3.5-flash-lite`（`gemini-2.5-flash` 已不開放給此專案），`responseMimeType: 'application/json'` 加 `responseJsonSchema`。系統提示帶入旅程國家、城市、地圖引擎（中國對齊高德與地鐵／滴滴／高鐵習慣，其他對齊 Google 地圖）與清單中已有的站點。
-  - 此專案的 AI Logic 開啟 App Check 強制驗證：`src/firebase.js` 的 `APP_CHECK`（`provider`：`'enterprise'` 或 `'v3'`，`siteKey`：reCAPTCHA 網站金鑰，公開值）填入後才會 `initializeAppCheck`；留空時呼叫會得到 401。
+  - 此專案的 AI Logic 開啟 App Check 強制驗證：`src/firebase.js` 以 `ReCaptchaEnterpriseProvider`（reCAPTCHA Enterprise 網站金鑰，公開值）`initializeAppCheck`。Firestore 也會一併帶上 App Check 權杖。
   - 不可在任何地方要求或寫入個人 Gemini API 金鑰。
   - AI Logic 未啟用、App Check 未設定、模型不可用、忙碌、連不上或沒有結果時，改用 `roughPlan`（拆出地點、去掉口語連接詞與動詞、句中提到城市就切換段落並去掉城市前綴、每個城市住宿在前），並以 `FALLBACK_REASONS` 顯示友善提示（未啟用與 App Check 附 Firebase Console 連結），不顯示錯誤。
 - 加入後點站點圖示可直接切換住宿／景點，點城市小標籤（`CityTag`，旅程有多個城市時為下拉選單）可改城市，鉛筆按鈕展開編輯（類別、名稱、備註、刪除）；名稱或城市改了會清掉經緯度重新定位（`updateStop`）。
