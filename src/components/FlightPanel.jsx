@@ -1,20 +1,22 @@
 import { useState } from 'react'
-import { generateEntryGuide } from '../lib/aiPlanner.js'
+import { extractFlights, generateEntryGuide } from '../lib/aiPlanner.js'
 import {
   ARRIVAL_BUFFER,
   DEPARTURE_BUFFER,
   arrivalPlan,
+  countryOfAirport,
   departurePlan,
   flightLabel,
   flightOf,
   guideOf,
-  parseBooking,
+  isValidFlight,
   splitDateTime,
   tripDays,
+  withFlights,
 } from '../lib/flights.js'
 import { dayCountOf, newStopId, withDays } from '../lib/itinerary.js'
 
-const EMPTY = { no: '', from: '', fromTerminal: '', to: '', toTerminal: '', depart: '', arrive: '' }
+const EMPTY = { no: '', airline: '', from: '', fromTerminal: '', to: '', toTerminal: '', depart: '', arrive: '' }
 const formOf = (flight) => ({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((key) => [key, flight?.[key] ?? ''])) })
 const hasValue = (form) => Object.values(form).some((value) => String(value).trim())
 
@@ -27,10 +29,16 @@ function FlightFields({ title, icon, value, onChange }) {
       <legend className="px-1 text-sm font-bold text-rose-deeper">
         {icon} {title}
       </legend>
-      <label className="block text-xs text-ink-soft">
-        航班編號
-        <input className={field} value={value.no} maxLength={10} onChange={set('no')} placeholder="例如 CI501" autoCapitalize="characters" />
-      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-xs text-ink-soft">
+          航班編號
+          <input className={field} value={value.no} maxLength={10} onChange={set('no')} placeholder="例如 9C8952" autoCapitalize="characters" />
+        </label>
+        <label className="text-xs text-ink-soft">
+          航空公司
+          <input className={field} value={value.airline} maxLength={12} onChange={set('airline')} placeholder="例如 春秋航空" />
+        </label>
+      </div>
       <div className="grid grid-cols-[1fr_4.5rem] gap-2">
         <label className="text-xs text-ink-soft">
           出發機場
@@ -147,6 +155,8 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
   const [form, setForm] = useState(null)
   const [paste, setPaste] = useState('')
   const [pasteHint, setPasteHint] = useState('')
+  const [parsing, setParsing] = useState(false)
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [guideResult, setGuideResult] = useState(null)
   const arrival = arrivalPlan(out)
@@ -157,17 +167,34 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
   function edit() {
     setForm({ out: formOf(out), back: formOf(back) })
     setPasteHint('')
+    setNotice('')
     setOpen(true)
   }
 
-  function fill() {
-    const parsed = parseBooking(paste)
-    if (!parsed.out) return setPasteHint('沒有找到航班資訊，請手動填寫 ✍️')
-    setForm((current) => ({
-      out: { ...current.out, ...Object.fromEntries(Object.entries(parsed.out).filter(([, value]) => value)) },
-      back: parsed.back ? { ...current.back, ...Object.fromEntries(Object.entries(parsed.back).filter(([, value]) => value)) } : current.back,
-    }))
-    setPasteHint(`已自動填入${parsed.back ? '去程與回程' : '去程'}，請檢查時間是否正確 ✨`)
+  // 貼上訂票文字：解析（本地規則＋AI 補齊）後填入欄位並直接儲存，還沒有入境備忘錄時依抵達地自動產生
+  async function fill() {
+    setParsing(true)
+    setPasteHint('')
+    try {
+      const parsed = await extractFlights(paste)
+      const found = ['out', 'back'].filter((dir) => isValidFlight(parsed[dir]))
+      if (!found.length) return setPasteHint('沒有找到航班資訊，請確認文字有包含日期、時間與機場，或直接手動填寫 ✍️')
+      const merge = (current, flight) => (flight ? { ...current, ...Object.fromEntries(Object.entries(flight).filter(([, value]) => value)) } : current)
+      const next = { out: merge(form.out, found.includes('out') && parsed.out), back: merge(form.back, found.includes('back') && parsed.back) }
+      setForm(next)
+      const ok = await onRun((latest) => withFlights(latest, next), '航班沒有儲存成功，請再試一次。')
+      if (!ok) return setPasteHint('已填入欄位，但還沒儲存成功，請按「儲存航班」再試一次。')
+      setForm(null)
+      setPaste('')
+      setOpen(true)
+      setNotice(`已自動帶入並儲存${found.length === 2 ? '去程與回程' : found[0] === 'out' ? '去程' : '回程'}航班，請檢查時間是否正確 ✨`)
+      if (!guide) {
+        const flights = withFlights(items.filter((item) => item.kind === 'flight'), next)
+        await generate(flights, countryOfAirport(next.out.to) || goal.countryCode)
+      }
+    } finally {
+      setParsing(false)
+    }
   }
 
   function save(event) {
@@ -183,11 +210,12 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
     onRun((latest) => [...flights, ...latest.filter((item) => item.kind !== 'flight')], '航班沒有儲存成功，請再試一次。').then((ok) => ok && setForm(null))
   }
 
-  async function generate() {
+  // flights 與 countryCode 用在剛儲存航班、畫面還沒拿到最新資料時
+  async function generate(flights = items, countryCode = countryOfAirport(flightOf(items, 'out')?.to) || goal.countryCode) {
     setBusy(true)
     setGuideResult(null)
     try {
-      const result = await generateEntryGuide(items, { goal, engine })
+      const result = await generateEntryGuide(flights, { goal: { ...goal, countryCode }, engine })
       setGuideResult(result.reason ? result : null)
       await onRun(
         (latest) => [...latest.filter((item) => item.kind !== 'guide'), { id: guide?.id ?? newStopId(), kind: 'guide', sections: result.sections }],
@@ -228,7 +256,10 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
           type="button"
           aria-expanded={open}
           className="ml-auto text-xs font-medium text-rose-deep hover:underline"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            if (!open && !out && !back) edit()
+            else setOpen((value) => !value)
+          }}
         >
           {open ? '收合' : out || back ? '查看入境備忘錄' : '展開設定'}
         </button>
@@ -237,19 +268,20 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
       {form ? (
         <form className="animate-tab-in space-y-3" onSubmit={save}>
           <div className="space-y-2 rounded-2xl border border-dashed border-blush-300 bg-white/60 p-3">
-            <label className="block text-xs font-medium text-ink-soft" htmlFor="booking-text">
-              📋 貼上訂票確認信或行程單文字，自動填入
+            <label className="block text-sm font-bold text-rose-deeper" htmlFor="booking-text">
+              📋 貼上訂票文字自動帶入
             </label>
+            <p className="text-[11px] leading-relaxed text-ink-soft">從 Trip.com 或航空公司訂單頁整段複製貼上即可，去程與回程會自動拆好並儲存。</p>
             <textarea
               id="booking-text"
-              className="field min-h-20 w-full resize-y text-sm"
+              className="field min-h-28 w-full resize-y text-sm"
               value={paste}
               onChange={(event) => setPaste(event.target.value)}
-              placeholder={'例如：\n2027/03/12 CI501 TPE T1 08:10 → PVG T2 10:00\n2027/03/16 CI502 PVG T2 11:20 → TPE T1 13:05'}
+              placeholder={'例如：\n去程\n2027 年 4 月 15 日 週四\n11:15\nTPE臺灣桃園國際機場 T1\n13:20\nPVG上海浦東國際機場 T2\n春秋航空9C8952'}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn btn-secondary min-h-9 px-3 text-sm" disabled={!paste.trim()} onClick={fill}>
-                自動填入
+              <button type="button" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm" disabled={!paste.trim() || parsing} onClick={fill}>
+                {parsing ? '解析中…' : '解析並填入'}
               </button>
               <p role="status" className="text-xs text-ink-soft">
                 {pasteHint}
@@ -272,6 +304,12 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
         </form>
       ) : (
         <>
+          {notice && (
+            <p role="status" className="animate-tab-in rounded-xl bg-white/80 px-3 py-2 text-xs font-medium text-rose-deeper">
+              {notice}
+              {busy && '　正在依抵達地產生入境備忘錄…'}
+            </p>
+          )}
           <div className="grid gap-2 sm:grid-cols-2">
             <FlightSummary flight={out} icon="🛫" title="去程" />
             <FlightSummary flight={back} icon="🛬" title="回程" />
@@ -311,7 +349,7 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
 
       {open && !form && (
         <div className="animate-tab-in">
-          <EntryGuide guide={guide} busy={busy} onGenerate={generate} onToggle={toggle} renderReason={renderReason} result={guideResult} />
+          <EntryGuide guide={guide} busy={busy} onGenerate={() => generate()} onToggle={toggle} renderReason={renderReason} result={guideResult} />
         </div>
       )}
     </section>

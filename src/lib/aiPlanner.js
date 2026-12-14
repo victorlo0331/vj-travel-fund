@@ -10,9 +10,14 @@ import {
   defaultGuide,
   flightLabel,
   flightOf,
+  cleanBookingText,
   guideOf,
   isMetaItem,
+  isValidFlight,
+  parseBooking,
   splitDateTime,
+  tripDays,
+  withFlights,
   toGuideSections,
 } from './flights.js'
 import {
@@ -89,6 +94,33 @@ const GUIDE_SECTION = {
 }
 const GUIDE_SCHEMA = { type: 'object', properties: { entryGuide: { type: 'array', items: GUIDE_SECTION } }, required: ['entryGuide'] }
 
+// 訂票文字裡的一段航班（時間一律是當地時間）
+const FLIGHT = {
+  type: 'object',
+  properties: {
+    no: { type: 'string', description: '航班編號，例如 9C8952；沒有時為空字串' },
+    airline: { type: 'string', description: '航空公司中文名稱，例如春秋航空；沒有時為空字串' },
+    from: { type: 'string', description: '出發機場：三碼代號＋中文名稱，例如「TPE 臺灣桃園國際機場」' },
+    fromTerminal: { type: 'string', description: '出發航廈數字，例如 1；沒有時為空字串' },
+    to: { type: 'string', description: '抵達機場：三碼代號＋中文名稱，例如「PVG 上海浦東國際機場」' },
+    toTerminal: { type: 'string', description: '抵達航廈數字，例如 2；沒有時為空字串' },
+    departDate: { type: 'string', description: '起飛日期 YYYY-MM-DD' },
+    departTime: { type: 'string', description: '當地起飛時間 HH:MM（24 小時制）' },
+    arriveDate: { type: 'string', description: '抵達日期 YYYY-MM-DD（隔天抵達時要加一天）' },
+    arriveTime: { type: 'string', description: '當地抵達時間 HH:MM（24 小時制）' },
+  },
+  required: ['no', 'airline', 'from', 'fromTerminal', 'to', 'toTerminal', 'departDate', 'departTime', 'arriveDate', 'arriveTime'],
+}
+const DETECTED_FLIGHTS = {
+  type: 'object',
+  description: '使用者文字裡的去程與回程航班；沒有航班時所有欄位都是空字串',
+  properties: { out: FLIGHT, back: FLIGHT },
+  required: ['out', 'back'],
+}
+const FLIGHTS_SCHEMA = { type: 'object', properties: { detectedFlights: DETECTED_FLIGHTS }, required: ['detectedFlights'] }
+const FLIGHT_RULE =
+  '從訂票網站或航空公司訂單頁複製的文字常夾帶雜訊，例如「airline logo」、艙等（經濟艙）、機型（空中巴士 A320、波音 737）、飛行時間（2 小時 5 分）、星期，全部忽略；機型不是航班編號。'
+
 // 整趟排程：每一天的城市、住宿、時間軸與私房推薦
 const SCHEDULE_SCHEMA = {
   type: 'object',
@@ -109,8 +141,9 @@ const SCHEDULE_SCHEMA = {
       },
     },
     entryGuide: { type: 'array', description: '入境與通關備忘錄，固定三組', items: GUIDE_SECTION },
+    detectedFlights: DETECTED_FLIGHTS,
   },
-  required: ['summary', 'days', 'entryGuide'],
+  required: ['summary', 'days', 'entryGuide', 'detectedFlights'],
 }
 
 // 單日順路最佳化：回傳新的順序（用原本的編號）與每站的時間、錯峰建議
@@ -190,6 +223,7 @@ function schedulePrompt({ goal, engine, places, dayCount, items }) {
     '規則：',
     '- 自動分天與順路排序：依城市移動與住宿位置編排合理動線（例如 Day 1 上海市區 → Day 2 蘇州一日遊 → Day 3 回上海），同一天不走回頭路，跨城市移動以高鐵為主並在當天行程加一站 kind 為 transport 的車站。',
     '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」，有方向時寫成「住宿待確認（預計機場旁邊）」；住宿只寫在 stay，絕對不要另外排成 stops 裡的行程卡片。一日遊當晚回原本的住宿。',
+    `- detectedFlights：使用者的文字裡有航班（訂票資料）時，把去程與回程填進 detectedFlights，沒有就全部留空字串。${FLIGHT_RULE}航班與機場本身不要排成 stops 裡的景點；Day 1 從落地後的可開始時間排起，最後一天在最晚出發往機場的時間前結束。`,
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
     '- 每天 3～6 站為宜，travelToNext 是到下一站的交通方式與分鐘數，最後一站為 none、0。',
     '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
@@ -373,20 +407,106 @@ function localSchedule(places, goal, dayCount = 0) {
   return { summary: days.length ? `先依城市分成 ${days.length} 天、每天依距離排好順序，之後可以再用「🪄 本日順路最佳化」細調。` : '', days }
 }
 
+// AI 回傳的航班 → 行程清單用的格式；日期或時間格式不對的欄位捨棄
+const DATE_RE = /^20\d{2}-\d{2}-\d{2}$/
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+function cleanFlight(flight) {
+  if (!flight) return null
+  const text = (key, max) => clip(flight[key], max)
+  const at = (date, time) => (DATE_RE.test(date) && TIME_RE.test(time) ? `${date}T${time}` : '')
+  const departDate = text('departDate', 10)
+  const result = {
+    no: text('no', 10).replace(/\s/g, '').toUpperCase(),
+    airline: text('airline', 12),
+    from: text('from', 20),
+    fromTerminal: text('fromTerminal', 4).replace(/^T/i, ''),
+    to: text('to', 20),
+    toTerminal: text('toTerminal', 4).replace(/^T/i, ''),
+    depart: at(departDate, text('departTime', 5)),
+    arrive: at(text('arriveDate', 10) || departDate, text('arriveTime', 5)),
+  }
+  return isValidFlight(result) ? result : null
+}
+
+// 本地解析優先，缺的欄位用 AI 補
+function mergeFlight(local, ai) {
+  if (!isValidFlight(local)) return ai
+  if (!ai) return local
+  return { ...ai, ...Object.fromEntries(Object.entries(local).filter(([, value]) => value)) }
+}
+const mergeFlights = (local, ai) => {
+  const out = mergeFlight(local?.out, cleanFlight(ai?.out))
+  const back = mergeFlight(local?.back, cleanFlight(ai?.back))
+  return out || back ? { out: out ?? null, back: back ?? null } : null
+}
+
+// 欄位齊全才算完整（不用再問 AI）
+const COMPLETE = ['no', 'from', 'to', 'depart', 'arrive']
+const isComplete = (flight) => Boolean(flight && COMPLETE.every((key) => flight[key]))
+// 文字裡看得出有回程（有回程標題，或兩個以上的航班編號）
+const expectsBack = (text) => /回程|返程|return|inbound/i.test(text) || (cleanBookingText(text).match(/\b(?:[A-Z][A-Z0-9]|[0-9][A-Z])\s?\d{2,4}\b/g) ?? []).length > 1
+
+// 訂票文字 → { out, back, source }：先用本地規則解析，缺欄位時請 Gemini 以結構化 JSON 補齊。
+export async function extractFlights(text) {
+  const local = parseBooking(text)
+  if (isComplete(local.out) && (isComplete(local.back) || !expectsBack(text))) return { ...local, source: 'local' }
+  try {
+    const result = await askAi(
+      ['你負責從訂票文字抽出航班資料，旅客從台灣出發，時間一律是當地時間。', FLIGHT_RULE, '只回傳文字裡真的有的資料，沒有的欄位留空字串，不要猜。'].join('\n'),
+      FLIGHTS_SCHEMA,
+      text,
+    )
+    const merged = mergeFlights(local, result?.detectedFlights)
+    return merged ? { ...merged, source: 'ai' } : { ...local, source: 'local' }
+  } catch (cause) {
+    fallbackOf(cause)
+    return { ...local, source: 'local' }
+  }
+}
+
+// 排程時只把地點交給靈感池：去掉貼上的訂票文字那幾行（日期、時間、機場、航班編號、雜訊與分段標題）
+function withoutBooking(text) {
+  return cleanBookingText(text)
+    .split('\n')
+    .filter(
+      (line) =>
+        !/^\s*(?:去程|回程|返程|啟程|出發航班|回程航班)\s*$/.test(line) &&
+        !/(?:20\d{2}\s*[-/.年]|\d{1,2}\s*月\s*\d{1,2}\s*日)/.test(line) &&
+        !/^\s*(?:[01]?\d|2[0-3])[:：][0-5]\d\s*(?:[（(]?\s*\+\s*\d\s*[)）]?)?\s*$/.test(line) &&
+        !/(?<![A-Za-z])[A-Z]{3}(?![A-Za-z0-9]).*(?:機場|机场|空港)|(?:國際機場|国际机场)/.test(line) &&
+        !/\b(?:[A-Z][A-Z0-9]|[0-9][A-Z])\s?\d{2,4}\b/.test(line) &&
+        !/^\s*[\u4e00-\u9fff]{2,6}\s*[-–→]\s*[\u4e00-\u9fff]{2,6}\s*$/.test(line),
+    )
+    .join('\n')
+}
+
 // 整趟排程。places 為目前所有行程項目與待排靈感池，text 為口語需求。
 // 回傳 { source: 'ai' | 'local', summary, days, reason?, errorCode? }
+// 文字裡有航班時一併回傳 flights（{ out, back }），呼叫端要寫回「航班與入境資訊」。
 export async function planSchedule({ text, items }, { goal, engine }) {
-  const typed = parsePool(text ?? '', { cities: goal.cities, countryCode: goal.countryCode }).map((place) => ({ ...place, id: newStopId() }))
+  // 先在本地解析貼上的航班，讓 AI 排程時就用這組航班的落地與起飛時間
+  const local = parseBooking(text ?? '')
+  const localFlights = isValidFlight(local.out) || isValidFlight(local.back) ? local : null
+  const planned = localFlights ? withFlights(items, localFlights) : items
+  const typed = parsePool(localFlights ? withoutBooking(text) : (text ?? ''), { cities: goal.cities, countryCode: goal.countryCode }).map((place) => ({
+    ...place,
+    id: newStopId(),
+  }))
   const places = [...items.filter((item) => isPlanItem(item) && item.day).sort((a, b) => a.day - b.day), ...poolOf(items)]
-  const dayCount = dayCountOf(items)
+  // 還沒有天數時，依航班的去回程日期決定天數
+  const dayCount = dayCountOf(planned) || tripDays(flightOf(planned, 'out'), flightOf(planned, 'back'))
   try {
-    const plan = cleanSchedule(
-      await askAi(schedulePrompt({ goal, engine, places, dayCount, items }), SCHEDULE_SCHEMA, text?.trim() || '請把清單裡的地點排成分天行程。'),
+    const raw = await askAi(
+      schedulePrompt({ goal, engine, places, dayCount, items: planned }),
+      SCHEDULE_SCHEMA,
+      text?.trim() || '請把清單裡的地點排成分天行程。',
     )
-    if (plan.days.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
-    return { source: 'ai', ...plan }
+    const plan = cleanSchedule(raw)
+    const flights = mergeFlights(localFlights, raw?.detectedFlights)
+    if (plan.days.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty', flights })
+    return { source: 'ai', ...plan, flights }
   } catch (cause) {
-    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal, dayCount) }
+    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal, dayCount), flights: cause.flights ?? localFlights }
   }
 }
 

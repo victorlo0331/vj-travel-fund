@@ -1,7 +1,7 @@
 // 航班與入境管家：去回程航班存在行程清單裡的 { kind: 'flight', dir: 'out' | 'back', ... }，
 // 入境與通關備忘錄存在 { kind: 'guide', sections: [{ title, icon, items: [{ id, text, done }] }] }。
 // 都不屬於任何一天，也不會出現在待排靈感池。
-export const FLIGHT_FIELDS = ['no', 'from', 'fromTerminal', 'to', 'toTerminal', 'depart', 'arrive']
+export const FLIGHT_FIELDS = ['no', 'airline', 'from', 'fromTerminal', 'to', 'toTerminal', 'depart', 'arrive']
 export const MAX_GUIDE_ITEMS = 8
 export const MAX_GUIDE_TEXT = 80
 
@@ -61,16 +61,34 @@ export function tripDays(out, back) {
   return days >= 1 && days <= 30 ? days : 0
 }
 
-export const flightLabel = (flight) => [flight.no, [flight.from, flight.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ')
+export const flightLabel = (flight) => [[flight.airline, flight.no].filter(Boolean).join(' '), [flight.from, flight.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ')
 
 // ---- 貼上訂票文字自動填入 ----
 
 // 航班編號：兩碼航空公司代碼＋數字（排除航廈寫法「T1 08」）
 const FLIGHT_NO = /\b([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{2,4})\b/g
-const AIRPORT = /\b([A-Z]{3})\b(?:\s*(?:T|航廈|航站樓|第)\s*(\d)(?!\d))?|([\u4e00-\u9fff]{2,8}機場)(?:\s*(?:T|第)\s*(\d)(?!\d))?/g
-const DATE = /(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g
+const DATE = /(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g
 const TIME = /(?<![\d:])([01]?\d|2[0-3])[:：]([0-5]\d)(?![\d:])/g
-const IGNORE_CODES = new Set(['THE', 'AND', 'PNR', 'PDF', 'TWD', 'NTD', 'CNY', 'RMB', 'USD', 'JPY', 'HKD', 'KRW', 'THB', 'EUR'])
+const IGNORE_CODES = new Set(['THE', 'AND', 'PNR', 'PDF', 'TWD', 'NTD', 'CNY', 'RMB', 'USD', 'JPY', 'HKD', 'KRW', 'THB', 'EUR', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'])
+// 機場：三碼代號（可接中文機場名）或單獨的中文機場名，後面可接航廈
+const AIRPORT_NAME = '[\\u4e00-\\u9fff]{2,12}?(?:國際機場|国际机场|機場|机场|空港|國際航空站)'
+const AIRPORT = new RegExp(`(?<![A-Za-z])([A-Z]{3})(?![A-Za-z0-9])\\s*(${AIRPORT_NAME})?|(${AIRPORT_NAME})`, 'g')
+const TERMINAL = /\s*[（(]?\s*(?:T\s*(\d)|第?\s*([一二三四1-4])\s*號?\s*(?:航廈|航厦|航站樓|航站楼|航站))/y
+const CHINESE_DIGIT = { 一: '1', 二: '2', 三: '3', 四: '4' }
+
+// 從訂票網站整段複製時常夾帶的雜訊：圖片替代文字、艙等、機型、飛行時間
+const NOISE = [
+  /airline\s*logo/gi,
+  /(?:空中巴士|空客|波音|巴西航空|龐巴迪|Airbus|Boeing|Embraer)\s*[A-Z]?\d{3}[A-Za-z0-9-]*/gi,
+  /\b(?:A3[0-8]\d|B7[0-8]7)(?:neo|NEO|-\d{1,3})?\b/g,
+  /(?:豪華經濟艙|超級經濟艙|經濟艙|商務艙|頭等艙|经济舱|商务舱|头等舱)/g,
+  /[（(]\s*(?:小型|中型|大型|窄體|寬體)\s*[)）]/g,
+  /\d+\s*(?:小時|小时|h)\s*(?:\d+\s*(?:分鐘|分钟|分|m))?/gi,
+]
+export const cleanBookingText = (text) => NOISE.reduce((result, pattern) => result.replace(pattern, ' '), String(text ?? '').replace(/\r/g, ''))
+
+// 去程／回程的分段標題
+const LEG_MARK = /^\s*(?:(去程|啟程|出發航班|outbound|depart(?:ure)?)|(回程|返程|返回|回程航班|return|inbound))/i
 
 const pad = (value) => String(value).padStart(2, '0')
 
@@ -78,41 +96,137 @@ function flightNumbers(text) {
   return [...text.matchAll(FLIGHT_NO)].filter((match) => !/^T\d$/.test(match[1]) && !/^\d+$/.test(match[1]))
 }
 
-// 每段航班依序抓：航班編號、出發／抵達機場、日期與起降時間。只抓得到部分欄位時，其餘留空讓使用者補。
-export function parseBooking(text, year = new Date().getFullYear()) {
+function airportsOf(text) {
+  const result = []
+  for (const match of text.matchAll(AIRPORT)) {
+    const code = match[1] && !IGNORE_CODES.has(match[1]) ? match[1] : ''
+    const name = match[2] ?? match[3] ?? ''
+    if (!code && !name) continue
+    TERMINAL.lastIndex = match.index + match[0].length
+    const terminal = TERMINAL.exec(text)
+    const airport = {
+      name: [code, name].filter(Boolean).join(' '),
+      terminal: terminal ? (terminal[1] ?? CHINESE_DIGIT[terminal[2]] ?? terminal[2]) : '',
+    }
+    // 同一座機場連續出現（例如代號與名稱分兩行）只算一次
+    const last = result.at(-1)
+    if (last && (last.name.includes(airport.name) || airport.name.includes(last.name))) {
+      if (airport.name.length > last.name.length) last.name = airport.name
+      last.terminal ||= airport.terminal
+    } else result.push(airport)
+  }
+  return result
+}
+
+const addDay = (date, days) => {
+  const value = new Date(`${date}T00:00:00Z`)
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
+
+// 一段航班：第一個航班編號、第一與最後一座機場、第一與最後一個時間（轉機時取頭尾）
+function parseLeg(text, year) {
   const numbers = flightNumbers(text)
-  // 以航班編號切段；一段裡的日期若在編號前面（例如「去程 2027/03/12 CI501」）也算進來
-  const starts = numbers.length ? numbers.map((match) => match.index) : [0]
-  const segments = starts.flatMap((start, index) => {
-    const begin = (at) => Math.max(text.lastIndexOf('\n', at) + 1, 0)
+  const airports = airportsOf(text)
+  const dates = [...text.matchAll(DATE)].map((match) =>
+    match[1] ? `${match[1]}-${pad(match[2])}-${pad(match[3])}` : `${year}-${pad(match[4])}-${pad(match[5])}`,
+  )
+  const times = [...text.matchAll(TIME)].map((match) => ({ time: `${pad(match[1])}:${match[2]}`, end: match.index + match[0].length }))
+  if (!numbers.length && !airports.length && !times.length) return null
+  const date = dates[0] ?? ''
+  const last = times.length > 1 ? times.at(-1) : null
+  // 抵達時間後面的「+1」表示隔天抵達
+  const plus = last && /^\s*[（(]?\s*\+\s*(\d)/.exec(text.slice(last.end))
+  const arriveDate = dates.length > 1 ? dates.at(-1) : date && plus ? addDay(date, Number(plus[1])) : date
+  const from = airports[0]
+  const to = airports.length > 1 ? airports.at(-1) : null
+  return {
+    no: numbers[0] ? `${numbers[0][1]}${numbers[0][2]}` : '',
+    airline: text.match(/([\u4e00-\u9fff]{2,6}航空)/)?.[1] ?? '',
+    from: from?.name ?? '',
+    fromTerminal: from?.terminal ?? '',
+    to: to?.name ?? '',
+    toTerminal: to?.terminal ?? '',
+    depart: date && times[0] ? `${date}T${times[0].time}` : '',
+    arrive: arriveDate && last ? `${arriveDate}T${last.time}` : '',
+  }
+}
+
+// 把訂票文字切成一段一段的航班：有「去程／回程」標題就照標題切；
+// 沒有時，日期與航班編號一樣多就以每個日期所在的行切；再不行就以航班編號切
+function splitLegs(text) {
+  const lines = text.split('\n')
+  const marks = lines.flatMap((line, index) => {
+    const match = LEG_MARK.exec(line)
+    return match ? [{ index, dir: match[2] ? 'back' : 'out' }] : []
+  })
+  if (marks.length) return marks.map((mark, i) => ({ dir: mark.dir, text: lines.slice(mark.index, marks[i + 1]?.index ?? lines.length).join('\n') }))
+  const numbers = flightNumbers(text)
+  const dateLines = lines.flatMap((line, index) => (new RegExp(DATE.source).test(line) ? [index] : []))
+  if (dateLines.length > 1 && dateLines.length === numbers.length)
+    return dateLines.map((start, i) => ({ text: lines.slice(i === 0 ? 0 : start, dateLines[i + 1] ?? lines.length).join('\n') }))
+  if (numbers.length < 2) return [{ text }]
+  const begin = (at) => text.lastIndexOf('\n', at) + 1
+  const starts = numbers.map((match) => match.index)
+  return starts.map((start, index) => {
     // 前後航班在不同行時以行為界（日期常寫在航班編號前面），同一行時以航班編號為界
     const from = index === 0 ? 0 : begin(start) > starts[index - 1] ? begin(start) : start
     const next = starts[index + 1]
-    const part = text.slice(from, next === undefined ? text.length : begin(next) > start ? begin(next) : next)
-    const airports = [...part.matchAll(AIRPORT)]
-      .map((match) => ({ code: match[1] && !IGNORE_CODES.has(match[1]) ? match[1] : (match[3] ?? ''), terminal: match[2] ?? match[4] ?? '' }))
-      .filter((airport) => airport.code)
-    const dates = [...part.matchAll(DATE)].map((match) =>
-      match[1] ? `${match[1]}-${pad(match[2])}-${pad(match[3])}` : `${year}-${pad(match[4])}-${pad(match[5])}`,
-    )
-    const times = [...part.matchAll(TIME)].map((match) => `${pad(match[1])}:${match[2]}`)
-    const no = numbers[index] ? `${numbers[index][1]}${numbers[index][2]}` : ''
-    if (!no && !airports.length && !times.length) return []
-    const date = dates[0] ?? ''
-    const arriveDate = dates[1] ?? date
-    return [
-      {
-        no,
-        from: airports[0]?.code ?? '',
-        fromTerminal: airports[0]?.terminal ?? '',
-        to: airports[1]?.code ?? '',
-        toTerminal: airports[1]?.terminal ?? '',
-        depart: date && times[0] ? `${date}T${times[0]}` : '',
-        arrive: arriveDate && times[1] ? `${arriveDate}T${times[1]}` : '',
-      },
-    ]
+    return { text: text.slice(from, next === undefined ? text.length : begin(next) > start ? begin(next) : next) }
   })
-  return { out: segments[0] ?? null, back: segments.length > 1 ? segments.at(-1) : null }
+}
+
+// 有出發或抵達時間，而且有航班編號或機場，才算一筆有效的航班
+export const isValidFlight = (flight) => Boolean(flight && (flight.depart || flight.arrive) && (flight.no || flight.from || flight.to))
+
+// 貼上的訂票文字 → { out, back }。只抓得到部分欄位時，其餘留空讓使用者補。
+export function parseBooking(text, year = new Date().getFullYear()) {
+  const legs = splitLegs(cleanBookingText(text))
+    .map((leg) => ({ dir: leg.dir, flight: parseLeg(leg.text, year) }))
+    .filter((leg) => leg.flight)
+  const out = legs.find((leg) => leg.dir === 'out')?.flight ?? legs.find((leg) => !leg.dir)?.flight ?? null
+  const backLeg = legs.find((leg) => leg.dir === 'back') ?? (legs.length > 1 ? legs.findLast((leg) => !leg.dir) : null)
+  return { out, back: backLeg && backLeg.flight !== out ? backLeg.flight : null }
+}
+
+// 寫入去回程航班（只寫有效的那幾筆，沿用原本的 id）
+export function withFlights(items, flights) {
+  const next = ['out', 'back'].flatMap((dir) => {
+    const flight = flights?.[dir]
+    if (!isValidFlight(flight)) return []
+    const fields = Object.fromEntries(FLIGHT_FIELDS.map((key) => [key, String(flight[key] ?? '').trim()]).filter(([, value]) => value))
+    return [{ id: flightOf(items, dir)?.id ?? `stop_${Date.now().toString(36)}${dir}`, kind: 'flight', dir, ...fields }]
+  })
+  if (!next.length) return items
+  const dirs = new Set(next.map((flight) => flight.dir))
+  return [...next, ...items.filter((item) => !(item.kind === 'flight' && dirs.has(item.dir)))]
+}
+
+// 依抵達機場判斷入境的國家（入境備忘錄用）
+const AIRPORT_COUNTRY = {
+  CN: 'PVG SHA PEK PKX CAN SZX CTU TFU HGH NKG XMN CKG XIY KMG WUH TAO DLC TSN FOC CSX SYX HAK NNG SHE HRB TNA CGO HFE KWE LHW URC',
+  JP: 'NRT HND KIX ITM UKB NGO FUK CTS OKA SDJ KMJ HIJ KOJ KMQ TAK MYJ ISG',
+  KR: 'ICN GMP PUS CJU TAE',
+  HK: 'HKG',
+  MO: 'MFM',
+  TH: 'BKK DMK CNX HKT USM KBV',
+  SG: 'SIN',
+  MY: 'KUL BKI PEN',
+  VN: 'SGN HAN DAD CXR PQC',
+  PH: 'MNL CEB',
+  TW: 'TPE TSA KHH RMQ',
+}
+const AIRPORT_WORDS = {
+  CN: /浦東|浦东|虹橋|虹桥|首都|大興|大兴|白雲|白云|寶安|宝安|雙流|双流|天府|蕭山|萧山|祿口|禄口|高崎|上海|北京|廣州|深圳|成都|杭州|南京|廈門|重慶|西安/,
+  JP: /成田|羽田|關西|关西|中部|福岡|新千歲|那霸|伊丹|仙台/,
+  KR: /仁川|金浦|金海|濟州/,
+  HK: /香港/,
+  MO: /澳門/,
+}
+export function countryOfAirport(name) {
+  const code = String(name ?? '').match(/\b[A-Z]{3}\b/)?.[0]
+  const byCode = code && Object.entries(AIRPORT_COUNTRY).find(([, codes]) => codes.split(' ').includes(code))?.[0]
+  return byCode || Object.entries(AIRPORT_WORDS).find(([, pattern]) => pattern.test(name ?? ''))?.[0] || ''
 }
 
 // ---- 入境與通關備忘錄的內建範本（AI 無法使用時） ----

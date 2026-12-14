@@ -41,7 +41,17 @@ import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, su
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
-import { ARRIVAL_BUFFER, DEPARTURE_BUFFER, arrivalPlan, departurePlan, flightOf, timeToMinutes } from '../lib/flights.js'
+import {
+  ARRIVAL_BUFFER,
+  DEPARTURE_BUFFER,
+  arrivalPlan,
+  departurePlan,
+  flightLabel,
+  flightOf,
+  splitDateTime,
+  timeToMinutes,
+  withFlights,
+} from '../lib/flights.js'
 
 const DayMap = lazy(() => import('./DayMap.jsx'))
 
@@ -885,17 +895,22 @@ function PoolPanel({ goal, items, dayCount, onRun }) {
 }
 
 // ---- AI 一鍵排程 ----
-function AiSchedule({ goal, engine, items, onApply }) {
+function AiSchedule({ goal, engine, items, onApply, onFlights }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
+  const [synced, setSynced] = useState(null)
   const hasInput = text.trim() || items.some(isPlanItem)
 
   async function run() {
     setBusy(true)
     setPlan(null)
+    setSynced(null)
     try {
-      setPlan(await planSchedule({ text, items }, { goal, engine }))
+      const result = await planSchedule({ text, items }, { goal, engine })
+      setPlan(result)
+      // 文字裡有航班：立刻同步到上方的「航班與入境資訊」，Day 1 與最後一天的時間跟著更新
+      if (result.flights && (await onFlights(result.flights))) setSynced(result.flights)
     } finally {
       setBusy(false)
     }
@@ -916,7 +931,7 @@ function AiSchedule({ goal, engine, items, onApply }) {
         className="field min-h-16 w-full resize-y text-sm leading-relaxed"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="（選填）用口語描述需求，例如：五天四夜，第二天想去蘇州一日遊，喜歡拍照、不想太早起"
+        placeholder="（選填）用口語描述需求，例如：五天四夜，第二天想去蘇州一日遊，喜歡拍照、不想太早起。也可以直接貼上訂票文字，航班會自動帶入上方"
         aria-label="用口語描述行程需求"
       />
       <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || !hasInput} onClick={run}>
@@ -933,6 +948,23 @@ function AiSchedule({ goal, engine, items, onApply }) {
             {plan.source === 'ai' ? '✨ AI 規劃' : '🧭 距離初稿'}
           </span>
           <ReasonBox result={plan} />
+          {synced && (
+            <div className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed text-rose-deeper">
+              <p className="font-bold">✈️ 已偵測到航班，同步到上方「航班與入境資訊」</p>
+              {synced.out && (
+                <p className="break-words">
+                  去程 {flightLabel(synced.out)} · {splitDateTime(synced.out.arrive).date.slice(5).replace('-', '/')} {splitDateTime(synced.out.arrive).time} 抵達
+                  {arrivalPlan(synced.out) && `，Day 1 約 ${arrivalPlan(synced.out).ready} 可開始行程`}
+                </p>
+              )}
+              {synced.back && (
+                <p className="break-words">
+                  回程 {flightLabel(synced.back)} · {splitDateTime(synced.back.depart).date.slice(5).replace('-', '/')} {splitDateTime(synced.back.depart).time} 起飛
+                  {departurePlan(synced.back) && `，最後一天最晚 ${departurePlan(synced.back).leave} 出發往機場`}
+                </p>
+              )}
+            </div>
+          )}
           {plan.summary && <p className="text-xs leading-relaxed text-ink-soft">{plan.summary}</p>}
           <ol className="space-y-2">
             {plan.days.map((day) => (
@@ -1395,7 +1427,13 @@ export default function ItineraryPlanner({ goal }) {
             )}
 
             <PoolPanel goal={goal} items={items} dayCount={dayCount} onRun={run} />
-            <AiSchedule goal={goal} engine={engine} items={items} onApply={applyPlan} />
+            <AiSchedule
+              goal={goal}
+              engine={engine}
+              items={items}
+              onApply={applyPlan}
+              onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
+            />
 
             <p className="text-[11px] leading-relaxed text-ink-soft/80">
               ※ 交通時間依直線距離估算，實際以{MAP_ENGINES[engine].label}的路線為準；最多 {MAX_STOPS} 個項目（含天數），目前 {items.length}{' '}
