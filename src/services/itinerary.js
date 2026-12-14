@@ -1,7 +1,7 @@
 import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
-import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS } from '../lib/itinerary.js'
+import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, locateItems } from '../lib/itinerary.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
 // 修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
@@ -97,14 +97,15 @@ function change(goalId, update) {
 // 以最新的 items 套用 transform（純函式，見 src/lib/itinerary.js），兩人同時編輯也不會互相覆蓋
 export const changeItems = (goalId, transform) => change(goalId, (saved) => ({ items: transform(saved.items ?? []) }))
 
-// 修改一個項目；名稱、城市或地址改了就清掉舊的經緯度，重新定位
+// 修改一個項目；名稱、城市或地址改了就清掉舊的經緯度重新定位（同時給了新的 lat／lng 時直接採用）
 export const updateItem = (goalId, id, changes) =>
   changeItems(goalId, (items) =>
     items.map((item) => {
       if (item.id !== id) return item
       const next = { ...item, ...changes }
       for (const [key, value] of Object.entries(changes)) if (value === undefined || value === '' || value === null) delete next[key]
-      if (next.name !== item.name || (next.city ?? '') !== (item.city ?? '') || (next.address ?? '') !== (item.address ?? '')) {
+      const moved = next.name !== item.name || (next.city ?? '') !== (item.city ?? '') || (next.address ?? '') !== (item.address ?? '')
+      if (moved && !Number.isFinite(changes.lat)) {
         delete next.lat
         delete next.lng
       }
@@ -114,11 +115,12 @@ export const updateItem = (goalId, id, changes) =>
 
 export const removeItem = (goalId, id) => changeItems(goalId, (items) => items.filter((item) => item.id !== id))
 
-// 定位完成後記下經緯度；名稱已被改掉或項目已刪除時不寫入
+// 定位完成後記下經緯度（同名、還沒定位的住宿與卡片一起更新）；名稱或地址已被改掉、項目已刪除時不寫入
 export const saveStopPoint = (goalId, stop, point) =>
-  changeItems(goalId, (items) =>
-    items.map((item) => (item.id === stop.id && item.name === stop.name && (item.address ?? '') === (stop.address ?? '') ? { ...item, ...point } : item)),
-  )
+  changeItems(goalId, (items) => {
+    const item = items.find(({ id }) => id === stop.id)
+    return item && item.name === stop.name && (item.address ?? '') === (stop.address ?? '') ? locateItems(items, stop.id, point) : items
+  })
 
 export const setTravelMode = (goalId, mode) => change(goalId, () => ({ mode }))
 

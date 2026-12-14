@@ -114,8 +114,8 @@ function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
                       name="value"
                       className="field min-h-8 w-full min-w-0 flex-1 text-xs"
                       defaultValue={editing.field === 'address' ? (item.address ?? '') : item.name}
-                      placeholder={editing.field === 'address' ? '例如：上海市徐匯區淮海中路1850號' : ''}
-                      maxLength={editing.field === 'address' ? 100 : 40}
+                      placeholder={editing.field === 'address' ? '地址、經緯度或地圖分享網址' : ''}
+                      maxLength={editing.field === 'address' ? 500 : 40}
                       autoFocus
                       aria-label={editing.field === 'address' ? '詳細地址' : '地點名稱'}
                     />
@@ -123,6 +123,11 @@ function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
                       {editing.field === 'address' ? '定位' : '儲存'}
                     </button>
                   </div>
+                  {editing.field === 'address' && (
+                    <p className="text-[11px] leading-snug text-ink-soft">
+                      例如：上海市徐匯區淮海中路1850號。還是找不到時，可以直接貼經緯度（31.2365, 121.4128）或 Google／高德地圖的分享網址，100% 精準 🎯
+                    </p>
+                  )}
                 </form>
               ) : (
                 <>

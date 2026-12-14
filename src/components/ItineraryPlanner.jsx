@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { placeLabel } from '../lib/cities.js'
 import { countryOf } from '../lib/countries.js'
+import { parseCoords } from '../lib/address.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
   DEFAULT_MODE,
@@ -26,6 +27,7 @@ import {
   isLuggagePickup,
   isPendingStayName,
   luggageHome,
+  locateItems,
   luggageRisks,
   resolvePlace,
   isPlanItem,
@@ -98,7 +100,7 @@ function promoteToStay(items, id, day) {
 }
 
 // 在某一天設定一筆新的住宿（原本的住宿移回靈感池）
-function withStay(items, day, { name, pending, note, address }) {
+function withStay(items, day, { name, pending, note, address, lat, lng }) {
   const city = cityOfDay(items, day)
   const stay = {
     id: newStopId(),
@@ -108,6 +110,7 @@ function withStay(items, day, { name, pending, note, address }) {
     ...(note && { note }),
     ...(address && { address }),
     ...(city && { city }),
+    ...(Number.isFinite(lat) && { lat, lng }),
   }
   return moveToDay([...items, stay], stay.id, day)
 }
@@ -296,9 +299,11 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
     const add = (pending) => {
       const text = name.trim().slice(0, MAX_STOP_NAME)
       if (!pending && !text) return
-      const place = address.trim().slice(0, MAX_ADDRESS)
+      const place = address.trim()
+      const point = parseCoords(place)
       onRun(
-        (latest) => withStay(latest, day, pending ? { name: '住宿待確認', pending: true } : { name: text, address: place }),
+        (latest) =>
+          withStay(latest, day, pending ? { name: '住宿待確認', pending: true } : { name: text, ...(point ?? { address: place.slice(0, MAX_ADDRESS) }) }),
         '住宿沒有儲存成功，請再試一次。',
       )
       setName('')
@@ -329,11 +334,11 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
         </form>
         {withAddress ? (
           <label className="mt-2 block text-xs text-ink-soft">
-            📮 飯店詳細地址（選填，可從訂房確認信直接貼上）
+            📮 飯店詳細地址（選填，可從訂房確認信直接貼上，也可以貼經緯度或地圖分享網址）
             <input
               className="field mt-1 min-h-10 w-full min-w-0 text-sm"
               value={address}
-              maxLength={MAX_ADDRESS}
+              maxLength={500}
               onChange={(event) => setAddress(event.target.value)}
               placeholder={'例如：上海市徐匯區淮海中路1850號'}
               aria-label={`Day ${day} 住宿地址`}
@@ -395,8 +400,13 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
                 event.preventDefault()
                 const text = event.currentTarget.elements.stay.value.trim()
                 const place = event.currentTarget.elements.address.value.trim()
+                const point = parseCoords(place)
                 if (text)
-                  onUpdate(stay.id, { name: text, address: place || undefined, pending: undefined }).then(
+                  onUpdate(stay.id, {
+                    name: text,
+                    pending: undefined,
+                    ...(point ? { ...point, address: undefined } : { address: place.slice(0, MAX_ADDRESS) || undefined }),
+                  }).then(
                     () => setEditing(false),
                     () => {},
                   )
@@ -414,8 +424,8 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
                 name="address"
                 className="field order-last min-h-9 w-full min-w-0 basis-full text-sm"
                 defaultValue={stay.address ?? ''}
-                maxLength={MAX_ADDRESS}
-                placeholder="📮 飯店詳細地址（選填）"
+                maxLength={500}
+                placeholder="📮 飯店詳細地址或經緯度（選填）"
                 aria-label="住宿詳細地址"
               />
               <button type="submit" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm">
@@ -572,7 +582,9 @@ function PlaceEditor({ place, onSave, onCancel }) {
         if (!form.name.trim()) return
         onSave({
           name: form.name.trim(),
-          address: form.address.trim() || undefined,
+          ...(parseCoords(form.address)
+            ? { ...parseCoords(form.address), address: undefined }
+            : { address: form.address.trim().slice(0, MAX_ADDRESS) || undefined }),
           kind: form.kind,
           time: form.time || undefined,
           duration: duration > 0 ? duration : undefined,
@@ -586,11 +598,11 @@ function PlaceEditor({ place, onSave, onCancel }) {
         <input className="field mt-1 min-h-10 w-full text-sm" value={form.name} maxLength={MAX_STOP_NAME} onChange={set('name')} />
       </label>
       <label className="text-xs text-ink-soft sm:col-span-2">
-        📍 詳細地址（選填，名稱抓不到位置時填入）
+        📍 詳細地址（選填，名稱抓不到位置時填入；也可以貼經緯度或地圖分享網址）
         <input
           className="field mt-1 min-h-10 w-full text-sm"
           value={form.address}
-          maxLength={MAX_ADDRESS}
+          maxLength={500}
           onChange={set('address')}
           placeholder={'例如：上海市徐匯區淮海中路1850號'}
         />
@@ -1541,7 +1553,13 @@ export default function ItineraryPlanner({ goal }) {
                             if (item) retry(item)
                           }}
                           onRename={(id, name) => update(id, { name: name.slice(0, MAX_STOP_NAME) }).catch(() => {})}
-                          onAddress={(id, address) => update(id, { address: address.slice(0, MAX_ADDRESS) }).catch(() => {})}
+                          onAddress={(id, value) => {
+                            // 貼上經緯度或地圖網址時直接定位（同名住宿與寄放行李卡片一起更新），否則存成地址重新查詢
+                            const point = parseCoords(value)
+                            return point
+                              ? run((latest) => locateItems(latest, id, point), '位置沒有儲存成功，請再試一次。')
+                              : update(id, { address: value.slice(0, MAX_ADDRESS) }).catch(() => {})
+                          }}
                         />
                       </Suspense>
                     )}

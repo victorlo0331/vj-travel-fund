@@ -169,6 +169,16 @@ export function luggageHome(items, place) {
   return home && !home.pending ? home : null
 }
 
+// 手動定位（貼上經緯度或地圖網址）：寫入該項目，並同步給同名、還沒定位的住宿與行程卡片；
+// 寄放行李／辦理入住的卡片會透過 resolvePlace 自動沿用住宿的新座標
+export function locateItems(items, id, point) {
+  const target = items.find((item) => item.id === id)
+  if (!target) return items
+  return items.map((item) =>
+    item.id === id || (isPlanItem(item) && !item.pending && !hasPoint(item) && item.name === target.name) ? { ...item, lat: point.lat, lng: point.lng } : item,
+  )
+}
+
 // 畫面、地圖與導航用的位置：繼承飯店時帶入飯店的經緯度、地址與名稱（at）
 export function resolvePlace(items, place) {
   const home = luggageHome(items, place)
