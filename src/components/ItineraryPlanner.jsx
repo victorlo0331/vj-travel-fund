@@ -20,7 +20,10 @@ import {
   formatKm,
   formatMinutes,
   hasPoint,
+  isAirportStop,
+  isPendingStayName,
   isPlanItem,
+  pendingStayNote,
   moveToDay,
   newStopId,
   parsePool,
@@ -66,10 +69,18 @@ function writeGems(goalId, gems) {
   }
 }
 
+// 「住宿待確認（…）」被排成一般行程卡片時，換成當天的待確認住宿
+function promoteToStay(items, id, day) {
+  const place = items.find((item) => item.id === id)
+  if (!place) return items
+  const others = items.filter((item) => item.id !== id)
+  return withStay(others, day, { name: '住宿待確認', pending: true, note: pendingStayNote(place.name) || place.note })
+}
+
 // 在某一天設定一筆新的住宿（原本的住宿移回靈感池）
-function withStay(items, day, { name, pending }) {
+function withStay(items, day, { name, pending, note }) {
   const city = cityOfDay(items, day)
-  const stay = { id: newStopId(), kind: 'stay', name, ...(pending && { pending: true }), ...(city && { city }) }
+  const stay = { id: newStopId(), kind: 'stay', name, ...(pending && { pending: true }), ...(note && { note }), ...(city && { city }) }
   return moveToDay([...items, stay], stay.id, day)
 }
 
@@ -188,11 +199,16 @@ function CitySelect({ value, cities, onChange, label }) {
 function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd }) {
   const listRef = useRef(null)
   useEffect(() => {
-    listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+    // 只捲動天數列本身；scrollIntoView 會連外層卡片一起橫向捲動，把整個規劃器往左推出畫面
+    const list = listRef.current
+    const tab = list?.querySelector('[aria-current="true"]')
+    if (!list || !tab) return
+    const left = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2
+    list.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }, [selected])
   return (
     <nav aria-label="選擇天數" data-no-swipe className="-mx-4 sm:-mx-6">
-      <div ref={listRef} className="flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:px-6">
+      <div ref={listRef} className="relative flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:px-6">
         {dayOptions(dayCount).map((day) => {
           const active = day === selected
           const city = cityOfDay(items, day)
@@ -249,24 +265,24 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
       setName('')
     }
     return (
-      <div className="rounded-2xl border border-dashed border-gold-light bg-white/60 p-3">
+      <div className="w-full min-w-0 rounded-2xl border border-dashed border-gold-light bg-white/60 p-3">
         <p className="text-sm font-medium text-amber-deep">🏨 今晚住哪裡？</p>
         <form
-          className="mt-2 flex gap-2"
+          className="mt-2 flex w-full min-w-0 gap-2"
           onSubmit={(event) => {
             event.preventDefault()
             add(false)
           }}
         >
           <input
-            className="field min-h-10 min-w-0 flex-1 text-sm"
+            className="field min-h-10 w-full min-w-0 flex-1 text-sm"
             value={name}
             maxLength={MAX_STOP_NAME}
             onChange={(event) => setName(event.target.value)}
             placeholder="例如：上海雲和夜泊飯店（上海武寧路環球港店）"
             aria-label={`Day ${day} 住宿名稱`}
           />
-          <button type="submit" className="btn btn-primary min-h-10 px-3 text-sm" disabled={!name.trim()}>
+          <button type="submit" className="btn btn-primary min-h-10 shrink-0 px-3 text-sm" disabled={!name.trim()}>
             設定
           </button>
         </form>
@@ -316,7 +332,7 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
           </p>
           {editing ? (
             <form
-              className="mt-1 flex gap-2"
+              className="mt-1 flex w-full min-w-0 gap-2"
               onSubmit={(event) => {
                 event.preventDefault()
                 const text = event.currentTarget.elements.stay.value.trim()
@@ -329,18 +345,21 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
             >
               <input
                 name="stay"
-                className="field min-h-9 min-w-0 flex-1 text-sm"
+                className="field min-h-9 w-full min-w-0 flex-1 text-sm"
                 defaultValue={stay.pending ? '' : stay.name}
                 maxLength={MAX_STOP_NAME}
                 autoFocus
                 aria-label="住宿名稱"
               />
-              <button type="submit" className="btn btn-primary min-h-9 px-3 text-sm">
+              <button type="submit" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm">
                 儲存
               </button>
             </form>
           ) : stay.pending ? (
-            <p className="mt-0.5 font-bold text-ink">第{day}天住宿（待確認）</p>
+            <>
+              <p className="mt-0.5 font-bold text-ink">第{day}天住宿（待確認）</p>
+              {stay.note && <p className="mt-0.5 text-xs break-words text-ink-soft">備註：{stay.note}</p>}
+            </>
           ) : (
             <a href={placeUrl(engine, stay)} target="_blank" rel="noreferrer" className="mt-0.5 block font-bold break-words text-ink hover:text-rose-deep">
               {stay.name}
@@ -547,6 +566,7 @@ function PlaceCard({
   onUpdate,
   onRemove,
   onRetry,
+  onMakeStay,
 }) {
   const [editing, setEditing] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300' })
@@ -594,7 +614,11 @@ function PlaceCard({
                 <span aria-hidden="true">{STOP_KINDS[place.kind].icon}</span>
                 {STOP_KINDS[place.kind].label}
               </button>
-              {place.duration && <span className="text-[11px] text-ink-soft">⌛ 停留 {formatDuration(place.duration)}</span>}
+              {isAirportStop(place) ? (
+                <span className="text-[11px] font-medium text-amber-deep">🧳 建議提前 2.5～3 小時抵達辦理登機</span>
+              ) : (
+                place.duration && <span className="text-[11px] text-ink-soft">⌛ 停留 {formatDuration(place.duration)}</span>
+              )}
               {place.city && cities.length > 1 && <span className="text-[11px] text-gold">· {place.city}</span>}
               {status === 'miss' && (
                 <button
@@ -617,6 +641,18 @@ function PlaceCard({
             )}
             {place.note && <p className="mt-1 text-xs break-words text-ink-soft">💬 {place.note}</p>}
             {warning && <p className="mt-1 text-[11px] font-medium text-expense">⚠️ {warning}</p>}
+            {isPendingStayName(place.name) && (
+              <button
+                type="button"
+                className="mt-1.5 rounded-full bg-amber-soft/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-amber-soft"
+                onClick={(event) => {
+                  stop(event)
+                  onMakeStay()
+                }}
+              >
+                🏨 改為今晚住宿（待確認）
+              </button>
+            )}
           </div>
           <div className="flex shrink-0 flex-col items-center [&_.btn-icon]:size-8 [&_svg]:size-4" onClick={stop}>
             <button
@@ -1163,7 +1199,7 @@ export default function ItineraryPlanner({ goal }) {
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative overflow-hidden rounded-3xl border border-white/80 bg-linear-to-br from-white/90 via-blush-50/80 to-amber-soft/40 px-4 py-5 shadow-card backdrop-blur-md sm:px-6"
+      className="relative max-w-full min-w-0 overflow-clip rounded-3xl border border-white/80 bg-linear-to-br from-white/90 via-blush-50/80 to-amber-soft/40 px-4 py-5 shadow-card backdrop-blur-md sm:px-6"
     >
       <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-10 size-44 rounded-full bg-blush-200/40 blur-3xl" />
       <div className="relative space-y-4">
@@ -1337,6 +1373,7 @@ export default function ItineraryPlanner({ goal }) {
                           onUpdate={(changes) => update(place.id, changes)}
                           onRemove={() => save(() => removeItem(goal.id, place.id))}
                           onRetry={() => retry(place)}
+                          onMakeStay={() => run((latest) => promoteToStay(latest, place.id, day), '住宿沒有儲存成功，請再試一次。')}
                         />
                       ))}
                     </SortableList>

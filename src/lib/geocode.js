@@ -1,3 +1,5 @@
+import { stripTerminal } from './itinerary.js'
+
 // 地點定位：用 OpenStreetMap 的 Nominatim 把地點名稱換成經緯度（WGS84）。
 // 服務要求每秒最多一次請求，所以排隊依序查詢；結果記在 localStorage，同一個地點不重複查。
 const CACHE_KEY = 'vj_geocode_cache'
@@ -44,8 +46,10 @@ export function geocode(place) {
   const cached = readCache()[key]
   if (cached !== undefined) return Promise.resolve(cached)
   const job = queue.then(async () => {
-    // 先帶城市查，找不到再只用名稱在該國家內查
-    const texts = [...new Set([place.city ? `${place.name}, ${place.city}` : null, place.name].filter(Boolean))]
+    // 先帶城市查，找不到再只用名稱在該國家內查；機場名稱帶航廈（T1／T2／航站樓）查不到時，去掉航廈再查
+    const bare = stripTerminal(place.name)
+    const names = [place.name, ...(bare && bare !== place.name ? [bare] : [])]
+    const texts = [...new Set(names.flatMap((name) => [place.city ? `${name}, ${place.city}` : null, name]).filter(Boolean))]
     for (const [index, text] of texts.entries()) {
       if (index > 0) await wait(1100)
       const point = await search(text, place.countryCode)

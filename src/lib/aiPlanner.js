@@ -24,8 +24,10 @@ import {
   dayCountOf,
   cityOfDay,
   hasPoint,
+  isPendingStayName,
   isPlanItem,
   nearestOrder,
+  pendingStayOf,
   newStopId,
   parsePool,
   placesOfDay,
@@ -99,7 +101,7 @@ const SCHEDULE_SCHEMA = {
         properties: {
           day: { type: 'integer' },
           city: { type: 'string', description: '當天主要城市，繁體中文' },
-          stay: { type: 'string', description: '當晚住宿完整名稱；還沒決定時為「住宿待確認」；不需要住宿時為空字串' },
+          stay: { type: 'string', description: '當晚住宿完整名稱；還沒決定時為「住宿待確認」，有方向時寫在括號內，例如「住宿待確認（預計機場旁邊）」；不需要住宿時為空字串' },
           stops: { type: 'array', items: PLACE },
           hiddenGems: { type: 'array', maxItems: 3, items: GEM },
         },
@@ -177,7 +179,7 @@ const RULES = [
 function schedulePrompt({ goal, engine, places, dayCount, items }) {
   const list = places.map(
     (place, index) =>
-      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}`,
+      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}`,
   )
   return [
     '你是 V 與 J 這對情侶的在地旅遊顧問，擅長排出順路、錯峰的分天行程。',
@@ -187,7 +189,7 @@ function schedulePrompt({ goal, engine, places, dayCount, items }) {
     dayCount ? `目前規劃了 ${dayCount} 天，除非使用者另外說明，請排成 ${dayCount} 天。` : '依使用者描述的天數排；沒有說明時依地點數量合理安排天數。',
     '規則：',
     '- 自動分天與順路排序：依城市移動與住宿位置編排合理動線（例如 Day 1 上海市區 → Day 2 蘇州一日遊 → Day 3 回上海），同一天不走回頭路，跨城市移動以高鐵為主並在當天行程加一站 kind 為 transport 的車站。',
-    '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」。一日遊當晚回原本的住宿。',
+    '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」，有方向時寫成「住宿待確認（預計機場旁邊）」；住宿只寫在 stay，絕對不要另外排成 stops 裡的行程卡片。一日遊當晚回原本的住宿。',
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
     '- 每天 3～6 站為宜，travelToNext 是到下一站的交通方式與分鐘數，最後一站為 none、0。',
     '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
@@ -404,16 +406,20 @@ export function applySchedule(items, plan) {
   let lastStay = null
   for (const day of plan.days) {
     next.push({ id: newStopId(), kind: 'day', day: day.day, ...(day.city && { city: day.city }) })
-    const pending = !day.stay || /待確認|待定|未定/.test(day.stay)
-    if (day.stay && !pending && lastStay && lastStay.name === day.stay && lastStay.day + (lastStay.nights ?? 1) === day.day) {
+    // 「住宿待確認（預計機場旁邊）」被排成一般行程卡片時，改成當晚的待確認住宿，不重複產生卡片
+    const pendingStop = day.stops.find((stop) => isPendingStayName(stop.name))
+    const stops = day.stops.filter((stop) => !isPendingStayName(stop.name))
+    const stayText = day.stay || pendingStop?.name || ''
+    const pending = !stayText || /待確認|待确认|待定|未定/.test(stayText)
+    if (stayText && !pending && lastStay && lastStay.name === stayText && lastStay.day + (lastStay.nights ?? 1) === day.day) {
       lastStay.nights = (lastStay.nights ?? 1) + 1
-    } else if (day.stay) {
-      lastStay = pending ? { id: newStopId(), kind: 'stay', name: '住宿待確認', pending: true, day: day.day } : { ...reuse(day.stay, 'stay'), day: day.day }
+    } else if (stayText) {
+      lastStay = pending ? { id: newStopId(), ...pendingStayOf(stayText), day: day.day } : { ...reuse(stayText, 'stay'), day: day.day }
       if (day.city && !lastStay.city) lastStay.city = day.city
       next.push(lastStay)
       if (pending) lastStay = null
     }
-    for (const stop of day.stops) {
+    for (const stop of stops) {
       const place = reuse(stop.name, stop.kind)
       next.push({
         ...place,

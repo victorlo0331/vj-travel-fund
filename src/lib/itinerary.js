@@ -216,7 +216,31 @@ const FOOD_WORDS =
   /餐廳|餐厅|小吃|美食|麵|面館|面馆|小籠|生煎|火鍋|火锅|咖啡|cafe|茶館|茶馆|酒吧|\bbar\b|甜品|甜點|燒烤|烧烤|夜市|飯館|饭馆|食堂|老店|本幫菜|本帮菜|早餐|點心|点心/i
 const TRANSPORT_WORDS = /機場|机场|火車站|火车站|高鐵站|高铁站|車站|车站|虹橋站|虹桥站|地鐵站|地铁站|碼頭|码头|\bairport\b|\bstation\b/i
 
+// 「住宿待確認（預計機場旁邊）」這類描述：是待確認的住宿，括號內容當備註
+const PENDING_STAY = /住宿?\s*(?:待確認|待确认|待定|未定|還沒訂|还没订)|(?:待確認|待确认|待定|未定)的?住宿/
+export const isPendingStayName = (name) => PENDING_STAY.test(name ?? '')
+export function pendingStayNote(name) {
+  const inside = (name ?? '').match(/[（(]\s*([^()（）]+?)\s*[)）]/)?.[1] ?? ''
+  const rest = inside || (name ?? '').replace(PENDING_STAY, '').replace(/^[\s:：,，、-]+|[\s:：,，、-]+$/g, '')
+  return rest.replace(/^備註[:：]\s*/, '').slice(0, MAX_STOP_NOTE)
+}
+// 待確認住宿的項目內容（名稱固定為「住宿待確認」，描述放備註）
+export function pendingStayOf(name) {
+  const note = pendingStayNote(name)
+  return { kind: 'stay', name: '住宿待確認', pending: true, ...(note && { note }) }
+}
+
+// 前往機場登機的交通卡片：不顯示停留時間，改提醒提前報到
+const AIRPORT_WORDS = /機場|机场|航廈|航厦|航站樓|航站楼|\bairport\b|\bterminal\b/i
+export const isAirportStop = (stop) => stop?.kind === 'transport' && AIRPORT_WORDS.test(stop.name ?? '')
+
+// 定位用：去掉航廈後綴（「上海浦東國際機場 T2」→「上海浦東國際機場」）
+const TERMINAL_SUFFIX =
+  /\s*[（(]?\s*(?:T\s*\d+|第?\s*[一二三四1-4]\s*號?\s*(?:航廈|航厦|航站樓|航站楼|航站)|(?:航廈|航厦|航站樓|航站楼)\s*\d*|terminal\s*\d*)\s*[)）]?\s*/gi
+export const stripTerminal = (name) => (name ?? '').replace(TERMINAL_SUFFIX, ' ').replace(/\s+/g, ' ').trim()
+
 export function guessKind(name) {
+  if (isPendingStayName(name)) return 'stay'
   if (STAY_WORDS.test(name)) return 'stay'
   if (TRANSPORT_WORDS.test(name)) return 'transport'
   if (FOOD_WORDS.test(name)) return 'food'
@@ -300,6 +324,10 @@ export function parsePool(text, { cities = [], countryCode } = {}) {
       const key = name.toLowerCase()
       if (name.length < 2 || seen.has(key)) continue
       seen.add(key)
+      if (isPendingStayName(name)) {
+        result.push({ ...pendingStayOf(name), city: guessCity(name, cities) ?? section ?? '' })
+        continue
+      }
       result.push({ name, kind: kind ?? guessKind(name), city: guessCity(name, cities) ?? section ?? '' })
     }
   }

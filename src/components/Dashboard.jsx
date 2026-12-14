@@ -228,7 +228,7 @@ export default function Dashboard({ user, role }) {
 
   return (
     // 底部預留導覽列＋安全區域的高度，最後一張卡片不會被導覽列蓋住
-    <div className="mx-auto w-full max-w-5xl px-4 pb-32 sm:px-6">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] sm:px-6">
       {/* 整排靠右：在線狀態、功能按鈕與登出，窄螢幕（約 375px）也維持單行 */}
       <div className="flex w-full min-w-0 flex-nowrap items-center justify-end gap-2 pt-4 whitespace-nowrap sm:gap-3">
         <PresenceBar role={role} online={online} />
