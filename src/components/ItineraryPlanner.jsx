@@ -20,8 +20,11 @@ import {
   formatKm,
   formatMinutes,
   hasPoint,
+  LUGGAGE_WARNING,
   isAirportStop,
+  isLuggagePickup,
   isPendingStayName,
+  luggageRisks,
   isPlanItem,
   pendingStayNote,
   moveToDay,
@@ -578,6 +581,7 @@ function PlaceCard({
   onRemove,
   onRetry,
   onMakeStay,
+  carrying,
 }) {
   const [editing, setEditing] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300' })
@@ -623,15 +627,20 @@ function PlaceCard({
                 }}
               >
                 <span aria-hidden="true">{STOP_KINDS[place.kind].icon}</span>
-                {STOP_KINDS[place.kind].label}
+                {isLuggagePickup(place) ? '領取行李' : STOP_KINDS[place.kind].label}
               </button>
+              {carrying && (
+                <span className="inline-flex min-h-6 items-center gap-0.5 rounded-full bg-amber-soft/80 px-2 text-[11px] font-medium text-amber-deep">
+                  🧳 行李隨身
+                </span>
+              )}
               {isAirportStop(place) ? (
                 <span className="text-[11px] font-medium text-amber-deep">🧳 建議提前 2.5～3 小時抵達辦理登機</span>
               ) : (
                 place.duration && <span className="text-[11px] text-ink-soft">⌛ 停留 {formatDuration(place.duration)}</span>
               )}
               {place.city && cities.length > 1 && <span className="text-[11px] text-gold">· {place.city}</span>}
-              {status === 'miss' && (
+              {status === 'miss' && place.kind !== 'luggage' && (
                 <button
                   type="button"
                   className="text-[11px] text-amber-deep underline underline-offset-2"
@@ -652,6 +661,7 @@ function PlaceCard({
             )}
             {place.note && <p className="mt-1 text-xs break-words text-ink-soft">💬 {place.note}</p>}
             {warning && <p className="mt-1 text-[11px] font-medium text-expense">⚠️ {warning}</p>}
+            {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
             {isPendingStayName(place.name) && (
               <button
                 type="button"
@@ -791,7 +801,7 @@ function Gems({ gems, onAdd }) {
   )
 }
 
-const POOL_CYCLE = { stay: 'spot', spot: 'food', food: 'transport', transport: 'stay' }
+const POOL_CYCLE = { stay: 'spot', spot: 'food', food: 'transport', transport: 'stay', luggage: 'stay' }
 
 // ---- 待排靈感池 ----
 function PoolPanel({ goal, items, dayCount, onRun }) {
@@ -1065,6 +1075,10 @@ export default function ItineraryPlanner({ goal }) {
   const backFlight = flightOf(items, 'back')
   const arrival = day === 1 ? arrivalPlan(outFlight) : null
   const departure = dayCount > 0 && day === dayCount ? departurePlan(backFlight) : null
+  // 可能還帶著大件行李的卡片（落地、換飯店、回程日沒有先寄放）
+  const arriving = Boolean(arrival)
+  const departing = Boolean(departure)
+  const carrying = useMemo(() => luggageRisks(items, day, { arriving, departing }), [items, day, arriving, departing])
 
   // 還沒有經緯度的項目依序定位；成功後寫回 Firestore，兩人都不用再查一次
   useEffect(() => {
@@ -1403,6 +1417,7 @@ export default function ItineraryPlanner({ goal }) {
                           active={activeId === place.id}
                           status={locate[place.id]}
                           warning={flightWarning(place, arrival, departure)}
+                          carrying={carrying.has(place.id)}
                           leg={from(index) && <Leg from={from(index)} to={place} mode={mode} engine={engine} label={index === 0 ? '從住宿出發' : ''} />}
                           onSelect={setActiveId}
                           onMove={(step) => move(index, step)}

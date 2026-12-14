@@ -25,8 +25,11 @@ import {
   MAX_STOP_NOTE,
   MAX_STOPS,
   MAX_TIP,
+  CHECKOUT_TIME,
+  GEM_KINDS,
   PLACE_KINDS,
   dayCountOf,
+  luggageTip,
   cityOfDay,
   hasPoint,
   isPendingStayName,
@@ -56,7 +59,7 @@ const PLACE = {
   type: 'object',
   properties: {
     name: { type: 'string', description: '地點完整名稱；使用者寫的名稱（含括號分店名）原樣保留' },
-    kind: { type: 'string', enum: PLACE_KINDS },
+    kind: { type: 'string', enum: PLACE_KINDS, description: 'luggage 為寄放或領取行李的節點' },
     time: TIME,
     duration: { type: 'integer', description: '建議停留分鐘數' },
     bestTimeTip: { type: 'string', description: '⏰ 最佳錯峰時段與避坑提示，30 字以內，例如「8:30 開門就進，避開 10 點後的團客」' },
@@ -76,7 +79,7 @@ const GEM = {
   type: 'object',
   properties: {
     name: { type: 'string', description: '真實存在、地圖搜得到的小眾地點或在地老店' },
-    kind: { type: 'string', enum: PLACE_KINDS },
+    kind: { type: 'string', enum: GEM_KINDS },
     reason: { type: 'string', description: '推薦理由與怎麼順路過去，30 字以內，例如「從豫園步行 5 分鐘，在地人吃的生煎」' },
   },
   required: ['name', 'kind', 'reason'],
@@ -209,6 +212,17 @@ const RULES = [
   '- 所有文字使用繁體中文，語氣溫暖簡潔。',
 ]
 
+// 大件行李限制：落地、換飯店與回程日都要先安排寄放行李，不能帶著行李逛景點
+function luggageRules(countryCode) {
+  return [
+    '- 大件行李限制（強制）：帶著大件行李時不可以安排景點、逛街或用餐，寄放或領取行李的節點 kind 一律為 luggage，停留 30～45 分鐘，note 寫順路的寄放建議。',
+    '  1. 落地首日：落地後約 60～90 分鐘通關領行李，接著第一站必須是 luggage 節點；入住時間 15:00 前抵達時，name 寫「前往飯店寄放行李（先放行李再出發）」，15:00 後寫「前往飯店辦理入住」。放完行李才排第一個景點。',
+    '  2. 換飯店：今天的 stay 與前一天不同時，上午退房後第一站必須是「攜帶行李移動至新飯店寄放」（或寫明車站置物櫃寄放）的 luggage 節點，之後才排景點；跨城市時可先搭高鐵（transport）再寄放。',
+    `  3. 回程最後一天：預設 ${CHECKOUT_TIME} 退房。退房到「最晚出發往機場」之間有 2 小時以上空檔時，${CHECKOUT_TIME} 先排「退房並寄放行李（原飯店櫃台或順路交通樞紐置物櫃）」，最後一站排「領取行李並前往機場」，中間才排景點；沒有空檔（早班機）時只排一站「退房攜帶行李前往機場」。`,
+    `  4. 寄放建議：${luggageTip(countryCode)}。`,
+  ].join('\n')
+}
+
 function schedulePrompt({ goal, engine, places, dayCount, items }) {
   const list = places.map(
     (place, index) =>
@@ -224,6 +238,7 @@ function schedulePrompt({ goal, engine, places, dayCount, items }) {
     '- 自動分天與順路排序：依城市移動與住宿位置編排合理動線（例如 Day 1 上海市區 → Day 2 蘇州一日遊 → Day 3 回上海），同一天不走回頭路，跨城市移動以高鐵為主並在當天行程加一站 kind 為 transport 的車站。',
     '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」，有方向時寫成「住宿待確認（預計機場旁邊）」；住宿只寫在 stay，絕對不要另外排成 stops 裡的行程卡片。一日遊當晚回原本的住宿。',
     `- detectedFlights：使用者的文字裡有航班（訂票資料）時，把去程與回程填進 detectedFlights，沒有就全部留空字串。${FLIGHT_RULE}航班與機場本身不要排成 stops 裡的景點；Day 1 從落地後的可開始時間排起，最後一天在最晚出發往機場的時間前結束。`,
+    luggageRules(goal.countryCode),
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
     '- 每天 3～6 站為宜，travelToNext 是到下一站的交通方式與分鐘數，最後一站為 none、0。',
     '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
@@ -242,9 +257,10 @@ function optimizePrompt({ goal, engine, day, city, stay, places, items }) {
     arrival ? `這天搭飛機抵達，最早 ${arrival.ready} 才能開始行程，第一站時間不可早於它。` : '',
     departure ? `這天要搭飛機回程，最晚 ${departure.leave} 要出發往機場，所有行程須在這之前結束。` : '',
     `Day ${day}${city ? `（${city}）` : ''}${stay ? `，當晚住宿：${stay}（從這裡出發、最後回到這裡）` : ''}。`,
-    `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.name}`).join('\n')}`,
+    `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.kind === 'luggage' ? '🧳 ' : ''}${place.name}`).join('\n')}`,
     '規則：',
     '- order 要包含每一個原本的編號剛好一次，依建議的造訪順序排列，並給每站建議抵達時間與停留分鐘數。',
+    '- 🧳 是寄放或領取行李的節點，維持在原本的位置（寄放之前帶著大件行李，不能把景點排到寄放之前）。',
     ...RULES,
   ]
     .filter(Boolean)
@@ -258,7 +274,7 @@ const clipDuration = (minutes) => {
 }
 const cleanGems = (gems) =>
   (Array.isArray(gems) ? gems : [])
-    .map((gem) => ({ name: clip(gem?.name, MAX_STOP_NAME), kind: PLACE_KINDS.includes(gem?.kind) ? gem.kind : 'spot', reason: clip(gem?.reason, MAX_TIP) }))
+    .map((gem) => ({ name: clip(gem?.name, MAX_STOP_NAME), kind: GEM_KINDS.includes(gem?.kind) ? gem.kind : 'spot', reason: clip(gem?.reason, MAX_TIP) }))
     .filter((gem) => gem.name)
     .slice(0, 3)
 
@@ -620,6 +636,13 @@ export function applySchedule(items, plan) {
   return { items: all.slice(0, MAX_STOPS), dropped: Math.max(0, all.length - MAX_STOPS), gems: Object.fromEntries(plan.days.map((day) => [day.day, day.gems])) }
 }
 
+// 寄放／領取行李的卡片固定在原本的位置，其他卡片依新的順序填進剩下的位置
+function pinLuggage(original, ordered) {
+  const byId = new Map(ordered.map((place) => [place.id, place]))
+  const rest = ordered.filter((place) => place.kind !== 'luggage')
+  return original.map((place) => (place.kind === 'luggage' ? (byId.get(place.id) ?? place) : rest.shift())).filter(Boolean)
+}
+
 // 本日順路最佳化：AI 重排當天順序並補上時間與錯峰建議；不能用時依距離從住宿出發排序。
 // 回傳 { source, summary, items（整份新的 items）, gems, reason?, errorCode? }
 export async function optimizeDay(items, day, { goal, engine }) {
@@ -656,6 +679,7 @@ export async function optimizeDay(items, day, { goal, engine }) {
     const located = places.filter(hasPoint).length
     summary = located > 1 ? `依距離從${stay && hasPoint(stay) ? '住宿' : '第一站'}出發，排成最近的下一站順序。` : '地點還在定位中，定位完成後就能依距離排序。'
   }
+  ordered = pinLuggage(places, ordered)
   let index = 0
   const next = items.map((item) => (item.day === day && PLACE_KINDS.includes(item.kind) ? ordered[index++] : item))
   return { source: fallback ? 'local' : 'ai', summary, items: next, gems, ...fallback }

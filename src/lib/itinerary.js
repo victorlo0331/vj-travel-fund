@@ -4,7 +4,7 @@ import { cityOptions, sameCity } from './cities.js'
 // items 是一個平面清單，順序就是畫面順序：
 // - { kind: 'day', day, city? }：天數標記，讓空白的天與當天城市也能保存
 // - { kind: 'stay', day, nights?, pending? }：住宿，nights 為連住晚數（自動顯示在後續天數）
-// - { kind: 'spot' | 'food' | 'transport', day, time?, duration?, bestTimeTip? }：當天的行程卡片
+// - { kind: 'spot' | 'food' | 'transport' | 'luggage', day, time?, duration?, bestTimeTip? }：當天的行程卡片（luggage 為寄放／領取行李）
 // - 沒有 day 的住宿與行程卡片放在「待排靈感池」
 // - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
 // 共同欄位：id、name、note?、city?、lat?、lng?
@@ -18,9 +18,12 @@ export const STOP_KINDS = {
   spot: { icon: '📍', label: '景點', tone: 'border-blush-100 from-blush-50' },
   food: { icon: '🍜', label: '美食', tone: 'border-peach/60 from-peach-soft/60' },
   transport: { icon: '🚄', label: '交通', tone: 'border-gold-light/60 from-blush-50' },
+  luggage: { icon: '🧳', label: '寄放行李', tone: 'border-dashed border-gold/50 from-amber-soft/80' },
   stay: { icon: '🏨', label: '住宿', tone: 'border-gold-light/70 from-amber-soft/60' },
 }
-export const PLACE_KINDS = ['spot', 'food', 'transport']
+export const PLACE_KINDS = ['spot', 'food', 'transport', 'luggage']
+// 順路私房推薦只會是一般地點
+export const GEM_KINDS = ['spot', 'food', 'transport']
 
 // 交通方式：detour 是直線距離換算成實際路程的倍率，speed 為市區／長途的平均時速（km/h），wait 為等車或叫車的分鐘數
 export const TRAVEL_MODES = {
@@ -111,6 +114,53 @@ export function withDays(items, upTo) {
       missing.push({ id: newStopId(), kind: 'day', day, ...(cityOfDay(items, day) && { city: cityOfDay(items, day) }) })
   }
   return missing.length ? [...missing, ...items] : items
+}
+
+// ---- 行李狀態 ----
+
+const LUGGAGE_WORDS = /寄放|寄存|行李|置物櫃|置物柜|寄物|coin\s*locker|luggage|baggage/i
+const PICKUP_WORDS = /領取|领取|取回|取行李|拿行李|領行李/
+export const isLuggagePickup = (place) => place?.kind === 'luggage' && PICKUP_WORDS.test(place.name ?? '')
+export const CHECKOUT_TIME = '11:00'
+export const LUGGAGE_WARNING = '此時段可能隨身攜帶大件行李，建議先安排飯店或車站寄放'
+
+// 這天要換住宿：前一晚與今晚的住宿不同（兩晚都還沒確認時不算）
+export function stayChanges(items, day) {
+  if (day <= 1) return false
+  const before = stayOfDay(items, day - 1).stay
+  const tonight = stayOfDay(items, day).stay
+  return Boolean(before && tonight && before.id !== tonight.id && !(before.pending && tonight.pending))
+}
+
+// 一天之中哪些卡片可能還帶著大件行李（回傳卡片 id 的 Set）：
+// - 搭飛機抵達的第一天、換住宿的那天：一開始就帶著行李，直到第一張寄放行李卡片
+// - 搭飛機回程的最後一天：行李先放在飯店，11:00 退房後沒有寄放就算帶著；「領取行李」之後也帶著
+// 交通卡片本來就是帶著行李移動，不提醒。
+export function luggageRisks(items, day, { arriving = false, departing = false } = {}) {
+  const risks = new Set()
+  let carrying = arriving || stayChanges(items, day)
+  let atHotel = departing && !carrying
+  for (const place of placesOfDay(items, day)) {
+    if (place.kind === 'luggage') {
+      carrying = isLuggagePickup(place)
+      atHotel = false
+      continue
+    }
+    if (atHotel && place.time && place.time >= CHECKOUT_TIME) {
+      carrying = true
+      atHotel = false
+    }
+    if (carrying && place.kind !== 'transport') risks.add(place.id)
+  }
+  return risks
+}
+
+// 依目的地的行李寄放小提示（給 AI 寫進寄放節點的備註）
+export function luggageTip(countryCode) {
+  if (countryCode === 'CN')
+    return '高鐵站與大型地鐵站（如上海虹橋站、蘇州站）進站口附近有行李寄存處，也可以先寄放飯店櫃台；帶大件行李叫滴滴選「專車」或「六座」較寬敞'
+  if (countryCode === 'JP') return '車站 Coin Locker 的大型櫃位早上就會滿，也可以用 Yamato 等「行李當日配送」直接送到下一間飯店'
+  return '先寄放飯店櫃台最省力，或使用車站、機場的行李寄存服務'
 }
 
 // ---- 交通估算 ----
@@ -240,6 +290,7 @@ const TERMINAL_SUFFIX =
 export const stripTerminal = (name) => (name ?? '').replace(TERMINAL_SUFFIX, ' ').replace(/\s+/g, ' ').trim()
 
 export function guessKind(name) {
+  if (LUGGAGE_WORDS.test(name)) return 'luggage'
   if (isPendingStayName(name)) return 'stay'
   if (STAY_WORDS.test(name)) return 'stay'
   if (TRANSPORT_WORDS.test(name)) return 'transport'
