@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { extractFlights, generateEntryGuide } from '../lib/aiPlanner.js'
+import useAiStatus, { aiWaitLabel } from '../lib/useAiStatus.js'
 import {
   ARRIVAL_BUFFER,
   DEPARTURE_BUFFER,
@@ -98,6 +99,7 @@ function FlightSummary({ flight, icon, title }) {
 
 // 入境與通關備忘錄：可勾選，兩人同步
 function EntryGuide({ guide, busy, onGenerate, onToggle, renderReason, result }) {
+  const ai = useAiStatus()
   const all = guide?.sections.flatMap((section) => section.items) ?? []
   const done = all.filter((item) => item.done).length
   return (
@@ -111,8 +113,8 @@ function EntryGuide({ guide, busy, onGenerate, onToggle, renderReason, result })
             已完成 {done}／{all.length}
           </span>
         )}
-        <button type="button" className="btn btn-secondary ml-auto min-h-9 px-3 text-xs" disabled={busy} onClick={onGenerate}>
-          {busy ? '整理中…' : guide ? '✨ 重新產生' : '✨ 產生備忘錄'}
+        <button type="button" className="btn btn-secondary ml-auto min-h-9 px-3 text-xs" disabled={busy || ai.locked} onClick={onGenerate}>
+          {busy ? '整理中…' : aiWaitLabel(ai) || (guide ? '✨ 重新產生' : '✨ 產生備忘錄')}
         </button>
       </div>
       {result && renderReason(result)}
@@ -148,6 +150,7 @@ function EntryGuide({ guide, busy, onGenerate, onToggle, renderReason, result })
 
 // ✈️ 航班與入境資訊：去回程航班驅動 Day 1 與最後一天的時間，並附上可勾選的入境備忘錄
 export default function FlightPanel({ goal, engine, items, onRun, renderReason }) {
+  const ai = useAiStatus()
   const out = flightOf(items, 'out')
   const back = flightOf(items, 'back')
   const guide = guideOf(items)
@@ -173,6 +176,7 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
 
   // 貼上訂票文字：解析（本地規則＋AI 補齊）後填入欄位並直接儲存，還沒有入境備忘錄時依抵達地自動產生
   async function fill() {
+    if (ai.locked) return
     setParsing(true)
     setPasteHint('')
     try {
@@ -280,8 +284,8 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
               placeholder={'例如：\n去程\n2027 年 4 月 15 日 週四\n11:15\nTPE臺灣桃園國際機場 T1\n13:20\nPVG上海浦東國際機場 T2\n春秋航空9C8952'}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm" disabled={!paste.trim() || parsing} onClick={fill}>
-                {parsing ? '解析中…' : '解析並填入'}
+              <button type="button" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm" disabled={!paste.trim() || parsing || ai.locked} onClick={fill}>
+                {parsing ? '解析中…' : aiWaitLabel(ai) || '解析並填入'}
               </button>
               <p role="status" className="text-xs text-ink-soft">
                 {pasteHint}

@@ -41,6 +41,7 @@ import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, su
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
+import useAiStatus, { aiWaitLabel } from '../lib/useAiStatus.js'
 import {
   ARRIVAL_BUFFER,
   DEPARTURE_BUFFER,
@@ -896,6 +897,7 @@ function PoolPanel({ goal, items, dayCount, onRun }) {
 
 // ---- AI 一鍵排程 ----
 function AiSchedule({ goal, engine, items, onApply, onFlights }) {
+  const ai = useAiStatus()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
@@ -903,6 +905,7 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
   const hasInput = text.trim() || items.some(isPlanItem)
 
   async function run() {
+    if (ai.locked) return
     setBusy(true)
     setPlan(null)
     setSynced(null)
@@ -934,8 +937,8 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
         placeholder="（選填）用口語描述需求，例如：五天四夜，第二天想去蘇州一日遊，喜歡拍照、不想太早起。也可以直接貼上訂票文字，航班會自動帶入上方"
         aria-label="用口語描述行程需求"
       />
-      <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || !hasInput} onClick={run}>
-        {busy ? 'AI 正在排行程…' : '✨ AI 一鍵排程'}
+      <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
+        {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai) || '✨ AI 一鍵排程'}
       </button>
 
       {plan && (
@@ -1030,6 +1033,7 @@ export default function ItineraryPlanner({ goal }) {
   const [mapOpen, setMapOpen] = useState(false)
   const [activeId, setActiveId] = useState(null)
   const [optimizing, setOptimizing] = useState(false)
+  const ai = useAiStatus()
   const [gems, setGems] = useState(() => readGems(goal.id))
   const [confirmDelete, setConfirmDelete] = useState(false)
   const asked = useRef(new Set())
@@ -1162,6 +1166,7 @@ export default function ItineraryPlanner({ goal }) {
   }
 
   async function optimize() {
+    if (ai.locked) return
     setOptimizing(true)
     setNotice(null)
     try {
@@ -1333,10 +1338,10 @@ export default function ItineraryPlanner({ goal }) {
                   <button
                     type="button"
                     className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-4 text-sm text-white shadow-card disabled:opacity-50"
-                    disabled={optimizing || places.length < 2}
+                    disabled={optimizing || ai.locked || places.length < 2}
                     onClick={optimize}
                   >
-                    {optimizing ? '最佳化中…' : '🪄 本日順路最佳化'}
+                    {optimizing ? '最佳化中…' : aiWaitLabel(ai) || '🪄 本日順路最佳化'}
                   </button>
                   <button
                     type="button"

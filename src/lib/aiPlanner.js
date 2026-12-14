@@ -359,16 +359,75 @@ async function diagnoseAppCheck(cause) {
   }
 }
 
-async function askAi(systemInstruction, schema, text) {
-  try {
-    const model = (await loadModel())(systemInstruction, schema)
-    const result = await model.generateContent(text)
-    return JSON.parse(result.response.text())
-  } catch (cause) {
-    if (!cause.reason) cause.reason = reasonOf(cause)
-    if (cause.reason === 'appcheck') cause.detail = await diagnoseAppCheck(cause)
-    throw cause
-  }
+// ---- 防 429：同一時間只送一個請求、完成後冷卻 3 秒、遇到 429 自動等 3 秒重試一次 ----
+export const AI_COOLDOWN_MS = 3000
+const RETRY_DELAY_MS = 3000
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// 給畫面用的狀態：busy 為 AI 運算中，coolUntil 之前為冷卻中（按鈕都先停用）
+let aiStatus = { busy: false, coolUntil: 0 }
+const listeners = new Set()
+function setAiStatus(next) {
+  aiStatus = next
+  for (const listener of listeners) listener()
+}
+export const getAiStatus = () => aiStatus
+export function subscribeAiStatus(listener) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+// 所有 AI 請求排成一列依序送出，絕不並發
+let queue = Promise.resolve()
+function exclusive(task) {
+  const job = queue.then(async () => {
+    // 排隊中的下一個請求也等冷卻結束，兩次請求之間至少隔 3 秒
+    const rest = aiStatus.coolUntil - Date.now()
+    if (rest > 0) await sleep(rest)
+    setAiStatus({ busy: true, coolUntil: 0 })
+    try {
+      return await task()
+    } finally {
+      const coolUntil = Date.now() + AI_COOLDOWN_MS
+      setAiStatus({ busy: false, coolUntil })
+      setTimeout(() => aiStatus.coolUntil === coolUntil && setAiStatus({ busy: false, coolUntil: 0 }), AI_COOLDOWN_MS)
+    }
+  })
+  queue = job.catch(() => {})
+  return job
+}
+
+// 去掉多餘的空白與空行，減少送出的 token
+const compact = (text) =>
+  String(text ?? '')
+    .replace(/[ \t\u3000]+/g, ' ')
+    .replace(/ *\n[ \n]*/g, '\n')
+    .trim()
+
+async function generate(systemInstruction, schema, text) {
+  const model = (await loadModel())(compact(systemInstruction), schema)
+  const result = await model.generateContent(compact(text))
+  return JSON.parse(result.response.text())
+}
+
+function askAi(systemInstruction, schema, text) {
+  return exclusive(async () => {
+    try {
+      try {
+        return await generate(systemInstruction, schema, text)
+      } catch (cause) {
+        // 429（請求太頻繁或額度用完）：背景等 3 秒再試一次，仍是 429 才放棄
+        if (reasonOf(cause) !== 'busy') throw cause
+        console.warn('[AI] 429，3 秒後重試一次', cause?.message)
+        await sleep(RETRY_DELAY_MS)
+        return await generate(systemInstruction, schema, text)
+      }
+    } catch (cause) {
+      if (!cause.reason) cause.reason = reasonOf(cause)
+      if (cause.reason === 'appcheck') cause.detail = await diagnoseAppCheck(cause)
+      throw cause
+    }
+  })
 }
 
 function fallbackOf(cause) {
@@ -454,7 +513,7 @@ export async function extractFlights(text) {
     const result = await askAi(
       ['你負責從訂票文字抽出航班資料，旅客從台灣出發，時間一律是當地時間。', FLIGHT_RULE, '只回傳文字裡真的有的資料，沒有的欄位留空字串，不要猜。'].join('\n'),
       FLIGHTS_SCHEMA,
-      text,
+      cleanBookingText(text),
     )
     const merged = mergeFlights(local, result?.detectedFlights)
     return merged ? { ...merged, source: 'ai' } : { ...local, source: 'local' }
@@ -499,7 +558,8 @@ export async function planSchedule({ text, items }, { goal, engine }) {
     const raw = await askAi(
       schedulePrompt({ goal, engine, places, dayCount, items: planned }),
       SCHEDULE_SCHEMA,
-      text?.trim() || '請把清單裡的地點排成分天行程。',
+      // 貼了訂票文字時，先去掉 airline logo、艙等、機型等雜訊再送出
+      (localFlights ? cleanBookingText(text) : text)?.trim() || '請把清單裡的地點排成分天行程。',
     )
     const plan = cleanSchedule(raw)
     const flights = mergeFlights(localFlights, raw?.detectedFlights)
@@ -630,7 +690,7 @@ export const FALLBACK_REASONS = {
   notready: 'AI 顧問還沒啟用，先用距離幫你排好初稿 🧭',
   appcheck: 'AI 顧問還差最後一步設定，先用距離幫你排好初稿 🧭',
   model: 'AI 模型暫時無法使用，先用距離幫你排好初稿 🧭',
-  busy: 'AI 現在有點忙，先用距離幫你排好初稿，稍後可以再試一次 🧭',
+  busy: '目前使用人數較多，請約 1 分鐘後再試。先用距離幫你排好初稿 🧭',
   offline: 'AI 暫時連不上，先用距離幫你排好初稿 🧭',
   unavailable: 'AI 這次沒有順利完成，先用距離幫你排好初稿 🧭',
   empty: 'AI 沒有找到可以安排的地點，先用距離幫你排好初稿 🧭',
