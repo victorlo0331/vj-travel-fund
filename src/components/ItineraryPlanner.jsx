@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { placeLabel } from '../lib/cities.js'
 import { countryOf } from '../lib/countries.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
@@ -1252,15 +1252,20 @@ export default function ItineraryPlanner({ goal }) {
     saveGems({ ...gems, [day]: (gems[day] ?? []).filter((entry) => entry.name !== gem.name) })
   }
 
-  const select = useCallback((id) => {
-    setActiveId(id)
-    document.getElementById(`stop-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [])
-
   const mapStops = useMemo(() => {
-    const list = places.map((place, index) => ({ id: place.id, name: place.name, lat: place.lat, lng: place.lng, label: String(index + 1) })).filter(hasPoint)
+    const list = places
+      .map((place, index) => ({ id: place.id, name: place.name, lat: place.lat, lng: place.lng, label: String(index + 1), time: place.time, duration: place.duration }))
+      .filter(hasPoint)
     return stay && hasPoint(stay) ? [{ id: stay.id, name: stay.name, lat: stay.lat, lng: stay.lng, label: '🏨', stay: true }, ...list] : list
   }, [places, stay])
+  // 還沒定位的住宿與行程卡片（地圖左上角可重新搜尋或改名稱）
+  const unlocated = useMemo(
+    () =>
+      [...(stay && !stay.pending ? [stay] : []), ...places]
+        .filter((item) => !hasPoint(item))
+        .map((item) => ({ id: item.id, name: item.name, status: locate[item.id] ?? 'loading' })),
+    [places, stay, locate],
+  )
 
   const from = (index) => (index === 0 ? (stay && !stay.pending ? stay : null) : places[index - 1])
   const total = places.reduce(
@@ -1398,16 +1403,25 @@ export default function ItineraryPlanner({ goal }) {
                 </div>
 
                 {mapOpen && (
-                  <div className="animate-tab-in space-y-1">
-                    {mapStops.length === 0 ? (
-                      <p className="rounded-2xl bg-white/70 px-4 py-6 text-center text-xs text-ink-soft">地點定位中，完成後就會畫出路線 📍</p>
+                  <div className="animate-tab-in">
+                    {mapStops.length === 0 && unlocated.length === 0 ? (
+                      <p className="rounded-2xl bg-white/70 px-4 py-6 text-center text-xs text-ink-soft">這天還沒有地點，加入行程後就會畫出路線 📍</p>
                     ) : (
-                      <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl bg-white/70 sm:h-80" />}>
-                        <DayMap stops={mapStops} activeId={activeId} onSelect={select} />
+                      <Suspense fallback={<div className="h-72 animate-pulse rounded-2xl bg-white/70 sm:h-96" />}>
+                        <DayMap
+                          stops={mapStops}
+                          activeId={activeId}
+                          onActive={setActiveId}
+                          engine={engine}
+                          mode={mode}
+                          unlocated={unlocated}
+                          onRetry={(id) => {
+                            const item = items.find((entry) => entry.id === id)
+                            if (item) retry(item)
+                          }}
+                          onRename={(id, name) => update(id, { name: name.slice(0, MAX_STOP_NAME) }).catch(() => {})}
+                        />
                       </Suspense>
-                    )}
-                    {mapStops.length < places.length + (stay && !stay.pending ? 1 : 0) && (
-                      <p className="text-[11px] text-ink-soft">還有地點在定位或找不到位置，暫時不會出現在地圖上。</p>
                     )}
                   </div>
                 )}

@@ -1,0 +1,164 @@
+/* 圖磚還沒載入的地方用奶油色，不要灰底 */
+.vj-map.leaflet-container {
+  background: #fbf4ee;
+}
+
+/* 底圖：淺灰暖化成奶油粉色調，地名稍微加深 */
+.vj-tiles {
+  filter: sepia(0.12) saturate(1.5) hue-rotate(-28deg) brightness(1.05) contrast(0.94);
+}
+.vj-tile-labels {
+  filter: sepia(0.4) hue-rotate(-20deg) saturate(1.4) contrast(1.15);
+}
+
+/* 當日路線地圖：標記、段間交通膠囊與資訊氣泡（奶油白＋玫瑰粉玻璃質感） */
+.vj-pin {
+  position: relative;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid #fff;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #b14660, #edaab3);
+  color: #fff;
+  font:
+    700 13px/1 system-ui,
+    sans-serif;
+  box-shadow:
+    0 6px 14px rgba(150, 55, 79, 0.38),
+    inset 0 1px 2px rgba(255, 255, 255, 0.45);
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s;
+}
+.vj-pin::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+  border-radius: 9999px;
+  background: rgba(237, 170, 179, 0.55);
+  animation: vj-pin-pulse 2.4s ease-out infinite;
+}
+.vj-pin--stay {
+  width: 34px;
+  height: 34px;
+  background: linear-gradient(135deg, #e9b98a, #a85f6b);
+  font-size: 16px;
+}
+.vj-pin--stay::before {
+  background: rgba(233, 185, 138, 0.55);
+}
+.vj-pin--active {
+  transform: scale(1.28);
+  box-shadow:
+    0 0 0 5px rgba(177, 70, 96, 0.28),
+    0 10px 22px rgba(150, 55, 79, 0.45);
+}
+@keyframes vj-pin-pulse {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.9;
+  }
+  80%,
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vj-pin::before {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+/* 段間交通：方向箭頭＋時間膠囊 */
+.vj-leg {
+  display: inline-flex;
+  transform: translate(-50%, -50%);
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 2px 7px 2px 4px;
+  color: #8c2f47;
+  font:
+    600 11px/1.3 system-ui,
+    sans-serif;
+  box-shadow: 0 3px 10px rgba(150, 55, 79, 0.2);
+  backdrop-filter: blur(6px);
+}
+.vj-leg__arrow {
+  display: inline-flex;
+  width: 15px;
+  height: 15px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #b14660;
+  color: #fff;
+  font-size: 9px;
+}
+
+/* 資訊氣泡 */
+.vj-popup .leaflet-popup-content-wrapper {
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 18px;
+  background: rgba(255, 251, 247, 0.94);
+  box-shadow: 0 12px 30px rgba(150, 55, 79, 0.22);
+  backdrop-filter: blur(10px);
+}
+.vj-popup .leaflet-popup-content {
+  margin: 12px 14px;
+  min-width: 180px;
+  color: #4a2a32;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.vj-popup .leaflet-popup-tip {
+  background: rgba(255, 251, 247, 0.94);
+}
+.vj-pop__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.vj-pop__num {
+  display: flex;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #b14660, #edaab3);
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+}
+.vj-pop__name {
+  font-weight: 700;
+  word-break: break-word;
+}
+.vj-popup .vj-pop__meta {
+  margin: 6px 0 0;
+  color: #8a6a72;
+  font-size: 12px;
+}
+.vj-pop__nav {
+  display: inline-flex;
+  margin-top: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #b14660, #d27b8c);
+  padding: 5px 12px;
+  color: #fff !important;
+  font-weight: 600;
+  font-size: 12px;
+  text-decoration: none;
+}

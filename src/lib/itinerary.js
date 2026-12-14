@@ -247,6 +247,25 @@ export function routeUrl(engine, from, to, modeKey) {
   return `https://www.google.com/maps/dir/?${params}`
 }
 
+// 從目前位置導航到某一站
+export function navigateUrl(engine, stop, modeKey) {
+  const mode = TRAVEL_MODES[modeKey] ?? TRAVEL_MODES[DEFAULT_MODE]
+  if (engine === 'amap' && hasPoint(stop)) {
+    const params = new URLSearchParams({ to: `${stop.lng},${stop.lat},${stop.name}`, mode: mode.amap, coordinate: 'wgs84', callnative: '1', src: 'vj-travel-fund' })
+    return `https://uri.amap.com/navigation?${params}`
+  }
+  if (engine === 'amap') return placeUrl('amap', stop)
+  const destination = hasPoint(stop) ? `${stop.lat},${stop.lng}` : placeText(stop)
+  return `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination, travelmode: mode.google })}`
+}
+
+// 用外部地圖開啟整天的路線：Google 依序經過每一站；高德的網址只支援起訖兩點，開啟第一站到最後一站
+export function dayRouteUrl(engine, stops, modeKey) {
+  if (stops.length < 2) return stops[0] ? placeUrl(engine, stops[0]) : ''
+  if (engine === 'amap') return routeUrl('amap', stops[0], stops.at(-1), modeKey)
+  return `https://www.google.com/maps/dir/${stops.map((stop) => (hasPoint(stop) ? `${stop.lat},${stop.lng}` : encodeURIComponent(placeText(stop)))).join('/')}`
+}
+
 export function placeUrl(engine, stop) {
   if (engine === 'amap') {
     if (hasPoint(stop)) {
