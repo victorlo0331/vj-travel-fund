@@ -5,10 +5,11 @@
 
 /* 底圖：淺灰暖化成奶油粉色調，地名稍微加深 */
 .vj-tiles {
-  filter: sepia(0.12) saturate(1.5) hue-rotate(-28deg) brightness(1.05) contrast(0.94);
+  /* 降低亮度、拉高對比，避免泛白；道路與水系清楚，又能襯托玫瑰粉路線 */
+  filter: sepia(0.18) saturate(1.5) hue-rotate(-24deg) brightness(0.88) contrast(1.3);
 }
 .vj-tile-labels {
-  filter: sepia(0.4) hue-rotate(-20deg) saturate(1.4) contrast(1.15);
+  filter: sepia(0.3) hue-rotate(-20deg) saturate(1.2) brightness(0.7) contrast(1.5);
 }
 
 /* 當日路線地圖：標記、段間交通膠囊與資訊氣泡（奶油白＋玫瑰粉玻璃質感） */

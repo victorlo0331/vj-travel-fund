@@ -198,7 +198,13 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     const map = L.map(frameRef.current, {
       zoomControl: false,
       attributionControl: true,
-      scrollWheelZoom: false,
+      // 滑鼠滾輪（游標在地圖上才縮放地圖，移出即恢復捲動頁面）、雙指縮放、拖曳與雙擊放大都交給地圖
+      scrollWheelZoom: true,
+      wheelPxPerZoomLevel: 90,
+      touchZoom: true,
+      dragging: true,
+      doubleClickZoom: true,
+      boxZoom: false,
       // 以 1/4 級縮放，全覽時路線能貼合畫面
       zoomSnap: 0.25,
       zoomDelta: 0.5,
@@ -362,7 +368,8 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     <div className="space-y-2">
       {/* isolate：Leaflet 的圖層 z-index 很高，關在自己的堆疊裡，才不會蓋過懸浮導覽列與彈窗 */}
       <div data-no-swipe className="relative isolate h-72 w-full overflow-hidden rounded-2xl border border-white/80 shadow-card sm:h-96">
-        <div ref={frameRef} className="vj-map h-full w-full" />
+        {/* touch-none：手指在地圖上的拖曳與雙指縮放全部交給地圖，不讓頁面捲動或整頁縮放搶走 */}
+        <div ref={frameRef} className="vj-map h-full w-full touch-none overscroll-contain" />
         <div className="absolute top-2 right-2 z-[1000] flex flex-col items-end gap-1.5">
           <button
             type="button"
