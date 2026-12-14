@@ -12,6 +12,74 @@ import { curve, routeLegs } from '../lib/routes.js'
 // 道路折線來自 OSRM（src/lib/routes.js），住宿往返畫淡色虛線。
 // unlocated：還沒定位的地點 [{ id, name, status }]，可在地圖左上角重新搜尋或修改名稱。
 
+// 路線樣式：同一種線條在整張地圖只代表一種意思
+//   move：景點之間的移動（沿真實道路）— 玫瑰紅實線
+//   transfer：往返住宿或機場 — 琥珀色虛線（機場段仍標交通時間）
+//   sketch：約略示意（跨城或查不到道路，畫成弧線）— 玫瑰紅點線
+const LINE_STYLES = {
+  move: { color: '#b14660', weight: 4, opacity: 0.92, dash: null, label: '景點移動' },
+  transfer: { color: '#d08a4e', weight: 3, opacity: 0.9, dash: '7 7', label: '住宿／機場往返' },
+  sketch: { color: '#b14660', weight: 3, opacity: 0.75, dash: '1 7', label: '約略示意', hint: '跨城或查不到道路時的約略路線' },
+}
+const LEGEND_ORDER = ['move', 'transfer', 'sketch']
+const legKind = (from, to, sketch) => (from.stay || to.stay || from.air || to.air ? 'transfer' : sketch ? 'sketch' : 'move')
+
+// 左下角圖例：只列出這天地圖上有出現的線條（預設展開）。點一下收合成只剩線條樣本，再點一下展開
+const LegendControl = L.Control.extend({
+  onAdd() {
+    const container = L.DomUtil.create('button', 'vj-legend')
+    container.type = 'button'
+    L.DomEvent.disableClickPropagation(container)
+    L.DomEvent.disableScrollPropagation(container)
+    this._container = container
+    this._mini = false
+    container.addEventListener('click', () => {
+      this._mini = !this._mini
+      this.render()
+    })
+    container.hidden = true
+    return container
+  },
+  update(kinds) {
+    this._kinds = kinds
+    this.render()
+  },
+  render() {
+    const container = this._container
+    const kinds = this._kinds ?? []
+    if (!container) return
+    container.classList.toggle('vj-legend--mini', this._mini)
+    container.setAttribute('aria-expanded', String(!this._mini))
+    container.setAttribute('aria-label', `路線圖例：${kinds.map((kind) => LINE_STYLES[kind].label).join('、')}（點一下${this._mini ? '展開' : '收合'}）`)
+    container.replaceChildren(
+      ...kinds.map((kind) => {
+        const style = LINE_STYLES[kind]
+        const row = element('span', 'vj-legend__row')
+        if (style.hint) row.title = style.hint
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+        svg.setAttribute('viewBox', '0 0 24 6')
+        svg.setAttribute('aria-hidden', 'true')
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
+        for (const [key, value] of Object.entries({
+          x1: 2,
+          y1: 3,
+          x2: 22,
+          y2: 3,
+          stroke: style.color,
+          'stroke-width': Math.min(style.weight, 3.5),
+          'stroke-linecap': 'round',
+        }))
+          line.setAttribute(key, value)
+        if (style.dash) line.setAttribute('stroke-dasharray', kind === 'sketch' ? '0.5 5' : '4.5 4')
+        svg.append(line)
+        row.append(svg, element('span', 'vj-legend__text', style.label))
+        return row
+      }),
+    )
+    container.hidden = kinds.length === 0
+  },
+})
+
 // 標記上的字：住宿 🏨、機場 ✈️、其他為順序編號（只允許數字，避免 HTML 注入）
 const badgeOf = (stop) => (stop.stay ? '🏨' : stop.air ? '✈️' : String(Number(stop.label) || ''))
 const kindText = (stop) => (stop.stay ? '今晚住宿' : stop.air === 'out' ? '✈️ 抵達機場' : stop.air === 'back' ? '✈️ 回程機場' : '')
@@ -174,6 +242,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
   const frameRef = useRef(null)
   const rowRef = useRef(null)
   const mapRef = useRef(null)
+  const legendRef = useRef(null)
   const routeLayerRef = useRef(null)
   const markerLayerRef = useRef(null)
   const markersRef = useRef({})
@@ -210,6 +279,8 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       zoomDelta: 0.5,
     })
     L.control.zoom({ position: 'bottomleft' }).addTo(map)
+    // 圖例加在縮放按鈕之後：Leaflet 的下方角落會把後加的控制項放在上面，所以圖例在縮放按鈕正上方
+    legendRef.current = new LegendControl({ position: 'bottomleft' }).addTo(map)
     map.attributionControl.setPrefix(false)
     // Esri 淺灰底圖（免金鑰；CARTO 底圖已改為需要金鑰），用 .vj-tiles 濾鏡暖化成奶油色調，再疊上地名
     const attribution =
@@ -251,34 +322,21 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     layer.clearLayers()
     const legs = roads?.key === routeKey ? roads.legs : sequence.slice(1).map((to, index) => ({ path: curve(sequence[index], to) }))
     pathsRef.current = legs.map((leg) => leg.path)
-    legs.forEach(({ path }, index) => {
+    const loaded = roads?.key === routeKey
+    const kinds = new Set()
+    legs.forEach(({ path, road }, index) => {
       const from = sequence[index]
       const to = sequence[index + 1]
-      const hotelLeg = Boolean(from.stay || to.stay)
-      if (hotelLeg) {
-        L.polyline(path, {
-          color: '#dca06f',
-          weight: 3,
-          opacity: 0.75,
-          dashArray: '6 8',
-          lineCap: 'round',
-        }).addTo(layer)
-        return
-      }
-      L.polyline(path, {
-        color: '#ffffff',
-        weight: 8,
-        opacity: 0.9,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }).addTo(layer)
-      L.polyline(path, {
-        color: '#b14660',
-        weight: 4,
-        opacity: 0.92,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }).addTo(layer)
+      const kind = legKind(from, to, loaded && road === false)
+      kinds.add(kind)
+      const style = LINE_STYLES[kind]
+      // 白色底線讓線條在底圖上更清楚
+      L.polyline(path, { color: '#ffffff', weight: style.weight + 4, opacity: kind === 'move' ? 0.9 : 0.6, lineCap: 'round', lineJoin: 'round' }).addTo(layer)
+      L.polyline(path, { color: style.color, weight: style.weight, opacity: style.opacity, dashArray: style.dash, lineCap: 'round', lineJoin: 'round' }).addTo(
+        layer,
+      )
+      // 往返住宿不標時間；景點之間、機場段與示意段標上方向與交通時間
+      if (from.stay || to.stay) return
       const middle = middleOf(map, path)
       const estimate = estimateLeg(from, to, mode)
       if (middle)
@@ -288,6 +346,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
           keyboard: false,
         }).addTo(layer)
     })
+    legendRef.current?.update(LEGEND_ORDER.filter((kind) => kinds.has(kind)))
     // 道路第一次畫好時再全覽一次，讓整條路線入鏡
     if (roads?.key === routeKey && roadFittedRef.current !== routeKey) {
       roadFittedRef.current = routeKey
@@ -325,7 +384,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     const bounds = L.latLngBounds(stops.map((stop) => [stop.lat, stop.lng]))
     for (const path of pathsRef.current) for (const point of path) bounds.extend(point)
     // 上方留給工具列與未定位提示
-    mapRef.current.fitBounds(bounds, { paddingTopLeft: [36, 64], paddingBottomRight: [36, 36], maxZoom: 15 })
+    mapRef.current.fitBounds(bounds, { paddingTopLeft: [36, 64], paddingBottomRight: [36, 52], maxZoom: 15 })
   }
 
   // 站點組合改變時才重新全覽，避免點標記時畫面跳動

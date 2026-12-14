@@ -172,3 +172,51 @@
   font-size: 12px;
   text-decoration: none;
 }
+
+/* 左下角路線圖例（縮放按鈕上方）：小巧的毛玻璃膠囊，不攔截地圖以外的操作 */
+.vj-map .vj-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+  max-width: min(13rem, calc(100vw - 6rem));
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  background: rgba(255, 255, 255, 0.86);
+  padding: 4px 8px;
+  box-shadow:
+    0 1px 2px rgb(150 55 79 / 0.08),
+    0 6px 16px -8px rgb(150 55 79 / 0.3);
+  backdrop-filter: blur(6px);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #6b4b55;
+}
+.vj-map .vj-legend[hidden] {
+  display: none;
+}
+.vj-legend__row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.vj-legend__row svg {
+  width: 22px;
+  height: 6px;
+  flex-shrink: 0;
+}
+/* 收合：只剩線條樣本，寬度跟縮放按鈕差不多 */
+.vj-map .vj-legend--mini {
+  padding: 5px 5px;
+}
+.vj-map .vj-legend--mini .vj-legend__text {
+  display: none;
+}
+.vj-map .vj-legend:focus-visible {
+  outline: 2px solid #b14660;
+  outline-offset: 2px;
+}
