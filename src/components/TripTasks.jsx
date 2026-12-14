@@ -252,7 +252,7 @@ export default function TripTasks({ goals, onGoHome }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="w-full max-w-full min-w-0 space-y-6 overflow-x-clip">
       <header className="pt-2 text-center">
         <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行</h1>
         <p className="mt-2 text-sm text-ink-soft">排好行程、把想做的事一項一項完成，旅程就在眼前 ✈️</p>

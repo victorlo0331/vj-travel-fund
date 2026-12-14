@@ -275,11 +275,11 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
           }}
         >
           <input
-            className="field min-h-10 w-full min-w-0 flex-1 text-sm"
+            className="field min-h-10 w-full min-w-0 flex-1 truncate text-sm"
             value={name}
             maxLength={MAX_STOP_NAME}
             onChange={(event) => setName(event.target.value)}
-            placeholder="例如：上海雲和夜泊飯店（上海武寧路環球港店）"
+            placeholder="輸入飯店名稱"
             aria-label={`Day ${day} 住宿名稱`}
           />
           <button type="submit" className="btn btn-primary min-h-10 shrink-0 px-3 text-sm" disabled={!name.trim()}>
