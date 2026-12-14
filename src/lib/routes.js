@@ -65,10 +65,21 @@ function splitByWaypoints(line, waypoints) {
   return cuts.slice(1).map((end, index) => line.slice(cuts[index], end + 1).map(([lng, lat]) => [lat, lng]))
 }
 
-async function fetchRun(points) {
+// 同一組點正在查詢時共用同一個請求（地圖與時間軸會同時要同一天的路線）
+const inflight = new Map()
+function fetchRun(points) {
   const key = keyOf(points)
   const cached = readCache()[key]
-  if (cached) return cached
+  if (cached) return Promise.resolve(cached)
+  if (!inflight.has(key))
+    inflight.set(
+      key,
+      requestRun(points, key).finally(() => inflight.delete(key)),
+    )
+  return inflight.get(key)
+}
+
+async function requestRun(points, key) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
@@ -122,4 +133,26 @@ export async function routeLegs(points) {
     }
   }
   return legs
+}
+
+// 折線的實際長度（公里）
+export function pathKm(path) {
+  let km = 0
+  for (let index = 1; index < path.length; index += 1) {
+    const [lat1, lng1] = path[index - 1]
+    const [lat2, lng2] = path[index]
+    km += haversine({ lat: lat1, lng: lng1 }, { lat: lat2, lng: lng2 })
+  }
+  return km
+}
+
+// 兩點的鍵：給「道路距離表」用
+export const pairKey = (from, to) => `${from.lat},${from.lng}>${to.lat},${to.lng}`
+
+// 依序經過的點 → { 鍵: 道路公里數 }（只收真實道路的段落）
+export async function roadDistances(points) {
+  const located = points.filter((point) => Number.isFinite(point?.lat) && Number.isFinite(point?.lng))
+  if (located.length < 2) return {}
+  const legs = await routeLegs(located)
+  return Object.fromEntries(legs.flatMap((leg, index) => (leg.road ? [[pairKey(located[index], located[index + 1]), pathKm(leg.path)]] : [])))
 }

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { placeLabel } from '../lib/cities.js'
 import { countryOf } from '../lib/countries.js'
 import { parseCoords } from '../lib/address.js'
+import { pairKey, roadDistances } from '../lib/routes.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
   DEFAULT_MODE,
@@ -18,6 +19,7 @@ import {
   cityOfDay,
   dayCountOf,
   estimateLeg,
+  suggestTransit,
   formatDuration,
   formatKm,
   formatMinutes,
@@ -149,8 +151,9 @@ function ArrivalCard({ flight, plan }) {
 }
 
 // 最後一天時間軸最下方：出發前往回程機場（最晚出發時間＝起飛前提前報到－往機場的估算車程）
-function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit }) {
+function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit, countryCode, estimate }) {
   const target = airport ?? { name: flight.from || '機場', city: '' }
+  const route = mode === 'transit' && from ? transit || suggestTransit(from, { ...target, air: 'back' }, { countryCode, estimate }) : null
   return (
     <FlightStep icon="✈️" title={`出發前往 ${target.name}`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
       <p>
@@ -161,7 +164,7 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
         小時抵達、{plan.checkIn} 前報到 → ✈️ {plan.depart} 起飛
         {flight.no && ` · ${[flight.airline, flight.no].filter(Boolean).join(' ')}`}
       </p>
-      {transit && <TransitDetail transit={transit} />}
+      {route && <TransitDetail transit={route} />}
       {from && (
         <a
           href={routeUrl(engine, from, target, mode)}
@@ -169,7 +172,7 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
           rel="noreferrer"
           className="mt-1 inline-block font-medium text-rose-deep hover:underline"
         >
-          {mode === 'transit' ? '即時時刻與導航到機場 ↗' : '導航到機場 ↗'}
+          {MAP_ENGINES[engine].short}即時路線到機場 ↗
         </a>
       )}
     </FlightStep>
@@ -517,16 +520,28 @@ function TransitDetail({ transit }) {
   )
 }
 
-function Leg({ from, to, mode, engine, label, transit }) {
-  const estimate = estimateLeg(from, to, mode)
+// 交通連接條：時間依真實道路距離估算；大眾運輸顯示 AI 的搭車方案，沒有時用本地建議（suggestTransit）
+function Leg({ from, to, mode, engine, label, transit, roadKm, countryCode }) {
+  const estimate = estimateLeg(from, to, mode, roadKm)
+  if (estimate?.same)
+    return (
+      <div className="flex items-stretch gap-3 py-1 pl-5">
+        <span className="w-px shrink-0 border-l-2 border-dotted border-blush-300" aria-hidden="true" />
+        <p className="rounded-xl bg-white/50 px-2.5 py-1 text-[11px] text-ink-soft">
+          📍 {label ? `${label}，` : ''}與上一站同一地點{to.at ? `（${to.at}）` : ''}，不需移動
+        </p>
+      </div>
+    )
+  const plan = mode === 'transit' ? transit || suggestTransit(from, to, { countryCode, estimate }) : null
   return (
     <div className="flex items-stretch gap-3 py-1 pl-5">
       <span className="w-px shrink-0 border-l-2 border-dotted border-blush-300" aria-hidden="true" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-white/60 px-2.5 py-1.5 text-xs text-ink-soft">
-        <span aria-hidden="true">{TRAVEL_MODES[mode].icon}</span>
+        <span aria-hidden="true">{estimate?.walk ? TRAVEL_MODES.walking.icon : TRAVEL_MODES[mode].icon}</span>
         {label && <span className="text-[11px] text-gold">{label}</span>}
         {estimate ? (
           <span className="font-medium text-rose-deeper tabular-nums">
+            {estimate.walk ? '步行' : ''}
             {formatMinutes(estimate.minutes)} · {formatKm(estimate.km)}
           </span>
         ) : (
@@ -537,12 +552,15 @@ function Leg({ from, to, mode, engine, label, transit }) {
           target="_blank"
           rel="noreferrer"
           className="ml-auto font-medium whitespace-nowrap text-rose-deep underline-offset-2 hover:underline"
-          aria-label={`${mode === 'transit' ? '即時時刻與導航' : '導航'}：${from.name} 到 ${to.name}`}
+          aria-label={`${MAP_ENGINES[engine].label}即時路線：${from.name} 到 ${to.name}`}
         >
-          {mode === 'transit' ? '即時時刻與導航 ↗' : '導航 ↗'}
+          {MAP_ENGINES[engine].short}即時路線 ↗
         </a>
         {estimate?.tip && <p className="w-full text-[11px]">{estimate.tip}</p>}
-        {transit && <TransitDetail transit={transit} />}
+        {plan && <TransitDetail transit={plan} />}
+        {plan?.local && (
+          <p className="w-full text-[10px] text-ink-soft/80">💡 依距離與城市整理的一般建議，實際班次與時間請以{MAP_ENGINES[engine].label}即時路線為準</p>
+        )}
       </div>
     </div>
   )
@@ -1248,9 +1266,29 @@ export default function ItineraryPlanner({ goal }) {
         : null,
     [lastDay, backFlight, backQuery, airportPoints],
   )
+  // 當天依序經過的點（起點 → 各站 → 終點）的真實道路距離，交通時間依此估算；與地圖共用同一個請求與快取
+  const routePoints = useMemo(() => {
+    const start = airportOut ?? (stay && !stay.pending ? stay : null)
+    return [start, ...shown, airportBack].filter(hasPoint)
+  }, [airportOut, stay, shown, airportBack])
+  const routeKey = routePoints.map((point) => `${point.lat},${point.lng}`).join(';')
+  const [roads, setRoads] = useState({})
+  useEffect(() => {
+    let cancelled = false
+    if (routePoints.length > 1)
+      roadDistances(routePoints)
+        .then((distances) => !cancelled && setRoads((current) => ({ ...current, ...distances })))
+        .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // routeKey 已涵蓋 routePoints 的座標
+  }, [routeKey])
+  const roadKm = (from, to) => (hasPoint(from) && hasPoint(to) ? roads[pairKey(from, to)] : undefined)
+
   // 最後一天往機場的起點（最後一站，沒有時為住宿）與估算車程，算出最晚出發時間
   const lastStop = shown.at(-1) ?? (stay && !stay.pending ? stay : null)
-  const toAirport = airportBack && lastStop ? estimateLeg(lastStop, airportBack, mode) : null
+  const toAirport = airportBack && lastStop ? estimateLeg(lastStop, airportBack, mode, roadKm(lastStop, airportBack)) : null
   const departure = lastDay ? departurePlan(backFlight, toAirport?.minutes ?? DEPARTURE_BUFFER.transfer) : null
   // 可能還帶著大件行李的卡片（落地、換飯店、回程日沒有先寄放）
   const arriving = Boolean(arrival)
@@ -1430,8 +1468,8 @@ export default function ItineraryPlanner({ goal }) {
   const from = (index) => (index === 0 ? (airportOut ?? (stay && !stay.pending ? stay : null)) : shown[index - 1])
   const total = shown.reduce(
     (sum, place, index) => {
-      const leg = from(index) && estimateLeg(from(index), place, mode)
-      return leg ? { minutes: sum.minutes + leg.minutes, legs: sum.legs + 1 } : sum
+      const leg = from(index) && estimateLeg(from(index), place, mode, roadKm(from(index), place))
+      return leg && !leg.same ? { minutes: sum.minutes + leg.minutes, legs: sum.legs + 1 } : sum
     },
     { minutes: 0, legs: 0 },
   )
@@ -1635,6 +1673,8 @@ export default function ItineraryPlanner({ goal }) {
                                 mode={mode}
                                 engine={engine}
                                 label={index === 0 ? (airportOut ? `✈️ 從 ${airportOut.name} 出發` : '從住宿出發') : ''}
+                                roadKm={roadKm(from(index), shown[index])}
+                                countryCode={goal.countryCode}
                                 transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
                               />
                             )
@@ -1661,6 +1701,8 @@ export default function ItineraryPlanner({ goal }) {
                     from={lastStop}
                     airport={airportBack}
                     estimated={Boolean(toAirport)}
+                    estimate={toAirport}
+                    countryCode={goal.countryCode}
                     engine={engine}
                     mode={mode}
                     transit={mode === 'transit' && lastStop && backFlight.transit?.from === lastStop.id ? backFlight.transit : null}

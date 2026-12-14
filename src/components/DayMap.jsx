@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './dayMap.css'
-import { TRAVEL_MODES, dayRouteUrl, estimateLeg, formatDuration, navigateUrl } from '../lib/itinerary.js'
-import { curve, routeLegs } from '../lib/routes.js'
+import { TRAVEL_MODES, dayRouteUrl, estimateLeg, formatDuration, isSamePlace, navigateUrl } from '../lib/itinerary.js'
+import { curve, pathKm, routeLegs } from '../lib/routes.js'
 
 // 當日路線地圖（Leaflet＋Esri 淺灰底圖暖化成奶油色調，免金鑰）。
 // stops：依順序的已定位站點 [{ id, label, name, lat, lng, stay?, air?, at?, address?, time?, duration? }]：
@@ -241,6 +241,53 @@ function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
 export default function DayMap({ stops, activeId, onActive, engine, mode, unlocated = [], onRetry, onRename, onAddress }) {
   const frameRef = useRef(null)
   const rowRef = useRef(null)
+  // 滑鼠拖曳捲動小卡列：移動超過 5px 才算拖曳，放開時不觸發點擊
+  const [dragging, setDragging] = useState(false)
+  const dragRef = useRef({ moved: false })
+  function startDrag(event) {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    const row = rowRef.current
+    const state = dragRef.current
+    state.x = event.clientX
+    state.left = row.scrollLeft
+    state.moved = false
+    const move = (moveEvent) => {
+      const dx = moveEvent.clientX - state.x
+      if (!state.moved && Math.abs(dx) <= 5) return
+      if (!state.moved) {
+        state.moved = true
+        setDragging(true)
+      }
+      row.scrollLeft = state.left - dx
+    }
+    const end = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      setDragging(false)
+      // 點擊事件在 pointerup 之後才發生，下一輪再清掉拖曳標記
+      setTimeout(() => (state.moved = false), 0)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+  // 游標在小卡列上滾動滾輪時改成左右捲動；捲到盡頭就把滾輪還給頁面
+  useEffect(() => {
+    const row = rowRef.current
+    if (!row) return undefined
+    const wheel = (event) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      const max = row.scrollWidth - row.clientWidth
+      if (max <= 0) return
+      const next = Math.min(max, Math.max(0, row.scrollLeft + event.deltaY))
+      if (next === row.scrollLeft) return
+      event.preventDefault()
+      row.scrollLeft = next
+    }
+    row.addEventListener('wheel', wheel, { passive: false })
+    return () => row.removeEventListener('wheel', wheel)
+  }, [])
   const mapRef = useRef(null)
   const legendRef = useRef(null)
   const routeLayerRef = useRef(null)
@@ -327,6 +374,8 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     legs.forEach(({ path, road }, index) => {
       const from = sequence[index]
       const to = sequence[index + 1]
+      // 同一地點（例如住宿與「飯店寄放行李」）不畫線、不算時間
+      if (isSamePlace(from, to)) return
       const kind = legKind(from, to, loaded && road === false)
       kinds.add(kind)
       const style = LINE_STYLES[kind]
@@ -338,7 +387,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       // 往返住宿不標時間；景點之間、機場段與示意段標上方向與交通時間
       if (from.stay || to.stay) return
       const middle = middleOf(map, path)
-      const estimate = estimateLeg(from, to, mode)
+      const estimate = estimateLeg(from, to, mode, loaded && road ? pathKm(path) : undefined)
       if (middle)
         L.marker(middle.latlng, {
           icon: legLabel(middle.angle, estimate ? `${TRAVEL_MODES[mode].icon} ${shortMinutes(estimate.minutes)}` : ''),
@@ -456,7 +505,24 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       </div>
 
       {/* 已定位站點的橫向小卡列：點一下地圖飛到那裡並打開氣泡 */}
-      <div ref={rowRef} data-no-swipe className="relative flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="當日地點">
+      {/* 滑鼠可以按住左右拖曳、滾輪也會轉成左右捲動；手指維持原生滑動。尾端留白讓最後一張卡片完整滑進畫面 */}
+      <div
+        ref={rowRef}
+        data-no-swipe
+        className={`relative flex w-full max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pt-0.5 pr-6 pb-1.5 [scrollbar-width:none] ${
+          dragging ? 'cursor-grabbing select-none' : 'cursor-grab'
+        }`}
+        aria-label="當日地點"
+        onPointerDown={startDrag}
+        onClickCapture={(event) => {
+          // 拖曳放開時不觸發卡片的點擊
+          if (!dragRef.current.moved) return
+          event.preventDefault()
+          event.stopPropagation()
+          dragRef.current.moved = false
+        }}
+        onDragStart={(event) => event.preventDefault()}
+      >
         {stops.map((stop) => {
           const active = stop.id === activeId
           return (
@@ -484,6 +550,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
             </button>
           )
         })}
+        <span aria-hidden="true" className="w-4 shrink-0" />
       </div>
     </div>
   )

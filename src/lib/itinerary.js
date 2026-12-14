@@ -30,8 +30,9 @@ export const GEM_KINDS = ['spot', 'food', 'transport']
 
 // 交通方式：detour 是直線距離換算成實際路程的倍率，speed 為市區／長途的平均時速（km/h），wait 為等車或叫車的分鐘數
 export const TRAVEL_MODES = {
-  transit: { icon: '🚇', label: '大眾運輸／地鐵', detour: 1.3, speed: [22, 60], wait: 8, google: 'transit', amap: 'bus' },
-  driving: { icon: '🚗', label: '打車／自駕', detour: 1.35, speed: [26, 60], wait: 4, google: 'driving', amap: 'car' },
+  // speed：[市區前 15 公里, 之後] 的平均時速（以道路距離計）；wait：步行進站、等車與出站的緩衝
+  transit: { icon: '🚇', label: '大眾運輸／地鐵', detour: 1.3, speed: [27, 60], wait: 11, google: 'transit', amap: 'bus' },
+  driving: { icon: '🚗', label: '打車／自駕', detour: 1.35, speed: [24, 60], wait: 5, google: 'driving', amap: 'car' },
   walking: { icon: '🚶', label: '步行', detour: 1.2, speed: [4.5, 4.5], wait: 0, google: 'walking', amap: 'walk' },
 }
 export const DEFAULT_MODE = 'transit'
@@ -218,16 +219,109 @@ export function formatDuration(minutes) {
   return Number.isInteger(hours) ? `${hours} 小時` : `${hours.toFixed(1)} 小時`
 }
 
-// 估算相鄰兩站的路程。還沒定位的站點回傳 null，畫面改顯示提示。
-export function estimateLeg(from, to, modeKey) {
+// 兩站在 100 公尺內視為同一地點（例如今晚住宿與「飯店寄放行李」），不另算交通
+export const SAME_PLACE_KM = 0.1
+export const isSamePlace = (from, to) => hasPoint(from) && hasPoint(to) && haversine(from, to) < SAME_PLACE_KM
+// 大眾運輸模式下，這個距離以內建議直接步行
+const WALK_KM = 1.2
+
+// 估算相鄰兩站的路程。roadKm 為真實道路距離（OSRM，可省略，省略時以直線距離 × 繞路倍率估算）。
+// 還沒定位的站點回傳 null，畫面改顯示提示；同一地點回傳 { same: true, minutes: 0 }。
+export function estimateLeg(from, to, modeKey, roadKm) {
   if (!hasPoint(from) || !hasPoint(to)) return null
+  const straight = haversine(from, to)
+  if (straight < SAME_PLACE_KM) return { km: straight, minutes: 0, same: true, tip: '' }
   const mode = TRAVEL_MODES[modeKey] ?? TRAVEL_MODES[DEFAULT_MODE]
-  const km = haversine(from, to) * mode.detour
+  const road = Number.isFinite(roadKm) && roadKm > 0
+  const km = road ? roadKm : straight * mode.detour
+  if (modeKey === 'transit' && km < WALK_KM) {
+    const minutes = Math.max(1, Math.round((km / TRAVEL_MODES.walking.speed[0]) * 60))
+    return { km, minutes, road, walk: true, tip: '距離很近，建議直接步行 🌸' }
+  }
   // 前 15 公里以市區時速計算，超過的部分以長途時速計算
   const hours = Math.min(km, 15) / mode.speed[0] + Math.max(km - 15, 0) / mode.speed[1]
-  const raw = Math.round(hours * 60 + (km > 0.3 ? mode.wait : 0))
+  const raw = Math.round(hours * 60 + mode.wait)
   const minutes = raw > 30 ? Math.round(raw / 5) * 5 : raw
-  return { km, minutes, tip: legTip(modeKey, km) }
+  // 往返機場本來就遠，不提示「跨城市」
+  const airport = [from, to].some((stop) => stop.air || isAirportStop(stop))
+  return { km, minutes, road, tip: airport && km > 50 ? '' : legTip(modeKey, km) }
+}
+
+// ---- 本地搭車建議：AI 還沒排程或手動新增的景點，依國家、距離與是否為機場段給出可執行的方案 ----
+
+const TRANSIT_PAY = {
+  CN: '支付寶／微信「乘車碼」掃碼進站，上海等城市也可直接感應海外信用卡',
+  JP: 'Suica／ICOCA 等 IC 卡（可加進手機錢包），部分路線可感應信用卡',
+  KR: 'T-money 交通卡，或感應式海外信用卡',
+  TW: '悠遊卡／一卡通，或感應式信用卡',
+  HK: '八達通，或感應式信用卡、手機錢包',
+  TH: 'BTS／MRT 可感應信用卡，或購買 Rabbit 卡／單程票',
+}
+const RAIL_PAY = { CN: '高鐵需實名購票（12306 或 Trip.com），刷台胞證進站', JP: '新幹線在售票機或 JR 官網購票，IC 卡不能直接搭新幹線' }
+
+// 地鐵車資概估（中國大陸以 6 公里起跳 ¥3、之後約每 10 公里 +¥1）
+function metroFare(countryCode, km) {
+  if (countryCode === 'CN') return `約 ¥${Math.min(3 + Math.ceil(Math.max(0, km - 6) / 10), 10)}`
+  if (countryCode === 'JP') return km < 5 ? '約 ¥180–¥250' : '約 ¥250–¥450'
+  if (countryCode === 'KR') return '約 ₩1,500–₩2,000'
+  if (countryCode === 'TW') return km < 5 ? '約 NT$20–30' : '約 NT$30–50'
+  return ''
+}
+const taxiFare = (countryCode, km) => (countryCode === 'CN' ? `約 ¥${Math.round(14 + Math.max(0, km - 3) * 2.7)}` : '')
+
+function airportTransit(countryCode, airport) {
+  const name = airport.name ?? ''
+  if (/浦東|浦东|PVG/.test(name))
+    return {
+      route: '磁浮列車（浦東機場 ↔ 龍陽路）轉地鐵 2／7 號線，或全程搭地鐵 2 號線',
+      schedule: '磁浮約每 15–20 分鐘一班（06:45–21:40）；地鐵 2 號線約每 6–8 分鐘一班',
+      payment: '磁浮需在售票機或櫃台單獨購票（可刷台胞證／信用卡）；地鐵用支付寶／微信乘車碼',
+      fare: '磁浮約 ¥50、地鐵約 ¥3–¥9；深夜可改搭機場巴士夜宵線或滴滴',
+    }
+  if (/虹橋|虹桥|SHA/.test(name))
+    return {
+      route: '地鐵 2／10 號線（虹橋 2 號航站樓站），或轉滬寧城際高鐵（虹橋站）',
+      schedule: '地鐵約每 4–8 分鐘一班',
+      payment: TRANSIT_PAY.CN,
+      fare: '地鐵約 ¥4–¥7',
+    }
+  if (countryCode === 'CN')
+    return { route: '機場地鐵／機場快線或機場巴士進市區，深夜可改叫滴滴', schedule: '機場巴士約每 15–30 分鐘一班', payment: TRANSIT_PAY.CN, fare: '' }
+  if (countryCode === 'JP')
+    return {
+      route: '機場鐵路（成田特快 N’EX、京成 Skyliner、南海 Rapi:t 等）或利木津巴士',
+      schedule: '約每 20–30 分鐘一班，建議先查好末班車',
+      payment: '特急需另購指定席券；一般列車可刷 IC 卡',
+      fare: '',
+    }
+  return { route: '機場快線或機場巴士進市區', schedule: '依機場時刻表', payment: TRANSIT_PAY[countryCode] ?? '當地交通卡或感應式信用卡', fare: '' }
+}
+
+// 回傳 { route, schedule, payment, fare, local: true }；同一地點或步行即可時回傳 null
+export function suggestTransit(from, to, { countryCode, estimate }) {
+  if (!estimate || estimate.same || estimate.walk) return null
+  const km = estimate.km
+  const pay = TRANSIT_PAY[countryCode] ?? '當地交通卡或感應式信用卡'
+  const airport = [from, to].find((stop) => stop.air || isAirportStop(stop))
+  if (airport) return { ...airportTransit(countryCode, airport), local: true }
+  if (km > 50)
+    return {
+      route:
+        countryCode === 'CN' ? '高鐵（G／D 字頭）往返兩城，到站後再轉地鐵' : countryCode === 'JP' ? '新幹線／JR 特急，到站後再轉地鐵' : '城際鐵路或長途巴士',
+      schedule: '熱門路線約每 10–30 分鐘一班，建議提前訂票',
+      payment: RAIL_PAY[countryCode] ?? pay,
+      fare: countryCode === 'CN' ? `約 ¥${Math.round((km * 0.45) / 5) * 5}` : '',
+      local: true,
+    }
+  const metro = countryCode === 'CN' ? '地鐵' : countryCode === 'JP' ? '地鐵／JR' : countryCode === 'KR' ? '地鐵' : countryCode === 'TW' ? '捷運' : '地鐵／捷運'
+  const route =
+    km < 3
+      ? `${metro} 1–3 站或公車；短程也可以直接叫車${countryCode === 'CN' ? '（滴滴）' : ''}`
+      : km < 15
+        ? `${metro}（可能需轉乘 1 次），出站後步行約 5–10 分鐘`
+        : `${metro}轉乘 1–2 次，車程較長也可以考慮叫車${countryCode === 'CN' ? '（滴滴）' : ''}`
+  const fares = [metroFare(countryCode, km), km >= 3 && taxiFare(countryCode, km) && `叫車${taxiFare(countryCode, km)}`].filter(Boolean)
+  return { route, schedule: '尖峰約每 3–5 分鐘、離峰約每 5–8 分鐘一班', payment: pay, fare: fares.join('；'), local: true }
 }
 
 function legTip(modeKey, km) {
