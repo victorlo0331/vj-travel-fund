@@ -5,6 +5,7 @@ import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
   DEFAULT_MODE,
   MAP_ENGINES,
+  MAX_ADDRESS,
   MAX_STOP_NAME,
   MAX_STOP_NOTE,
   MAX_STOPS,
@@ -24,7 +25,9 @@ import {
   isAirportStop,
   isLuggagePickup,
   isPendingStayName,
+  luggageHome,
   luggageRisks,
+  resolvePlace,
   isPlanItem,
   pendingStayNote,
   moveToDay,
@@ -48,7 +51,10 @@ import useAiStatus, { aiWaitLabel } from '../lib/useAiStatus.js'
 import {
   ARRIVAL_BUFFER,
   DEPARTURE_BUFFER,
+  airportLabel,
+  airportQuery,
   arrivalPlan,
+  countryOfAirport,
   departurePlan,
   flightLabel,
   flightOf,
@@ -92,9 +98,17 @@ function promoteToStay(items, id, day) {
 }
 
 // 在某一天設定一筆新的住宿（原本的住宿移回靈感池）
-function withStay(items, day, { name, pending, note }) {
+function withStay(items, day, { name, pending, note, address }) {
   const city = cityOfDay(items, day)
-  const stay = { id: newStopId(), kind: 'stay', name, ...(pending && { pending: true }), ...(note && { note }), ...(city && { city }) }
+  const stay = {
+    id: newStopId(),
+    kind: 'stay',
+    name,
+    ...(pending && { pending: true }),
+    ...(note && { note }),
+    ...(address && { address }),
+    ...(city && { city }),
+  }
   return moveToDay([...items, stay], stay.id, day)
 }
 
@@ -132,23 +146,28 @@ function ArrivalCard({ flight, plan }) {
   )
 }
 
-function DepartureCard({ flight, plan, from, engine, mode }) {
-  const airport = { name: flight.from || '機場', city: '' }
+// 最後一天時間軸最下方：出發前往回程機場（最晚出發時間＝起飛前提前報到－往機場的估算車程）
+function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit }) {
+  const target = airport ?? { name: flight.from || '機場', city: '' }
   return (
-    <FlightStep icon="🛫" title={`前往機場登機 · 最晚 ${plan.leave} 出發`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
-      <p className="tabular-nums">
-        🚇 往機場約 {DEPARTURE_BUFFER.transfer} 分 → 🧳 {plan.checkIn} 前報到（提前 {DEPARTURE_BUFFER.checkIn / 60} 小時）→ ✈️ {plan.depart} 起飛
-        {flight.no && ` · ${flight.no}`}
-        {flight.fromTerminal && ` T${flight.fromTerminal}`}
+    <FlightStep icon="✈️" title={`出發前往 ${target.name}`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
+      <p>
+        建議最晚 <strong className="text-base text-rose-deeper tabular-nums">{plan.leave}</strong> 出發
       </p>
+      <p className="tabular-nums">
+        {TRAVEL_MODES[mode].icon} 往機場{estimated ? formatMinutes(plan.transfer) : `約 ${plan.transfer} 分鐘（定位完成後重新估算）`} → 🧳 起飛前 2.5～3
+        小時抵達、{plan.checkIn} 前報到 → ✈️ {plan.depart} 起飛
+        {flight.no && ` · ${[flight.airline, flight.no].filter(Boolean).join(' ')}`}
+      </p>
+      {transit && <TransitDetail transit={transit} />}
       {from && (
         <a
-          href={routeUrl(engine, from, airport, mode)}
+          href={routeUrl(engine, from, target, mode)}
           target="_blank"
           rel="noreferrer"
           className="mt-1 inline-block font-medium text-rose-deep hover:underline"
         >
-          導航到機場 ↗
+          {mode === 'transit' ? '即時時刻與導航到機場 ↗' : '導航到機場 ↗'}
         </a>
       )}
     </FlightStep>
@@ -268,6 +287,8 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd }) {
 function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
   const { stay, carried } = stayOfDay(items, day)
   const [name, setName] = useState('')
+  const [address, setAddress] = useState('')
+  const [withAddress, setWithAddress] = useState(false)
   const [editing, setEditing] = useState(false)
   const nights = stay?.nights ?? 1
 
@@ -275,8 +296,14 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
     const add = (pending) => {
       const text = name.trim().slice(0, MAX_STOP_NAME)
       if (!pending && !text) return
-      onRun((latest) => withStay(latest, day, pending ? { name: '住宿待確認', pending: true } : { name: text }), '住宿沒有儲存成功，請再試一次。')
+      const place = address.trim().slice(0, MAX_ADDRESS)
+      onRun(
+        (latest) => withStay(latest, day, pending ? { name: '住宿待確認', pending: true } : { name: text, address: place }),
+        '住宿沒有儲存成功，請再試一次。',
+      )
       setName('')
+      setAddress('')
+      setWithAddress(false)
     }
     return (
       <div className="w-full min-w-0 rounded-2xl border border-dashed border-gold-light bg-white/60 p-3">
@@ -300,6 +327,23 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
             設定
           </button>
         </form>
+        {withAddress ? (
+          <label className="mt-2 block text-xs text-ink-soft">
+            📮 飯店詳細地址（選填，可從訂房確認信直接貼上）
+            <input
+              className="field mt-1 min-h-10 w-full min-w-0 text-sm"
+              value={address}
+              maxLength={MAX_ADDRESS}
+              onChange={(event) => setAddress(event.target.value)}
+              placeholder={'例如：上海市徐匯區淮海中路1850號'}
+              aria-label={`Day ${day} 住宿地址`}
+            />
+          </label>
+        ) : (
+          <button type="button" className="mt-1.5 text-xs font-medium text-rose-deep hover:underline" onClick={() => setWithAddress(true)}>
+            ＋ 飯店詳細地址（選填）
+          </button>
+        )}
         <div className="mt-2 flex flex-wrap gap-1.5">
           <button
             type="button"
@@ -346,12 +390,13 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
           </p>
           {editing ? (
             <form
-              className="mt-1 flex w-full min-w-0 gap-2"
+              className="mt-1 flex w-full min-w-0 flex-wrap gap-2"
               onSubmit={(event) => {
                 event.preventDefault()
                 const text = event.currentTarget.elements.stay.value.trim()
+                const place = event.currentTarget.elements.address.value.trim()
                 if (text)
-                  onUpdate(stay.id, { name: text, pending: undefined }).then(
+                  onUpdate(stay.id, { name: text, address: place || undefined, pending: undefined }).then(
                     () => setEditing(false),
                     () => {},
                   )
@@ -365,6 +410,14 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
                 autoFocus
                 aria-label="住宿名稱"
               />
+              <input
+                name="address"
+                className="field order-last min-h-9 w-full min-w-0 basis-full text-sm"
+                defaultValue={stay.address ?? ''}
+                maxLength={MAX_ADDRESS}
+                placeholder="📮 飯店詳細地址（選填）"
+                aria-label="住宿詳細地址"
+              />
               <button type="submit" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm">
                 儲存
               </button>
@@ -375,9 +428,12 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
               {stay.note && <p className="mt-0.5 text-xs break-words text-ink-soft">備註：{stay.note}</p>}
             </>
           ) : (
-            <a href={placeUrl(engine, stay)} target="_blank" rel="noreferrer" className="mt-0.5 block font-bold break-words text-ink hover:text-rose-deep">
-              {stay.name}
-            </a>
+            <>
+              <a href={placeUrl(engine, stay)} target="_blank" rel="noreferrer" className="mt-0.5 block font-bold break-words text-ink hover:text-rose-deep">
+                {stay.name}
+              </a>
+              {stay.address && <p className="mt-0.5 text-[11px] break-words text-ink-soft">📮 {stay.address}</p>}
+            </>
           )}
           {!carried && !stay.pending && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -499,6 +555,7 @@ function Leg({ from, to, mode, engine, label, transit }) {
 function PlaceEditor({ place, onSave, onCancel }) {
   const [form, setForm] = useState({
     name: place.name,
+    address: place.address ?? '',
     kind: place.kind,
     time: place.time ?? '',
     duration: place.duration ? String(place.duration) : '',
@@ -515,6 +572,7 @@ function PlaceEditor({ place, onSave, onCancel }) {
         if (!form.name.trim()) return
         onSave({
           name: form.name.trim(),
+          address: form.address.trim() || undefined,
           kind: form.kind,
           time: form.time || undefined,
           duration: duration > 0 ? duration : undefined,
@@ -526,6 +584,16 @@ function PlaceEditor({ place, onSave, onCancel }) {
       <label className="text-xs text-ink-soft sm:col-span-2">
         名稱
         <input className="field mt-1 min-h-10 w-full text-sm" value={form.name} maxLength={MAX_STOP_NAME} onChange={set('name')} />
+      </label>
+      <label className="text-xs text-ink-soft sm:col-span-2">
+        📍 詳細地址（選填，名稱抓不到位置時填入）
+        <input
+          className="field mt-1 min-h-10 w-full text-sm"
+          value={form.address}
+          maxLength={MAX_ADDRESS}
+          onChange={set('address')}
+          placeholder={'例如：上海市徐匯區淮海中路1850號'}
+        />
       </label>
       <label className="text-xs text-ink-soft">
         分類
@@ -604,6 +672,7 @@ function PlaceCard({
   onRetry,
   onMakeStay,
   carrying,
+  located = place,
 }) {
   const [editing, setEditing] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300' })
@@ -629,7 +698,7 @@ function PlaceCard({
             <div className="flex flex-wrap items-center gap-1.5">
               {place.time && <span className="rounded-full bg-ink/80 px-1.5 text-[11px] leading-5 font-bold text-white tabular-nums">{place.time}</span>}
               <a
-                href={placeUrl(engine, place)}
+                href={placeUrl(engine, located)}
                 target="_blank"
                 rel="noreferrer"
                 className="min-w-0 font-bold break-words text-ink hover:text-rose-deep"
@@ -675,6 +744,11 @@ function PlaceCard({
                 </button>
               )}
             </div>
+            {located.at ? (
+              <p className="mt-1 text-[11px] break-words text-ink-soft">🏨 位置同 {located.at}</p>
+            ) : (
+              place.address && <p className="mt-1 text-[11px] break-words text-ink-soft">📍 {place.address}</p>
+            )}
             {place.bestTimeTip && (
               <p className="mt-1.5 inline-flex max-w-full items-start gap-1 rounded-2xl bg-linear-to-r from-amber-soft to-blush-50 px-2.5 py-1 text-[11px] leading-relaxed font-medium text-amber-deep">
                 <span aria-hidden="true">⏰</span>
@@ -988,13 +1062,15 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
               <p className="font-bold">✈️ 已偵測到航班，同步到上方「航班與入境資訊」</p>
               {synced.out && (
                 <p className="break-words">
-                  去程 {flightLabel(synced.out)} · {splitDateTime(synced.out.arrive).date.slice(5).replace('-', '/')} {splitDateTime(synced.out.arrive).time} 抵達
+                  去程 {flightLabel(synced.out)} · {splitDateTime(synced.out.arrive).date.slice(5).replace('-', '/')} {splitDateTime(synced.out.arrive).time}{' '}
+                  抵達
                   {arrivalPlan(synced.out) && `，Day 1 約 ${arrivalPlan(synced.out).ready} 可開始行程`}
                 </p>
               )}
               {synced.back && (
                 <p className="break-words">
-                  回程 {flightLabel(synced.back)} · {splitDateTime(synced.back.depart).date.slice(5).replace('-', '/')} {splitDateTime(synced.back.depart).time} 起飛
+                  回程 {flightLabel(synced.back)} · {splitDateTime(synced.back.depart).date.slice(5).replace('-', '/')} {splitDateTime(synced.back.depart).time}{' '}
+                  起飛
                   {departurePlan(synced.back) && `，最後一天最晚 ${departurePlan(synced.back).leave} 出發往機場`}
                 </p>
               )}
@@ -1055,7 +1131,7 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
 }
 
 // 名稱或城市改了要重新定位
-const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}`
+const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.address ?? ''}`
 
 export default function ItineraryPlanner({ goal }) {
   const [data, setData] = useState(null)
@@ -1098,19 +1174,58 @@ export default function ItineraryPlanner({ goal }) {
   const outFlight = flightOf(items, 'out')
   const backFlight = flightOf(items, 'back')
   const arrival = day === 1 ? arrivalPlan(outFlight) : null
-  const departure = dayCount > 0 && day === dayCount ? departurePlan(backFlight) : null
+  const lastDay = dayCount > 0 && day === dayCount
+  // 寄放行李卡片繼承飯店位置後的樣子（畫面、交通與地圖用；編輯仍用原本的項目）
+  const shown = useMemo(() => places.map((place) => resolvePlace(items, place)), [items, places])
+
+  // 去程抵達與回程出發的機場：用名稱定位（結果快取在這台裝置），當作 Day 1 的起點與最後一天的終點
+  const [airportPoints, setAirportPoints] = useState({})
+  const airportAsked = useRef(new Set())
+  const outQuery = airportQuery(outFlight?.to)
+  const backQuery = airportQuery(backFlight?.from)
+  useEffect(() => {
+    for (const [query, name] of [
+      [outQuery, outFlight?.to],
+      [backQuery, backFlight?.from],
+    ]) {
+      if (!query || airportAsked.current.has(query)) continue
+      airportAsked.current.add(query)
+      geocode({ name: query, countryCode: countryOfAirport(name) || undefined })
+        .then((point) => setAirportPoints((current) => ({ ...current, [query]: point })))
+        .catch((cause) => console.error('[機場定位]', cause))
+    }
+  }, [outQuery, backQuery, outFlight?.to, backFlight?.from])
+  const airportOut = useMemo(
+    () =>
+      day === 1 && outFlight && outQuery
+        ? { id: outFlight.id, name: airportLabel(outFlight.to, outFlight.toTerminal), at: outQuery, air: 'out', ...airportPoints[outQuery] }
+        : null,
+    [day, outFlight, outQuery, airportPoints],
+  )
+  const airportBack = useMemo(
+    () =>
+      lastDay && backFlight && backQuery
+        ? { id: backFlight.id, name: airportLabel(backFlight.from, backFlight.fromTerminal), at: backQuery, air: 'back', ...airportPoints[backQuery] }
+        : null,
+    [lastDay, backFlight, backQuery, airportPoints],
+  )
+  // 最後一天往機場的起點（最後一站，沒有時為住宿）與估算車程，算出最晚出發時間
+  const lastStop = shown.at(-1) ?? (stay && !stay.pending ? stay : null)
+  const toAirport = airportBack && lastStop ? estimateLeg(lastStop, airportBack, mode) : null
+  const departure = lastDay ? departurePlan(backFlight, toAirport?.minutes ?? DEPARTURE_BUFFER.transfer) : null
   // 可能還帶著大件行李的卡片（落地、換飯店、回程日沒有先寄放）
   const arriving = Boolean(arrival)
   const departing = Boolean(departure)
   const carrying = useMemo(() => luggageRisks(items, day, { arriving, departing }), [items, day, arriving, departing])
 
-  // 還沒有經緯度的項目依序定位；成功後寫回 Firestore，兩人都不用再查一次
+  // 還沒有經緯度的項目依序定位（有詳細地址時優先用地址）；成功後寫回 Firestore，兩人都不用再查一次。
+  // 在飯店寄放行李的卡片直接用飯店的位置，不拿「前往飯店寄放行李」去搜尋。
   useEffect(() => {
     for (const stop of items) {
-      if (!isPlanItem(stop) || stop.pending || hasPoint(stop) || asked.current.has(askKey(stop))) continue
+      if (!isPlanItem(stop) || stop.pending || hasPoint(stop) || asked.current.has(askKey(stop)) || luggageHome(items, stop)) continue
       asked.current.add(askKey(stop))
       setLocate((current) => ({ ...current, [stop.id]: 'loading' }))
-      geocode({ name: stop.name, city: stop.city, countryCode: goal.countryCode })
+      geocode({ name: stop.name, city: stop.city, address: stop.address, countryCode: goal.countryCode })
         .then(async (point) => {
           if (!point) return setLocate((current) => ({ ...current, [stop.id]: 'miss' }))
           await saveStopPoint(goal.id, stop, point)
@@ -1123,7 +1238,7 @@ export default function ItineraryPlanner({ goal }) {
   }, [items, goal.id, goal.countryCode])
 
   function retry(stop) {
-    forgetGeocode({ name: stop.name, city: stop.city, countryCode: goal.countryCode })
+    forgetGeocode({ name: stop.name, city: stop.city, address: stop.address, countryCode: goal.countryCode })
     asked.current.delete(askKey(stop))
     setData((current) => ({ ...current, items: [...current.items] }))
   }
@@ -1252,23 +1367,29 @@ export default function ItineraryPlanner({ goal }) {
     saveGems({ ...gems, [day]: (gems[day] ?? []).filter((entry) => entry.name !== gem.name) })
   }
 
+  // 地圖：去程機場（Day 1）→ 住宿 → 各站 → 回程機場（最後一天）
   const mapStops = useMemo(() => {
-    const list = places
-      .map((place, index) => ({ id: place.id, name: place.name, lat: place.lat, lng: place.lng, label: String(index + 1), time: place.time, duration: place.duration }))
-      .filter(hasPoint)
-    return stay && hasPoint(stay) ? [{ id: stay.id, name: stay.name, lat: stay.lat, lng: stay.lng, label: '🏨', stay: true }, ...list] : list
-  }, [places, stay])
-  // 還沒定位的住宿與行程卡片（地圖左上角可重新搜尋或改名稱）
+    const point = (stop) => ({ id: stop.id, name: stop.name, at: stop.at, address: stop.address, lat: stop.lat, lng: stop.lng })
+    const list = shown.map((place, index) => ({ ...point(place), label: String(index + 1), time: place.time, duration: place.duration })).filter(hasPoint)
+    return [
+      ...(airportOut && hasPoint(airportOut) ? [{ ...point(airportOut), label: '✈️', air: 'out' }] : []),
+      ...(stay && hasPoint(stay) ? [{ ...point(stay), label: '🏨', stay: true }] : []),
+      ...list,
+      ...(airportBack && hasPoint(airportBack) ? [{ ...point(airportBack), label: '✈️', air: 'back' }] : []),
+    ]
+  }, [shown, stay, airportOut, airportBack])
+  // 還沒定位的住宿與行程卡片（地圖左上角可重新搜尋、改名稱或填地址）；跟著飯店的寄放行李卡片不算
   const unlocated = useMemo(
     () =>
       [...(stay && !stay.pending ? [stay] : []), ...places]
-        .filter((item) => !hasPoint(item))
-        .map((item) => ({ id: item.id, name: item.name, status: locate[item.id] ?? 'loading' })),
-    [places, stay, locate],
+        .filter((item) => !hasPoint(item) && !luggageHome(items, item))
+        .map((item) => ({ id: item.id, name: item.name, address: item.address, status: locate[item.id] ?? 'loading' })),
+    [items, places, stay, locate],
   )
 
-  const from = (index) => (index === 0 ? (stay && !stay.pending ? stay : null) : places[index - 1])
-  const total = places.reduce(
+  // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從住宿出發
+  const from = (index) => (index === 0 ? (airportOut ?? (stay && !stay.pending ? stay : null)) : shown[index - 1])
+  const total = shown.reduce(
     (sum, place, index) => {
       const leg = from(index) && estimateLeg(from(index), place, mode)
       return leg ? { minutes: sum.minutes + leg.minutes, legs: sum.legs + 1 } : sum
@@ -1420,6 +1541,7 @@ export default function ItineraryPlanner({ goal }) {
                             if (item) retry(item)
                           }}
                           onRename={(id, name) => update(id, { name: name.slice(0, MAX_STOP_NAME) }).catch(() => {})}
+                          onAddress={(id, address) => update(id, { address: address.slice(0, MAX_ADDRESS) }).catch(() => {})}
                         />
                       </Suspense>
                     )}
@@ -1456,14 +1578,15 @@ export default function ItineraryPlanner({ goal }) {
                           status={locate[place.id]}
                           warning={flightWarning(place, arrival, departure)}
                           carrying={carrying.has(place.id)}
+                          located={shown[index]}
                           leg={
                             from(index) && (
                               <Leg
                                 from={from(index)}
-                                to={place}
+                                to={shown[index]}
                                 mode={mode}
                                 engine={engine}
-                                label={index === 0 ? '從住宿出發' : ''}
+                                label={index === 0 ? (airportOut ? `✈️ 從 ${airportOut.name} 出發` : '從住宿出發') : ''}
                                 transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
                               />
                             )
@@ -1485,9 +1608,12 @@ export default function ItineraryPlanner({ goal }) {
                   <DepartureCard
                     flight={backFlight}
                     plan={departure}
-                    from={places.at(-1) ?? (stay && !stay.pending ? stay : null)}
+                    from={lastStop}
+                    airport={airportBack}
+                    estimated={Boolean(toAirport)}
                     engine={engine}
                     mode={mode}
+                    transit={mode === 'transit' && lastStop && backFlight.transit?.from === lastStop.id ? backFlight.transit : null}
                   />
                 )}
 

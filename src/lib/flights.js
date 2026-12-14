@@ -44,13 +44,26 @@ export function arrivalPlan(flight) {
   }
 }
 
-// 最後一天：起飛時間 − 提前報到 − 往機場車程 = 最晚出發往機場的時間
-export function departurePlan(flight) {
+// 最後一天：起飛時間 − 提前報到 − 往機場車程 = 最晚出發往機場的時間（transfer 為估算的車程分鐘數）
+export function departurePlan(flight, transfer = DEPARTURE_BUFFER.transfer) {
   const { time } = splitDateTime(flight?.depart)
   if (!time) return null
   const checkIn = addMinutes(time, -DEPARTURE_BUFFER.checkIn)
-  return { depart: time, checkIn, leave: addMinutes(checkIn, -DEPARTURE_BUFFER.transfer) }
+  return { depart: time, checkIn, transfer, leave: addMinutes(checkIn, -transfer) }
 }
+
+// 機場的定位用名稱：去掉三碼代號與航廈（「PVG 上海浦東國際機場 T2」→「上海浦東國際機場」），只有代號時查「PVG Airport」
+export function airportQuery(name) {
+  const text = String(name ?? '').trim()
+  const code = text.match(/^([A-Z]{3})\b/)?.[1]
+  const bare = text
+    .replace(/^[A-Z]{3}\b\s*/, '')
+    .replace(/\s*[（(]?\s*(?:T\s*\d|第?\s*[一二三四1-4]\s*號?\s*(?:航廈|航站樓|航站楼|航站))\s*[)）]?/gi, '')
+    .trim()
+  return bare || (code ? `${code} Airport` : '')
+}
+// 航班機場顯示名稱（含航廈）
+export const airportLabel = (name, terminal) => [name, terminal && `T${terminal}`].filter(Boolean).join(' ')
 
 // 依去回程日期算出旅程天數
 export function tripDays(out, back) {
@@ -61,7 +74,8 @@ export function tripDays(out, back) {
   return days >= 1 && days <= 30 ? days : 0
 }
 
-export const flightLabel = (flight) => [[flight.airline, flight.no].filter(Boolean).join(' '), [flight.from, flight.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ')
+export const flightLabel = (flight) =>
+  [[flight.airline, flight.no].filter(Boolean).join(' '), [flight.from, flight.to].filter(Boolean).join(' → ')].filter(Boolean).join(' · ')
 
 // ---- 貼上訂票文字自動填入 ----
 
@@ -69,7 +83,29 @@ export const flightLabel = (flight) => [[flight.airline, flight.no].filter(Boole
 const FLIGHT_NO = /\b([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{2,4})\b/g
 const DATE = /(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g
 const TIME = /(?<![\d:])([01]?\d|2[0-3])[:：]([0-5]\d)(?![\d:])/g
-const IGNORE_CODES = new Set(['THE', 'AND', 'PNR', 'PDF', 'TWD', 'NTD', 'CNY', 'RMB', 'USD', 'JPY', 'HKD', 'KRW', 'THB', 'EUR', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'])
+const IGNORE_CODES = new Set([
+  'THE',
+  'AND',
+  'PNR',
+  'PDF',
+  'TWD',
+  'NTD',
+  'CNY',
+  'RMB',
+  'USD',
+  'JPY',
+  'HKD',
+  'KRW',
+  'THB',
+  'EUR',
+  'MON',
+  'TUE',
+  'WED',
+  'THU',
+  'FRI',
+  'SAT',
+  'SUN',
+])
 // 機場：三碼代號（可接中文機場名）或單獨的中文機場名，後面可接航廈
 const AIRPORT_NAME = '[\\u4e00-\\u9fff]{2,12}?(?:國際機場|国际机场|機場|机场|空港|國際航空站)'
 const AIRPORT = new RegExp(`(?<![A-Za-z])([A-Z]{3})(?![A-Za-z0-9])\\s*(${AIRPORT_NAME})?|(${AIRPORT_NAME})`, 'g')

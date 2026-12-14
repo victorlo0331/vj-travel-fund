@@ -26,7 +26,7 @@ function writeCache(key, value) {
   }
 }
 
-const keyOf = ({ name, city, countryCode }) => [countryCode ?? '', city ?? '', name].join('|')
+const keyOf = ({ name, city, countryCode, address }) => [countryCode ?? '', city ?? '', name, address ?? ''].join('|')
 
 let queue = Promise.resolve()
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -49,7 +49,8 @@ export function geocode(place) {
     // 先帶城市查，找不到再只用名稱在該國家內查；機場名稱帶航廈（T1／T2／航站樓）查不到時，去掉航廈再查
     const bare = stripTerminal(place.name)
     const names = [place.name, ...(bare && bare !== place.name ? [bare] : [])]
-    const texts = [...new Set(names.flatMap((name) => [place.city ? `${name}, ${place.city}` : null, name]).filter(Boolean))]
+    // 有詳細地址時優先用地址查，查不到再用名稱
+    const texts = [...new Set([place.address, ...names.flatMap((name) => [place.city ? `${name}, ${place.city}` : null, name])].filter(Boolean))]
     for (const [index, text] of texts.entries()) {
       if (index > 0) await wait(1100)
       const point = await search(text, place.countryCode)

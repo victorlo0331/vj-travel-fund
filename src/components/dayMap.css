@@ -51,6 +51,15 @@
 .vj-pin--stay::before {
   background: rgba(233, 185, 138, 0.55);
 }
+.vj-pin--air {
+  width: 34px;
+  height: 34px;
+  background: linear-gradient(135deg, #8c2f47, #d27b8c);
+  font-size: 15px;
+}
+.vj-pin--air::before {
+  background: rgba(210, 123, 140, 0.5);
+}
 .vj-pin--active {
   transform: scale(1.28);
   box-shadow:

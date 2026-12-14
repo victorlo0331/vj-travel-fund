@@ -7,13 +7,14 @@ import { cityOptions, sameCity } from './cities.js'
 // - { kind: 'spot' | 'food' | 'transport' | 'luggage', day, time?, duration?, bestTimeTip? }：當天的行程卡片（luggage 為寄放／領取行李）
 // - 沒有 day 的住宿與行程卡片放在「待排靈感池」
 // - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
-// 共同欄位：id、name、note?、city?、lat?、lng?
+// 共同欄位：id、name、note?、city?、address?（詳細地址，定位與導航優先使用）、lat?、lng?
 // 行程卡片可帶 transit?: { from, route, schedule?, payment?, fare? }：AI 給的「從 from 這一站到這裡」的大眾運輸資訊，from 對不上（順序變了）時不顯示
 export const MAX_STOPS = 50
 export const MAX_STOP_NAME = 40
 export const MAX_STOP_NOTE = 60
 export const MAX_TIP = 60
 export const MAX_TRANSIT_TEXT = 60
+export const MAX_ADDRESS = 100
 export const MAX_DAYS = 30
 
 export const STOP_KINDS = {
@@ -157,6 +158,31 @@ export function luggageRisks(items, day, { arriving = false, departing = false }
   return risks
 }
 
+// 寄放／領取行李在飯店時，位置直接用飯店的：當晚住宿，沒有時用前一晚的住宿（回程日退房寄放）。
+// 名稱寫明車站、機場或置物櫃的寄放點照常用自己的名稱定位。
+const LUGGAGE_AT_STATION = /站|機場|机场|置物櫃|置物柜|寄存櫃|寄存柜|locker/i
+const LUGGAGE_AT_HOTEL = /(?:飯店|酒店|旅館|民宿|住宿).*(?:寄放|入住|退房)|辦理入住|寄放行李/
+export function luggageHome(items, place) {
+  if (!place?.day || (place.kind !== 'luggage' && !LUGGAGE_AT_HOTEL.test(place.name ?? ''))) return null
+  if (LUGGAGE_AT_STATION.test(place.name ?? '')) return null
+  const home = stayOfDay(items, place.day).stay ?? stayOfDay(items, place.day - 1).stay
+  return home && !home.pending ? home : null
+}
+
+// 畫面、地圖與導航用的位置：繼承飯店時帶入飯店的經緯度、地址與名稱（at）
+export function resolvePlace(items, place) {
+  const home = luggageHome(items, place)
+  if (!home) return place
+  const { lat, lng, address, ...rest } = place
+  return {
+    ...rest,
+    at: home.name,
+    ...(home.city && { city: home.city }),
+    ...(home.address && { address: home.address }),
+    ...(hasPoint(home) && { lat: home.lat, lng: home.lng }),
+  }
+}
+
 // 依目的地的行李寄放小提示（給 AI 寫進寄放節點的備註）
 export function luggageTip(countryCode) {
   if (countryCode === 'CN')
@@ -229,14 +255,15 @@ export function nearestOrder(start, places) {
 
 // ---- 地圖連結 ----
 
-// 地點的搜尋字串：名稱加上城市，讓地圖找得更準
-const placeText = (stop) => [stop.name, stop.city].filter(Boolean).join(' ')
+// 地點的搜尋字串：有詳細地址就用地址，否則用名稱加上城市；at 是繼承來的地點名稱（例如寄放行李的飯店）
+const nameOf = (stop) => stop.at || stop.name
+const placeText = (stop) => stop.address || [nameOf(stop), stop.city].filter(Boolean).join(' ')
 
 export function routeUrl(engine, from, to, modeKey) {
   const mode = TRAVEL_MODES[modeKey] ?? TRAVEL_MODES[DEFAULT_MODE]
   if (engine === 'amap') {
     if (hasPoint(from) && hasPoint(to)) {
-      const point = (stop) => `${stop.lng},${stop.lat},${stop.name}`
+      const point = (stop) => `${stop.lng},${stop.lat},${nameOf(stop)}`
       const params = new URLSearchParams({ from: point(from), to: point(to), mode: mode.amap, coordinate: 'wgs84', callnative: '1', src: 'vj-travel-fund' })
       return `https://uri.amap.com/navigation?${params}`
     }
@@ -251,11 +278,18 @@ export function routeUrl(engine, from, to, modeKey) {
 export function navigateUrl(engine, stop, modeKey) {
   const mode = TRAVEL_MODES[modeKey] ?? TRAVEL_MODES[DEFAULT_MODE]
   if (engine === 'amap' && hasPoint(stop)) {
-    const params = new URLSearchParams({ to: `${stop.lng},${stop.lat},${stop.name}`, mode: mode.amap, coordinate: 'wgs84', callnative: '1', src: 'vj-travel-fund' })
+    const params = new URLSearchParams({
+      to: `${stop.lng},${stop.lat},${nameOf(stop)}`,
+      mode: mode.amap,
+      coordinate: 'wgs84',
+      callnative: '1',
+      src: 'vj-travel-fund',
+    })
     return `https://uri.amap.com/navigation?${params}`
   }
   if (engine === 'amap') return placeUrl('amap', stop)
-  const destination = hasPoint(stop) ? `${stop.lat},${stop.lng}` : placeText(stop)
+  // 有詳細地址時交給 Google 用地址導航，否則用經緯度或名稱
+  const destination = stop.address || (hasPoint(stop) ? `${stop.lat},${stop.lng}` : placeText(stop))
   return `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination, travelmode: mode.google })}`
 }
 
@@ -269,10 +303,16 @@ export function dayRouteUrl(engine, stops, modeKey) {
 export function placeUrl(engine, stop) {
   if (engine === 'amap') {
     if (hasPoint(stop)) {
-      const params = new URLSearchParams({ position: `${stop.lng},${stop.lat}`, name: stop.name, coordinate: 'wgs84', callnative: '1', src: 'vj-travel-fund' })
+      const params = new URLSearchParams({
+        position: `${stop.lng},${stop.lat}`,
+        name: nameOf(stop),
+        coordinate: 'wgs84',
+        callnative: '1',
+        src: 'vj-travel-fund',
+      })
       return `https://uri.amap.com/marker?${params}`
     }
-    const params = new URLSearchParams({ keyword: stop.name, callnative: '1', src: 'vj-travel-fund' })
+    const params = new URLSearchParams({ keyword: stop.address || nameOf(stop), callnative: '1', src: 'vj-travel-fund' })
     if (stop.city) params.set('city', stop.city)
     return `https://uri.amap.com/search?${params}`
   }

@@ -1,7 +1,7 @@
 import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
-import { MAX_STOPS, STOP_KINDS } from '../lib/itinerary.js'
+import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS } from '../lib/itinerary.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
 // 修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
@@ -20,8 +20,24 @@ export function subscribeItinerary(goalId, onData, onError) {
 
 const dayNumber = (day) => Number.isInteger(day) && day >= 1 && day <= 99
 
+// 大眾運輸資訊 { from, route, schedule?, payment?, fare? }：from 與 route 都有才保存
+function cleanTransit(transit) {
+  if (!transit?.from || !transit?.route) return null
+  const text = (value, max) => String(value ?? '').slice(0, max)
+  return Object.fromEntries(
+    [
+      ['from', text(transit.from, 40)],
+      ['route', text(transit.route, MAX_TRANSIT_TEXT)],
+      ['schedule', text(transit.schedule, MAX_TRANSIT_TEXT)],
+      ['payment', text(transit.payment, MAX_TRANSIT_TEXT)],
+      ['fare', text(transit.fare, 20)],
+    ].filter(([, value]) => value),
+  )
+}
+
 // 只存有填的欄位
 function cleanItem(item) {
+  const transit = cleanTransit(item.transit)
   if (item.kind === 'day') return { id: item.id, kind: 'day', day: item.day, ...(item.city && { city: item.city }) }
   if (item.kind === 'flight')
     return {
@@ -29,6 +45,7 @@ function cleanItem(item) {
       kind: 'flight',
       dir: item.dir === 'back' ? 'back' : 'out',
       ...Object.fromEntries(FLIGHT_FIELDS.filter((key) => item[key]).map((key) => [key, String(item[key])])),
+      ...(transit && { transit }),
     }
   if (item.kind === 'guide')
     return {
@@ -52,6 +69,8 @@ function cleanItem(item) {
     ...(item.bestTimeTip && { bestTimeTip: item.bestTimeTip }),
     ...(item.note && { note: item.note }),
     ...(item.city && { city: item.city }),
+    ...(item.address && { address: String(item.address).slice(0, MAX_ADDRESS) }),
+    ...(transit && { transit }),
     ...(Number.isFinite(item.lat) && Number.isFinite(item.lng) && { lat: item.lat, lng: item.lng }),
   }
 }
@@ -78,14 +97,14 @@ function change(goalId, update) {
 // 以最新的 items 套用 transform（純函式，見 src/lib/itinerary.js），兩人同時編輯也不會互相覆蓋
 export const changeItems = (goalId, transform) => change(goalId, (saved) => ({ items: transform(saved.items ?? []) }))
 
-// 修改一個項目；名稱或城市改了就清掉舊的經緯度，重新定位
+// 修改一個項目；名稱、城市或地址改了就清掉舊的經緯度，重新定位
 export const updateItem = (goalId, id, changes) =>
   changeItems(goalId, (items) =>
     items.map((item) => {
       if (item.id !== id) return item
       const next = { ...item, ...changes }
       for (const [key, value] of Object.entries(changes)) if (value === undefined || value === '' || value === null) delete next[key]
-      if (next.name !== item.name || (next.city ?? '') !== (item.city ?? '')) {
+      if (next.name !== item.name || (next.city ?? '') !== (item.city ?? '') || (next.address ?? '') !== (item.address ?? '')) {
         delete next.lat
         delete next.lng
       }
@@ -97,7 +116,9 @@ export const removeItem = (goalId, id) => changeItems(goalId, (items) => items.f
 
 // 定位完成後記下經緯度；名稱已被改掉或項目已刪除時不寫入
 export const saveStopPoint = (goalId, stop, point) =>
-  changeItems(goalId, (items) => items.map((item) => (item.id === stop.id && item.name === stop.name ? { ...item, ...point } : item)))
+  changeItems(goalId, (items) =>
+    items.map((item) => (item.id === stop.id && item.name === stop.name && (item.address ?? '') === (stop.address ?? '') ? { ...item, ...point } : item)),
+  )
 
 export const setTravelMode = (goalId, mode) => change(goalId, () => ({ mode }))
 

@@ -6,9 +6,15 @@ import { TRAVEL_MODES, dayRouteUrl, estimateLeg, formatDuration, navigateUrl } f
 import { curve, routeLegs } from '../lib/routes.js'
 
 // 當日路線地圖（Leaflet＋Esri 淺灰底圖暖化成奶油色調，免金鑰）。
-// stops：依順序的已定位站點 [{ id, label, name, lat, lng, stay?, time?, duration? }]，住宿（stay）排第一個。
-// 路線：住宿 → 各站 → 回住宿，道路折線來自 OSRM（src/lib/routes.js），住宿往返畫淡色虛線。
+// stops：依順序的已定位站點 [{ id, label, name, lat, lng, stay?, air?, at?, address?, time?, duration? }]：
+// 去程機場（air: 'out'）、住宿（stay）、各站、回程機場（air: 'back'）。
+// 路線：起點（Day 1 為抵達機場，其他天為住宿）→ 各站 → 終點（最後一天為回程機場，其他天回住宿）；
+// 道路折線來自 OSRM（src/lib/routes.js），住宿往返畫淡色虛線。
 // unlocated：還沒定位的地點 [{ id, name, status }]，可在地圖左上角重新搜尋或修改名稱。
+
+// 標記上的字：住宿 🏨、機場 ✈️、其他為順序編號（只允許數字，避免 HTML 注入）
+const badgeOf = (stop) => (stop.stay ? '🏨' : stop.air ? '✈️' : String(Number(stop.label) || ''))
+const kindText = (stop) => (stop.stay ? '今晚住宿' : stop.air === 'out' ? '✈️ 抵達機場' : stop.air === 'back' ? '✈️ 回程機場' : '')
 
 const pinIcon = (stop, active) =>
   L.divIcon({
@@ -16,7 +22,7 @@ const pinIcon = (stop, active) =>
     iconSize: [34, 34],
     iconAnchor: [17, 17],
     popupAnchor: [0, -16],
-    html: `<span class="vj-pin${stop.stay ? ' vj-pin--stay' : ''}${active ? ' vj-pin--active' : ''}">${stop.stay ? '🏨' : String(Number(stop.label) || '')}</span>`,
+    html: `<span class="vj-pin${stop.stay ? ' vj-pin--stay' : ''}${stop.air ? ' vj-pin--air' : ''}${active ? ' vj-pin--active' : ''}">${badgeOf(stop)}</span>`,
   })
 
 const element = (tag, className, text) => {
@@ -30,15 +36,17 @@ const element = (tag, className, text) => {
 function popupContent(stop, engine, mode) {
   const root = element('div')
   const head = element('div', 'vj-pop__head')
-  head.append(element('span', 'vj-pop__num', stop.stay ? '🏨' : stop.label), element('span', 'vj-pop__name', stop.name))
-  const meta = stop.stay
-    ? '今晚住宿'
-    : [stop.time && `🕒 ${stop.time} 抵達`, stop.duration && `⌛ 停留 ${formatDuration(stop.duration)}`].filter(Boolean).join(' · ') || '還沒設定時間'
+  head.append(element('span', 'vj-pop__num', badgeOf(stop)), element('span', 'vj-pop__name', stop.name))
+  const meta =
+    kindText(stop) ||
+    [stop.time && `🕒 ${stop.time} 抵達`, stop.duration && `⌛ 停留 ${formatDuration(stop.duration)}`].filter(Boolean).join(' · ') ||
+    '還沒設定時間'
+  const where = stop.at && !stop.air ? `🏨 位置同 ${stop.at}` : stop.address ? `📍 ${stop.address}` : ''
   const nav = element('a', 'vj-pop__nav', '導航至此 ↗')
   nav.href = navigateUrl(engine, stop, mode)
   nav.target = '_blank'
   nav.rel = 'noreferrer'
-  root.append(head, element('p', 'vj-pop__meta', meta), nav)
+  root.append(head, element('p', 'vj-pop__meta', meta), ...(where ? [element('p', 'vj-pop__meta', where)] : []), nav)
   return root
 }
 
@@ -72,7 +80,7 @@ const legLabel = (angle, text) =>
 
 const shortMinutes = (minutes) => (minutes < 60 ? `${minutes}分` : `${Math.floor(minutes / 60)}時${minutes % 60 ? `${minutes % 60}分` : ''}`)
 
-function UnlocatedBadge({ items, onRetry, onRename }) {
+function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
   const missing = items.filter((item) => item.status !== 'loading').length
@@ -90,26 +98,47 @@ function UnlocatedBadge({ items, onRetry, onRename }) {
         <ul className="mt-1.5 max-h-52 space-y-1.5 overflow-y-auto rounded-2xl border border-white/90 bg-white/95 p-2 shadow-lift backdrop-blur-md">
           {items.map((item) => (
             <li key={item.id} className="rounded-xl bg-blush-50/80 p-2 text-xs">
-              {editing === item.id ? (
+              {editing?.id === item.id ? (
                 <form
-                  className="flex min-w-0 gap-1.5"
+                  className="space-y-1"
                   onSubmit={(event) => {
                     event.preventDefault()
-                    const name = event.currentTarget.elements.name.value.trim()
-                    if (name) onRename(item.id, name)
+                    const value = event.currentTarget.elements.value.value.trim()
+                    if (value) (editing.field === 'address' ? onAddress : onRename)(item.id, value)
                     setEditing(null)
                   }}
                 >
-                  <input name="name" className="field min-h-8 w-full min-w-0 flex-1 text-xs" defaultValue={item.name} autoFocus aria-label="地點名稱" />
-                  <button type="submit" className="btn btn-primary min-h-8 shrink-0 px-2 text-xs">
-                    儲存
-                  </button>
+                  <p className="font-medium break-words text-ink">{editing.field === 'address' ? `📮 ${item.name} 的詳細地址` : '✏️ 修改名稱'}</p>
+                  <div className="flex min-w-0 gap-1.5">
+                    <input
+                      name="value"
+                      className="field min-h-8 w-full min-w-0 flex-1 text-xs"
+                      defaultValue={editing.field === 'address' ? (item.address ?? '') : item.name}
+                      placeholder={editing.field === 'address' ? '例如：上海市徐匯區淮海中路1850號' : ''}
+                      maxLength={editing.field === 'address' ? 100 : 40}
+                      autoFocus
+                      aria-label={editing.field === 'address' ? '詳細地址' : '地點名稱'}
+                    />
+                    <button type="submit" className="btn btn-primary min-h-8 shrink-0 px-2 text-xs">
+                      {editing.field === 'address' ? '定位' : '儲存'}
+                    </button>
+                  </div>
                 </form>
               ) : (
                 <>
                   <p className="font-medium break-words text-ink">{item.name}</p>
-                  <p className="text-[11px] text-ink-soft">{item.status === 'loading' ? '定位中…' : '找不到位置，可以重新搜尋或改成地圖上的正式名稱'}</p>
-                  <div className="mt-1 flex gap-1.5">
+                  {item.address && <p className="text-[11px] break-words text-ink-soft">📮 {item.address}</p>}
+                  <p className="text-[11px] text-ink-soft">
+                    {item.status === 'loading' ? '定位中…' : '找不到位置，可以填詳細地址、重新搜尋或改成地圖上的正式名稱'}
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      className="rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-white"
+                      onClick={() => setEditing({ id: item.id, field: 'address' })}
+                    >
+                      📮 輸入詳細地址定位
+                    </button>
                     <button
                       type="button"
                       className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-rose-deep ring-1 ring-blush-200 disabled:opacity-50"
@@ -121,7 +150,7 @@ function UnlocatedBadge({ items, onRetry, onRename }) {
                     <button
                       type="button"
                       className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-rose-deep ring-1 ring-blush-200"
-                      onClick={() => setEditing(item.id)}
+                      onClick={() => setEditing({ id: item.id, field: 'name' })}
                     >
                       ✏️ 修改名稱
                     </button>
@@ -136,7 +165,7 @@ function UnlocatedBadge({ items, onRetry, onRename }) {
   )
 }
 
-export default function DayMap({ stops, activeId, onActive, engine, mode, unlocated = [], onRetry, onRename }) {
+export default function DayMap({ stops, activeId, onActive, engine, mode, unlocated = [], onRetry, onRename, onAddress }) {
   const frameRef = useRef(null)
   const rowRef = useRef(null)
   const mapRef = useRef(null)
@@ -149,9 +178,15 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
   const [roads, setRoads] = useState(null)
 
   const stay = stops.find((stop) => stop.stay) ?? null
-  const places = useMemo(() => stops.filter((stop) => !stop.stay), [stops])
+  const places = useMemo(() => stops.filter((stop) => !stop.stay && !stop.air), [stops])
+  const start = stops.find((stop) => stop.air === 'out') ?? stay
+  const finish = stops.find((stop) => stop.air === 'back') ?? stay
   // 依序經過的點：住宿 → 各站 → 回住宿
-  const sequence = useMemo(() => (stay && places.length ? [stay, ...places, stay] : stops), [stay, places, stops])
+  const sequence = useMemo(() => {
+    const list = [start, ...places, finish].filter(Boolean)
+    // 去掉連續重複的點（例如沒有景點時，住宿 → 住宿）
+    return list.filter((stop, index) => index === 0 || stop !== list[index - 1])
+  }, [start, places, finish])
   const routeKey = sequence.map((stop) => `${stop.lat},${stop.lng}`).join(';')
 
   useEffect(() => {
@@ -169,7 +204,11 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     const attribution =
       '© <a href="https://www.esri.com" target="_blank" rel="noreferrer">Esri</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> · <a href="https://project-osrm.org" target="_blank" rel="noreferrer">OSRM</a>'
     const esri = (name, options) =>
-      L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 16, maxZoom: 19, ...options })
+      L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}/MapServer/tile/{z}/{y}/{x}`, {
+        maxNativeZoom: 16,
+        maxZoom: 19,
+        ...options,
+      })
     esri('World_Light_Gray_Base', { className: 'vj-tiles', attribution }).addTo(map)
     esri('World_Light_Gray_Reference', { className: 'vj-tile-labels' }).addTo(map)
     map.setView([25, 121], 3)
@@ -193,7 +232,6 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       cancelled = true
     }
     // routeKey 已涵蓋 sequence 的座標
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey])
 
   useEffect(() => {
@@ -245,7 +283,6 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       fitAll()
     }
     // fitAll 只讀取 ref 與 stops
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roads, routeKey, sequence, mode])
 
   // 標記與氣泡
@@ -333,7 +370,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
           </button>
           {stops.length > 0 && (
             <a
-              href={dayRouteUrl(engine, stay && places.length ? [stay, ...places] : stops, mode)}
+              href={dayRouteUrl(engine, sequence.length > 1 ? sequence : stops, mode)}
               target="_blank"
               rel="noreferrer"
               className="rounded-full border border-white/90 bg-white/90 px-2.5 py-1 text-[11px] font-medium text-rose-deeper shadow-card backdrop-blur-md hover:bg-white"
@@ -344,7 +381,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
             </a>
           )}
         </div>
-        {unlocated.length > 0 && <UnlocatedBadge items={unlocated} onRetry={onRetry} onRename={onRename} />}
+        {unlocated.length > 0 && <UnlocatedBadge items={unlocated} onRetry={onRetry} onRename={onRename} onAddress={onAddress} />}
       </div>
 
       {/* 已定位站點的橫向小卡列：點一下地圖飛到那裡並打開氣泡 */}
@@ -364,16 +401,14 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
             >
               <span
                 className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${
-                  stop.stay ? 'bg-linear-to-br from-gold-light to-rose-deeper' : 'bg-linear-to-br from-rose-deep to-blush-300'
+                  stop.stay || stop.air ? 'bg-linear-to-br from-gold-light to-rose-deeper' : 'bg-linear-to-br from-rose-deep to-blush-300'
                 }`}
               >
-                {stop.stay ? '🏨' : stop.label}
+                {badgeOf(stop)}
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-xs font-bold text-ink">{stop.name}</span>
-                <span className="block text-[11px] text-ink-soft tabular-nums">
-                  {stop.stay ? '今晚住宿' : stop.time ? `${stop.time} 抵達` : '還沒設定時間'}
-                </span>
+                <span className="block text-[11px] text-ink-soft tabular-nums">{kindText(stop) || (stop.time ? `${stop.time} 抵達` : '還沒設定時間')}</span>
               </span>
             </button>
           )
