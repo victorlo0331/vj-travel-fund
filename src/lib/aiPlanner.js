@@ -25,6 +25,7 @@ import {
   MAX_STOP_NOTE,
   MAX_STOPS,
   MAX_TIP,
+  MAX_TRANSIT_TEXT,
   CHECKOUT_TIME,
   GEM_KINDS,
   PLACE_KINDS,
@@ -64,16 +65,28 @@ const PLACE = {
     duration: { type: 'integer', description: '建議停留分鐘數' },
     bestTimeTip: { type: 'string', description: '⏰ 最佳錯峰時段與避坑提示，30 字以內，例如「8:30 開門就進，避開 10 點後的團客」' },
     note: { type: 'string', description: '小備註，20 字以內，可為空字串' },
-    travelToNext: {
+    travelHere: {
       type: 'object',
+      description: '從前一站到這一站的交通；當天第一站為從住宿（落地首日為從機場）出發',
       properties: {
         mode: { type: 'string', enum: [...MODES, 'none'] },
         minutes: { type: 'integer' },
+        transitDetail: {
+          type: 'object',
+          description: 'mode 為 transit 時填寫可直接照著搭乘的資訊；其他交通方式全部留空字串',
+          properties: {
+            routeSummary: { type: 'string', description: '具體路線與方向，30 字以內，例如「地鐵 2 號線（往徐涇東）→ 南京東路站 2 號口」' },
+            scheduleHint: { type: 'string', description: '班距或建議班次與營運時間，30 字以內，例如「每 3～5 分鐘一班（05:30–23:30）」' },
+            paymentGuide: { type: 'string', description: '支付與購票方式，30 字以內，例如「支付寶／微信乘車碼或感應信用卡進站」' },
+            fareEstimate: { type: 'string', description: '預估車資，例如「約 ¥4～¥7」' },
+          },
+          required: ['routeSummary', 'scheduleHint', 'paymentGuide', 'fareEstimate'],
+        },
       },
-      required: ['mode', 'minutes'],
+      required: ['mode', 'minutes', 'transitDetail'],
     },
   },
-  required: ['name', 'kind', 'time', 'duration', 'bestTimeTip', 'note', 'travelToNext'],
+  required: ['name', 'kind', 'time', 'duration', 'bestTimeTip', 'note', 'travelHere'],
 }
 const GEM = {
   type: 'object',
@@ -212,6 +225,28 @@ const RULES = [
   '- 所有文字使用繁體中文，語氣溫暖簡潔。',
 ]
 
+// 大眾運輸的實戰資訊：路線方向、班距、支付購票與車資（依目的地的支付習慣）
+function transitRules(countryCode) {
+  const payment =
+    countryCode === 'CN'
+      ? [
+          '地鐵：「支付寶／微信 → 出行乘車碼」掃碼進出站，或拿可感應的海外 Visa／Mastercard 拍卡進站，免買單程票。',
+          '磁浮列車：特別寫「需在櫃台或售票機單獨購票，不適用一般乘車碼」。',
+          '公車：「支付寶／微信乘車碼」掃碼或自備零錢投現，並提醒海外信用卡多數不能刷公車。',
+          '高鐵／火車：寫「提前在 Trip.com 或 12306 App 實名訂票，當天刷台胞證進站，免領紙本票」，scheduleHint 提醒提前 30 分鐘到站安檢。',
+        ]
+      : countryCode === 'JP'
+        ? ['地鐵與 JR：Suica／ICOCA 等交通卡（可加進 iPhone 錢包）或感應信用卡進站。', '新幹線與特急：寫明需另外買指定席或自由席車票（售票機、App 或綠色窗口）。', '公車：交通卡感應或投現，多數後門上車、下車付款。']
+        : ['依當地實際規則寫可照著做的支付方式（交通卡、感應信用卡、乘車 App 或現金），需要另外購票的列車要寫明。']
+  return [
+    '- transitDetail：mode 為 transit 的每一段都要填，讓旅客能直接照著搭：',
+    '  routeSummary 寫具體路線、方向與出口（例如「地鐵 2 號線（往徐涇東）→ 南京東路站 2 號口」、「71 路中運量公車」、「高鐵 G 字頭（上海站 → 蘇州站）」）；',
+    '  scheduleHint 寫班距或建議班次與營運時間；fareEstimate 寫預估車資；paymentGuide 依交通工具寫：',
+    ...payment.map((line) => `  · ${line}`),
+    '  步行、打車或自駕的段落 transitDetail 全部留空字串。',
+  ].join('\n')
+}
+
 // 大件行李限制：落地、換飯店與回程日都要先安排寄放行李，不能帶著行李逛景點
 function luggageRules(countryCode) {
   return [
@@ -240,7 +275,8 @@ function schedulePrompt({ goal, engine, places, dayCount, items }) {
     `- detectedFlights：使用者的文字裡有航班（訂票資料）時，把去程與回程填進 detectedFlights，沒有就全部留空字串。${FLIGHT_RULE}航班與機場本身不要排成 stops 裡的景點；Day 1 從落地後的可開始時間排起，最後一天在最晚出發往機場的時間前結束。`,
     luggageRules(goal.countryCode),
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
-    '- 每天 3～6 站為宜，travelToNext 是到下一站的交通方式與分鐘數，最後一站為 none、0。',
+    '- 每天 3～6 站為宜，travelHere 是從前一站到這一站的交通方式與分鐘數（第一站從住宿出發，落地首日從機場出發）。',
+    transitRules(goal.countryCode),
     '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
     ...RULES,
   ]
@@ -283,6 +319,19 @@ const cleanGuide = (sections) =>
     (Array.isArray(sections) ? sections : []).slice(0, 4).map((section) => ({ icon: clip(section?.icon, 4), title: section?.title, items: section?.items })),
   )
 
+// 大眾運輸的路線、班距、支付與車資；不是大眾運輸或沒有路線時為 null
+function cleanTransit(travel) {
+  const detail = travel?.transitDetail
+  if (travel?.mode !== 'transit' || !detail) return null
+  const transit = {
+    route: clip(detail.routeSummary, MAX_TRANSIT_TEXT),
+    schedule: clip(detail.scheduleHint, MAX_TRANSIT_TEXT),
+    payment: clip(detail.paymentGuide, MAX_TRANSIT_TEXT),
+    fare: clip(detail.fareEstimate, 20),
+  }
+  return transit.route ? Object.fromEntries(Object.entries(transit).filter(([, value]) => value)) : null
+}
+
 function cleanSchedule(plan) {
   const days = (Array.isArray(plan?.days) ? plan.days : [])
     .map((day, index) => ({
@@ -297,8 +346,8 @@ function cleanSchedule(plan) {
           duration: clipDuration(stop?.duration),
           bestTimeTip: clip(stop?.bestTimeTip, MAX_TIP),
           note: clip(stop?.note, MAX_STOP_NOTE),
-          leg: MODES.includes(stop?.travelToNext?.mode)
-            ? { mode: stop.travelToNext.mode, minutes: Math.max(1, Math.round(Number(stop.travelToNext.minutes)) || 1) }
+          leg: MODES.includes(stop?.travelHere?.mode)
+            ? { mode: stop.travelHere.mode, minutes: Math.max(1, Math.round(Number(stop.travelHere.minutes)) || 1), transit: cleanTransit(stop.travelHere) }
             : null,
         }))
         .filter((stop) => stop.name),
@@ -595,7 +644,7 @@ export function applySchedule(items, plan) {
     const key = name.toLowerCase()
     const found = sources.find((item) => !used.has(item.id) && item.name.toLowerCase() === key)
     if (found) used.add(found.id)
-    const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, ...base } = found ?? {}
+    const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, transit: _______, ...base } = found ?? {}
     return { id: newStopId(), ...base, name, kind }
   }
   const next = []
@@ -625,8 +674,20 @@ export function applySchedule(items, plan) {
         ...(stop.duration && { duration: stop.duration }),
         ...(stop.bestTimeTip && { bestTimeTip: stop.bestTimeTip }),
         ...(stop.note && !place.note && { note: stop.note }),
+        ...(stop.leg?.transit && { transit: stop.leg.transit }),
       })
     }
+  }
+  // 交通資訊記下起點（前一站，第一站為當晚住宿），之後順序變了就不會顯示過時的路線
+  for (const day of plan.days) {
+    const places = placesOfDay(next, day.day)
+    const { stay } = stayOfDay(next, day.day)
+    places.forEach((place, index) => {
+      if (!place.transit) return
+      const from = index === 0 ? (stay && !stay.pending ? stay.id : null) : places[index - 1].id
+      if (from) place.transit = { ...place.transit, from }
+      else delete place.transit
+    })
   }
   const leftovers = sources.filter((item) => !used.has(item.id) && !item.day)
   // 航班保留；AI 有產生入境備忘錄、而且還沒有備忘錄時一併加入（已有的勾選紀錄不覆蓋）

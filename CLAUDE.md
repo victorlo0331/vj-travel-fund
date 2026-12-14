@@ -153,6 +153,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 此專案的 AI Logic 開啟 App Check 強制驗證：`src/firebase.js` 以 `ReCaptchaEnterpriseProvider`（Fraud Defense／reCAPTCHA Enterprise 網站金鑰，公開值）`initializeAppCheck`。App Check 失敗時 `diagnoseAppCheck` 把真正原因印在 console；SDK 第一次失敗後只回報 `appCheck/throttled`（重新整理頁面即解除），所以 `src/firebase.js` 以 `onTokenChanged` 記下第一次的錯誤（`appCheckFailure`）。不可在任何地方要求或寫入個人 Gemini API 金鑰。
 - 當日路線地圖（`DayMap`，Leaflet＋OpenStreetMap 圖資，延遲載入）可展開／收合，依順序畫編號標記（住宿為 🏨）與連線，點標記高亮並捲到對應卡片；容器加 `isolate` 避免圖層蓋過導覽列。
 - 定位用 OpenStreetMap Nominatim（`src/lib/geocode.js`，排隊每 1.1 秒一次，快取在 `localStorage` 的 `vj_geocode_cache`），成功後把 `lat`／`lng` 寫回項目；名稱帶航廈（T1／T2／航站樓）查不到時以 `stripTerminal` 去掉後綴再查；名稱或城市改了會清掉經緯度重新定位（`updateItem`）。需保留 OpenStreetMap 來源標示。
+- 大眾運輸實戰資訊：AI 排程每站回傳 `travelHere`（從前一站到這一站，第一站從住宿出發）的 `mode`、`minutes` 與 `transitDetail`（`routeSummary`、`scheduleHint`、`paymentGuide`、`fareEstimate`，支付規則依目的地寫在 `transitRules`），同一次請求完成。`applySchedule` 存成卡片的 `transit: { from, route, schedule?, payment?, fare? }`（`from` 為前一站或當晚住宿的 id），交通方式為大眾運輸且 `from` 與目前的前一站相符時，`Leg` 以 `TransitDetail` 顯示路線、班距／時刻、支付方式與車資；導航連結在大眾運輸時顯示「即時時刻與導航 ↗」。
 - 交通方式 `mode`（transit／driving／walking，兩人共用）以直線距離 × 繞路倍率估算（`estimateLeg`）。地圖引擎：中國（`CN`）預設高德，其他預設 Google（`autoEngine`），選回自動時移除 `engine`。高德用 `uri.amap.com/navigation`（`coordinate=wgs84`），Google 用 `google.com/maps/dir/?api=1`。
 - 固定在底部的按鈕列（如 AI 預覽的「套用到行程」）sticky 在導覽列上方（`bottom-[calc(5.75rem+env(safe-area-inset-bottom))]`）；`Modal` 內容底部也預留 `safe-area-inset-bottom`。
 

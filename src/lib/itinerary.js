@@ -8,10 +8,12 @@ import { cityOptions, sameCity } from './cities.js'
 // - 沒有 day 的住宿與行程卡片放在「待排靈感池」
 // - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
 // 共同欄位：id、name、note?、city?、lat?、lng?
+// 行程卡片可帶 transit?: { from, route, schedule?, payment?, fare? }：AI 給的「從 from 這一站到這裡」的大眾運輸資訊，from 對不上（順序變了）時不顯示
 export const MAX_STOPS = 50
 export const MAX_STOP_NAME = 40
 export const MAX_STOP_NOTE = 60
 export const MAX_TIP = 60
+export const MAX_TRANSIT_TEXT = 60
 export const MAX_DAYS = 30
 
 export const STOP_KINDS = {

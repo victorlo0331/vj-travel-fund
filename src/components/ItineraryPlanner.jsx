@@ -443,7 +443,28 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
 }
 
 // ---- 交通連接條 ----
-function Leg({ from, to, mode, engine, label }) {
+// AI 給的大眾運輸實戰資訊：路線、班距、支付購票與車資
+function TransitDetail({ transit }) {
+  const rows = [
+    ['🚇', '路線', transit.route],
+    ['🕒', '班距／時刻', transit.schedule],
+    ['💳', '支付方式', transit.payment],
+    ['💰', '車資', transit.fare],
+  ].filter(([, , text]) => text)
+  return (
+    <ul className="mt-1 w-full space-y-1">
+      {rows.map(([icon, label, text]) => (
+        <li key={label} className="flex items-start gap-1.5 rounded-lg bg-blush-50/80 px-2 py-1 text-[11px] leading-relaxed">
+          <span aria-hidden="true">{icon}</span>
+          <span className="shrink-0 font-medium text-rose-deeper">{label}</span>
+          <span className="min-w-0 break-words text-ink">{text}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Leg({ from, to, mode, engine, label, transit }) {
   const estimate = estimateLeg(from, to, mode)
   return (
     <div className="flex items-stretch gap-3 py-1 pl-5">
@@ -463,11 +484,12 @@ function Leg({ from, to, mode, engine, label }) {
           target="_blank"
           rel="noreferrer"
           className="ml-auto font-medium whitespace-nowrap text-rose-deep underline-offset-2 hover:underline"
-          aria-label={`導航：${from.name} 到 ${to.name}`}
+          aria-label={`${mode === 'transit' ? '即時時刻與導航' : '導航'}：${from.name} 到 ${to.name}`}
         >
-          導航 ↗
+          {mode === 'transit' ? '即時時刻與導航 ↗' : '導航 ↗'}
         </a>
         {estimate?.tip && <p className="w-full text-[11px]">{estimate.tip}</p>}
+        {transit && <TransitDetail transit={transit} />}
       </div>
     </div>
   )
@@ -990,16 +1012,18 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
                 <ul className="mt-1 space-y-1">
                   {day.stops.map((stop, index) => (
                     <li key={`${stop.name}-${index}`} className="text-xs">
+                      {stop.leg && (
+                        <span className="block pb-0.5 text-[11px] break-words text-ink-soft">
+                          {index === 0 ? '從住宿出發 ' : '↓ '}
+                          {TRAVEL_MODES[stop.leg.mode].icon} {formatMinutes(stop.leg.minutes)}
+                          {stop.leg.transit && ` · ${stop.leg.transit.route}`}
+                        </span>
+                      )}
                       <span className="font-medium break-words text-ink">
                         {index + 1}. {stop.time && <span className="tabular-nums">{stop.time} </span>}
                         {STOP_KINDS[stop.kind].icon} {stop.name}
                       </span>
                       {stop.bestTimeTip && <span className="block pl-3 text-[11px] text-amber-deep">⏰ {stop.bestTimeTip}</span>}
-                      {stop.leg && index < day.stops.length - 1 && (
-                        <span className="block pl-3 text-[11px] text-ink-soft">
-                          ↓ {TRAVEL_MODES[stop.leg.mode].icon} {formatMinutes(stop.leg.minutes)}
-                        </span>
-                      )}
                     </li>
                   ))}
                 </ul>
@@ -1418,7 +1442,18 @@ export default function ItineraryPlanner({ goal }) {
                           status={locate[place.id]}
                           warning={flightWarning(place, arrival, departure)}
                           carrying={carrying.has(place.id)}
-                          leg={from(index) && <Leg from={from(index)} to={place} mode={mode} engine={engine} label={index === 0 ? '從住宿出發' : ''} />}
+                          leg={
+                            from(index) && (
+                              <Leg
+                                from={from(index)}
+                                to={place}
+                                mode={mode}
+                                engine={engine}
+                                label={index === 0 ? '從住宿出發' : ''}
+                                transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
+                              />
+                            )
+                          }
                           onSelect={setActiveId}
                           onMove={(step) => move(index, step)}
                           onMoveDay={(target) => run((latest) => moveToDay(latest, place.id, target), '沒有移動成功。')}
