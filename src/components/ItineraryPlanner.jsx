@@ -37,7 +37,6 @@ import {
   parsePool,
   placeUrl,
   placesOfDay,
-  poolOf,
   removeDay,
   reorderDay,
   routeUrl,
@@ -46,7 +45,7 @@ import {
 } from '../lib/itinerary.js'
 import { AI_LOGIC_CONSOLE, APP_CHECK_CONSOLE, FALLBACK_REASONS, applySchedule, optimizeDay, planSchedule } from '../lib/aiPlanner.js'
 import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
-import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
+import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
 import useAiStatus, { aiWaitLabel } from '../lib/useAiStatus.js'
@@ -99,7 +98,7 @@ function promoteToStay(items, id, day) {
   return withStay(others, day, { name: '住宿待確認', pending: true, note: pendingStayNote(place.name) || place.note })
 }
 
-// 在某一天設定一筆新的住宿（原本的住宿移回靈感池）
+// 在某一天設定一筆新的住宿（取代原本的住宿）
 function withStay(items, day, { name, pending, note, address, lat, lng }) {
   const city = cityOfDay(items, day)
   const stay = {
@@ -287,7 +286,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd }) {
 }
 
 // ---- 住宿卡片 ----
-function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
+function StayCard({ items, day, engine, onRun, onUpdate }) {
   const { stay, carried } = stayOfDay(items, day)
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
@@ -357,16 +356,6 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
           >
             ⏳ 標記住宿待確認
           </button>
-          {poolStays.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="rounded-full bg-white px-2.5 py-1 text-xs font-medium break-all text-rose-deeper ring-1 ring-blush-200 hover:ring-rose-deep"
-              onClick={() => onRun((latest) => moveToDay(latest, item.id, day), '住宿沒有儲存成功，請再試一次。')}
-            >
-              ＋ {item.name}
-            </button>
-          ))}
         </div>
       </div>
     )
@@ -494,10 +483,8 @@ function StayCard({ items, day, engine, poolStays, onRun, onUpdate }) {
             <button
               type="button"
               className="btn-icon hover:text-expense"
-              aria-label={stay.pending ? '移除待確認住宿' : '把住宿移回待排靈感池'}
-              onClick={() =>
-                onRun((latest) => (stay.pending ? latest.filter((item) => item.id !== stay.id) : moveToDay(latest, stay.id, null)), '沒有移除成功。')
-              }
+              aria-label={stay.pending ? '移除待確認住宿' : `移除住宿：${stay.name}`}
+              onClick={() => onRun((latest) => latest.filter((item) => item.id !== stay.id), '沒有移除成功。')}
             >
               <TrashIcon />
             </button>
@@ -662,7 +649,68 @@ function PlaceEditor({ place, onSave, onCancel }) {
   )
 }
 
-const ACTION = 'inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink-soft transition-colors hover:bg-white'
+// 行程卡片右上角的 ⋯ 操作選單：點外面或按 Esc 關閉，刪除要再按一次確認
+function CardMenu({ name, open, onOpenChange, actions }) {
+  const [confirming, setConfirming] = useState(null)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const close = (event) => {
+      if (!ref.current?.contains(event.target)) onOpenChange(false)
+    }
+    const escape = (event) => event.key === 'Escape' && onOpenChange(false)
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open, onOpenChange])
+  const choose = (action) => {
+    if (action.confirm && confirming !== action.key) return setConfirming(action.key)
+    setConfirming(null)
+    onOpenChange(false)
+    action.run()
+  }
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label={`${name} 的操作`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={`flex size-8 items-center justify-center rounded-full text-lg leading-none font-bold text-ink-soft transition-colors hover:bg-white hover:text-rose-deep ${open ? 'bg-white text-rose-deep shadow-card' : ''}`}
+        onClick={() => {
+          setConfirming(null)
+          onOpenChange(!open)
+        }}
+      >
+        ⋯
+      </button>
+      {open && (
+        <ul
+          role="menu"
+          className="animate-tab-in absolute top-9 right-0 z-30 max-h-72 w-44 overflow-y-auto overscroll-contain rounded-2xl border border-white bg-white/95 p-1 shadow-lift ring-1 ring-blush-100 backdrop-blur-md"
+        >
+          {actions.map((action) => (
+            <li key={action.key} role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className={`flex min-h-9 w-full items-center rounded-xl px-2.5 text-left text-sm transition-colors ${
+                  action.danger ? 'text-expense hover:bg-expense/10' : 'text-ink hover:bg-blush-50'
+                } ${confirming === action.key ? 'bg-expense font-bold text-white hover:bg-expense' : ''}`}
+                onClick={() => choose(action)}
+              >
+                {confirming === action.key ? action.confirm : action.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 function PlaceCard({
   place,
@@ -687,11 +735,12 @@ function PlaceCard({
   located = place,
 }) {
   const [editing, setEditing] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300' })
   const nextKind = PLACE_KINDS[(PLACE_KINDS.indexOf(place.kind) + 1) % PLACE_KINDS.length]
   const stop = (event) => event.stopPropagation()
   return (
-    <li {...itemProps} id={`stop-${place.id}`} className={`scroll-mt-24 scroll-mb-40 ${isDragging ? 'relative z-10' : ''}`}>
+    <li {...itemProps} id={`stop-${place.id}`} className={`scroll-mt-24 scroll-mb-40 ${isDragging ? 'relative z-10' : menuOpen ? 'relative z-20' : ''}`}>
       {leg}
       <div
         onClick={() => onSelect(place.id)}
@@ -783,56 +832,22 @@ function PlaceCard({
               </button>
             )}
           </div>
-          <div className="flex shrink-0 flex-col items-center [&_.btn-icon]:size-8 [&_svg]:size-4" onClick={stop}>
-            <button
-              type="button"
-              className="btn-icon disabled:opacity-30"
-              aria-label={`上移：${place.name}`}
-              disabled={number === 1}
-              onClick={() => onMove(-1)}
-            >
-              <ChevronUpIcon />
-            </button>
-            <button
-              type="button"
-              className="btn-icon disabled:opacity-30"
-              aria-label={`下移：${place.name}`}
-              disabled={number === total}
-              onClick={() => onMove(1)}
-            >
-              <ChevronDownIcon />
-            </button>
+          <div className="shrink-0" onClick={stop}>
+            <CardMenu
+              name={place.name}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              actions={[
+                { key: 'edit', label: editing ? '✏️ 收合編輯' : '✏️ 編輯', run: () => setEditing((value) => !value) },
+                number > 1 && { key: 'up', label: '⬆️ 往前移', run: () => onMove(-1) },
+                number < total && { key: 'down', label: '⬇️ 往後移', run: () => onMove(1) },
+                ...dayOptions(dayCount)
+                  .filter((option) => option !== day)
+                  .map((option) => ({ key: `day-${option}`, label: `📅 移到 Day ${option}`, run: () => onMoveDay(option) })),
+                { key: 'remove', label: '🗑️ 刪除', danger: true, confirm: `確定刪除「${place.name}」？`, run: onRemove },
+              ].filter(Boolean)}
+            />
           </div>
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1 border-t border-white/80 pt-1.5" onClick={stop}>
-          <label className={`${ACTION} relative cursor-pointer hover:text-rose-deep has-focus-visible:outline-2 has-focus-visible:outline-rose-deep`}>
-            📅 移到…
-            <select
-              aria-label={`把${place.name}移到其他天`}
-              className="absolute inset-0 cursor-pointer opacity-0"
-              value={day}
-              onChange={(event) => onMoveDay(Number(event.target.value) || null)}
-            >
-              {dayOptions(dayCount).map((option) => (
-                <option key={option} value={option}>
-                  Day {option}
-                </option>
-              ))}
-              <option value="0">💭 待排靈感池</option>
-            </select>
-          </label>
-          <button type="button" className={`${ACTION} hover:text-rose-deep`} aria-expanded={editing} onClick={() => setEditing((value) => !value)}>
-            <span className="[&_svg]:size-3.5">
-              <PencilIcon />
-            </span>
-            編輯
-          </button>
-          <button type="button" className={`${ACTION} hover:text-expense`} onClick={onRemove}>
-            <span className="[&_svg]:size-3.5">
-              <TrashIcon />
-            </span>
-            刪除
-          </button>
         </div>
         {editing && (
           <div onClick={stop}>
@@ -885,23 +900,33 @@ function ReasonBox({ result }) {
   )
 }
 
-// ---- 順路私房推薦 ----
+// ---- 順路私房推薦：當日時間軸下方的單排橫向小卡（只在這一列左右滑動） ----
 function Gems({ gems, onAdd }) {
   if (!gems?.length) return null
   return (
-    <section aria-label="順路私房推薦" className="animate-tab-in rounded-2xl border border-white/80 bg-linear-to-br from-white/90 to-amber-soft/40 p-3">
-      <h4 className="text-sm font-bold text-rose-deeper">💡 順路私房推薦</h4>
-      <ul className="mt-2 space-y-1.5">
+    <section aria-label="順路私房推薦" className="animate-tab-in">
+      <h4 className="text-sm font-bold text-rose-deeper">✨ 順路私房推薦</h4>
+      <ul data-no-swipe className="-mx-1 mt-1.5 flex snap-x gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1.5 [scrollbar-width:none]">
         {gems.map((gem) => (
-          <li key={gem.name} className="flex items-center gap-2 rounded-xl bg-white/80 px-2.5 py-2">
-            <span aria-hidden="true">{STOP_KINDS[gem.kind].icon}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium break-words">{gem.name}</p>
-              {gem.reason && <p className="text-[11px] break-words text-ink-soft">{gem.reason}</p>}
+          <li
+            key={gem.name}
+            className="flex w-44 shrink-0 snap-start flex-col rounded-2xl border border-white/80 bg-linear-to-br from-white/95 to-amber-soft/50 p-2.5 shadow-card"
+          >
+            <p className="text-sm font-bold break-words text-ink">
+              <span aria-hidden="true">{STOP_KINDS[gem.kind].icon} </span>
+              {gem.name}
+            </p>
+            {gem.reason && <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-ink-soft">{gem.reason}</p>}
+            <div className="mt-auto pt-2">
+              <button
+                type="button"
+                className="rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-2.5 py-1 text-xs font-medium text-white"
+                onClick={() => onAdd(gem)}
+                aria-label={`把${gem.name}加入行程`}
+              >
+                ＋ 加入
+              </button>
             </div>
-            <button type="button" className="btn btn-secondary min-h-8 shrink-0 px-2.5 text-xs" onClick={() => onAdd(gem)}>
-              ＋加入行程
-            </button>
           </li>
         ))}
       </ul>
@@ -909,113 +934,83 @@ function Gems({ gems, onAdd }) {
   )
 }
 
-const POOL_CYCLE = { stay: 'spot', spot: 'food', food: 'transport', transport: 'stay', luggage: 'stay' }
-
-// ---- 待排靈感池 ----
-function PoolPanel({ goal, items, dayCount, onRun }) {
+// ---- ＋ 新增行程：直接加到這一天的最後（可一次輸入多個，用「、」或換行分隔） ----
+function AddPlace({ goal, items, day, onRun }) {
+  const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
-  const pool = poolOf(items)
   const preview = text.trim() ? parsePool(text, { cities: goal.cities ?? [], countryCode: goal.countryCode }) : []
   const room = Math.max(0, MAX_STOPS - items.length)
 
-  function add() {
+  function add(event) {
+    event.preventDefault()
     if (preview.length === 0 || room === 0) return
-    onRun(
-      (latest) => [...latest, ...preview.slice(0, Math.max(0, MAX_STOPS - latest.length)).map((place) => ({ ...place, id: newStopId() }))],
-      '沒有加入成功，請再試一次。',
-    ).then(() => setText(''))
+    onRun((latest) => {
+      let next = latest
+      for (const place of preview) {
+        if (next.length >= MAX_STOPS) break
+        const city = place.city || cityOfDay(next, day)
+        // 住宿：這天還沒有住宿就設成今晚住宿，否則當成一般行程
+        if (place.kind === 'stay' && !stayOfDay(next, day).stay) next = withStay(next, day, place)
+        else next = [...next, { ...place, id: newStopId(), kind: place.kind === 'stay' ? 'spot' : place.kind, day, ...(city && { city }) }]
+      }
+      return next
+    }, '沒有加入成功，請再試一次。').then((ok) => {
+      if (!ok) return
+      setText('')
+      setOpen(false)
+    })
   }
 
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-dashed border-blush-300 bg-white/50 text-sm font-medium text-rose-deep transition-colors hover:bg-white"
+        onClick={() => setOpen(true)}
+      >
+        <PlusIcon /> 新增行程
+      </button>
+    )
   return (
-    <section aria-labelledby="pool-title" className="space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 sm:p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 id="pool-title" className="font-bold">
-          💭 待排靈感池
-        </h3>
-        <span className="text-[11px] text-ink-soft tabular-nums">{pool.length} 個</span>
-      </div>
-      <textarea
-        className="field min-h-20 w-full resize-y text-sm leading-relaxed"
+    <form className="animate-tab-in space-y-2 rounded-2xl border border-blush-200 bg-white/80 p-3" onSubmit={add}>
+      <label className="block text-xs font-medium text-ink-soft" htmlFor={`add-place-${day}`}>
+        加到 Day {day}（可一次輸入多個，用「、」或換行分隔）
+      </label>
+      <input
+        id={`add-place-${day}`}
+        className="field min-h-10 w-full min-w-0 text-sm"
         value={text}
+        maxLength={300}
+        autoFocus
         onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault()
-            add()
-          }
-        }}
-        placeholder={'一次貼上多個想去的地點，每行一個或用「、」分隔\n例如：東方明珠、上海雲和夜泊飯店（上海武寧路環球港店）、南翔小籠'}
-        aria-label="快速輸入想去的地點"
+        placeholder="例如：武康大樓、南翔小籠、上海雲和夜泊飯店"
       />
       {preview.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {preview.map((place) => (
-            <span key={place.name} className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-xs ring-1 ring-blush-100">
+        <div className="flex flex-wrap gap-1.5">
+          {preview.map((place, index) => (
+            <span key={`${place.name}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-blush-50 px-2 py-0.5 text-xs ring-1 ring-blush-100">
               {STOP_KINDS[place.kind].icon} {place.name}
             </span>
           ))}
-          <button type="button" className="btn btn-primary ml-auto min-h-9 px-3 text-sm" disabled={room === 0} onClick={add}>
-            加入靈感池（{Math.min(preview.length, room)}）
-          </button>
         </div>
       )}
-      {pool.length === 0 ? (
-        <p className="text-xs text-ink-soft">先把想去的地方都丟進來，再一個個排進每一天，或交給下面的 AI 一鍵排程 ✨</p>
-      ) : (
-        <ul className="space-y-1.5">
-          {pool.map((item) => (
-            <li key={item.id} className="flex items-center gap-1.5 rounded-xl bg-white/90 py-1 pr-1 pl-1.5 ring-1 ring-blush-100">
-              <button
-                type="button"
-                className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-blush-50"
-                aria-label={`${STOP_KINDS[item.kind].label}，點一下改為${STOP_KINDS[POOL_CYCLE[item.kind]].label}`}
-                onClick={() =>
-                  onRun((latest) => latest.map((entry) => (entry.id === item.id ? { ...entry, kind: POOL_CYCLE[item.kind] } : entry)), '沒有儲存成功。')
-                }
-              >
-                {STOP_KINDS[item.kind].icon}
-              </button>
-              <span className="min-w-0 flex-1 text-sm break-words">
-                {item.name}
-                {item.city && <span className="ml-1 text-[11px] text-gold">· {item.city}</span>}
-              </span>
-              {dayCount > 0 && (
-                <select
-                  aria-label={`把${item.name}排進哪一天`}
-                  className="min-h-8 shrink-0 rounded-full border border-blush-200 bg-blush-50 px-2 text-xs font-medium text-rose-deeper"
-                  value=""
-                  onChange={(event) => onRun((latest) => moveToDay(latest, item.id, Number(event.target.value)), '沒有排入成功。')}
-                >
-                  <option value="" disabled>
-                    加入…
-                  </option>
-                  {dayOptions(dayCount).map((option) => (
-                    <option key={option} value={option}>
-                      加入 Day {option}
-                      {item.kind === 'stay' ? '（住宿）' : ''}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <button
-                type="button"
-                className="btn-icon size-8 shrink-0 hover:text-expense [&_svg]:size-4"
-                aria-label={`刪除：${item.name}`}
-                onClick={() => onRun((latest) => latest.filter((entry) => entry.id !== item.id), '沒有刪除成功。')}
-              >
-                <TrashIcon />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      <div className="flex gap-2">
+        <button type="button" className="btn btn-secondary min-h-10 px-4 text-sm" onClick={() => setOpen(false)}>
+          取消
+        </button>
+        <button type="submit" className="btn btn-primary min-h-10 flex-1 text-sm" disabled={preview.length === 0 || room === 0}>
+          {room === 0 ? `行程已滿（最多 ${MAX_STOPS} 個項目）` : `加入 Day ${day}${preview.length > 1 ? `（${Math.min(preview.length, room)} 個）` : ''}`}
+        </button>
+      </div>
+    </form>
   )
 }
 
 // ---- AI 一鍵排程 ----
-function AiSchedule({ goal, engine, items, onApply, onFlights }) {
+// 放在航班摘要正下方：還沒排行程時展開，已有行程時收合成一條按鈕
+function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   const ai = useAiStatus()
+  const [open, setOpen] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
@@ -1037,23 +1032,48 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
     }
   }
 
+  const expanded = open ?? (!scheduled || Boolean(plan) || busy)
+  if (!expanded)
+    return (
+      <button
+        type="button"
+        aria-expanded="false"
+        className="flex min-h-11 w-full items-center gap-2 rounded-2xl border border-white/80 bg-linear-to-r from-blush-100/90 via-white/80 to-amber-soft/60 px-3 text-sm font-bold text-rose-deeper shadow-card transition-colors hover:from-blush-200/80"
+        onClick={() => setOpen(true)}
+      >
+        <span className="min-w-0 flex-1 truncate text-left">✨ 用 AI 重新排程 / 貼上航班</span>
+        <span aria-hidden="true" className="text-xs text-rose-deep">
+          ▾
+        </span>
+      </button>
+    )
+
   return (
     <section
       aria-labelledby="ai-title"
-      className="space-y-2.5 rounded-2xl border border-white/80 bg-linear-to-br from-blush-50/90 via-white/80 to-amber-soft/50 p-3 sm:p-4"
+      className="space-y-2.5 rounded-2xl border border-white/80 bg-linear-to-br from-blush-100/80 via-white/85 to-amber-soft/60 p-3 shadow-card sm:p-4"
     >
-      <div>
-        <h3 id="ai-title" className="font-bold">
-          ✨ AI 智慧排程與在地顧問
-        </h3>
-        <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">把靈感池與目前行程交給 AI：自動分天、順路排序、建議錯峰時段，再附上順路私房推薦。</p>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 id="ai-title" className="font-bold">
+            ✨ AI 智慧排程
+          </h3>
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+            貼上去回程訂票文字，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
+          </p>
+        </div>
+        {scheduled && !plan && (
+          <button type="button" className="shrink-0 text-xs font-medium text-rose-deep hover:underline" onClick={() => setOpen(false)}>
+            收合 ▴
+          </button>
+        )}
       </div>
       <textarea
-        className="field min-h-16 w-full resize-y text-sm leading-relaxed"
+        className="field min-h-36 w-full resize-y text-sm leading-relaxed"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="（選填）用口語描述需求，例如：五天四夜，第二天想去蘇州一日遊，喜歡拍照、不想太早起。也可以直接貼上訂票文字，航班會自動帶入上方"
-        aria-label="用口語描述行程需求"
+        placeholder={'例如：五天四夜，想去武康大樓、東方明珠，第二天去蘇州拙政園，不想太早起。\n\n也可以直接貼上去回程訂票文字，航班會自動帶入 ✈️'}
+        aria-label="貼上訂票文字或用口語描述行程需求"
       />
       <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
         {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai) || '✨ AI 一鍵排程'}
@@ -1119,7 +1139,7 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
               </li>
             ))}
           </ol>
-          <p className="text-[11px] text-ink-soft">套用後會依這份規劃重新安排所有天數，靈感池中沒用到的地點會保留。</p>
+          <p className="text-[11px] text-ink-soft">套用後會依這份規劃重新安排所有天數。</p>
           {/* 固定在懸浮導覽列上方，不會被擋住 */}
           <div
             className={`sticky ${ABOVE_NAV} z-10 -mx-3 -mb-3 flex gap-2 rounded-b-2xl border-t border-white/80 bg-white/90 px-3 pt-2.5 pb-3 backdrop-blur-md`}
@@ -1131,7 +1151,14 @@ function AiSchedule({ goal, engine, items, onApply, onFlights }) {
               type="button"
               className="btn btn-primary min-h-11 flex-1"
               disabled={plan.days.length === 0}
-              onClick={() => onApply(plan).then((ok) => ok && setPlan(null))}
+              onClick={() =>
+                onApply(plan).then((ok) => {
+                  if (!ok) return
+                  setPlan(null)
+                  setText('')
+                  setOpen(null)
+                })
+              }
             >
               套用到行程（{plan.days.length} 天）
             </button>
@@ -1447,7 +1474,16 @@ export default function ItineraryPlanner({ goal }) {
           </p>
         ) : (
           <>
+            {/* 第一層：航班摘要條；第二層：AI 智慧排程 */}
             <FlightPanel goal={goal} engine={engine} items={items} onRun={run} renderReason={(result) => <ReasonBox result={result} />} />
+            <AiSchedule
+              goal={goal}
+              engine={engine}
+              items={items}
+              scheduled={items.some((item) => isPlanItem(item) && item.day)}
+              onApply={applyPlan}
+              onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
+            />
 
             <DayTabs items={items} dayCount={dayCount} selected={day} onSelect={setSelected} onAdd={addDay} canAdd={items.length < MAX_STOPS} />
 
@@ -1466,73 +1502,74 @@ export default function ItineraryPlanner({ goal }) {
 
             {dayCount === 0 ? (
               <div className="rounded-2xl border border-dashed border-blush-200 bg-white/50 px-4 py-6 text-center">
-                <p className="text-sm text-ink-soft">還沒有安排天數。新增 Day 1，或把地點丟進靈感池後交給 AI 一鍵排程 ✨</p>
+                <p className="text-sm text-ink-soft">還沒有安排天數。在上方寫下想去的地方交給 AI 一鍵排程 ✨，或先新增 Day 1 手動安排</p>
                 <button type="button" className="btn btn-primary mt-3 min-h-10 px-4 text-sm" onClick={addDay}>
                   <PlusIcon /> 新增 Day 1
                 </button>
               </div>
             ) : (
               <div key={day} className="animate-tab-in space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-bold text-rose-deeper tabular-nums">Day {day}</h3>
-                  <CitySelect value={cityOfDay(items, day)} cities={cities} label={`Day ${day} 的城市`} onChange={setDayCity} />
-                  <div className="ml-auto flex items-center gap-1">
-                    {confirmDelete ? (
-                      <>
-                        <button type="button" className="rounded-full bg-expense px-3 py-1.5 text-xs font-bold text-white" onClick={deleteDay}>
-                          確定刪除 Day {day}
+                {/* 第三層：當日控制台（城市、住宿、交通方式、路線地圖、順路最佳化） */}
+                <div className="space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 shadow-card">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-bold text-rose-deeper tabular-nums">Day {day}</h3>
+                    <CitySelect value={cityOfDay(items, day)} cities={cities} label={`Day ${day} 的城市`} onChange={setDayCity} />
+                    <div className="ml-auto flex items-center gap-1">
+                      {confirmDelete ? (
+                        <>
+                          <button type="button" className="rounded-full bg-expense px-3 py-1.5 text-xs font-bold text-white" onClick={deleteDay}>
+                            確定刪除 Day {day}
+                          </button>
+                          <button type="button" className="rounded-full px-2 py-1.5 text-xs text-ink-soft" onClick={() => setConfirmDelete(false)}>
+                            取消
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="rounded-full px-2.5 py-1.5 text-xs text-ink-soft hover:bg-white hover:text-expense"
+                          onClick={() => setConfirmDelete(true)}
+                        >
+                          刪除這天
                         </button>
-                        <button type="button" className="rounded-full px-2 py-1.5 text-xs text-ink-soft" onClick={() => setConfirmDelete(false)}>
-                          取消
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className="rounded-full px-2.5 py-1.5 text-xs text-ink-soft hover:bg-white hover:text-expense"
-                        onClick={() => setConfirmDelete(true)}
-                      >
-                        刪除這天
-                      </button>
+                      )}
+                    </div>
+                  </div>
+                  {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
+
+                  <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} />
+
+                  <Segmented
+                    label="交通方式"
+                    name={`mode-${goal.id}`}
+                    value={mode}
+                    onChange={(key) => save(() => setTravelMode(goal.id, key))}
+                    options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={mapOpen}
+                      className="btn btn-secondary min-h-10 px-3 text-sm"
+                      disabled={places.length === 0 && !stay}
+                      onClick={() => setMapOpen((value) => !value)}
+                    >
+                      🗺️ {mapOpen ? '收合地圖' : '路線地圖'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
+                      disabled={optimizing || ai.locked || places.length < 2}
+                      onClick={optimize}
+                    >
+                      {optimizing ? '最佳化中…' : aiWaitLabel(ai) || '🪄 本日順路最佳化'}
+                    </button>
+                    {total.legs > 0 && (
+                      <span className="text-xs text-ink-soft tabular-nums">
+                        交通合計 <strong className="text-rose-deeper">{formatMinutes(total.minutes)}</strong>
+                      </span>
                     )}
                   </div>
-                </div>
-                {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會移回待排靈感池，後面的天數往前補。</p>}
-
-                {arrival && <ArrivalCard flight={outFlight} plan={arrival} />}
-
-                <StayCard
-                  items={items}
-                  day={day}
-                  engine={engine}
-                  poolStays={poolOf(items).filter((item) => item.kind === 'stay')}
-                  onRun={run}
-                  onUpdate={update}
-                />
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-4 text-sm text-white shadow-card disabled:opacity-50"
-                    disabled={optimizing || ai.locked || places.length < 2}
-                    onClick={optimize}
-                  >
-                    {optimizing ? '最佳化中…' : aiWaitLabel(ai) || '🪄 本日順路最佳化'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-expanded={mapOpen}
-                    className="btn btn-secondary min-h-10 px-4 text-sm"
-                    disabled={places.length === 0 && !stay}
-                    onClick={() => setMapOpen((value) => !value)}
-                  >
-                    🗺️ {mapOpen ? '收合路線地圖' : '當日路線地圖'}
-                  </button>
-                  {total.legs > 0 && (
-                    <span className="text-xs text-ink-soft tabular-nums">
-                      交通合計 <strong className="text-rose-deeper">{formatMinutes(total.minutes)}</strong>
-                    </span>
-                  )}
                 </div>
 
                 {mapOpen && (
@@ -1566,21 +1603,14 @@ export default function ItineraryPlanner({ goal }) {
                   </div>
                 )}
 
+                {arrival && <ArrivalCard flight={outFlight} plan={arrival} />}
+
                 {places.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-blush-200 bg-white/50 px-4 py-5 text-center text-sm text-ink-soft">
-                    這天還沒有行程，從下面的靈感池加入，或交給 AI 一鍵排程 ✨
+                  <p className="rounded-2xl bg-white/50 px-4 py-4 text-center text-sm text-ink-soft">
+                    這天還沒有行程，用下面的「＋ 新增行程」加入，或交給上方的 AI 一鍵排程 ✨
                   </p>
                 ) : (
                   <div>
-                    <div className="mb-2 flex justify-end">
-                      <Segmented
-                        label="交通方式"
-                        name={`mode-${goal.id}`}
-                        value={mode}
-                        onChange={(key) => save(() => setTravelMode(goal.id, key))}
-                        options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
-                      />
-                    </div>
                     <SortableList ids={places.map(({ id }) => id)} onReorder={(ids) => run((latest) => reorderDay(latest, day, ids), '新順序沒有儲存成功。')}>
                       {places.map((place, index) => (
                         <PlaceCard
@@ -1622,6 +1652,8 @@ export default function ItineraryPlanner({ goal }) {
                   </div>
                 )}
 
+                <AddPlace goal={goal} items={items} day={day} onRun={run} />
+
                 {departure && (
                   <DepartureCard
                     flight={backFlight}
@@ -1638,15 +1670,6 @@ export default function ItineraryPlanner({ goal }) {
                 <Gems gems={gems[day]} onAdd={addGem} />
               </div>
             )}
-
-            <PoolPanel goal={goal} items={items} dayCount={dayCount} onRun={run} />
-            <AiSchedule
-              goal={goal}
-              engine={engine}
-              items={items}
-              onApply={applyPlan}
-              onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
-            />
 
             <p className="text-[11px] leading-relaxed text-ink-soft/80">
               ※ 交通時間依直線距離估算，實際以{MAP_ENGINES[engine].label}的路線為準；最多 {MAX_STOPS} 個項目（含天數），目前 {items.length}{' '}

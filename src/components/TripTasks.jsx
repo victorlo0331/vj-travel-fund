@@ -79,7 +79,9 @@ function TaskItem({ item, onToggle }) {
         aria-checked={item.done}
         aria-label={`${item.name}：${item.done ? '已完成' : '未完成'}`}
         className={`mt-1.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-300 [&_svg]:size-3.5 ${
-          item.done ? 'border-rose-deep bg-linear-to-br from-blush-300 to-rose-deep text-white shadow-card' : 'border-blush-300 bg-white text-transparent hover:border-rose-deep'
+          item.done
+            ? 'border-rose-deep bg-linear-to-br from-blush-300 to-rose-deep text-white shadow-card'
+            : 'border-blush-300 bg-white text-transparent hover:border-rose-deep'
         }`}
         onClick={onToggle}
       >
@@ -95,7 +97,11 @@ function TaskItem({ item, onToggle }) {
           </span>
         </div>
         {item.address && <Address address={item.address} />}
-        {item.note && <p className={`mt-1 rounded-xl bg-blush-50/80 px-2.5 py-1.5 text-xs leading-relaxed break-words text-ink-soft ${item.done ? 'opacity-60' : ''}`}>💬 {item.note}</p>}
+        {item.note && (
+          <p className={`mt-1 rounded-xl bg-blush-50/80 px-2.5 py-1.5 text-xs leading-relaxed break-words text-ink-soft ${item.done ? 'opacity-60' : ''}`}>
+            💬 {item.note}
+          </p>
+        )}
       </div>
     </li>
   )
@@ -169,7 +175,11 @@ function TaskCard({ card, onEdit, onDelete, onError }) {
           <ProgressBar label={`${card.title}完成進度`} percent={progress.percent} />
         </div>
         {items.length === 0 ? (
-          <button type="button" className="mt-3 w-full rounded-2xl border border-dashed border-blush-200 py-3 text-sm text-ink-soft transition-colors hover:bg-blush-50" onClick={onEdit}>
+          <button
+            type="button"
+            className="mt-3 w-full rounded-2xl border border-dashed border-blush-200 py-3 text-sm text-ink-soft transition-colors hover:bg-blush-50"
+            onClick={onEdit}
+          >
             ＋ 新增第一個細項
           </button>
         ) : (
@@ -226,6 +236,7 @@ export default function TripTasks({ goals, onGoHome }) {
   const [chosenGoalId, setChosenGoalId] = useState(null)
   const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete', card? }
   const [error, setError] = useState('')
+  const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務
 
   useEffect(
     () =>
@@ -255,7 +266,7 @@ export default function TripTasks({ goals, onGoHome }) {
     <div className="w-full max-w-full min-w-0 space-y-6 overflow-x-clip">
       <header className="pt-2 text-center">
         <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行</h1>
-        <p className="mt-2 text-sm text-ink-soft">排好行程、把想做的事一項一項完成，旅程就在眼前 ✈️</p>
+        <p className="mt-2 text-sm text-ink-soft">排好行程、把行前任務一項一項完成，旅程就在眼前 ✈️</p>
       </header>
 
       {active.length === 0 ? (
@@ -291,74 +302,110 @@ export default function TripTasks({ goals, onGoHome }) {
             </div>
           </nav>
 
-          <section
-            aria-label={`${goal.name}整體任務進度`}
-            className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-6 shadow-card sm:px-7"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="min-w-0 text-lg font-bold break-words text-rose-deeper">{goal.name}</h2>
-              <span className="inline-flex shrink-0 items-center gap-1.5">
-                <CountryFlagBadge code={goal.countryCode} size="lg" />
-                {goal.departureDate && <CountdownTag date={goal.departureDate} />}
-              </span>
-            </div>
-            <div className="mt-4 flex items-end justify-between gap-3 tabular-nums">
-              <p className="text-sm text-ink-soft">
-                整體任務 已完成 <strong className="text-base text-rose-deep">{overall.done}</strong> / {overall.total} 項
-              </p>
-              <p className="text-3xl font-bold tracking-tight text-rose-deeper">{overall.percent}%</p>
-            </div>
-            <div className="mt-2">
-              <ProgressBar label="整體任務完成進度" percent={overall.percent} thick />
-            </div>
-          </section>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-center">
+            <h2 className="min-w-0 text-lg font-bold break-words text-rose-deeper">{goal.name}</h2>
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              <CountryFlagBadge code={goal.countryCode} size="lg" />
+              {goal.departureDate && <CountdownTag date={goal.departureDate} />}
+            </span>
+          </div>
 
-          <ItineraryPlanner goal={goal} />
-
-          <section aria-labelledby="task-cards-title">
-            <div className="mb-4 flex min-h-11 items-center justify-between">
-              <h2 id="task-cards-title" className="text-xl font-bold">
-                任務卡片
-              </h2>
-              <button type="button" className="btn btn-secondary px-4" onClick={() => setModal({ kind: 'edit' })}>
-                <PlusIcon />
-                新增任務卡片
-              </button>
-            </div>
-            <p role="alert" className="mb-3 text-sm font-medium text-rose-deep empty:hidden">
-              {error}
-            </p>
-            {failed ? (
-              <p className="card px-6 py-10 text-center text-ink-soft">讀不到旅行任務，請重新整理再試一次。</p>
-            ) : !cards ? (
-              <p role="status" className="py-10 text-center text-ink-soft">
-                讀取中…
-              </p>
-            ) : goalCards.length === 0 ? (
+          {/* 雙模式切換：行程規劃／行前任務 */}
+          <div role="tablist" aria-label="旅行工作區" className="relative grid grid-cols-2 rounded-full bg-white/70 p-1 shadow-card ring-1 ring-blush-100">
+            <span
+              aria-hidden="true"
+              className={`absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-linear-to-r from-blush-200 to-blush-100 shadow-card transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                view === 'tasks' ? 'translate-x-full' : ''
+              }`}
+            />
+            {[
+              { key: 'plan', label: '🗺️ 行程規劃' },
+              { key: 'tasks', label: `✅ 行前任務（${overall.done}/${overall.total}）` },
+            ].map((tab) => (
               <button
+                key={tab.key}
                 type="button"
-                className="card w-full px-6 py-10 text-center text-ink-soft transition-colors hover:bg-blush-50"
-                onClick={() => setModal({ kind: 'edit' })}
+                role="tab"
+                id={`trip-tab-${tab.key}`}
+                aria-selected={view === tab.key}
+                aria-controls={`trip-panel-${tab.key}`}
+                className={`relative min-h-10 truncate rounded-full px-2 text-sm font-bold whitespace-nowrap tabular-nums transition-colors ${
+                  view === tab.key ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
+                }`}
+                onClick={() => setView(tab.key)}
               >
-                <span aria-hidden="true" className="block text-3xl">
-                  📝
-                </span>
-                <span className="mt-2 block">還沒有任務卡片，新增一張「行前證件與票券」或「必吃美食清單」吧！</span>
+                {tab.label}
               </button>
-            ) : (
-              <SortableList ids={goalCards.map((card) => card.id)} onReorder={reorder} className="space-y-3">
-                {goalCards.map((card) => (
-                  <TaskCard
-                    key={card.id}
-                    card={card}
-                    onEdit={() => setModal({ kind: 'edit', card })}
-                    onDelete={() => setModal({ kind: 'delete', card })}
-                    onError={setError}
-                  />
-                ))}
-              </SortableList>
-            )}
-          </section>
+            ))}
+          </div>
+
+          {view === 'plan' ? (
+            <div key="plan" id="trip-panel-plan" role="tabpanel" aria-labelledby="trip-tab-plan" className="animate-tab-in">
+              <ItineraryPlanner goal={goal} />
+            </div>
+          ) : (
+            <div key="tasks" id="trip-panel-tasks" role="tabpanel" aria-labelledby="trip-tab-tasks" className="animate-tab-in space-y-6">
+              <section
+                aria-label={`${goal.name}整體任務進度`}
+                className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-5 shadow-card sm:px-7"
+              >
+                <div className="flex items-end justify-between gap-3 tabular-nums">
+                  <p className="text-sm text-ink-soft">
+                    整體任務 已完成 <strong className="text-base text-rose-deep">{overall.done}</strong> / {overall.total} 項
+                  </p>
+                  <p className="text-3xl font-bold tracking-tight text-rose-deeper">{overall.percent}%</p>
+                </div>
+                <div className="mt-2">
+                  <ProgressBar label="整體任務完成進度" percent={overall.percent} thick />
+                </div>
+              </section>
+
+              <section aria-labelledby="task-cards-title">
+                <div className="mb-4 flex min-h-11 items-center justify-between">
+                  <h2 id="task-cards-title" className="text-xl font-bold">
+                    任務卡片
+                  </h2>
+                  <button type="button" className="btn btn-secondary px-4" onClick={() => setModal({ kind: 'edit' })}>
+                    <PlusIcon />
+                    新增任務卡片
+                  </button>
+                </div>
+                <p role="alert" className="mb-3 text-sm font-medium text-rose-deep empty:hidden">
+                  {error}
+                </p>
+                {failed ? (
+                  <p className="card px-6 py-10 text-center text-ink-soft">讀不到旅行任務，請重新整理再試一次。</p>
+                ) : !cards ? (
+                  <p role="status" className="py-10 text-center text-ink-soft">
+                    讀取中…
+                  </p>
+                ) : goalCards.length === 0 ? (
+                  <button
+                    type="button"
+                    className="card w-full px-6 py-10 text-center text-ink-soft transition-colors hover:bg-blush-50"
+                    onClick={() => setModal({ kind: 'edit' })}
+                  >
+                    <span aria-hidden="true" className="block text-3xl">
+                      📝
+                    </span>
+                    <span className="mt-2 block">還沒有任務卡片，新增一張「行前證件與票券」或「必吃美食清單」吧！</span>
+                  </button>
+                ) : (
+                  <SortableList ids={goalCards.map((card) => card.id)} onReorder={reorder} className="space-y-3">
+                    {goalCards.map((card) => (
+                      <TaskCard
+                        key={card.id}
+                        card={card}
+                        onEdit={() => setModal({ kind: 'edit', card })}
+                        onDelete={() => setModal({ kind: 'delete', card })}
+                        onError={setError}
+                      />
+                    ))}
+                  </SortableList>
+                )}
+              </section>
+            </div>
+          )}
         </>
       )}
 

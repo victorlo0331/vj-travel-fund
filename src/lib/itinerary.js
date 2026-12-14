@@ -70,14 +70,11 @@ export const isPlanItem = (item) => Boolean(STOP_KINDS[item.kind])
 export const poolOf = (items) => items.filter((item) => !item.day && isPlanItem(item))
 
 // 刪除某一天：當天的項目移回待排靈感池，後面的天數往前補
+// 刪除某天：當天的天數標記、住宿與行程卡片一起刪除，後面的天數往前補
 export function removeDay(items, day) {
   return items.flatMap((item) => {
     if (!item.day) return [item]
-    if (item.day === day) {
-      if (item.kind === 'day') return []
-      const { day: _, nights: __, ...rest } = item
-      return [rest]
-    }
+    if (item.day === day) return []
     return [item.day > day ? { ...item, day: item.day - 1 } : item]
   })
 }
@@ -97,15 +94,8 @@ export function moveToDay(items, id, day) {
   const { day: _, nights: __, time: ___, ...rest } = target
   const moved = day ? { ...rest, day, ...(target.kind === 'stay' && target.nights && { nights: target.nights }) } : rest
   const others = items.filter((item) => item.id !== id)
-  // 住宿每天只有一筆，移入時把原本的住宿移回待排靈感池
-  const cleaned =
-    moved.kind === 'stay' && day
-      ? others.map((item) => {
-          if (item.kind !== 'stay' || item.day !== day) return item
-          const { day: _, nights: __, ...pooled } = item
-          return pooled
-        })
-      : others
+  // 住宿每天只有一筆，移入時取代原本的住宿（畫面已沒有待排靈感池，不再把舊住宿移回去）
+  const cleaned = moved.kind === 'stay' && day ? others.filter((item) => !(item.kind === 'stay' && item.day === day)) : others
   return withDays([...cleaned, moved], day ?? 0)
 }
 

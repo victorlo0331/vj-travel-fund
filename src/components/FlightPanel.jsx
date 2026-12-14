@@ -193,7 +193,10 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
       setOpen(true)
       setNotice(`已自動帶入並儲存${found.length === 2 ? '去程與回程' : found[0] === 'out' ? '去程' : '回程'}航班，請檢查時間是否正確 ✨`)
       if (!guide) {
-        const flights = withFlights(items.filter((item) => item.kind === 'flight'), next)
+        const flights = withFlights(
+          items.filter((item) => item.kind === 'flight'),
+          next,
+        )
         await generate(flights, countryOfAirport(next.out.to) || goal.countryCode)
       }
     } finally {
@@ -247,27 +250,55 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
       '勾選沒有儲存成功。',
     )
 
+  // 收合時的摘要：「9C8952 4/15 11:15→13:20」，去程與回程各一行
+  const brief = (flight) => {
+    const depart = splitDateTime(flight.depart)
+    const arrive = splitDateTime(flight.arrive)
+    const date = depart.date ? `${Number(depart.date.slice(5, 7))}/${Number(depart.date.slice(8, 10))} ` : ''
+    return `${flight.no || flightLabel(flight) || '航班'} ${date}${depart.time || '--:--'}→${arrive.time || '--:--'}`
+  }
+  const expanded = open || Boolean(form)
+
   return (
     <section
       aria-labelledby="flight-title"
-      className="space-y-3 rounded-2xl border border-white/80 bg-linear-to-br from-blush-50/90 via-white/80 to-amber-soft/40 p-3 sm:p-4"
+      className={`rounded-2xl border border-white/80 bg-linear-to-br from-blush-50/90 via-white/80 to-amber-soft/40 ${expanded ? 'space-y-3 p-3 sm:p-4' : 'px-3 py-2'}`}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 id="flight-title" className="font-bold">
+      <div className="flex min-w-0 items-center gap-2">
+        <h3 id="flight-title" className={expanded ? 'shrink-0 font-bold' : 'sr-only'}>
           ✈️ 航班與入境資訊
         </h3>
+        {!expanded &&
+          (out || back ? (
+            <div className="min-w-0 flex-1 text-xs leading-5 text-ink tabular-nums">
+              {out && <p className="truncate">🛫 {brief(out)}</p>}
+              {back && <p className="truncate">🛬 {brief(back)}</p>}
+            </div>
+          ) : (
+            <p className="min-w-0 flex-1 truncate text-xs text-ink-soft">尚未設定航班</p>
+          ))}
         <button
           type="button"
-          aria-expanded={open}
-          className="ml-auto text-xs font-medium text-rose-deep hover:underline"
+          aria-expanded={expanded}
+          className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-full bg-white/90 px-2 text-xs font-medium whitespace-nowrap text-rose-deep ring-1 ring-blush-200 hover:bg-white"
           onClick={() => {
-            if (!open && !out && !back) edit()
+            if (form) setForm(null)
+            else if (!open && !out && !back) edit()
             else setOpen((value) => !value)
           }}
         >
-          {open ? '收合' : out || back ? '查看入境備忘錄' : '展開設定'}
+          {expanded ? '收合 ▴' : out || back ? '入境備忘 / 設定 ▾' : '設定 ▾'}
         </button>
       </div>
+      {!expanded && days > dayCount && (
+        <button
+          type="button"
+          className="mt-1.5 rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-3 py-1 text-xs font-medium text-white"
+          onClick={() => onRun((latest) => withDays(latest, days), '天數沒有建立成功。')}
+        >
+          依航班建立 {days} 天行程
+        </button>
+      )}
 
       {form ? (
         <form className="animate-tab-in space-y-3" onSubmit={save}>
@@ -307,48 +338,50 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
           </div>
         </form>
       ) : (
-        <>
-          {notice && (
-            <p role="status" className="animate-tab-in rounded-xl bg-white/80 px-3 py-2 text-xs font-medium text-rose-deeper">
-              {notice}
-              {busy && '　正在依抵達地產生入境備忘錄…'}
-            </p>
-          )}
-          <div className="grid gap-2 sm:grid-cols-2">
-            <FlightSummary flight={out} icon="🛫" title="去程" />
-            <FlightSummary flight={back} icon="🛬" title="回程" />
-          </div>
-          {(arrival || departure) && (
-            <ul className="space-y-1 text-xs text-ink-soft">
-              {arrival && (
-                <li>
-                  🛬 Day 1 約 <strong className="text-rose-deeper tabular-nums">{arrival.ready}</strong> 可開始行程（入境領行李約 {ARRIVAL_BUFFER.immigration}{' '}
-                  分＋進市區約 {ARRIVAL_BUFFER.transfer} 分）
-                </li>
-              )}
-              {departure && (
-                <li>
-                  🛫 最後一天最晚 <strong className="text-rose-deeper tabular-nums">{departure.leave}</strong> 出發往機場（提前 {DEPARTURE_BUFFER.checkIn / 60}{' '}
-                  小時報到＋車程約 {DEPARTURE_BUFFER.transfer} 分）
-                </li>
-              )}
-            </ul>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-secondary min-h-9 px-3 text-sm" onClick={edit}>
-              {out || back ? '✏️ 編輯航班' : '＋ 設定航班'}
-            </button>
-            {days > dayCount && (
-              <button
-                type="button"
-                className="btn btn-primary min-h-9 px-3 text-sm"
-                onClick={() => onRun((latest) => withDays(latest, days), '天數沒有建立成功。')}
-              >
-                依航班建立 {days} 天行程
-              </button>
+        open && (
+          <>
+            {notice && (
+              <p role="status" className="animate-tab-in rounded-xl bg-white/80 px-3 py-2 text-xs font-medium text-rose-deeper">
+                {notice}
+                {busy && '　正在依抵達地產生入境備忘錄…'}
+              </p>
             )}
-          </div>
-        </>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <FlightSummary flight={out} icon="🛫" title="去程" />
+              <FlightSummary flight={back} icon="🛬" title="回程" />
+            </div>
+            {(arrival || departure) && (
+              <ul className="space-y-1 text-xs text-ink-soft">
+                {arrival && (
+                  <li>
+                    🛬 Day 1 約 <strong className="text-rose-deeper tabular-nums">{arrival.ready}</strong> 可開始行程（入境領行李約 {ARRIVAL_BUFFER.immigration}{' '}
+                    分＋進市區約 {ARRIVAL_BUFFER.transfer} 分）
+                  </li>
+                )}
+                {departure && (
+                  <li>
+                    🛫 最後一天最晚 <strong className="text-rose-deeper tabular-nums">{departure.leave}</strong> 出發往機場（提前{' '}
+                    {DEPARTURE_BUFFER.checkIn / 60} 小時報到＋車程約 {DEPARTURE_BUFFER.transfer} 分）
+                  </li>
+                )}
+              </ul>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn btn-secondary min-h-9 px-3 text-sm" onClick={edit}>
+                {out || back ? '✏️ 編輯航班' : '＋ 設定航班'}
+              </button>
+              {days > dayCount && (
+                <button
+                  type="button"
+                  className="btn btn-primary min-h-9 px-3 text-sm"
+                  onClick={() => onRun((latest) => withDays(latest, days), '天數沒有建立成功。')}
+                >
+                  依航班建立 {days} 天行程
+                </button>
+              )}
+            </div>
+          </>
+        )
       )}
 
       {open && !form && (
