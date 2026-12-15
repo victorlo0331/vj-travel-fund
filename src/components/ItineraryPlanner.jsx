@@ -19,7 +19,8 @@ import {
   cityOfDay,
   dayCountOf,
   estimateLeg,
-  suggestTransit,
+  transitPayment,
+  routeLinkText,
   formatDuration,
   formatKm,
   formatMinutes,
@@ -153,7 +154,7 @@ function ArrivalCard({ flight, plan }) {
 // 最後一天時間軸最下方：出發前往回程機場（最晚出發時間＝起飛前提前報到－往機場的估算車程）
 function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit, countryCode, estimate }) {
   const target = airport ?? { name: flight.from || '機場', city: '' }
-  const route = mode === 'transit' && from ? transit || suggestTransit(from, { ...target, air: 'back' }, { countryCode, estimate }) : null
+  const route = mode === 'transit' && from ? transit || { payment: transitPayment(countryCode, estimate) } : null
   return (
     <FlightStep icon="✈️" title={`出發前往 ${target.name}`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
       <p>
@@ -164,7 +165,8 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
         小時抵達、{plan.checkIn} 前報到 → ✈️ {plan.depart} 起飛
         {flight.no && ` · ${[flight.airline, flight.no].filter(Boolean).join(' ')}`}
       </p>
-      {route && <TransitDetail transit={route} />}
+      {estimated && <EstimateBasis estimate={estimate} mode={mode} engine={engine} />}
+      {route?.payment || route?.route ? <TransitDetail transit={route} engine={engine} /> : null}
       {from && (
         <a
           href={routeUrl(engine, from, target, mode)}
@@ -172,7 +174,7 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
           rel="noreferrer"
           className="mt-1 inline-block font-medium text-rose-deep hover:underline"
         >
-          {MAP_ENGINES[engine].short}即時路線到機場 ↗
+          {routeLinkText(engine, mode)}
         </a>
       )}
     </FlightStep>
@@ -499,8 +501,8 @@ function StayCard({ items, day, engine, onRun, onUpdate }) {
 }
 
 // ---- 交通連接條 ----
-// AI 給的大眾運輸實戰資訊：路線、班距、支付購票與車資
-function TransitDetail({ transit }) {
+// 大眾運輸資訊：AI 的路線（附查證提醒），沒有時只列當地實際通用的支付方式；不自行編造路線、班次或車資
+function TransitDetail({ transit, engine }) {
   const rows = [
     ['🚇', '路線', transit.route],
     ['🕒', '班距／時刻', transit.schedule],
@@ -516,11 +518,22 @@ function TransitDetail({ transit }) {
           <span className="min-w-0 break-words text-ink">{text}</span>
         </li>
       ))}
+      {transit.route && (
+        <li className="px-1 text-[10px] text-ink-soft/80">🤖 AI 參考資訊，實際路線、班次與車資請以{MAP_ENGINES[engine].label}即時查詢為準</li>
+      )}
     </ul>
   )
 }
 
-// 交通連接條：時間依真實道路距離估算；大眾運輸顯示 AI 的搭車方案，沒有時用本地建議（suggestTransit）
+// 距離與時間的估算依據：OSRM 路網距離或直線距離，大眾運輸的實際班次交給外部地圖
+function EstimateBasis({ estimate, mode, engine }) {
+  if (!estimate || estimate.walk) return null
+  const basis = estimate.road ? '🛣️ 路網估算' : '📏 直線距離估算'
+  const hint = mode === 'transit' ? `大眾運輸即時路線請開啟${MAP_ENGINES[engine].short}查詢` : `實際路況以${MAP_ENGINES[engine].short}導航為準`
+  return <p className="w-full text-[10px] text-ink-soft/80">{`${basis}（${hint}）`}</p>
+}
+
+// 交通連接條：距離與時間依 OSRM 路網估算；大眾運輸顯示 AI 的參考路線，沒有時只列實際通用的支付方式（transitPayment）
 function Leg({ from, to, mode, engine, label, transit, roadKm, countryCode }) {
   const estimate = estimateLeg(from, to, mode, roadKm)
   if (estimate?.same)
@@ -532,7 +545,8 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, countryCode }) {
         </p>
       </div>
     )
-  const plan = mode === 'transit' ? transit || suggestTransit(from, to, { countryCode, estimate }) : null
+  const payment = mode === 'transit' && !transit ? transitPayment(countryCode, estimate) : ''
+  const plan = mode === 'transit' ? transit || (payment && { payment }) : null
   return (
     <div className="flex items-stretch gap-3 py-1 pl-5">
       <span className="w-px shrink-0 border-l-2 border-dotted border-blush-300" aria-hidden="true" />
@@ -552,15 +566,13 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, countryCode }) {
           target="_blank"
           rel="noreferrer"
           className="ml-auto font-medium whitespace-nowrap text-rose-deep underline-offset-2 hover:underline"
-          aria-label={`${MAP_ENGINES[engine].label}即時路線：${from.name} 到 ${to.name}`}
+          aria-label={`${MAP_ENGINES[engine].label}路線：${from.name} 到 ${to.name}`}
         >
-          {MAP_ENGINES[engine].short}即時路線 ↗
+          {routeLinkText(engine, mode)}
         </a>
         {estimate?.tip && <p className="w-full text-[11px]">{estimate.tip}</p>}
-        {plan && <TransitDetail transit={plan} />}
-        {plan?.local && (
-          <p className="w-full text-[10px] text-ink-soft/80">💡 依距離與城市整理的一般建議，實際班次與時間請以{MAP_ENGINES[engine].label}即時路線為準</p>
-        )}
+        <EstimateBasis estimate={estimate} mode={mode} engine={engine} />
+        {plan && <TransitDetail transit={plan} engine={engine} />}
       </div>
     </div>
   )

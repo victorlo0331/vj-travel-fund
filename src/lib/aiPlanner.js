@@ -56,7 +56,10 @@ export const AI_LOGIC_CONSOLE = 'https://console.firebase.google.com/project/vj-
 export const APP_CHECK_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/appcheck'
 
 const TIME = { type: 'string', description: '建議抵達時間，24 小時制 HH:MM，例如 08:30' }
-// 一段交通：方式、分鐘數與大眾運輸的實戰資訊
+// AI 不確定實際轉乘時填這句，請旅客開外部地圖查即時路線
+const UNSURE_ROUTE = (map) => `建議點擊右側${map}查看即時地鐵／公車轉乘方案`
+
+// 一段交通：方式、分鐘數與大眾運輸資訊
 const TRAVEL = {
   type: 'object',
   properties: {
@@ -64,12 +67,12 @@ const TRAVEL = {
     minutes: { type: 'integer' },
     transitDetail: {
       type: 'object',
-      description: 'mode 為 transit 時填寫可直接照著搭乘的資訊；其他交通方式全部留空字串',
+      description: 'mode 為 transit 時才填；其他交通方式全部留空字串。只寫確定真實存在的資訊，嚴禁編造路線、車次、出口或時刻',
       properties: {
-        routeSummary: { type: 'string', description: '具體路線與方向，30 字以內，例如「地鐵 2 號線（往徐涇東）→ 南京東路站 2 號口」' },
-        scheduleHint: { type: 'string', description: '班距或建議班次與營運時間，30 字以內，例如「每 3～5 分鐘一班（05:30–23:30）」' },
-        paymentGuide: { type: 'string', description: '支付與購票方式，30 字以內，例如「支付寶／微信乘車碼或感應信用卡進站」' },
-        fareEstimate: { type: 'string', description: '預估車資，例如「約 ¥4～¥7」' },
+        routeSummary: { type: 'string', description: `只寫確定真實存在的交通方式，30 字以內；不確定實際轉乘時一律填「${UNSURE_ROUTE('高德地圖')}」或對應的地圖名稱` },
+        scheduleHint: { type: 'string', description: '不確定就留空字串；嚴禁虛構發車時刻、班距或營運時間' },
+        paymentGuide: { type: 'string', description: '當地實際通用的支付與購票方式，30 字以內，例如「支付寶／微信出行乘車碼或感應海外信用卡」' },
+        fareEstimate: { type: 'string', description: '不確定就留空字串，不要猜測車資' },
       },
       required: ['routeSummary', 'scheduleHint', 'paymentGuide', 'fareEstimate'],
     },
@@ -234,15 +237,14 @@ const RULES = [
   '- 所有文字使用繁體中文，語氣溫暖簡潔。',
 ]
 
-// 大眾運輸的實戰資訊：路線方向、班距、支付購票與車資（依目的地的支付習慣）
+// 大眾運輸資訊：嚴格防幻覺，只寫確定真實存在的路線與當地實際通用的支付方式
 function transitRules(countryCode) {
+  const map = countryCode === 'CN' ? '高德地圖' : 'Google 地圖'
   const payment =
     countryCode === 'CN'
       ? [
-          '地鐵：「支付寶／微信 → 出行乘車碼」掃碼進出站，或拿可感應的海外 Visa／Mastercard 拍卡進站，免買單程票。',
-          '磁浮列車：特別寫「需在櫃台或售票機單獨購票，不適用一般乘車碼」。',
-          '公車：「支付寶／微信乘車碼」掃碼或自備零錢投現，並提醒海外信用卡多數不能刷公車。',
-          '高鐵／火車：寫「提前在 Trip.com 或 12306 App 實名訂票，當天刷台胞證進站，免領紙本票」，scheduleHint 提醒提前 30 分鐘到站安檢。',
+          '市區地鐵與公車：「支付寶／微信 → 出行乘車碼」，或支援感應的海外信用卡。',
+          '高鐵／火車：「高鐵於 Trip.com／12306 實名購票・刷台胞證進站」。',
         ]
       : countryCode === 'JP'
         ? [
@@ -252,9 +254,11 @@ function transitRules(countryCode) {
           ]
         : ['依當地實際規則寫可照著做的支付方式（交通卡、感應信用卡、乘車 App 或現金），需要另外購票的列車要寫明。']
   return [
-    '- transitDetail：mode 為 transit 的每一段都要填，讓旅客能直接照著搭：',
-    '  routeSummary 寫具體路線、方向與出口（例如「地鐵 2 號線（往徐涇東）→ 南京東路站 2 號口」、「71 路中運量公車」、「高鐵 G 字頭（上海站 → 蘇州站）」）；',
-    '  scheduleHint 寫班距或建議班次與營運時間；fareEstimate 寫預估車資；paymentGuide 依交通工具寫：',
+    '- 【嚴格防幻覺 Zero-Hallucination】transitDetail 的所有內容必須真實存在：',
+    '  · 絕對禁止編造或猜測具體的公車路號、地鐵線號與出口號碼、火車車次編號或虛構發車時刻；不可為了填滿欄位而瞎掰交通資訊。',
+    `  · 不確定實際轉乘路線時，routeSummary 必須誠實填寫「${UNSURE_ROUTE(map)}」。`,
+    '  · scheduleHint 與 fareEstimate 不確定時一律留空字串。',
+    '  · paymentGuide 只寫當地實際通用的支付工具，不編造不存在的票種：',
     ...payment.map((line) => `  · ${line}`),
     '  步行、打車或自駕的段落 transitDetail 全部留空字串。',
   ].join('\n')
