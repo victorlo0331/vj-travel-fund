@@ -16,6 +16,8 @@ import {
   isValidFlight,
   parseBooking,
   splitDateTime,
+  addMinutes,
+  timeToMinutes,
   tripDays,
   withFlights,
   toGuideSections,
@@ -35,7 +37,10 @@ import {
   hasPoint,
   isPendingStayName,
   isPlanItem,
-  nearestOrder,
+  routeOrder,
+  estimateLeg,
+  isAirportStop,
+  isLuggagePickup,
   pendingStayOf,
   newStopId,
   parsePool,
@@ -442,16 +447,32 @@ async function diagnoseAppCheck(cause) {
   }
 }
 
-// ---- 防 429：同一時間只送一個請求、完成後冷卻 3 秒、遇到 429 自動等 3 秒重試一次 ----
+// ---- 防 429 ----
+// 1. 同一時間只允許一個 AI 請求（多的直接拒絕，不排隊重送），完成後冷卻 3 秒
+// 2. 相同的提示（目的地、天數、需求文字、景點清單都一樣）直接用這台裝置的快取，不再消耗配額
+// 3. 收到 429 不自動重試（重試只會再燒一次額度），改冷卻 60 秒；連續兩次 429 視為今日免費額度可能用完，冷卻 10 分鐘
+//    冷卻期間的請求不送出，直接退回距離初稿；冷卻記在 localStorage，重新整理也不會解除
 export const AI_COOLDOWN_MS = 3000
-const RETRY_DELAY_MS = 3000
+export const RATE_LIMIT_MS = 60_000
+export const QUOTA_LIMIT_MS = 10 * 60_000
+const QUOTA_STRIKES = 2
+const PENALTY_KEY = 'vj_ai_penalty'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// 給畫面用的狀態：busy 為 AI 運算中，coolUntil 之前為冷卻中（按鈕都先停用）
-let aiStatus = { busy: false, coolUntil: 0 }
+function readPenalty() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PENALTY_KEY) ?? 'null')
+    return { penaltyUntil: Number(saved?.until) || 0, strikes: Number(saved?.strikes) || 0 }
+  } catch {
+    return { penaltyUntil: 0, strikes: 0 }
+  }
+}
+
+// 給畫面用的狀態：busy 為 AI 運算中，coolUntil 之前為短冷卻，penaltyUntil 之前為 429 冷卻（strikes 為連續 429 次數）
+let aiStatus = { busy: false, coolUntil: 0, ...readPenalty() }
 const listeners = new Set()
-function setAiStatus(next) {
-  aiStatus = next
+function setAiStatus(patch) {
+  aiStatus = { ...aiStatus, ...patch }
   for (const listener of listeners) listener()
 }
 export const getAiStatus = () => aiStatus
@@ -460,24 +481,83 @@ export function subscribeAiStatus(listener) {
   return () => listeners.delete(listener)
 }
 
-// 所有 AI 請求排成一列依序送出，絕不並發
-let queue = Promise.resolve()
-function exclusive(task) {
-  const job = queue.then(async () => {
-    // 排隊中的下一個請求也等冷卻結束，兩次請求之間至少隔 3 秒
+function setPenalty(strikes, until) {
+  setAiStatus({ strikes, penaltyUntil: until })
+  try {
+    if (strikes) localStorage.setItem(PENALTY_KEY, JSON.stringify({ strikes, until }))
+    else localStorage.removeItem(PENALTY_KEY)
+  } catch {
+    // 無痕模式寫不進 localStorage 時只記在記憶體
+  }
+}
+
+const blocked = (reason, code) => Object.assign(new Error(code), { reason, code, local: true })
+
+// 請求鎖：進行中就拒絕新的請求；冷卻中不送出
+let running = false
+async function exclusive(task) {
+  if (running) throw blocked('locked', 'ai-in-progress')
+  if (aiStatus.penaltyUntil > Date.now()) throw blocked(aiStatus.strikes >= QUOTA_STRIKES ? 'quota' : 'busy', 'cooldown')
+  running = true
+  setAiStatus({ busy: true })
+  try {
     const rest = aiStatus.coolUntil - Date.now()
     if (rest > 0) await sleep(rest)
-    setAiStatus({ busy: true, coolUntil: 0 })
-    try {
-      return await task()
-    } finally {
-      const coolUntil = Date.now() + AI_COOLDOWN_MS
-      setAiStatus({ busy: false, coolUntil })
-      setTimeout(() => aiStatus.coolUntil === coolUntil && setAiStatus({ busy: false, coolUntil: 0 }), AI_COOLDOWN_MS)
+    const result = await task()
+    if (aiStatus.strikes) setPenalty(0, 0)
+    return result
+  } catch (cause) {
+    if (reasonOf(cause) === 'busy') {
+      const strikes = aiStatus.strikes + 1
+      setPenalty(strikes, Date.now() + (strikes >= QUOTA_STRIKES ? QUOTA_LIMIT_MS : RATE_LIMIT_MS))
+      cause.reason = strikes >= QUOTA_STRIKES ? 'quota' : 'busy'
     }
-  })
-  queue = job.catch(() => {})
-  return job
+    throw cause
+  } finally {
+    running = false
+    const coolUntil = Date.now() + AI_COOLDOWN_MS
+    setAiStatus({ busy: false, coolUntil })
+    setTimeout(() => aiStatus.coolUntil === coolUntil && setAiStatus({ coolUntil: 0 }), AI_COOLDOWN_MS)
+  }
+}
+
+// ---- 結果快取：同一組提示的成功結果存在這台裝置（最多 12 筆、7 天） ----
+const CACHE_KEY = 'vj_ai_cache'
+const CACHE_MAX = 12
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+// 53 位元的字串雜湊（cyrb53），當作快取鍵
+function hashOf(text) {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    h1 = Math.imul(h1 ^ code, 2654435761)
+    h2 = Math.imul(h2 ^ code, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+function readCache() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '[]')
+    return Array.isArray(entries) ? entries.filter((entry) => Date.now() - entry.at < CACHE_TTL_MS) : []
+  } catch {
+    return []
+  }
+}
+
+function writeCache(key, data) {
+  const entries = [{ key, at: Date.now(), data }, ...readCache().filter((entry) => entry.key !== key)]
+  for (let count = Math.min(entries.length, CACHE_MAX); count > 0; count -= 1) {
+    try {
+      return localStorage.setItem(CACHE_KEY, JSON.stringify(entries.slice(0, count)))
+    } catch {
+      // 空間不足：少存幾筆再試
+    }
+  }
 }
 
 // 去掉多餘的空白與空行，減少送出的 token
@@ -493,60 +573,130 @@ async function generate(systemInstruction, schema, text) {
   return JSON.parse(result.response.text())
 }
 
-function askAi(systemInstruction, schema, text) {
-  return exclusive(async () => {
-    try {
-      try {
-        return await generate(systemInstruction, schema, text)
-      } catch (cause) {
-        // 429（請求太頻繁或額度用完）：背景等 3 秒再試一次，仍是 429 才放棄
-        if (reasonOf(cause) !== 'busy') throw cause
-        console.warn('[AI] 429，3 秒後重試一次', cause?.message)
-        await sleep(RETRY_DELAY_MS)
-        return await generate(systemInstruction, schema, text)
-      }
-    } catch (cause) {
-      if (!cause.reason) cause.reason = reasonOf(cause)
-      if (cause.reason === 'appcheck') cause.detail = await diagnoseAppCheck(cause)
-      throw cause
-    }
-  })
+// 回傳 { data, cached }：命中快取時不送出請求
+async function askAi(systemInstruction, schema, text) {
+  const key = hashOf([compact(systemInstruction), JSON.stringify(schema), compact(text)].join('\u0000'))
+  const hit = readCache().find((entry) => entry.key === key)
+  if (hit) return { data: hit.data, cached: true }
+  try {
+    const data = await exclusive(() => generate(systemInstruction, schema, text))
+    writeCache(key, data)
+    return { data, cached: false }
+  } catch (cause) {
+    if (!cause.reason) cause.reason = reasonOf(cause)
+    if (cause.reason === 'appcheck') cause.detail = await diagnoseAppCheck(cause)
+    throw cause
+  }
 }
 
 function fallbackOf(cause) {
-  const errorCode = cause.reason === 'empty' ? null : errorCodeOf(cause)
+  const errorCode = cause.reason === 'empty' ? null : cause.local ? cause.code : errorCodeOf(cause)
   console.error('[AI 行程規劃]', cause.reason, errorCode, cause.message)
   return { reason: cause.reason ?? 'offline', errorCode }
 }
 
-// 本機初稿：依城市分組，每天最多 4 站並依距離排序，住宿連住該城市的天數
-function localSchedule(places, goal, dayCount = 0) {
+// ---- 距離初稿：AI 不能用時的保底排程，本身就要能直接用 ----
+const PER_DAY = 4
+const DAY_START = '09:30'
+const LATEST_START = '22:30'
+const DEFAULT_STAY = { spot: 90, food: 60, luggage: 30 }
+const isLuggage = (place) => place.kind === 'luggage'
+
+// 把一條順路的路線切成 count 段，每段站數盡量平均（相鄰的站留在同一天）
+function chunk(list, count) {
+  const size = list.length / count
+  return Array.from({ length: count }, (_, index) => list.slice(Math.round(index * size), Math.round((index + 1) * size)))
+}
+
+// 補上抵達時間與停留：從住宿（落地首日從可開始行程的時間）出發，依路網估算累加交通與停留
+function timed(stops, start, from) {
+  let clock = start
+  let previous = from
+  return stops.map((place) => {
+    const leg = previous ? estimateLeg(previous, place, 'transit') : null
+    const travel = previous ? (leg ? leg.minutes : 20) : 0
+    const raw = clock && addMinutes(clock, travel)
+    const time = raw && timeToMinutes(raw) <= timeToMinutes(LATEST_START) && timeToMinutes(raw) >= timeToMinutes(clock) ? roundUp(raw) : ''
+    const duration = place.duration ?? DEFAULT_STAY[place.kind] ?? null
+    clock = time && addMinutes(time, duration ?? 0)
+    previous = place
+    return {
+      name: place.name,
+      kind: place.kind,
+      time,
+      duration,
+      bestTimeTip: place.bestTimeTip ?? '',
+      note: place.note ?? '',
+      leg: null,
+    }
+  })
+}
+const roundUp = (time) => addMinutes(time, (5 - (timeToMinutes(time) % 5)) % 5)
+
+// 本機初稿：
+// - 依城市（照原本行程出現的順序）分組，每個城市的景點用 routeOrder 串成一條順路路線再平均切成幾天，每天再從當晚住宿重新排順路
+// - 已設定的天數比需要的多時，把多出的天數分給每天最滿的城市，讓每天輕鬆一點
+// - 機場交通：排在第一天的放在當天最前面，其餘放在最後一天最後面；寄放行李放在當天一開始，領取行李放在當天最後（機場之前）
+// - 依路網估算補上抵達時間與停留，保留原本的錯峰提示與備註
+function localSchedule(places, goal, dayCount = 0, items = []) {
   const cityOf = (place) => place.city || goal.cities?.[0] || ''
-  const cities = [...new Set(places.map(cityOf))]
-  const days = []
-  for (const city of cities) {
-    const group = places.filter((place) => cityOf(place) === city)
+  const special = (place) => isLuggage(place) || isAirportStop(place)
+  const normal = places.filter((place) => !special(place))
+  const groups = [...new Set(normal.map(cityOf))].map((city) => {
+    const group = normal.filter((place) => cityOf(place) === city)
     const stays = group.filter((place) => place.kind === 'stay')
     const spots = group.filter((place) => place.kind !== 'stay')
-    const count = Math.max(1, Math.ceil(spots.length / 4))
-    const ordered = nearestOrder(stays[0], spots)
-    for (let index = 0; index < count; index += 1) {
-      days.push({
-        day: days.length + 1,
-        city,
-        stay: (stays[Math.min(index, stays.length - 1)] ?? {}).name ?? '',
-        stops: ordered
-          .slice(index * 4, index * 4 + 4)
-          .map((place) => ({ name: place.name, kind: place.kind, time: '', duration: null, bestTimeTip: '', note: place.note ?? '', leg: null })),
-        gems: [],
-      })
-    }
-    // 同城市多間住宿時，多出來的也排進最後一天之後的天數
-    for (const stay of stays.slice(count)) days.push({ day: days.length + 1, city, stay: stay.name, stops: [], gems: [] })
+    return { city, stays, spots, days: Math.max(1, Math.ceil(spots.length / PER_DAY), stays.length) }
+  })
+  // 多出的天數：先分給每天站數最多的城市（每天超過 2 站才分），其餘補在最後回到第一個城市（通常也是回程機場所在）
+  let total = groups.reduce((sum, group) => sum + group.days, 0)
+  while (total < dayCount) {
+    const busiest = groups.reduce((best, group) => (!best || group.spots.length / group.days > best.spots.length / best.days ? group : best), null)
+    if (!busiest || busiest.spots.length / busiest.days <= 2) break
+    busiest.days += 1
+    total += 1
   }
-  // 已經設好的天數（例如依航班建立）比初稿多時補上空白的天，回到第一天的城市與住宿（通常也是回程機場所在）
-  while (days.length < dayCount) days.push({ day: days.length + 1, city: days[0]?.city ?? '', stay: days[0]?.stay ?? '', stops: [], gems: [] })
-  return { summary: days.length ? `先依城市分成 ${days.length} 天、每天依距離排好順序，之後可以再用「🪄 本日順路最佳化」細調。` : '', days }
+  const days = []
+  for (const { city, stays, spots, days: count } of groups) {
+    const route = routeOrder(stays[0], spots)
+    chunk(route, count).forEach((part, index) => {
+      const stay = stays[Math.min(index, stays.length - 1)] ?? null
+      days.push({ day: days.length + 1, city, stayPlace: stay, stops: routeOrder(stay, part) })
+    })
+  }
+  while (days.length < dayCount) days.push({ day: days.length + 1, city: days[0]?.city ?? '', stayPlace: days[0]?.stayPlace ?? null, stops: [] })
+  if (!days.length && places.some(special)) days.push({ day: 1, city: goal.cities?.[0] ?? '', stayPlace: null, stops: [] })
+
+  // 機場與行李卡片放回合理的位置
+  const last = days.length
+  const dayOf = (place, fallback) => (place.day >= 1 && place.day <= last ? place.day : fallback)
+  const lists = days.map(() => ({ arrive: [], drop: [], pickup: [], leave: [] }))
+  for (const place of places.filter(special)) {
+    if (isAirportStop(place)) {
+      const day = dayOf(place, last)
+      lists[day - 1][day === 1 && last > 1 ? 'arrive' : 'leave'].push(place)
+    } else if (isLuggagePickup(place)) lists[dayOf(place, last) - 1].pickup.push(place)
+    else lists[dayOf(place, 1) - 1].drop.push(place)
+  }
+
+  const outFlight = flightOf(items, 'out')
+  const arrival = arrivalPlan(outFlight)
+  return {
+    summary: days.length
+      ? `先依城市分成 ${days.length} 天，每天從住宿出發串成最順路的順序，並依路網估算補上時間；之後可以再用「🪄 本日順路最佳化」細調。`
+      : '',
+    days: days.map(({ day, city, stayPlace, stops }) => {
+      const { arrive, drop, pickup, leave } = lists[day - 1]
+      const start = day === 1 && arrival ? (arrival.overnight ? '' : arrival.ready) : DAY_START
+      return {
+        day,
+        city,
+        stay: stayPlace?.name ?? '',
+        stops: timed([...arrive, ...drop, ...stops, ...pickup, ...leave], start, day === 1 && arrival ? null : stayPlace),
+        gems: [],
+      }
+    }),
+  }
 }
 
 // AI 回傳的航班 → 行程清單用的格式；日期或時間格式不對的欄位捨棄
@@ -594,13 +744,13 @@ export async function extractFlights(text) {
   const local = parseBooking(text)
   if (isComplete(local.out) && (isComplete(local.back) || !expectsBack(text))) return { ...local, source: 'local' }
   try {
-    const result = await askAi(
+    const { data: result, cached } = await askAi(
       ['你負責從訂票文字抽出航班資料，旅客從台灣出發，時間一律是當地時間。', FLIGHT_RULE, '只回傳文字裡真的有的資料，沒有的欄位留空字串，不要猜。'].join('\n'),
       FLIGHTS_SCHEMA,
       cleanBookingText(text),
     )
     const merged = mergeFlights(local, result?.detectedFlights)
-    return merged ? { ...merged, source: 'ai' } : { ...local, source: 'local' }
+    return merged ? { ...merged, source: 'ai', cached } : { ...local, source: 'local' }
   } catch (cause) {
     fallbackOf(cause)
     return { ...local, source: 'local' }
@@ -639,7 +789,7 @@ export async function planSchedule({ text, items }, { goal, engine }) {
   // 還沒有天數時，依航班的去回程日期決定天數
   const dayCount = dayCountOf(planned) || tripDays(flightOf(planned, 'out'), flightOf(planned, 'back'))
   try {
-    const raw = await askAi(
+    const { data: raw, cached } = await askAi(
       schedulePrompt({ goal, engine, places, dayCount, items: planned }),
       SCHEDULE_SCHEMA,
       // 貼了訂票文字時，先去掉 airline logo、艙等、機型等雜訊再送出
@@ -648,9 +798,9 @@ export async function planSchedule({ text, items }, { goal, engine }) {
     const plan = cleanSchedule(raw)
     const flights = mergeFlights(localFlights, raw?.detectedFlights)
     if (plan.days.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty', flights })
-    return { source: 'ai', ...plan, flights }
+    return { source: 'ai', cached, ...plan, flights }
   } catch (cause) {
-    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal, dayCount), flights: cause.flights ?? localFlights }
+    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal, dayCount, planned), flights: cause.flights ?? localFlights }
   }
 }
 
@@ -743,12 +893,15 @@ export async function optimizeDay(items, day, { goal, engine }) {
   let summary
   let gems = []
   let fallback = null
+  let cached = false
   try {
-    const result = await askAi(
+    const answer = await askAi(
       optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places, items }),
       OPTIMIZE_SCHEMA,
       '請排出這一天最順路、避開人潮的順序。',
     )
+    const result = answer.data
+    cached = answer.cached
     const seen = new Set()
     ordered = (Array.isArray(result?.order) ? result.order : []).flatMap((entry) => {
       const place = places[Math.round(Number(entry?.index)) - 1]
@@ -765,21 +918,22 @@ export async function optimizeDay(items, day, { goal, engine }) {
     gems = cleanGems(result.hiddenGems)
   } catch (cause) {
     fallback = fallbackOf(cause)
-    ordered = nearestOrder(stay, places)
+    ordered = routeOrder(stay, places)
     const located = places.filter(hasPoint).length
     summary = located > 1 ? `依距離從${stay && hasPoint(stay) ? '住宿' : '第一站'}出發，排成最近的下一站順序。` : '地點還在定位中，定位完成後就能依距離排序。'
   }
   ordered = pinLuggage(places, ordered)
+  const fromCache = !fallback && cached
   let index = 0
   const next = items.map((item) => (item.day === day && PLACE_KINDS.includes(item.kind) ? ordered[index++] : item))
-  return { source: fallback ? 'local' : 'ai', summary, items: next, gems, ...fallback }
+  return { source: fallback ? 'local' : 'ai', cached: fromCache, summary, items: next, gems, ...fallback }
 }
 
 // 入境與通關備忘錄：AI 依目的地與航班產生；不能用時改用內建範本。
 // 回傳 { source, sections, reason?, errorCode? }
 export async function generateEntryGuide(items, { goal, engine }) {
   try {
-    const result = await askAi(
+    const { data: result, cached } = await askAi(
       [
         '你是熟悉各國入境規定的旅遊顧問，旅客是從台灣出發的 V 與 J。',
         tripContext(goal, engine),
@@ -794,7 +948,7 @@ export async function generateEntryGuide(items, { goal, engine }) {
     )
     const sections = cleanGuide(result?.entryGuide)
     if (sections.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
-    return { source: 'ai', sections }
+    return { source: 'ai', cached, sections }
   } catch (cause) {
     return { source: 'local', ...fallbackOf(cause), sections: defaultGuide(goal.countryCode) }
   }
@@ -804,7 +958,9 @@ export const FALLBACK_REASONS = {
   notready: 'AI 顧問還沒啟用，先用距離幫你排好初稿 🧭',
   appcheck: 'AI 顧問還差最後一步設定，先用距離幫你排好初稿 🧭',
   model: 'AI 模型暫時無法使用，先用距離幫你排好初稿 🧭',
-  busy: '目前使用人數較多，請約 1 分鐘後再試。先用距離幫你排好初稿 🧭',
+  busy: 'AI 請求太頻繁，先暫停 1 分鐘再試。已先用距離排好順路初稿，可以直接編輯、套用與使用地圖導航 🧭',
+  quota: '連續遇到使用上限，可能是今日 AI 免費額度已用完（通常隔天恢復）。距離排好的初稿可以直接編輯、套用與使用地圖導航 🧭',
+  locked: 'AI 正在處理上一個請求，先用距離幫你排好初稿 🧭',
   offline: 'AI 暫時連不上，先用距離幫你排好初稿 🧭',
   unavailable: 'AI 這次沒有順利完成，先用距離幫你排好初稿 🧭',
   empty: 'AI 沒有找到可以安排的地點，先用距離幫你排好初稿 🧭',

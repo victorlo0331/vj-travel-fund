@@ -51,7 +51,7 @@ import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, su
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
-import useAiStatus, { aiWaitLabel } from '../lib/useAiStatus.js'
+import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
 import {
   ARRIVAL_BUFFER,
   DEPARTURE_BUFFER,
@@ -899,10 +899,14 @@ function PlaceCard({
 }
 
 function ReasonBox({ result }) {
+  const ai = useAiStatus()
   if (!result?.reason) return null
   return (
     <div className="rounded-xl bg-amber-soft/50 px-3 py-2 text-xs leading-relaxed text-amber-deep">
       <p>{FALLBACK_REASONS[result.reason]}</p>
+      {(result.reason === 'busy' || result.reason === 'quota') && (
+        <p className="mt-0.5 font-medium tabular-nums">{ai.wait ? `⏳ AI 冷卻中，${formatWait(ai.wait)}後可再試` : '✨ 冷卻結束，可以再試一次 AI 排程'}</p>
+      )}
       {result.errorCode && <p className="mt-0.5 font-mono text-[10px] text-amber-deep/80">錯誤代碼：{result.errorCode}</p>}
       {result.reason === 'notready' && (
         <p className="mt-1">
@@ -1046,9 +1050,11 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   const [plan, setPlan] = useState(null)
   const [synced, setSynced] = useState(null)
   const hasInput = text.trim() || items.some(isPlanItem)
+  const generating = useRef(false)
 
   async function run() {
-    if (ai.locked) return
+    if (ai.locked || generating.current) return
+    generating.current = true
     setBusy(true)
     setPlan(null)
     setSynced(null)
@@ -1058,6 +1064,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
       // 文字裡有航班：立刻同步到上方的「航班與入境資訊」，Day 1 與最後一天的時間跟著更新
       if (result.flights && (await onFlights(result.flights))) setSynced(result.flights)
     } finally {
+      generating.current = false
       setBusy(false)
     }
   }
@@ -1106,7 +1113,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
         aria-label="貼上訂票文字或用口語描述行程需求"
       />
       <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
-        {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai) || '✨ AI 一鍵排程'}
+        {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
       </button>
 
       {plan && (
@@ -1116,7 +1123,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
               plan.source === 'ai' ? 'bg-linear-to-r from-blush-200 to-amber-soft text-rose-deeper' : 'bg-blush-50 text-ink-soft'
             }`}
           >
-            {plan.source === 'ai' ? '✨ AI 規劃' : '🧭 距離初稿'}
+            {plan.source === 'ai' ? (plan.cached ? '♻️ AI 規劃（沿用相同需求的結果）' : '✨ AI 規劃') : '🧭 距離初稿'}
           </span>
           <ReasonBox result={plan} />
           {synced && (
@@ -1212,6 +1219,7 @@ export default function ItineraryPlanner({ goal }) {
   const [mapOpen, setMapOpen] = useState(false)
   const [activeId, setActiveId] = useState(null)
   const [optimizing, setOptimizing] = useState(false)
+  const optimizingRef = useRef(false)
   const ai = useAiStatus()
   const [gems, setGems] = useState(() => readGems(goal.id))
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -1408,7 +1416,8 @@ export default function ItineraryPlanner({ goal }) {
   }
 
   async function optimize() {
-    if (ai.locked) return
+    if (ai.locked || optimizingRef.current) return
+    optimizingRef.current = true
     setOptimizing(true)
     setNotice(null)
     try {
@@ -1426,8 +1435,9 @@ export default function ItineraryPlanner({ goal }) {
       )
       if (!ok) return
       if (result.gems.length) saveGems({ ...gems, [day]: result.gems })
-      setNotice({ ...result, title: result.source === 'ai' ? '🪄 已依 AI 建議重排本日順序' : '🧭 已依距離重排本日順序' })
+      setNotice({ ...result, title: result.source === 'ai' ? (result.cached ? '♻️ 已沿用相同條件的 AI 建議重排本日順序' : '🪄 已依 AI 建議重排本日順序') : '🧭 已依距離重排本日順序' })
     } finally {
+      optimizingRef.current = false
       setOptimizing(false)
     }
   }
@@ -1612,7 +1622,7 @@ export default function ItineraryPlanner({ goal }) {
                       disabled={optimizing || ai.locked || places.length < 2}
                       onClick={optimize}
                     >
-                      {optimizing ? '最佳化中…' : aiWaitLabel(ai) || '🪄 本日順路最佳化'}
+                      {optimizing ? '最佳化中…' : aiWaitLabel(ai, '依距離排序') || '🪄 本日順路最佳化'}
                     </button>
                     {total.legs > 0 && (
                       <span className="text-xs text-ink-soft tabular-nums">

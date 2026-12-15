@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { extractFlights, generateEntryGuide } from '../lib/aiPlanner.js'
 import useAiStatus, { aiWaitLabel } from '../lib/useAiStatus.js'
 import {
@@ -6,6 +6,7 @@ import {
   DEPARTURE_BUFFER,
   arrivalPlan,
   countryOfAirport,
+  defaultGuide,
   departurePlan,
   flightLabel,
   flightOf,
@@ -114,7 +115,7 @@ function EntryGuide({ guide, busy, onGenerate, onToggle, renderReason, result })
           </span>
         )}
         <button type="button" className="btn btn-secondary ml-auto min-h-9 px-3 text-xs" disabled={busy || ai.locked} onClick={onGenerate}>
-          {busy ? '整理中…' : aiWaitLabel(ai) || (guide ? '✨ 重新產生' : '✨ 產生備忘錄')}
+          {busy ? '整理中…' : aiWaitLabel(ai, '用內建範本') || (guide ? '✨ 重新產生' : '✨ 產生備忘錄')}
         </button>
       </div>
       {result && renderReason(result)}
@@ -162,6 +163,8 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [guideResult, setGuideResult] = useState(null)
+  // 請求鎖：同步記下是否有 AI 請求進行中，連點也只送一次
+  const working = useRef(false)
   const arrival = arrivalPlan(out)
   const departure = departurePlan(back)
   const days = tripDays(out, back)
@@ -176,7 +179,8 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
 
   // 貼上訂票文字：解析（本地規則＋AI 補齊）後填入欄位並直接儲存，還沒有入境備忘錄時依抵達地自動產生
   async function fill() {
-    if (ai.locked) return
+    if (ai.locked || working.current) return
+    working.current = true
     setParsing(true)
     setPasteHint('')
     try {
@@ -192,14 +196,16 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
       setPaste('')
       setOpen(true)
       setNotice(`已自動帶入並儲存${found.length === 2 ? '去程與回程' : found[0] === 'out' ? '去程' : '回程'}航班，請檢查時間是否正確 ✨`)
+      // 自動產生的備忘錄用內建範本，不緊接著再送一個 AI 請求；想要 AI 版本再按「✨ 重新產生」
       if (!guide) {
-        const flights = withFlights(
-          items.filter((item) => item.kind === 'flight'),
-          next,
+        const countryCode = countryOfAirport(next.out.to) || goal.countryCode
+        await onRun(
+          (latest) => (guideOf(latest) ? latest : [...latest, { id: newStopId(), kind: 'guide', sections: defaultGuide(countryCode) }]),
+          '備忘錄沒有儲存成功。',
         )
-        await generate(flights, countryOfAirport(next.out.to) || goal.countryCode)
       }
     } finally {
+      working.current = false
       setParsing(false)
     }
   }
@@ -219,6 +225,8 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
 
   // flights 與 countryCode 用在剛儲存航班、畫面還沒拿到最新資料時
   async function generate(flights = items, countryCode = countryOfAirport(flightOf(items, 'out')?.to) || goal.countryCode) {
+    if (working.current) return
+    working.current = true
     setBusy(true)
     setGuideResult(null)
     try {
@@ -229,6 +237,7 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
         '備忘錄沒有儲存成功。',
       )
     } finally {
+      working.current = false
       setBusy(false)
     }
   }
@@ -316,7 +325,7 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
             />
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn btn-primary min-h-9 shrink-0 px-3 text-sm" disabled={!paste.trim() || parsing || ai.locked} onClick={fill}>
-                {parsing ? '解析中…' : aiWaitLabel(ai) || '解析並填入'}
+                {parsing ? '解析中…' : aiWaitLabel(ai, '本機解析') || '解析並填入'}
               </button>
               <p role="status" className="text-xs text-ink-soft">
                 {pasteHint}

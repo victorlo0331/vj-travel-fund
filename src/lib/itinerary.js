@@ -295,6 +295,37 @@ export function nearestOrder(start, places) {
   return [...ordered, ...rest]
 }
 
+// 順路排序：先從起點每次走向最近的一站，再用 2-opt 把交叉、繞回頭的路段反轉，直到總距離不再變短。
+// 還沒定位的站點跟在原本排在它前面的那一站後面（第一個就沒定位時維持在最前面），保留使用者原本的相對順序。
+export function routeOrder(start, places) {
+  const origin = hasPoint(start) ? start : null
+  let path = nearestOrder(origin, places.filter(hasPoint))
+  const gap = (a, b) => (a && b ? haversine(a, b) : 0)
+  for (let improved = true, round = 0; improved && round < 30; round += 1) {
+    improved = false
+    for (let i = 0; i < path.length - 1; i += 1) {
+      for (let j = i + 1; j < path.length; j += 1) {
+        const before = i === 0 ? origin : path[i - 1]
+        const after = path[j + 1]
+        const delta = gap(before, path[j]) + gap(path[i], after) - gap(before, path[i]) - gap(path[j], after)
+        if (delta < -1e-6) {
+          path = [...path.slice(0, i), ...path.slice(i, j + 1).reverse(), ...path.slice(j + 1)]
+          improved = true
+        }
+      }
+    }
+  }
+  places.forEach((place, index) => {
+    if (hasPoint(place)) return
+    const anchor = places
+      .slice(0, index)
+      .reverse()
+      .find((other) => path.includes(other))
+    path.splice(anchor ? path.indexOf(anchor) + 1 : 0, 0, place)
+  })
+  return path
+}
+
 // ---- 地圖連結 ----
 
 // 地點的搜尋字串：有詳細地址就用地址，否則用名稱加上城市；at 是繼承來的地點名稱（例如寄放行李的飯店）
