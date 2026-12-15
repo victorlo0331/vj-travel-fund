@@ -465,13 +465,16 @@ export const AI_COOLDOWN_MS = 3000
 export const RATE_LIMIT_MS = 60_000
 export const QUOTA_LIMIT_MS = 10 * 60_000
 const QUOTA_STRIKES = 2
+const STRIKE_RESET_MS = 15 * 60_000
 const PENALTY_KEY = 'vj_ai_penalty'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function readPenalty() {
   try {
     const saved = JSON.parse(localStorage.getItem(PENALTY_KEY) ?? 'null')
-    return { penaltyUntil: Number(saved?.until) || 0, strikes: Number(saved?.strikes) || 0 }
+    const until = Number(saved?.until) || 0
+    if (Date.now() - until > STRIKE_RESET_MS) return { penaltyUntil: 0, strikes: 0 }
+    return { penaltyUntil: until, strikes: Number(saved?.strikes) || 0 }
   } catch {
     return { penaltyUntil: 0, strikes: 0 }
   }
@@ -517,7 +520,9 @@ async function exclusive(task) {
     return result
   } catch (cause) {
     if (reasonOf(cause) === 'busy') {
-      const strikes = aiStatus.strikes + 1
+      // 上一次冷卻結束超過 15 分鐘才又遇到 429，不算「連續」，從第一次重新計算
+      const fresh = aiStatus.penaltyUntil && Date.now() - aiStatus.penaltyUntil > STRIKE_RESET_MS
+      const strikes = (fresh ? 0 : aiStatus.strikes) + 1
       setPenalty(strikes, Date.now() + (strikes >= QUOTA_STRIKES ? QUOTA_LIMIT_MS : RATE_LIMIT_MS))
       cause.reason = strikes >= QUOTA_STRIKES ? 'quota' : 'busy'
     }

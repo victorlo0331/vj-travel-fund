@@ -8,7 +8,7 @@ import useAiStatus, { formatWait } from '../lib/useAiStatus.js'
 function failureText(result, wait) {
   if (result.reason === 'busy' || result.reason === 'quota')
     return result.reason === 'quota'
-      ? '今日 AI 免費額度可能已用完（通常隔天恢復）。'
+      ? `連續遇到使用上限，AI 先暫停${wait ? ` ${formatWait(wait)}` : ''}（若仍持續，可能是今日免費額度已用完，通常隔天恢復）。`
       : `AI 請求太頻繁，${wait ? `${formatWait(wait)}後` : '稍後'}再試一次。`
   if (result.reason === 'locked') return 'AI 正在處理上一個請求，稍候再點一次。'
   if (result.reason === 'empty') return 'AI 這次沒有把握推薦確定存在的店家。'
