@@ -52,6 +52,7 @@ import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
 import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
+import { isPlaceholderStop } from '../lib/requests.js'
 import {
   ARRIVAL_BUFFER,
   DEPARTURE_BUFFER,
@@ -1125,7 +1126,25 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
           >
             {plan.source === 'ai' ? (plan.cached ? '♻️ AI 規劃（沿用相同需求的結果）' : '✨ AI 規劃') : '🧭 距離初稿'}
           </span>
+          {plan.source === 'local' && (
+            <p role="alert" className="text-xs font-bold text-amber-deep">
+              ⚠️ AI 這次沒有完成排程，下面是依距離排好的初稿，可能沒有完整照你的需求安排
+            </p>
+          )}
           <ReasonBox result={plan} />
+          {plan.highlights?.length > 0 && (
+            <div className="rounded-xl border border-blush-200 bg-linear-to-br from-blush-50 to-white px-3 py-2">
+              <p className="text-xs font-bold text-rose-deeper">📌 本次排程重點</p>
+              <ul className="mt-1 space-y-0.5">
+                {plan.highlights.map((line, index) => (
+                  <li key={index} className="flex gap-1.5 text-[11px] leading-relaxed text-ink">
+                    <span aria-hidden="true">{line.icon}</span>
+                    <span className="min-w-0 break-words">{line.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {synced && (
             <div className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed text-rose-deeper">
               <p className="font-bold">✈️ 已偵測到航班，同步到上方「航班與入境資訊」</p>
@@ -1168,6 +1187,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
                         {index + 1}. {stop.time && <span className="tabular-nums">{stop.time} </span>}
                         {STOP_KINDS[stop.kind].icon} {stop.name}
                       </span>
+                      {isPlaceholderStop(stop) && <span className="block pl-3 text-[11px] text-rose-deep">📌 依你的需求保留的時段</span>}
                       {stop.bestTimeTip && <span className="block pl-3 text-[11px] text-amber-deep">⏰ {stop.bestTimeTip}</span>}
                     </li>
                   ))}
@@ -1176,7 +1196,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
               </li>
             ))}
           </ol>
-          <p className="text-[11px] text-ink-soft">套用後會依這份規劃重新安排所有天數。</p>
+          <p className="text-[11px] font-medium text-amber-deep">👀 這是預覽，還沒有改動時間軸；按「套用到行程」後才會依這份規劃重新安排所有天數。</p>
           {/* 固定在懸浮導覽列上方，不會被擋住 */}
           <div
             className={`sticky ${ABOVE_NAV} z-10 -mx-3 -mb-3 flex gap-2 rounded-b-2xl border-t border-white/80 bg-white/90 px-3 pt-2.5 pb-3 backdrop-blur-md`}
@@ -1319,7 +1339,7 @@ export default function ItineraryPlanner({ goal }) {
   // 在飯店寄放行李的卡片直接用飯店的位置，不拿「前往飯店寄放行李」去搜尋。
   useEffect(() => {
     for (const stop of items) {
-      if (!isPlanItem(stop) || stop.pending || hasPoint(stop) || asked.current.has(askKey(stop)) || luggageHome(items, stop)) continue
+      if (!isPlanItem(stop) || stop.pending || hasPoint(stop) || isPlaceholderStop(stop) || asked.current.has(askKey(stop)) || luggageHome(items, stop)) continue
       asked.current.add(askKey(stop))
       setLocate((current) => ({ ...current, [stop.id]: 'loading' }))
       geocode({ name: stop.name, city: stop.city, address: stop.address, countryCode: goal.countryCode })

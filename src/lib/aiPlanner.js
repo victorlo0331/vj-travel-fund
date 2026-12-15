@@ -48,6 +48,7 @@ import {
   poolOf,
   stayOfDay,
 } from './itinerary.js'
+import { alignRequests, describeRequests, isRequestPhrase, normalizeRequest, parseRequests, scheduleHighlights, stripIntent } from './requests.js'
 
 const clip = (text, max) =>
   String(text ?? '')
@@ -280,7 +281,7 @@ function luggageRules(countryCode) {
   ].join('\n')
 }
 
-function schedulePrompt({ goal, engine, places, dayCount, items }) {
+function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }) {
   const list = places.map(
     (place, index) =>
       `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}`,
@@ -291,6 +292,11 @@ function schedulePrompt({ goal, engine, places, dayCount, items }) {
     flightContext(items),
     list.length ? `想去的地點與住宿（請全部排進行程，住宿放在 stay）：\n${list.join('\n')}` : '',
     dayCount ? `目前規劃了 ${dayCount} 天，除非使用者另外說明，請排成 ${dayCount} 天。` : '依使用者描述的天數排；沒有說明時依地點數量合理安排天數。',
+    '【最高優先】使用者訊息裡的口語需求必須逐條落實到 days[].stops 的時間軸，不可只寫在 note、summary 或 hiddenGems：',
+    '- 口語與錯字容錯：「低一天／底一天／地一天／弟一天」＝第一天（Day 1），「隔天」＝Day 2，「最後一天／回程那天」＝最後一天；「晚紹／晚上／晚餐／晚飯」＝晚間用餐時段（約 18:30～20:00）；「下午茶」＝約 15:00～16:30；「早午餐」＝約 10:00～11:30；「宵夜」＝約 21:00 以後；「特色美食／在地美食」＝當地具代表性的餐廳或小吃；「好吃的」＝評價好的人氣店家。',
+    '- 使用者指定某天某時段要吃東西時，那一天的 stops 必須有一站 kind 為 food、time 落在該時段，name 寫該城市真實存在、具代表性的店家，note 寫「依需求安排：」加上推薦理由；不確定具體店名時 name 寫「{城市}特色晚餐（待選店家）」這類名稱，不可編造不存在的店。',
+    requests.length ? `已整理的用餐需求清單（每條都要對應一站）：\n${describeRequests(requests).join('\n')}` : '',
+    '- summary 要說明每條需求排在哪一天、幾點、哪一站。',
     '規則：',
     '- 自動分天與順路排序：依城市移動與住宿位置編排合理動線（例如 Day 1 上海市區 → Day 2 蘇州一日遊 → Day 3 回上海），同一天不走回頭路，跨城市移動以高鐵為主並在當天行程加一站 kind 為 transport 的車站。',
     '- 每天的 stay 是當晚住宿；同一家連住多晚時每天都寫同一個名稱；使用者說住宿待確認或還沒決定時寫「住宿待確認」，有方向時寫成「住宿待確認（預計機場旁邊）」；住宿只寫在 stay，絕對不要另外排成 stops 裡的行程卡片。一日遊當晚回原本的住宿。',
@@ -401,7 +407,7 @@ function loadModel() {
 
 // 把錯誤分類成畫面上的提示
 function reasonOf(cause) {
-  if (cause instanceof SyntaxError) return 'unavailable'
+  if (cause instanceof SyntaxError) return 'parse'
   const message = String(cause?.message ?? '')
   const status = cause?.customErrorData?.status ?? Number(message.match(/\[(\d{3})\s/)?.[1])
   if (cause?.code === 'api-not-enabled' || /SERVICE_DISABLED|has not been used|is disabled/i.test(message)) return 'notready'
@@ -781,27 +787,43 @@ export async function planSchedule({ text, items }, { goal, engine }) {
   const local = parseBooking(text ?? '')
   const localFlights = isValidFlight(local.out) || isValidFlight(local.back) ? local : null
   const planned = localFlights ? withFlights(items, localFlights) : items
-  const typed = parsePool(localFlights ? withoutBooking(text) : (text ?? ''), { cities: goal.cities, countryCode: goal.countryCode }).map((place) => ({
-    ...place,
-    id: newStopId(),
-  }))
+  // 口語需求（第幾天、下午茶、晚上特色美食…）；距離初稿時只把看起來像地點的片段當成行程卡片
+  const requests = parseRequests(localFlights ? withoutBooking(text) : (text ?? ''))
+  const typed = parsePool(localFlights ? withoutBooking(text) : (text ?? ''), { cities: goal.cities, countryCode: goal.countryCode })
+    .filter((place) => !isRequestPhrase(place.name))
+    .map((place) => ({ ...place, name: stripIntent(place.name) || place.name, id: newStopId() }))
+    .filter((place) => place.name.length >= 2)
   const places = [...items.filter((item) => isPlanItem(item) && item.day).sort((a, b) => a.day - b.day), ...poolOf(items)]
   // 還沒有天數時，依航班的去回程日期決定天數
   const dayCount = dayCountOf(planned) || tripDays(flightOf(planned, 'out'), flightOf(planned, 'back'))
   try {
     const { data: raw, cached } = await askAi(
-      schedulePrompt({ goal, engine, places, dayCount, items: planned }),
+      schedulePrompt({ goal, engine, places, dayCount, items: planned, requests }),
       SCHEDULE_SCHEMA,
-      // 貼了訂票文字時，先去掉 airline logo、艙等、機型等雜訊再送出
-      (localFlights ? cleanBookingText(text) : text)?.trim() || '請把清單裡的地點排成分天行程。',
+      userMessage(localFlights ? cleanBookingText(text) : text),
     )
     const plan = cleanSchedule(raw)
     const flights = mergeFlights(localFlights, raw?.detectedFlights)
     if (plan.days.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty', flights })
-    return { source: 'ai', cached, ...plan, flights }
+    return { source: 'ai', cached, ...withRequests(plan, requests), flights }
   } catch (cause) {
-    return { source: 'local', ...fallbackOf(cause), ...localSchedule([...places, ...typed], goal, dayCount, planned), flights: cause.flights ?? localFlights }
+    const draft = localSchedule([...places, ...typed], goal, dayCount, planned)
+    return { source: 'local', ...fallbackOf(cause), ...withRequests(draft, requests), flights: cause.flights ?? localFlights }
   }
+}
+
+// 送給 AI 的使用者訊息：有錯字時附上校正後的版本
+function userMessage(text) {
+  const raw = String(text ?? '').trim()
+  if (!raw) return '請把清單裡的地點排成分天行程。'
+  const fixed = normalizeRequest(raw)
+  return fixed === raw ? raw : `${raw}\n\n（錯字校正後：${fixed}）`
+}
+
+// 逐條對齊口語需求：漏排的用餐時段補上待選店家卡片，並產生「本次排程重點」
+function withRequests(plan, requests) {
+  const { days, checks } = alignRequests(plan.days, requests)
+  return { ...plan, days, checks, highlights: scheduleHighlights(days, checks) }
 }
 
 // 把排程換成行程項目：沿用同名地點原本的 id 與經緯度；同一家住宿連續出現就合併成連住 N 晚。
@@ -961,6 +983,7 @@ export const FALLBACK_REASONS = {
   busy: 'AI 請求太頻繁，先暫停 1 分鐘再試。已先用距離排好順路初稿，可以直接編輯、套用與使用地圖導航 🧭',
   quota: '連續遇到使用上限，可能是今日 AI 免費額度已用完（通常隔天恢復）。距離排好的初稿可以直接編輯、套用與使用地圖導航 🧭',
   locked: 'AI 正在處理上一個請求，先用距離幫你排好初稿 🧭',
+  parse: 'AI 回傳的排程格式不完整，沒辦法讀取，先用距離幫你排好初稿 🧭',
   offline: 'AI 暫時連不上，先用距離幫你排好初稿 🧭',
   unavailable: 'AI 這次沒有順利完成，先用距離幫你排好初稿 🧭',
   empty: 'AI 沒有找到可以安排的地點，先用距離幫你排好初稿 🧭',
