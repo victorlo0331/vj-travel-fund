@@ -23,6 +23,7 @@ import {
   toGuideSections,
 } from './flights.js'
 import {
+  MAX_ADDRESS,
   MAX_STOP_NAME,
   MAX_STOP_NOTE,
   MAX_STOPS,
@@ -56,7 +57,9 @@ const clip = (text, max) =>
     .slice(0, max)
 
 // gemini-2.5-flash 已不開放給新專案，依 Google 的建議改用 gemini-3.5-flash-lite
-const MODEL = 'gemini-3.5-flash-lite'
+// 模型降級鏈：預設用最省額度的 flash-lite；模型下架（404）或伺服器過載（5xx）時改用下一個
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash']
+let modelIndex = 0
 const MODES = ['transit', 'driving', 'walking']
 export const AI_LOGIC_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/ailogic'
 export const APP_CHECK_CONSOLE = 'https://console.firebase.google.com/project/vj-travel-fund/appcheck'
@@ -392,9 +395,9 @@ let modelPromise = null
 function loadModel() {
   modelPromise ??= import('firebase/ai').then(({ getAI, getGenerativeModel, GoogleAIBackend }) => {
     const ai = getAI(app, { backend: new GoogleAIBackend() })
-    return (systemInstruction, schema) =>
+    return (model, systemInstruction, schema) =>
       getGenerativeModel(ai, {
-        model: MODEL,
+        model,
         systemInstruction,
         generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
       })
@@ -527,10 +530,13 @@ async function exclusive(task) {
   }
 }
 
-// ---- 結果快取：同一組提示的成功結果存在這台裝置（最多 12 筆、7 天） ----
-const CACHE_KEY = 'vj_ai_cache'
-const CACHE_MAX = 12
-const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000
+// ---- 結果快取：同一組提示的成功結果存在這台裝置 ----
+// 排程類（最多 12 筆、7 天）；美食推薦（城市＋分類＋當天主要景點，最多 40 筆、30 天）
+const DAY_MS = 24 * 60 * 60 * 1000
+const CACHES = {
+  plan: { key: 'vj_ai_cache', max: 12, ttl: 7 * DAY_MS },
+  food: { key: 'vj_food_cache', max: 40, ttl: 30 * DAY_MS },
+}
 
 // 53 位元的字串雜湊（cyrb53），當作快取鍵
 function hashOf(text) {
@@ -546,20 +552,20 @@ function hashOf(text) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
 }
 
-function readCache() {
+function readCache(store) {
   try {
-    const entries = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '[]')
-    return Array.isArray(entries) ? entries.filter((entry) => Date.now() - entry.at < CACHE_TTL_MS) : []
+    const entries = JSON.parse(localStorage.getItem(store.key) ?? '[]')
+    return Array.isArray(entries) ? entries.filter((entry) => Date.now() - entry.at < store.ttl) : []
   } catch {
     return []
   }
 }
 
-function writeCache(key, data) {
-  const entries = [{ key, at: Date.now(), data }, ...readCache().filter((entry) => entry.key !== key)]
-  for (let count = Math.min(entries.length, CACHE_MAX); count > 0; count -= 1) {
+function writeCache(store, key, data) {
+  const entries = [{ key, at: Date.now(), data }, ...readCache(store).filter((entry) => entry.key !== key)]
+  for (let count = Math.min(entries.length, store.max); count > 0; count -= 1) {
     try {
-      return localStorage.setItem(CACHE_KEY, JSON.stringify(entries.slice(0, count)))
+      return localStorage.setItem(store.key, JSON.stringify(entries.slice(0, count)))
     } catch {
       // 空間不足：少存幾筆再試
     }
@@ -573,20 +579,33 @@ const compact = (text) =>
     .replace(/ *\n[ \n]*/g, '\n')
     .trim()
 
+const statusOf = (cause) => cause?.customErrorData?.status ?? Number(String(cause?.message ?? '').match(/\[(\d{3})\s/)?.[1])
+
 async function generate(systemInstruction, schema, text) {
-  const model = (await loadModel())(compact(systemInstruction), schema)
-  const result = await model.generateContent(compact(text))
-  return JSON.parse(result.response.text())
+  const factory = await loadModel()
+  for (let index = modelIndex; ; index += 1) {
+    try {
+      const result = await factory(MODELS[index], compact(systemInstruction), schema).generateContent(compact(text))
+      return JSON.parse(result.response.text())
+    } catch (cause) {
+      const status = statusOf(cause)
+      // 429 不換模型（交給冷卻機制）；只有模型不存在或伺服器過載才降級到下一個
+      if (index >= MODELS.length - 1 || !(status === 404 || status >= 500)) throw cause
+      console.warn(`[AI] ${MODELS[index]} 無法使用（${status}），改用 ${MODELS[index + 1]}`)
+      if (status === 404) modelIndex = index + 1
+    }
+  }
 }
 
 // 回傳 { data, cached }：命中快取時不送出請求
-async function askAi(systemInstruction, schema, text) {
+async function askAi(systemInstruction, schema, text, { cache = 'plan' } = {}) {
+  const store = CACHES[cache]
   const key = hashOf([compact(systemInstruction), JSON.stringify(schema), compact(text)].join('\u0000'))
-  const hit = readCache().find((entry) => entry.key === key)
+  const hit = readCache(store).find((entry) => entry.key === key)
   if (hit) return { data: hit.data, cached: true }
   try {
     const data = await exclusive(() => generate(systemInstruction, schema, text))
-    writeCache(key, data)
+    writeCache(store, key, data)
     return { data, cached: false }
   } catch (cause) {
     if (!cause.reason) cause.reason = reasonOf(cause)
@@ -973,6 +992,67 @@ export async function generateEntryGuide(items, { goal, engine }) {
     return { source: 'ai', cached, sections }
   } catch (cause) {
     return { source: 'local', ...fallbackOf(cause), sections: defaultGuide(goal.countryCode) }
+  }
+}
+
+// ---- 一鍵找美食：依當天城市與主要景點推薦 4～6 間真實存在的店 ----
+const FOOD_SCHEMA = {
+  type: 'object',
+  properties: {
+    picks: {
+      type: 'array',
+      maxItems: 6,
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '店家正式名稱（繁體中文）；只有確定存在的分店才寫分店名' },
+          signature: { type: 'string', description: '招牌特色或必點，15 字以內，例如「蟹黃麵」' },
+          area: { type: 'string', description: '所在行政區與商圈／路名，例如「黃浦區 · 南京東路」' },
+          near: { type: 'string', description: '靠近當天哪個景點，例如「近豫園」；不確定就留空字串，不要寫步行分鐘數' },
+          address: { type: 'string', description: '地圖查得到的路名與門牌；不確定就留空字串' },
+        },
+        required: ['name', 'signature', 'area', 'near', 'address'],
+      },
+    },
+  },
+  required: ['picks'],
+}
+
+// 回傳 { source: 'ai' | 'local', cached?, picks: [{ name, signature, area, near, address }], reason?, errorCode? }
+// AI 不能用時不自己湊店家（picks 為空），畫面改提供地圖搜尋
+export async function exploreFood({ goal, engine, city, anchors, category }) {
+  try {
+    const { data, cached } = await askAi(
+      [
+        `你是熟悉${city || '當地'}在地美食的導遊，旅客是從台灣出發的情侶 V 與 J。`,
+        tripContext(goal, engine),
+        `這天在「${city || (goal.cities ?? []).join('、')}」${anchors.length ? `，行程會經過：${anchors.join('、')}` : ''}。`,
+        `請推薦 4～6 間「${category.label}」：${category.hint}。優先選靠近這些景點的店。`,
+        '【嚴格防幻覺】只能推薦這個城市真實存在、可查證、在地圖或大眾點評／Google 地圖找得到的知名餐廳、老字號小吃或甜點店：',
+        '- 嚴禁編造不存在的店名、假分店、營業時間或價格；不確定分店時只寫店名。',
+        '- area 寫正確的行政區與商圈／路名，方便地圖定位；address 只在確定時填。',
+        '- 沒有把握的店寧可少推薦，不要湊數。',
+        '- 所有文字使用繁體中文。',
+      ].join('\n'),
+      FOOD_SCHEMA,
+      `請推薦${city}的${category.label}。`,
+      { cache: 'food' },
+    )
+    const seen = new Set()
+    const picks = (Array.isArray(data?.picks) ? data.picks : [])
+      .map((pick) => ({
+        name: clip(pick?.name, MAX_STOP_NAME),
+        signature: clip(pick?.signature, 30),
+        area: clip(pick?.area, 30),
+        near: clip(pick?.near, 30),
+        address: clip(pick?.address, MAX_ADDRESS),
+      }))
+      .filter((pick) => pick.name && !seen.has(pick.name) && seen.add(pick.name))
+      .slice(0, 6)
+    if (picks.length === 0) throw Object.assign(new Error('empty'), { reason: 'empty' })
+    return { source: 'ai', cached, picks }
+  } catch (cause) {
+    return { source: 'local', ...fallbackOf(cause), picks: [] }
   }
 }
 

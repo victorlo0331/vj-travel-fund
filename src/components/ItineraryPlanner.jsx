@@ -51,6 +51,7 @@ import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, su
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
+import FoodExplorer from './FoodExplorer.jsx'
 import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
 import { isPlaceholderStop } from '../lib/requests.js'
 import {
@@ -1735,6 +1736,8 @@ export default function ItineraryPlanner({ goal }) {
                 )}
 
                 <AddPlace goal={goal} items={items} day={day} onRun={run} />
+
+                <FoodExplorer key={day} goal={goal} engine={engine} items={items} day={day} onRun={run} />
 
                 {departure && (
                   <DepartureCard

@@ -91,6 +91,15 @@ export function reorderDay(items, day, ids) {
   return items.map((item) => (item.day === day && PLACE_KINDS.includes(item.kind) ? sorted[index++] : item))
 }
 
+// 依時間插入新的行程卡片：放在當天第一張時間比它晚的卡片前面，沒有就放在當天最後；其他卡片的順序與時間都不動
+export function insertByTime(items, day, place) {
+  const at = (time) => (/^\d{2}:\d{2}$/.test(time ?? '') ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) : null)
+  const places = placesOfDay(items, day)
+  const later = at(place.time) === null ? null : places.find((other) => at(other.time) !== null && at(other.time) > at(place.time))
+  const anchor = later ? items.indexOf(later) : places.length ? items.indexOf(places.at(-1)) + 1 : items.length
+  return withDays([...items.slice(0, anchor), { ...place, day }, ...items.slice(anchor)], day)
+}
+
 // 移到某一天的最後（day 為 null 時移回待排靈感池）
 export function moveToDay(items, id, day) {
   const target = items.find((item) => item.id === id)
