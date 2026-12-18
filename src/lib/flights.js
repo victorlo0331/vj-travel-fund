@@ -32,15 +32,17 @@ export function addMinutes(time, delta) {
 }
 
 // Day 1：抵達時間＋入境領行李＋進市區 = 實際可開始行程的時間
-export function arrivalPlan(flight) {
+// transfer：出關後到第一站的車程分鐘數（畫面上用 Day 1 第一段交通的估算，沒有時用預設值）
+export function arrivalPlan(flight, transfer = ARRIVAL_BUFFER.transfer) {
   const { time } = splitDateTime(flight?.arrive)
   if (!time) return null
   const landed = addMinutes(time, ARRIVAL_BUFFER.immigration)
   return {
     arrive: time,
     landed,
-    ready: addMinutes(landed, ARRIVAL_BUFFER.transfer),
-    overnight: toMinutes(time) + ARRIVAL_BUFFER.immigration + ARRIVAL_BUFFER.transfer >= 1440,
+    transfer,
+    ready: addMinutes(landed, transfer),
+    overnight: toMinutes(time) + ARRIVAL_BUFFER.immigration + transfer >= 1440,
   }
 }
 

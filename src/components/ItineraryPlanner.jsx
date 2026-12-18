@@ -135,7 +135,7 @@ function FlightStep({ icon, title, children, tone }) {
   )
 }
 
-function ArrivalCard({ flight, plan }) {
+function ArrivalCard({ flight, plan, first, mode }) {
   return (
     <FlightStep
       icon="🛬"
@@ -143,7 +143,8 @@ function ArrivalCard({ flight, plan }) {
       tone="border-blush-200 bg-linear-to-br from-blush-50 to-white"
     >
       <p className="tabular-nums">
-        🛂 入境領行李約 {ARRIVAL_BUFFER.immigration} 分（{plan.landed}）→ 🚇 進市區約 {ARRIVAL_BUFFER.transfer} 分
+        🛂 入境領行李約 {ARRIVAL_BUFFER.immigration} 分（{plan.landed} 出關）→ {TRAVEL_MODES[mode].icon}{' '}
+        {first ? `前往「${first}」${formatMinutes(plan.transfer)}（見下方路線）` : `進市區約 ${plan.transfer} 分（定位完成後重新估算）`}
       </p>
       <p className="mt-0.5">
         實際可開始行程：<strong className="text-base text-rose-deeper tabular-nums">{plan.ready}</strong>
@@ -154,9 +155,9 @@ function ArrivalCard({ flight, plan }) {
 }
 
 // 最後一天時間軸最下方：出發前往回程機場（最晚出發時間＝起飛前提前報到－往機場的估算車程）
-function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit, countryCode, estimate }) {
+function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit }) {
   const target = airport ?? { name: flight.from || '機場', city: '' }
-  const route = mode === 'transit' && from ? transit || { payment: transitPayment(countryCode, estimate) } : null
+  const route = mode === 'transit' && from ? transit : null
   return (
     <FlightStep icon="✈️" title={`出發前往 ${target.name}`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
       <p>
@@ -167,8 +168,7 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
         小時抵達、{plan.checkIn} 前報到 → ✈️ {plan.depart} 起飛
         {flight.no && ` · ${[flight.airline, flight.no].filter(Boolean).join(' ')}`}
       </p>
-      {estimated && <EstimateBasis estimate={estimate} mode={mode} engine={engine} />}
-      {route?.payment || route?.route ? <TransitDetail transit={route} engine={engine} /> : null}
+      {route?.route && <TransitDetail transit={route} engine={engine} />}
       {from && (
         <a
           href={routeUrl(engine, from, target, mode)}
@@ -527,32 +527,46 @@ function TransitDetail({ transit, engine }) {
   )
 }
 
-// 距離與時間的估算依據：OSRM 路網距離或直線距離，大眾運輸的實際班次交給外部地圖
-function EstimateBasis({ estimate, mode, engine }) {
-  if (!estimate || estimate.walk) return null
-  const basis = estimate.road ? '🛣️ 路網估算' : '📏 直線距離估算'
-  const hint = mode === 'transit' ? `大眾運輸即時路線請開啟${MAP_ENGINES[engine].short}查詢` : `實際路況以${MAP_ENGINES[engine].short}導航為準`
-  return <p className="w-full text-[10px] text-ink-soft/80">{`${basis}（${hint}）`}</p>
+// 當天交通的估算依據與當地支付方式：每天只顯示一次，不在每一段重複（不自行編造路線、班次或車資）
+function TransitNote({ total, mode, engine, countryCode }) {
+  if (!total.legs) return null
+  const basis = total.straight ? '📏 部分路段依直線距離估算' : '🛣️ 交通時間依路網距離估算'
+  const hint = mode === 'transit' ? `大眾運輸即時班次請點各段的「${routeLinkText(engine, mode)}」` : `實際路況以${MAP_ENGINES[engine].short}導航為準`
+  const payment = mode === 'transit' ? transitPayment(countryCode, { km: total.maxKm }) : ''
+  return (
+    <div className="space-y-0.5 text-[11px] leading-relaxed text-ink-soft">
+      <p>
+        {basis}，{hint}
+      </p>
+      {payment && (
+        <p>
+          💳 <span className="font-medium text-rose-deeper">支付方式</span> {payment}
+        </p>
+      )}
+    </div>
+  )
 }
 
-// 交通連接條：距離與時間依 OSRM 路網估算；大眾運輸顯示 AI 的參考路線，沒有時只列實際通用的支付方式（transitPayment）
-function Leg({ from, to, mode, engine, label, transit, roadKm, countryCode }) {
+// 時間軸的虛線（交通段與行程卡片共用，對齊編號圓點的中心）
+const RAIL = 'absolute top-0 bottom-0 left-[20px] border-l-2 border-dotted border-blush-300'
+
+// 交通連接條：一行顯示交通方式、時間、距離與外部路線；AI 的參考路線另起一行，班距、支付與車資收在展開裡
+function Leg({ from, to, mode, engine, label, transit, roadKm }) {
   const estimate = estimateLeg(from, to, mode, roadKm)
   if (estimate?.same)
     return (
-      <div className="flex items-stretch gap-3 py-1 pl-5">
-        <span className="w-px shrink-0 border-l-2 border-dotted border-blush-300" aria-hidden="true" />
-        <p className="rounded-xl bg-white/50 px-2.5 py-1 text-[11px] text-ink-soft">
+      <div className="relative py-1.5 pl-10">
+        <span className={RAIL} aria-hidden="true" />
+        <p className="px-1 text-[11px] text-ink-soft">
           📍 {label ? `${label}，` : ''}與上一站同一地點{to.at ? `（${to.at}）` : ''}，不需移動
         </p>
       </div>
     )
-  const payment = mode === 'transit' && !transit ? transitPayment(countryCode, estimate) : ''
-  const plan = mode === 'transit' ? transit || (payment && { payment }) : null
+  const more = transit && [transit.schedule, transit.payment, transit.fare].some(Boolean)
   return (
-    <div className="flex items-stretch gap-3 py-1 pl-5">
-      <span className="w-px shrink-0 border-l-2 border-dotted border-blush-300" aria-hidden="true" />
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-white/60 px-2.5 py-1.5 text-xs text-ink-soft">
+    <div className="relative py-1.5 pl-10">
+      <span className={RAIL} aria-hidden="true" />
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-xs text-ink-soft">
         <span aria-hidden="true">{estimate?.walk ? TRAVEL_MODES.walking.icon : TRAVEL_MODES[mode].icon}</span>
         {label && <span className="text-[11px] text-gold">{label}</span>}
         {estimate ? (
@@ -563,19 +577,29 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, countryCode }) {
         ) : (
           <span>定位完成後估算時間</span>
         )}
+        {estimate?.tip && !estimate.walk && <span className="text-[11px]">· {estimate.tip}</span>}
         <a
           href={routeUrl(engine, from, to, mode)}
           target="_blank"
           rel="noreferrer"
-          className="ml-auto font-medium whitespace-nowrap text-rose-deep underline-offset-2 hover:underline"
+          className="ml-auto text-[11px] font-medium whitespace-nowrap text-rose-deep underline-offset-2 hover:underline"
           aria-label={`${MAP_ENGINES[engine].label}路線：${from.name} 到 ${to.name}`}
         >
           {routeLinkText(engine, mode)}
         </a>
-        {estimate?.tip && <p className="w-full text-[11px]">{estimate.tip}</p>}
-        <EstimateBasis estimate={estimate} mode={mode} engine={engine} />
-        {plan && <TransitDetail transit={plan} engine={engine} />}
       </div>
+      {transit?.route && (
+        <p className="mt-0.5 px-1 text-[11px] leading-relaxed break-words text-ink-soft">
+          🚇 {transit.route} <span className="text-ink-soft/70">（AI 參考）</span>
+        </p>
+      )}
+      {more && (
+        <details className="px-1 text-[11px]">
+          <summary className="cursor-pointer text-rose-deep">班距、支付與車資</summary>
+          <TransitDetail transit={{ ...transit, route: '' }} engine={engine} />
+          <p className="px-1 text-[10px] text-ink-soft/80">🤖 AI 參考資訊，實際路線、班次與車資請以{MAP_ENGINES[engine].label}即時查詢為準</p>
+        </details>
+      )}
     </div>
   )
 }
@@ -768,12 +792,17 @@ function PlaceCard({
 }) {
   const [editing, setEditing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300' })
+  const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300 opacity-60 hover:opacity-100' })
   const nextKind = PLACE_KINDS[(PLACE_KINDS.indexOf(place.kind) + 1) % PLACE_KINDS.length]
   const stop = (event) => event.stopPropagation()
   return (
     <li {...itemProps} id={`stop-${place.id}`} className={`scroll-mt-24 scroll-mb-40 ${isDragging ? 'relative z-10' : menuOpen ? 'relative z-20' : ''}`}>
       {leg}
+      <div className="relative pl-10">
+        <span className={RAIL} aria-hidden="true" />
+        <span className="absolute top-2.5 left-[7px] flex size-7 items-center justify-center rounded-full bg-linear-to-br from-rose-deep to-blush-300 text-xs font-bold text-white tabular-nums shadow-card ring-2 ring-white">
+          {number}
+        </span>
       <div
         onClick={() => onSelect(place.id)}
         className={`rounded-2xl border bg-linear-to-br to-white p-2.5 transition-all duration-300 ${STOP_KINDS[place.kind].tone} ${
@@ -781,13 +810,7 @@ function PlaceCard({
         } ${isDragging ? 'opacity-90 shadow-lift' : ''}`}
       >
         <div className="flex items-start gap-1.5">
-          <div className="flex shrink-0 flex-col items-center" onClick={stop}>
-            {handle}
-            <span className="flex size-7 items-center justify-center rounded-full bg-linear-to-br from-rose-deep to-blush-300 text-xs font-bold text-white tabular-nums">
-              {number}
-            </span>
-          </div>
-          <div className="min-w-0 flex-1 pt-0.5">
+          <div className="min-w-0 flex-1 pt-1 pl-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {place.time && <span className="rounded-full bg-ink/80 px-1.5 text-[11px] leading-5 font-bold text-white tabular-nums">{place.time}</span>}
               <a
@@ -864,7 +887,8 @@ function PlaceCard({
               </button>
             )}
           </div>
-          <div className="shrink-0" onClick={stop}>
+          <div className="flex shrink-0 items-center" onClick={stop}>
+            {handle}
             <CardMenu
               name={place.name}
               open={menuOpen}
@@ -895,6 +919,7 @@ function PlaceCard({
             />
           </div>
         )}
+      </div>
       </div>
     </li>
   )
@@ -1271,7 +1296,6 @@ export default function ItineraryPlanner({ goal }) {
   const country = countryOf(goal.countryCode)
   const outFlight = flightOf(items, 'out')
   const backFlight = flightOf(items, 'back')
-  const arrival = day === 1 ? arrivalPlan(outFlight) : null
   const lastDay = dayCount > 0 && day === dayCount
   // 寄放行李卡片繼承飯店位置後的樣子（畫面、交通與地圖用；編輯仍用原本的項目）
   const shown = useMemo(() => places.map((place) => resolvePlace(items, place)), [items, places])
@@ -1326,6 +1350,10 @@ export default function ItineraryPlanner({ goal }) {
     // routeKey 已涵蓋 routePoints 的座標
   }, [routeKey])
   const roadKm = (from, to) => (hasPoint(from) && hasPoint(to) ? roads[pairKey(from, to)] : undefined)
+
+  // Day 1 抵達：出關後到第一站的時間用下方交通段同一個估算，避免抵達卡與交通段各算各的
+  const firstLeg = airportOut && shown[0] ? estimateLeg(airportOut, shown[0], mode, roadKm(airportOut, shown[0])) : null
+  const arrival = day === 1 ? arrivalPlan(outFlight, firstLeg?.minutes ?? ARRIVAL_BUFFER.transfer) : null
 
   // 最後一天往機場的起點（最後一站，沒有時為住宿）與估算車程，算出最晚出發時間
   const lastStop = shown.at(-1) ?? (stay && !stay.pending ? stay : null)
@@ -1512,9 +1540,16 @@ export default function ItineraryPlanner({ goal }) {
   const total = shown.reduce(
     (sum, place, index) => {
       const leg = from(index) && estimateLeg(from(index), place, mode, roadKm(from(index), place))
-      return leg && !leg.same ? { minutes: sum.minutes + leg.minutes, legs: sum.legs + 1 } : sum
+      return leg && !leg.same
+        ? {
+            minutes: sum.minutes + leg.minutes,
+            legs: sum.legs + 1,
+            maxKm: Math.max(sum.maxKm, leg.km),
+            straight: sum.straight || (!leg.road && !leg.walk),
+          }
+        : sum
     },
-    { minutes: 0, legs: 0 },
+    { minutes: 0, legs: 0, maxKm: 0, straight: false },
   )
 
   return (
@@ -1651,6 +1686,7 @@ export default function ItineraryPlanner({ goal }) {
                       </span>
                     )}
                   </div>
+                  <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
                 </div>
 
                 {mapOpen && (
@@ -1684,7 +1720,7 @@ export default function ItineraryPlanner({ goal }) {
                   </div>
                 )}
 
-                {arrival && <ArrivalCard flight={outFlight} plan={arrival} />}
+                {arrival && <ArrivalCard flight={outFlight} plan={arrival} mode={mode} first={firstLeg ? shown[0].at ?? shown[0].name : ''} />}
 
                 {places.length === 0 ? (
                   <p className="rounded-2xl bg-white/50 px-4 py-4 text-center text-sm text-ink-soft">
@@ -1717,7 +1753,6 @@ export default function ItineraryPlanner({ goal }) {
                                 engine={engine}
                                 label={index === 0 ? (airportOut ? `✈️ 從 ${airportOut.name} 出發` : '從住宿出發') : ''}
                                 roadKm={roadKm(from(index), shown[index])}
-                                countryCode={goal.countryCode}
                                 transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
                               />
                             )
@@ -1746,8 +1781,6 @@ export default function ItineraryPlanner({ goal }) {
                     from={lastStop}
                     airport={airportBack}
                     estimated={Boolean(toAirport)}
-                    estimate={toAirport}
-                    countryCode={goal.countryCode}
                     engine={engine}
                     mode={mode}
                     transit={mode === 'transit' && lastStop && backFlight.transit?.from === lastStop.id ? backFlight.transit : null}
@@ -1759,7 +1792,7 @@ export default function ItineraryPlanner({ goal }) {
             )}
 
             <p className="text-[11px] leading-relaxed text-ink-soft/80">
-              ※ 交通時間依直線距離估算，實際以{MAP_ENGINES[engine].label}的路線為準；最多 {MAX_STOPS} 個項目（含天數），目前 {items.length}{' '}
+              ※ 交通時間依路網距離估算，實際以{MAP_ENGINES[engine].label}的路線為準；最多 {MAX_STOPS} 個項目（含天數），目前 {items.length}{' '}
               個。地點定位與地圖資料 ©{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-rose-deep">
                 OpenStreetMap
