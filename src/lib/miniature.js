@@ -19,10 +19,16 @@ export const stationsKey = (stations) => stations.map(({ id, name, kind, time })
 
 // 微縮底板上的位置：等距 S 形小路（像玩具棋盤），整體置中；回傳 [{ x, z }]
 export const SPACING = 2.9
-export function layoutStations(count) {
-  const points = Array.from({ length: count }, (_, index) => ({ x: index * SPACING, z: Math.sin(index * 1.15) * 1.5 }))
-  const midX = ((count - 1) * SPACING) / 2
-  return points.map(({ x, z }) => ({ x: x - midX, z }))
+// gaps：某站與下一站之間額外拉開的距離（相連車站之間的鐵路，railway.js 的 RAIL_GAP）
+// shifts：某站前後方向額外的位移（鐵路的抵達站往後挪，不和出發站排成一直線）
+export function layoutStations(count, gaps = {}, shifts = {}) {
+  let x = 0
+  const points = Array.from({ length: count }, (_, index) => {
+    if (index) x += SPACING + (gaps[index - 1] ?? 0)
+    return { x, z: Math.sin(index * 1.15) * 1.5 + (shifts[index] ?? 0) }
+  })
+  const midX = x / 2
+  return points.map((point) => ({ x: point.x - midX, z: point.z }))
 }
 
 // 依站點位置算出底板範圍（含邊界）

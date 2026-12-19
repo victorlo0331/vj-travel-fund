@@ -1,18 +1,27 @@
-// 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，用高架鐵軌把兩座車站的第一股道接起來，
-// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿鐵軌開到下一站月台停好（到站效果）
-import { BoxGeometry, CatmullRomCurve3, CubicBezierCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
+// 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，兩座車站之間拉開約兩個微縮場景的距離（RAIL_GAP），
+// 主線（第一股道）全程高架、彎彎地接到抵達站，靠近抵達站時分出一條高架支線接進抵達站的第二股道；
+// 出發站的第二股道是另一條支線：出站後緩坡下到地面、從主線高架底下穿過去，往底板後方開走（彎道依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
+// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿高架主線開到下一站月台停好
+import { BoxGeometry, CatmullRomCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { rbox } from './modelParts.js'
+import { ball, cone, cyl, rbox } from './modelParts.js'
 import { PLINTH_TOP } from './dioramas.js'
+import { boardBounds } from './miniature.js'
+import { randomOf, seedOf } from './scenery.js'
 
 // 車站微縮場景（dioramas.js 的 trainStation）兩條股道：z = 0（第一股道，列車行駛這條）與 z = 0.6，鐵軌從 x = -1.06 到 1.06，列車停在 x = 0.12
 const TRACK_END = 1.06
 const TRACKS = [0, 0.6]
 const PLATFORM_X = 0.12
-const RAIL_Y = PLINTH_TOP + 0.016
-const CAR_Y = PLINTH_TOP + 0.085
-export const RIDE_MS = 2800
+const RAIL_Y = PLINTH_TOP + 0.016 // 車站與高架段的軌面高度
+const LOW_Y = 0.034 // 平地段的軌面高度（道床貼著底板）
+const CAR_LIFT = 0.069 // 車廂中心離軌面的高度
+export const RIDE_MS = 4200
+export const RAIL_SHIFT = -2.2 // 鐵路抵達站往後方（離鏡頭遠的一側）挪的距離，鐵路斜斜彎進站，看起來比較自然
+export const RAIL_GAP = 4.0 // 相連車站比一般站點多拉開的距離（兩座車站底座之間約兩個微縮場景寬）
 const box = (w, h, d) => new BoxGeometry(w, h, d)
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
+const smoother = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10))
 
 // 相鄰而且都是車站微縮場景的站點組合：回傳較前面那站的 index
 export function railPairs(keys) {
@@ -21,37 +30,120 @@ export function railPairs(keys) {
   return pairs
 }
 
-// 一段完整路線：出發站整條第一股道 → 高架鐵軌（S 形）→ 抵達站整條第一股道（列車停在兩端的月台中間）
-function routeOf(a, b, track = 0) {
-  const y = RAIL_Y
-  const start = new Vector3(a.x - TRACK_END, y, a.z + track)
-  const exit = new Vector3(a.x + TRACK_END, y, a.z + track)
-  const entry = new Vector3(b.x - TRACK_END, y, b.z + track)
-  const stop = new Vector3(b.x + TRACK_END, y, b.z + track)
-  const reach = Math.max(entry.x - exit.x, 0.3) * 0.5 + Math.abs(b.z - a.z) * 0.25
-  const path = new CurvePath()
-  path.add(new LineCurve3(start, exit))
-  const bridge = new CubicBezierCurve3(exit, exit.clone().add(new Vector3(reach, 0, 0)), entry.clone().add(new Vector3(-reach, 0, 0)), entry)
-  path.add(bridge)
-  path.add(new LineCurve3(entry, stop))
-  return { path, bridge }
+// 這段鐵路的彎道與分岔位置（純計算）：種子相同就一樣
+export function railProfile(seed) {
+  const random = randomOf(seed)
+  const between = (low, high) => low + (high - low) * random()
+  const side = random() < 0.5 ? -1 : 1
+  return {
+    seed,
+    sway: { arc: side * between(0.3, 0.55), wave: (random() < 0.5 ? -1 : 1) * between(0.05, 0.15) },
+    fork: between(0.55, 0.65), // 主線在這裡分出接到抵達站第二股道的支線
+    cross: between(0.42, 0.5), // 下到地面的支線在主線這個位置底下穿過
+  }
 }
 
-// 沿曲線排一串小方塊（枕木、道床、橋墩用），合併成一個幾何
-function along(curve, count, make) {
+// 主線（第一股道）的水平走向：x 等速前進，z 由「平滑過渡＋弧線＋S 形」相加，兩端斜率為 0，直直出站、直直進站
+function mainOf(a, b, profile) {
+  const x0 = a.x + TRACK_END
+  const x1 = b.x - TRACK_END
+  const { arc, wave } = profile.sway
+  const zAt = (f) => {
+    const bump = Math.sin(Math.PI * f) ** 2
+    return a.z + (b.z - a.z) * smoother(f) + arc * bump + wave * bump * Math.sin(2 * Math.PI * f)
+  }
+  return { x0, x1, zAt, xAt: (f) => x0 + (x1 - x0) * f }
+}
+
+// 依 f（0～1）取樣成平滑曲線
+function sampled(xAt, zAt, yAt, count = 80) {
+  const points = []
+  for (let i = 0; i <= count; i += 1) points.push(new Vector3(xAt(i / count), yAt(i / count), zAt(i / count)))
+  return new CatmullRomCurve3(points, false, 'centripetal')
+}
+
+// 往地面的支線：出發站第二股道高架出站 → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 往底板後方開到盡頭
+function freightOf(a, main, profile, backZ) {
+  const random = randomOf(`${profile.seed}|freight`)
+  const crossX = main.xAt(profile.cross)
+  const crossZ = main.zAt(profile.cross)
+  const endZ = Math.min(backZ, crossZ - 1.2)
+  const span = crossX - main.x0
+  const waypoints = [
+    [main.x0, a.z + TRACKS[1]],
+    [main.x0 + span * 0.25, a.z + TRACKS[1]],
+    [crossX - 0.55, main.zAt((crossX - 0.55 - main.x0) / (main.x1 - main.x0)) + 0.75],
+    [crossX, crossZ],
+    [crossX + 0.35 + random() * 0.15, (crossZ + endZ) / 2],
+    [crossX + 0.75 + random() * 0.3, endZ],
+  ].map(([x, z]) => new Vector3(x, 0, z))
+  const flat = new CatmullRomCurve3(waypoints, false, 'centripetal')
+  const count = 160
+  const points = flat.getSpacedPoints(count)
+  const length = flat.getLength()
+  // 主線正上方的位置（離穿越點最近的取樣）前就要到地面
+  let crossAt = 0
+  points.forEach((point, i) => {
+    if (point.distanceTo(waypoints[3]) < points[crossAt].distanceTo(waypoints[3])) crossAt = i
+  })
+  const crossD = (crossAt / count) * length
+  const rampFrom = Math.min(0.45, crossD * 0.15)
+  const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
+  const heightAt = (d) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((d - rampFrom) / (rampTo - rampFrom)))
+  const curve = new CatmullRomCurve3(points.map((point, i) => point.clone().setY(heightAt((i / count) * length))), false, 'centripetal')
+  return { curve, ground: rampTo / length }
+}
+
+// 每段相連車站的鐵路（純計算，不建立網格）：主線、接第二股道的高架支線、下到地面的支線，以及給風景避開用的取樣點
+export function railPlans(points, pairs, ids) {
+  const backZ = boardBounds(points).minZ + 0.45
+  return pairs.map((index) => {
+    const a = points[index]
+    const b = points[index + 1]
+    const profile = railProfile(seedOf(`${ids[index]}|${ids[index + 1]}|rail`))
+    const main = mainOf(a, b, profile)
+    const mainLine = sampled(main.xAt, main.zAt, () => RAIL_Y)
+    // 高架支線：從分岔點起慢慢往前方（靠鏡頭）偏出去，最後平行接進抵達站的第二股道
+    const { fork } = profile
+    const branchAt = (t) => fork + (1 - fork) * t
+    const branch = sampled(
+      (t) => main.xAt(branchAt(t)),
+      (t) => main.zAt(branchAt(t)) + TRACKS[1] * smoother(t),
+      () => RAIL_Y,
+      40,
+    )
+    const freight = freightOf(a, main, profile, backZ)
+    const path = new CurvePath()
+    path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z), mainLine.points[0].clone()))
+    path.add(mainLine)
+    path.add(new LineCurve3(mainLine.points[mainLine.points.length - 1].clone(), new Vector3(b.x + TRACK_END, RAIL_Y, b.z)))
+    const lines = [
+      { curve: mainLine, elevated: true },
+      { curve: branch, elevated: true },
+      { curve: freight.curve, elevated: false },
+    ]
+    const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
+    return { index, profile, path, lines, freight: freight.curve, ground: freight.ground, samples }
+  })
+}
+
+// 沿曲線排一串小方塊（枕木、道床、橋墩用），合併成一個幾何；tilt 時跟著坡度傾斜
+function along(curve, count, make, tilt = true) {
   const list = []
   const up = new Vector3(0, 1, 0)
+  const side = new Vector3(0, 0, 1)
   for (let i = 0; i <= count; i += 1) {
     const u = i / count
     const point = curve.getPointAt(u)
     const tangent = curve.getTangentAt(u)
-    const geometry = make(i, u)
+    const geometry = make(i, u, point)
     if (!geometry) continue
-    const angle = Math.atan2(-tangent.z, tangent.x)
-    geometry.applyQuaternion(new Quaternion().setFromAxisAngle(up, angle))
+    if (tilt) geometry.applyQuaternion(new Quaternion().setFromAxisAngle(side, Math.atan2(tangent.y, Math.hypot(tangent.x, tangent.z))))
+    geometry.applyQuaternion(new Quaternion().setFromAxisAngle(up, Math.atan2(-tangent.z, tangent.x)))
     geometry.translate(point.x, point.y, point.z)
     list.push(geometry)
   }
+  if (!list.length) return null
   const merged = mergeGeometries(list)
   list.forEach((geometry) => geometry.dispose())
   return merged
@@ -59,39 +151,106 @@ function along(curve, count, make) {
 
 // 與曲線平行、往左右偏移的鐵軌
 function railTube(curve, offset) {
-  const points = curve.getSpacedPoints(48).map((point, i, all) => {
+  const points = curve.getSpacedPoints(80).map((point, i, all) => {
     const tangent = curve.getTangentAt(i / (all.length - 1))
     return point.clone().add(new Vector3(-tangent.z, 0, tangent.x).normalize().multiplyScalar(offset))
   })
-  return new TubeGeometry(new CatmullRomCurve3(points), 64, 0.009, 6, false)
+  return new TubeGeometry(new CatmullRomCurve3(points), 120, 0.009, 6, false)
 }
 
-// 高架鐵軌：道床、枕木、兩條鋼軌與橋墩（只畫兩座車站底座之間的那一段，兩條股道各一座）
-export function buildRailway(kit, points, pairs) {
-  const group = new Group()
-  const routes = new Map()
-  // 兩條股道都接到下一站（列車走第一股道）
-  for (const index of pairs) for (const track of TRACKS) {
-    const { path, bridge } = routeOf(points[index], points[index + 1], track)
-    if (track === 0) routes.set(index, path)
-    const length = bridge.getLength()
-    const deck = kit.own(along(bridge, Math.max(8, Math.ceil(length / 0.06)), () => box(0.08, 0.03, 0.2).translate(0, -0.03, 0)))
-    const sleepers = kit.own(along(bridge, Math.max(6, Math.ceil(length / 0.09)), () => box(0.03, 0.01, 0.13).translate(0, -0.008, 0)))
-    const piers = kit.own(
-      along(bridge, Math.max(2, Math.round(length / 0.5)), (i, u) => (i === 0 || u === 1 ? null : rbox(0.07, RAIL_Y - 0.03, 0.12, 0.02).translate(0, -(RAIL_Y - 0.03) / 2 - 0.045, 0))),
-    )
-    const parts = [
-      [deck, 'road'],
-      [sleepers, 'creamDeep'],
-      [piers, 'dusty'],
-      ...[-1, 1].map((side) => [kit.own(railTube(bridge, side * 0.045)), 'roofDeep']),
-    ]
-    for (const [geometry, token] of parts) {
-      const mesh = new Mesh(geometry, kit.material(token))
-      mesh.castShadow = token !== 'creamDeep'
-      mesh.receiveShadow = true
+// 草原：下到地面的支線底下鋪一片柔和的草地（幾塊扁圓片疊成），點綴小草叢與小花
+function buildMeadow(kit, group, plan) {
+  const random = randomOf(plan.profile.seed)
+  const curve = plan.freight
+  const from = Math.max(0, plan.ground - 0.08)
+  const patches = []
+  const tufts = []
+  const flowers = []
+  const steps = 7
+  for (let i = 0; i <= steps; i += 1) {
+    const u = from + ((1 - from) * i) / steps
+    const point = curve.getPointAt(u)
+    const edge = i === 0 || i === steps ? 0.72 : 1
+    const radius = (0.5 + random() * 0.14) * edge
+    patches.push(cyl(radius, radius, 0.008, 28).translate(point.x + (random() - 0.5) * 0.1, 0.004, point.z + (random() - 0.5) * 0.1))
+    // 草叢與小花放在鐵軌兩側
+    for (const side of [-1, 1]) {
+      if (random() < 0.35) continue
+      const tangent = curve.getTangentAt(u)
+      const normal = new Vector3(-tangent.z, 0, tangent.x).normalize()
+      const at = point.clone().add(normal.multiplyScalar(side * (0.22 + random() * 0.14)))
+      if (plan.lines[0].curve.getSpacedPoints(60).some(({ x, z }) => Math.hypot(x - at.x, z - at.z) < 0.18)) continue
+      if (random() < 0.6) tufts.push([at.x, at.z])
+      else flowers.push([at.x, at.z, random() < 0.5 ? 'blossom' : 'cream'])
+    }
+  }
+  const meadow = new Mesh(kit.own(mergeGeometries(patches)), kit.material('grass'))
+  patches.forEach((geometry) => geometry.dispose())
+  meadow.receiveShadow = true
+  group.add(meadow)
+  const blade = kit.own(cone(0.035, 0.09, 5))
+  for (const [x, z] of tufts)
+    for (const [dx, dz, scale] of [[0, 0, 1], [0.035, 0.02, 0.75], [-0.03, 0.025, 0.8]]) {
+      const mesh = new Mesh(blade, kit.material('green'))
+      mesh.position.set(x + dx, 0.008 + 0.045 * scale, z + dz)
+      mesh.scale.setScalar(scale)
       group.add(mesh)
     }
+  const petal = kit.own(ball(0.028, 8, 6))
+  for (const [x, z, token] of flowers)
+    for (const [dx, dz] of [[0, 0], [0.05, 0.03], [-0.04, 0.035]]) {
+      const mesh = new Mesh(petal, kit.material(token))
+      mesh.position.set(x + dx, 0.03, z + dz)
+      group.add(mesh)
+    }
+}
+
+// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩（地面支線穿過的地方不放）；地面段底下鋪草原，盡頭放車擋
+export function buildRailway(kit, plans) {
+  const group = new Group()
+  const routes = new Map()
+  for (const plan of plans) {
+    routes.set(plan.index, plan.path)
+    const below = plan.freight.getSpacedPoints(80).filter(({ y }) => y < 0.12)
+    for (const { curve } of plan.lines) {
+      const length = curve.getLength()
+      const deck = kit.own(along(curve, Math.max(8, Math.ceil(length / 0.06)), () => box(0.08, 0.03, 0.2).translate(0, -0.03, 0)))
+      const sleepers = kit.own(along(curve, Math.max(6, Math.ceil(length / 0.09)), () => box(0.03, 0.01, 0.13).translate(0, -0.008, 0)))
+      // 橋墩只放在高架的地方（離地夠高），從道床底一路到地面；地面支線經過的地方讓開
+      const piers = along(
+        curve,
+        Math.max(2, Math.round(length / 0.42)),
+        (i, u, point) => {
+          const height = point.y - 0.045
+          if (i === 0 || u === 1 || height < 0.07) return null
+          if (below.some(({ x, z }) => Math.hypot(x - point.x, z - point.z) < 0.3)) return null
+          return rbox(0.07, height, 0.12, 0.02).translate(0, -0.045 - height / 2, 0)
+        },
+        false,
+      )
+      const parts = [
+        [deck, 'road'],
+        [sleepers, 'creamDeep'],
+        [piers && kit.own(piers), 'dusty'],
+        ...[-1, 1].map((side) => [kit.own(railTube(curve, side * 0.045)), 'roofDeep']),
+      ]
+      for (const [geometry, token] of parts) {
+        if (!geometry) continue
+        const mesh = new Mesh(geometry, kit.material(token))
+        mesh.castShadow = token !== 'creamDeep'
+        mesh.receiveShadow = true
+        group.add(mesh)
+      }
+    }
+    // 地面支線盡頭的車擋
+    const end = plan.freight.getPointAt(1)
+    const tangent = plan.freight.getTangentAt(1)
+    const stop = new Mesh(kit.own(rbox(0.07, 0.08, 0.16, 0.02)), kit.material('berry'))
+    stop.position.set(end.x, end.y + 0.03, end.z)
+    stop.rotation.y = Math.atan2(-tangent.z, tangent.x)
+    stop.castShadow = true
+    group.add(stop)
+    buildMeadow(kit, group, plan)
   }
   return { group, routes }
 }
@@ -137,8 +296,9 @@ export function buildRideTrain(kit) {
       const t = Math.min(Math.max(along / length, 0), 1)
       const point = path.getPointAt(t)
       const tangent = path.getTangentAt(t)
-      car.position.set(point.x, CAR_Y, point.z)
-      car.rotation.y = Math.atan2(-tangent.z, tangent.x)
+      car.position.set(point.x, point.y + CAR_LIFT, point.z)
+      // 先轉向、再依坡度抬頭或低頭（上下坡時車廂貼著鐵軌）
+      car.rotation.set(0, Math.atan2(-tangent.z, tangent.x), Math.atan2(tangent.y, Math.hypot(tangent.x, tangent.z)), 'YZX')
     }
   }
   return { group, place }

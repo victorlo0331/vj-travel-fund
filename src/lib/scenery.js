@@ -31,7 +31,7 @@ export function seedOf(text) {
 }
 
 // 固定亂數（mulberry32）：同一個種子每次產生同樣的序列
-function randomOf(seed) {
+export function randomOf(seed) {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6d2b79f5) >>> 0
@@ -143,11 +143,11 @@ function nearTrail(runs) {
 }
 
 // 柔和小丘：挑空地最寬的地方，橢圓、高度隨大小
-function moundsOf(points, bounds, near, random, limit) {
+function moundsOf(clear, bounds, near, random, limit) {
   const spots = []
   for (let x = bounds.minX + 0.5; x <= bounds.maxX - 0.5; x += 0.3)
     for (let z = bounds.minZ + 0.5; z <= bounds.maxZ - 0.5; z += 0.3) {
-      const room = Math.min(boardDistance(bounds, x, z) - EDGE + 0.12, stationDistance(points, x, z), near(x, z) - 0.2)
+      const room = Math.min(boardDistance(bounds, x, z) - EDGE + 0.12, clear(x, z), near(x, z) - 0.2)
       if (room >= 0.62) spots.push({ x, z, room })
     }
   spots.sort((a, b) => b.room - a.room)
@@ -179,7 +179,7 @@ const SHAPES = ['round', 'round', 'cone', 'double']
 const CROWNS = ['blossom', 'blossom', 'pinkSoft', 'green', 'green', 'willow']
 
 // 小樹、小石與路燈：小丘頂上多半是一小片樹林，其他空地隨機投點並保持距離；路燈只放在小徑旁
-function propsOf(points, bounds, mounds, near, random) {
+function propsOf(clear, bounds, mounds, near, random) {
   const trees = []
   const rocks = []
   const lamps = []
@@ -218,7 +218,7 @@ function propsOf(points, bounds, mounds, near, random) {
   for (let attempt = 0; attempt < 900; attempt += 1) {
     const x = between(random, bounds.minX, bounds.maxX)
     const z = between(random, bounds.minZ, bounds.maxZ)
-    const space = Math.min(boardDistance(bounds, x, z) - EDGE, stationDistance(points, x, z))
+    const space = Math.min(boardDistance(bounds, x, z) - EDGE, clear(x, z))
     if (space < 0.3 || taken.some((spot) => Math.hypot(spot.x - x, spot.z - z) < PROP_GAP)) continue
     const trail = near(x, z)
     if (trail < 0.26) continue
@@ -262,16 +262,20 @@ function cloudsOf(points, bounds, random) {
 }
 
 // 整片風景的位置：{ mounds, dashes, trees, rocks, lamps, clouds }（樹、石、路燈、虛線都帶地面高度 y）
-export function sceneryLayout(points, bounds, seed = 1) {
+// keep：其他要避開的取樣點（相連車站之間的鐵路），小丘、樹、石頭與路燈離它 RAIL_CLEAR 以上，虛線小徑不畫在鐵軌上
+const RAIL_CLEAR = 0.62
+export function sceneryLayout(points, bounds, seed = 1, keep = []) {
   const random = randomOf(seed)
   const runs = trailsOf(points, bounds, random)
   const near = nearTrail(runs)
-  const mounds = moundsOf(points, bounds, near, random, Math.min(Math.max(points.length + 1, 2), 8))
-  const { trees, rocks, lamps } = propsOf(points, bounds, mounds, near, random)
+  const nearKeep = keep.length ? nearTrail([keep]) : () => Infinity
+  const clear = (x, z) => Math.min(stationDistance(points, x, z), nearKeep(x, z) - RAIL_CLEAR)
+  const mounds = moundsOf(clear, bounds, near, random, Math.min(Math.max(points.length + 1, 2), 8))
+  const { trees, rocks, lamps } = propsOf(clear, bounds, mounds, near, random)
   const ground = (item) => ({ ...item, y: groundHeight(mounds, item.x, item.z) })
   return {
     mounds,
-    dashes: runs.flatMap(dashesOf).map(ground),
+    dashes: runs.flatMap(dashesOf).filter(({ x, z }) => nearKeep(x, z) > 0.2).map(ground),
     trees: trees.map(ground),
     rocks: rocks.map(ground),
     lamps: lamps.map(ground),

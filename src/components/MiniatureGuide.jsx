@@ -32,7 +32,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
-import { RIDE_MS, buildRailway, buildRideTrain, railPairs } from '../lib/railway.js'
+import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans } from '../lib/railway.js'
 import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
@@ -217,7 +217,16 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const shared = stage.kit
   const local = []
   const kit = { ...shared, own: (resource) => (local.push(resource), resource) }
-  const points = layoutStations(stations.length)
+  // 相鄰兩座車站之間有鐵路：兩站多拉開約一個微縮場景的距離，像真的坐了一段城際列車
+  const entries = stations.map(resolveModel)
+  const pairs = railPairs(entries.map(({ key }) => key))
+  const points = layoutStations(
+    stations.length,
+    Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])),
+    Object.fromEntries(pairs.map((index) => [index + 1, RAIL_SHIFT])),
+  )
+  // 鐵路「高架 → 草原平地 → 高架」的上下坡位置依兩站的 id 產生（同一個行程的同一天每次都一樣）
+  const plans = railPlans(points, pairs, stations.map(({ id }) => id))
 
   // 底板：奶油色頂面、粉色厚邊的圓角厚板
   const bounds = boardBounds(points)
@@ -239,17 +248,23 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   board.receiveShadow = true
   scene.add(board)
 
-  // 站與站之間的小路
-  if (points.length > 1) {
-    const curve = new CatmullRomCurve3(points.map(({ x, z }) => new Vector3(x, 0.02, z)))
-    const path = new Mesh(kit.own(new TubeGeometry(curve, (points.length - 1) * 20, 0.17, 8, false)), kit.material('path'))
+  // 站與站之間的小路（有鐵路相連的兩站之間由鐵路代替，小路在那裡斷開）
+  const roads = [[]]
+  points.forEach((point, index) => {
+    roads[roads.length - 1].push(point)
+    if (pairs.includes(index)) roads.push([])
+  })
+  for (const road of roads) {
+    if (road.length < 2) continue
+    const curve = new CatmullRomCurve3(road.map(({ x, z }) => new Vector3(x, 0.02, z)))
+    const path = new Mesh(kit.own(new TubeGeometry(curve, (road.length - 1) * 20, 0.17, 8, false)), kit.material('path'))
     path.scale.y = 0.3
     path.receiveShadow = true
     scene.add(path)
   }
 
   // 底板風景：柔和小丘、虛線小徑、小樹、小石、路燈與浮雲，避開每一站（scenery.js）
-  const scenery = buildScenery(kit, sceneryLayout(points, bounds, seedOf(stations.map(({ id }) => id).join('|'))))
+  const scenery = buildScenery(kit, sceneryLayout(points, bounds, seedOf(stations.map(({ id }) => id).join('|')), plans.flatMap(({ samples }) => samples)))
   scene.add(scenery.group)
 
   // 每站：微圓角底座（奶油色＋粉色內圈）、接觸陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
@@ -276,7 +291,6 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   }
 
   // 相連的車站：出發站固定古典款、抵達站（最後一站）固定現代款，中間的車站兩款輪流，起訖兩站不會長得一樣
-  const entries = stations.map(resolveModel)
   const transit = (index) => entries[index]?.placeholder === 'cat_transit'
   const placeholderOf = (index) => {
     const { placeholder } = entries[index]
@@ -341,10 +355,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   })
 
   // 相鄰兩座車站之間的高架鐵軌，以及在兩站之間行駛的小火車（railway.js）
-  const pairs = railPairs(entries.map((entry, index) => (slots[index].model.userData.ownBase ? entry.key : '')))
   // 有鐵軌相連的車站不播自己的列車進出站動畫（會開出底座、看起來像出軌），只在切到相鄰車站時由小火車開過去
   const linked = new Set(pairs.flatMap((index) => [index, index + 1]))
-  const railway = buildRailway(kit, points, pairs)
+  const railway = buildRailway(kit, plans)
   const rideTrain = buildRideTrain(kit)
   scene.add(railway.group, rideTrain.group)
   // 車站場景裡停在第一股道的那列火車（行駛中先藏起來，到站後再出現）
