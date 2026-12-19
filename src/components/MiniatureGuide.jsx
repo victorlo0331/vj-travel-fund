@@ -20,7 +20,6 @@ import {
   Raycaster,
   Scene,
   Shape,
-  SphereGeometry,
   TorusGeometry,
   TubeGeometry,
   Vector2,
@@ -243,19 +242,6 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     path.receiveShadow = true
     scene.add(path)
   }
-
-  // 底板邊緣的小樹叢點綴（站與站之間、小路兩側交錯）
-  const bushGeometry = kit.own(new SphereGeometry(0.2, 14, 10))
-  points.forEach(({ x, z }, index) => {
-    const side = index % 2 ? 1 : -1
-    for (const [dx, dz, size, token] of [[1.45, 2.05, 1, 'leaf'], [1.7, 1.85, 0.65, 'pinkSoft']]) {
-      const leaf = new Mesh(bushGeometry, kit.material(token))
-      leaf.position.set(x + dx, 0.12 * size, z + side * dz)
-      leaf.scale.set(size, size * 0.8, size)
-      leaf.castShadow = true
-      scene.add(leaf)
-    }
-  })
 
   // 每站：微圓角底座（奶油色＋粉色內圈）、接觸陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
   const PAD_TOP = 0.15
