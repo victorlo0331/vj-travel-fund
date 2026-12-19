@@ -4,7 +4,7 @@
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
 // - 底座 2.3 × 2.3、頂面在 y = PLINTH_TOP；占地不超過站距（SPACING 2.9）
 import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TubeGeometry, Vector3 } from 'three'
-import { awning, ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
+import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
 
 const SIZE = 2.3
 export const PLINTH_TOP = 0.235
@@ -763,92 +763,225 @@ function trainStation(b) {
   people(L, [[-0.2, -0.26], [0.35, -0.22], [0.25, 0.32], [-0.35, 0.3], [0.1, 0.9], [-0.6, 0.95], [0.55, 0.93]])
 }
 
-// ---------- 餐廳咖啡館（類別通用 cat_food） ----------
-// 參考使用者提供的微縮插畫：兩層樓轉角咖啡館（四坡瓦屋頂、粉色隅石、大片落地窗、條紋遮陽棚、吊牌）、
-// 前方欄杆露台（圓桌、椅子、陽傘、盆花）、右側與前方道路（粉色小車）、腳踏車、盆栽樹與路燈
-function chair(L, [x, z], angle) {
-  L.fine(rbox(0.05, 0.012, 0.05, 0.005), 'pink', [x, 0.06, z], [0, angle, 0])
-  L.fine(box(0.05, 0.05, 0.008), 'pink', [x - Math.sin(angle) * 0.025, 0.09, z - Math.cos(angle) * 0.025], [0, angle, 0])
-  L.fine(cyl(0.004, 0.004, 0.06, 4), 'roofDeep', [x, 0.03, z])
-}
-function bistro(L, [x, z], umbrella = false) {
-  L.fine(cyl(0.006, 0.012, 0.09, 6), 'roofDeep', [x, 0.045, z])
-  L.add(cyl(0.07, 0.07, 0.012, 16), 'white', [x, 0.095, z])
-  chair(L, [x - 0.1, z], -Math.PI / 2)
-  chair(L, [x + 0.1, z], Math.PI / 2)
-  if (umbrella) {
-    L.fine(cyl(0.005, 0.005, 0.3, 4), 'roofDeep', [x, 0.22, z])
-    L.add(cone(0.13, 0.09, 8), 'pinkDeep', [x, 0.38, z])
+// ---------- 餐廳（類別通用 cat_food） ----------
+// 與飯店、車站、蘇州地標同一套霧玫瑰＋奶油色票：兩層樓轉角餐館（拱窗店面、招牌橫楣、霧玫瑰條紋遮陽棚、
+// 二樓百葉窗與花台、雙坡屋頂＋老虎窗、煙囪、山牆圓窗、轉角吊牌）、右側玻璃溫室餐廳、
+// 木平台露天座位（盆栽圍邊、陽傘、串燈）、抬高的人行道、L 形道路與斑馬線、街燈、開花小樹、腳踏車、會開的小車與散步的客人
+// 零件之間都留了空隙：陽傘不碰遮陽棚與串燈、椅子不碰盆栽、小人走動的範圍內沒有東西
+const CAFE_LOT = 0.053 // 人行道（抬高的地塊）頂面，相對底座頂面
+const CAFE_DECK = 0.03 // 露台木平台厚度，相對人行道
+const halfDisc = (r, depth = 0.008) => new ExtrudeGeometry(new Shape().absarc(0, 0, r, 0, Math.PI, false), { depth, bevelEnabled: false, curveSegments: 10 })
+// 條紋遮陽棚：上緣貼牆（牆面 z = face），往前斜下 depth，前緣有半顆扇貝
+function stripedAwning(L, [x, y, face], width, depth, stripes, tilt = 0.5) {
+  const stripe = width / stripes
+  const [cz, cy] = [face + (depth / 2) * Math.cos(tilt), y - (depth / 2) * Math.sin(tilt)]
+  const [fz, fy] = [face + depth * Math.cos(tilt), y - depth * Math.sin(tilt)]
+  for (let i = 0; i < stripes; i += 1) {
+    const sx = x - width / 2 + stripe * (i + 0.5)
+    const token = i % 2 ? 'cream' : 'dusty'
+    L.add(rbox(stripe, 0.022, depth, 0.008), token, [sx, cy, cz], [tilt, 0, 0])
+    L.fine(ball(stripe / 2, 10, 6), token, [sx, fy - 0.012, fz], [0, 0, 0], [1, 0.7, 0.5])
   }
 }
+// 雙坡屋頂（屋脊沿 x）：牆色山牆三角柱＋前後兩片出簷屋面板＋屋脊壓條
+function pitchedRoof(L, [x, y, z], w, d, h, token = 'roof', eave = 0.07) {
+  const gableShape = new Shape()
+  gableShape.moveTo(-d / 2, 0)
+  gableShape.lineTo(d / 2, 0)
+  gableShape.lineTo(0, h)
+  gableShape.closePath()
+  L.add(new ExtrudeGeometry(gableShape, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(Math.PI / 2), 'wall', [x, y, z])
+  const angle = Math.atan2(h, d / 2)
+  const length = Math.hypot(d / 2, h) + eave
+  const thick = 0.035
+  for (const side of [-1, 1]) {
+    // 從屋脊沿坡面往外 length / 2，再沿法線往外推半個板厚，板底剛好貼著山牆斜面
+    const cz = z + side * (Math.cos(angle) * (length / 2) + Math.sin(angle) * (thick / 2))
+    const cy = y + h - Math.sin(angle) * (length / 2) + Math.cos(angle) * (thick / 2)
+    L.add(rbox(w + 0.12, thick, length, 0.012), token, [x, cy, cz], [side * angle, 0, 0])
+  }
+  L.add(rbox(w + 0.14, 0.035, 0.06, 0.012), 'roofDeep', [x, y + h + 0.022, z])
+}
+// 老虎窗：前牆在 zFront、底部埋進屋面，背面整個藏在屋頂裡；小雙坡屋頂的屋脊剛好接回主屋面
+function dormer(L, x, zFront, y) {
+  const [w, h, d] = [0.16, 0.14, 0.2]
+  L.add(rbox(w, h, d, 0.01), 'wall', [x, y + h / 2, zFront - d / 2])
+  const cap = new Shape()
+  cap.moveTo(-(w + 0.04) / 2, 0)
+  cap.lineTo((w + 0.04) / 2, 0)
+  cap.lineTo(0, 0.07)
+  cap.closePath()
+  L.add(new ExtrudeGeometry(cap, { depth: d + 0.01, bevelEnabled: false }).translate(0, 0, -(d + 0.01)), 'roof', [x, y + h, zFront + 0.005])
+  L.fine(box(0.1, 0.085, 0.008), 'cream', [x, y + 0.095, zFront + 0.004])
+  L.fine(box(0.08, 0.065, 0.012), 'window', [x, y + 0.095, zFront + 0.006])
+}
+// 露天座位：圓桌＋兩張椅子（椅背在外側），可加陽傘；y 從平台頂面算起
+function bistroSet(L, [x, z], umbrella = false) {
+  L.fine(cyl(0.006, 0.012, 0.09, 6), 'roofDeep', [x, 0.045, z])
+  L.add(cyl(0.065, 0.065, 0.012, 16), 'cream', [x, 0.095, z])
+  for (const side of [-1, 1]) {
+    const cx = x + side * 0.1
+    L.fine(rbox(0.05, 0.012, 0.05, 0.005), 'wood', [cx, 0.06, z])
+    L.fine(box(0.008, 0.05, 0.05), 'wood', [cx + side * 0.025, 0.09, z])
+    L.fine(cyl(0.004, 0.004, 0.06, 4), 'roofDeep', [cx, 0.03, z])
+  }
+  if (!umbrella) return
+  L.fine(cyl(0.005, 0.005, 0.31, 4), 'roofDeep', [x, 0.2, z])
+  L.add(cone(0.13, 0.08, 8), 'roof', [x, 0.39, z])
+  L.fine(ball(0.012, 6, 4), 'cream', [x, 0.435, z])
+}
+// 木盆栽箱＋一排小灌木（沿 x 或沿 z），y 從平台頂面算起
+function planter(L, [x, z], length, alongX = true) {
+  L.add(rbox(alongX ? length : 0.07, 0.07, alongX ? 0.07 : length, 0.015), 'wood', [x, 0.035, z])
+  const count = Math.max(2, Math.round(length / 0.085))
+  for (let i = 0; i < count; i += 1) {
+    const t = -length / 2 + (length / count) * (i + 0.5)
+    L.fine(ball(0.04, 10, 8), i % 3 === 1 ? 'blossom' : 'green', alongX ? [x + t, 0.085, z] : [x, 0.085, z + t], [0, 0, 0], [1, 0.8, 1])
+  }
+}
+// 串燈：兩點之間微微下垂的細線＋暖白小燈泡
+function stringLights(L, from, to, bulbs, sag = 0.05) {
+  const at = (t) => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t]
+  const steps = bulbs + 1
+  for (let i = 0; i < steps; i += 1) L.strut(at(i / steps), at((i + 1) / steps), 0.003, 'roofDeep', false)
+  for (let i = 1; i <= bulbs; i += 1) L.fine(ball(0.013, 8, 6), 'lamp', at(i / steps))
+}
+// 一般窗：奶油色窗框＋玻璃＋十字窗櫺；alongX 時面向 +z（face 為牆面 z），否則面向 +x（face 為牆面 x）
+function framedWindow(L, [c, y, face], w, h, alongX = true, shutters = false) {
+  const at = (offset, out) => (alongX ? [c + offset, y, face + out] : [face + out, y, c + offset])
+  const size = (a, b, thin) => (alongX ? box(a, b, thin) : box(thin, b, a))
+  L.fine(size(w + 0.025, h + 0.025, 0.008), 'cream', at(0, 0.004))
+  L.fine(size(w, h, 0.012), 'window', at(0, 0.006))
+  L.fine(size(0.008, h, 0.014), 'cream', at(0, 0.007))
+  L.fine(size(w, 0.008, 0.014), 'cream', at(0, 0.007))
+  if (shutters) for (const side of [-1, 1]) L.fine(size(0.035, h + 0.01, 0.01), 'dusty', at(side * (w / 2 + 0.03), 0.005))
+}
+
 function cafe(b) {
   const L = plinth(b, '餐廳')
-  L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
-  // 右側與前方道路（L 形）、人行道
-  L.fine(box(0.34, 0.008, 2.16), 'road', [0.91, 0.012, 0])
-  L.fine(box(2.16, 0.008, 0.3), 'road', [0, 0.012, 0.93])
-  dashes(L, 0.93, -1.0, 0.7)
-  dashes(L, 0.91, -1.0, 0.7, false)
-  // 建築：一樓落地窗、二樓窗戶與花台、粉色隅石、四坡瓦屋頂
-  const [bx, bz, w, d] = [-0.3, -0.42, 1.1, 0.9]
-  const front = bz + d / 2
+  const G = lifted(b, PLINTH_TOP + CAFE_LOT) // 人行道上的東西
+  const D = lifted(b, PLINTH_TOP + CAFE_LOT + CAFE_DECK) // 露台平台上的東西
+  // 道路（前方與右側 L 形）：車道虛線、兩處斑馬線；其餘為抬高的人行道
+  L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
+  dashes(L, 0.9, -0.98, 0.26)
+  dashes(L, 0.9, -0.98, 0.26, false)
+  for (let i = 0; i < 5; i += 1) {
+    L.fine(box(0.035, 0.004, 0.2), 'white', [0.36 + i * 0.065, 0.014, 0.9])
+    L.fine(box(0.2, 0.004, 0.035), 'white', [0.9, 0.014, 0.36 + i * 0.065])
+  }
+  L.add(rbox(1.8, 0.045, 1.8, 0.04), 'stone', [-0.18, 0.03, -0.18])
+
+  // 主樓（地塊座標）：x −0.98～0.26、z −0.96～−0.2，一樓店面 0～0.44、二樓 0.44～0.8
+  const [bx, bz, w, d] = [-0.36, -0.58, 1.24, 0.76]
+  const face = bz + d / 2
   const right = bx + w / 2
-  L.add(rbox(w, 0.95, d, 0.03), 'wall', [bx, 0.475, bz])
-  L.add(rbox(w + 0.04, 0.04, d + 0.04, 0.015), 'cream', [bx, 0.47, bz])
-  L.add(rbox(w + 0.08, 0.05, d + 0.08, 0.02), 'cream', [bx, 0.96, bz])
-  for (const [sx, sz] of [[-1, 1], [1, 1], [1, -1], [-1, -1]])
-    for (let k = 0; k < 6; k += 1) L.fine(box(0.05, 0.055, 0.05), k % 2 ? 'pinkSoft' : 'pink', [bx + sx * (w / 2 - 0.01), 0.53 + k * 0.07, bz + sz * (d / 2 - 0.01)])
-  // 一樓：前面與右側大片玻璃、門
-  L.fine(box(w - 0.3, 0.3, 0.012), 'skyGlass', [bx - 0.12, 0.22, front + 0.002])
-  for (let i = 0; i <= 4; i += 1) L.fine(box(0.012, 0.3, 0.016), 'cream', [bx - 0.52 + i * 0.2, 0.22, front + 0.004])
-  L.fine(box(0.012, 0.3, d - 0.2), 'skyGlass', [right + 0.002, 0.22, bz - 0.05])
-  L.fine(box(0.16, 0.3, 0.012), 'dusty', [bx + 0.38, 0.17, front + 0.003])
-  // 二樓窗戶＋花台
-  for (const [cx] of [[bx - 0.3], [bx + 0.05], [bx + 0.38]]) {
-    L.fine(box(0.12, 0.17, 0.012), 'window', [cx, 0.72, front + 0.003])
-    L.fine(box(0.15, 0.025, 0.01), 'cream', [cx, 0.82, front + 0.006])
-    L.fine(rbox(0.15, 0.03, 0.04, 0.01), 'pinkDeep', [cx, 0.62, front + 0.02])
-    for (let k = -1; k <= 1; k += 1) L.fine(ball(0.022, 8, 6), k ? 'green' : 'blossom', [cx + k * 0.045, 0.645, front + 0.02])
+  const columns = [-0.81, -0.51, -0.21, 0.09]
+  G.add(rbox(w, 0.8, d, 0.02), 'wall', [bx, 0.4, bz])
+  G.add(rbox(w + 0.01, 0.04, d + 0.01, 0.012), 'dusty', [bx, 0.02, bz])
+  G.add(rbox(w + 0.03, 0.03, d + 0.03, 0.01), 'dusty', [bx, 0.44, bz])
+  G.add(rbox(w + 0.06, 0.045, d + 0.06, 0.015), 'cream', [bx, 0.8, bz])
+  // 一樓：三扇拱窗＋拱門、招牌橫楣、遮陽棚
+  for (const cx of columns.slice(0, 3)) {
+    G.fine(box(0.15, 0.165, 0.008), 'cream', [cx, 0.135, face + 0.004])
+    G.fine(halfDisc(0.075), 'cream', [cx, 0.2175, face])
+    G.fine(box(0.12, 0.15, 0.012), 'window', [cx, 0.135, face + 0.006])
+    G.fine(halfDisc(0.06), 'window', [cx, 0.21, face + 0.004])
+    G.fine(box(0.16, 0.016, 0.03), 'cream', [cx, 0.052, face + 0.015])
   }
-  for (const cz of [bz - 0.22, bz + 0.15]) {
-    L.fine(box(0.012, 0.17, 0.12), 'window', [right + 0.003, 0.72, cz])
-    L.fine(rbox(0.04, 0.03, 0.15, 0.01), 'pinkDeep', [right + 0.02, 0.62, cz])
+  const door = columns[3]
+  G.fine(box(0.16, 0.24, 0.008), 'cream', [door, 0.12, face + 0.004])
+  G.fine(halfDisc(0.08), 'cream', [door, 0.24, face])
+  G.fine(box(0.13, 0.23, 0.012), 'wood', [door, 0.115, face + 0.006])
+  G.fine(halfDisc(0.065), 'wood', [door, 0.23, face + 0.004])
+  G.fine(ball(0.01, 6, 4), 'gold', [door + 0.045, 0.115, face + 0.016])
+  G.add(rbox(0.2, 0.02, 0.07, 0.008), 'stone', [door, 0.01, face + 0.035])
+  G.add(box(w + 0.008, 0.06, 0.018), 'roofDeep', [bx, 0.37, face + 0.009])
+  G.fine(box(0.42, 0.034, 0.008), 'cream', [columns[1], 0.37, face + 0.022])
+  G.add(box(0.018, 0.06, 0.23), 'roofDeep', [right + 0.009, 0.37, -0.315]) // 側面橫楣停在溫室前緣之前
+  stripedAwning(G, [columns[1], 0.32, face], 0.88, 0.19, 8)
+  // 右側一樓窗
+  framedWindow(G, [-0.31, 0.15, right], 0.1, 0.15, false)
+  // 二樓：百葉窗、十字窗櫺、花台；右側兩扇
+  for (const cx of columns) {
+    framedWindow(G, [cx, 0.62, face], 0.11, 0.16, true, true)
+    G.fine(rbox(0.14, 0.035, 0.045, 0.01), 'roofDeep', [cx, 0.525, face + 0.022])
+    for (let k = -1; k <= 1; k += 1) G.fine(ball(0.02, 8, 6), k ? 'green' : 'blossom', [cx + k * 0.042, 0.552, face + 0.022])
   }
-  hipRoof(L, [bx, 0.98, bz], w + 0.12, d + 0.12, 0.3)
-  // 條紋遮陽棚（前面）＋吊牌
-  awning(L, [bx + 0.2, 0.42, front + 0.12], 0.7, 7)
-  L.fine(box(0.012, 0.012, 0.16), 'roofDeep', [right - 0.05, 0.62, front + 0.08])
-  L.add(rbox(0.16, 0.1, 0.015, 0.008), 'cream', [right - 0.05, 0.54, front + 0.15])
-  for (const [lx, lz] of [[bx - 0.5, front + 0.02], [right + 0.02, bz + 0.38]]) L.fine(ball(0.022, 8, 6), 'gold', [lx, 0.4, lz])
-  // 露台：地磚、欄杆、桌椅、陽傘、盆花
-  const [tz0, tz1] = [front + 0.05, 0.74]
-  L.add(rbox(1.35, 0.025, tz1 - tz0, 0.01), 'creamDeep', [-0.38, 0.015, (tz0 + tz1) / 2])
-  for (let x = -1.04; x <= 0.3; x += 0.09) L.fine(box(0.012, 0.09, 0.012), 'pink', [x, 0.07, tz1])
-  L.fine(box(1.36, 0.014, 0.016), 'pinkDeep', [-0.38, 0.115, tz1])
-  for (let z = tz0; z <= tz1; z += 0.09) L.fine(box(0.012, 0.09, 0.012), 'pink', [-1.04, 0.07, z])
-  L.fine(box(0.016, 0.014, tz1 - tz0), 'pinkDeep', [-1.04, 0.115, (tz0 + tz1) / 2])
-  bistro(L, [-0.82, 0.3], true)
-  bistro(L, [-0.45, 0.55])
-  bistro(L, [-0.05, 0.38], true)
-  for (const [px, pz] of [[-0.95, 0.66], [0.22, 0.66], [-0.6, 0.66]]) {
-    L.fine(cyl(0.035, 0.025, 0.05, 10), 'dusty', [px, 0.04, pz])
-    L.fine(ball(0.04, 10, 8), 'blossom', [px, 0.09, pz])
+  for (const cz of [-0.33, -0.7]) framedWindow(G, [cz, 0.62, right], 0.11, 0.16, false, true)
+  // 轉角吊牌（圓牌面向側面）
+  G.fine(box(0.012, 0.012, 0.13), 'roofDeep', [0.23, 0.52, face + 0.065])
+  G.fine(cyl(0.004, 0.004, 0.02, 4), 'roofDeep', [0.23, 0.505, face + 0.1])
+  G.add(cyl(0.05, 0.05, 0.012, 18), 'cream', [0.23, 0.45, face + 0.1], [0, 0, Math.PI / 2])
+  G.fine(ring(0.05, 0.007), 'dusty', [0.23, 0.45, face + 0.1], [0, Math.PI / 2, 0])
+  // 屋頂：雙坡＋兩扇老虎窗、煙囪、右側山牆圓窗
+  const eaves = 0.822
+  pitchedRoof(G, [bx, eaves, bz], w, d, 0.3)
+  const slope = (z) => eaves + (face - z) * (0.3 / (d / 2)) // 前坡在 z 處的高度
+  for (const dx of [bx - 0.3, bx + 0.3]) dormer(G, dx, -0.35, slope(-0.35) - 0.01)
+  G.add(rbox(0.1, 0.32, 0.1, 0.012), 'dusty', [0.1, 1.11, -0.75])
+  G.add(rbox(0.13, 0.03, 0.13, 0.01), 'roofDeep', [0.1, 1.285, -0.75])
+  G.fine(cyl(0.045, 0.045, 0.01, 16), 'window', [right + 0.005, eaves + 0.11, bz], [0, 0, Math.PI / 2])
+  G.fine(ring(0.05, 0.008), 'cream', [right + 0.006, eaves + 0.11, bz], [0, Math.PI / 2, 0])
+
+  // 右側玻璃溫室餐廳：矮牆＋玻璃牆＋拱形玻璃屋頂與肋條
+  const [ax, az] = [0.43, -0.68]
+  G.add(rbox(0.38, 0.09, 0.48, 0.015), 'wall', [ax, 0.045, az])
+  G.add(box(0.36, 0.15, 0.46), 'skyGlass', [ax, 0.165, az])
+  G.add(rbox(0.4, 0.022, 0.5, 0.008), 'cream', [ax, 0.24, az])
+  G.add(vault(0.19, 0.48), 'skyGlass', [ax, 0.251, az], [0, Math.PI / 2, 0], [1, 0.8, 1])
+  for (let i = 0; i < 5; i += 1) G.fine(ring(0.19, 0.007, Math.PI), 'cream', [ax, 0.251, az - 0.22 + i * 0.11], [0, 0, 0], [1, 0.8, 1])
+  G.fine(halfDisc(0.185), 'skyGlass', [ax, 0.251, az + 0.232], [0, 0, 0], [1, 0.8, 1])
+  for (const mx of [-0.13, 0, 0.13]) G.fine(box(0.012, 0.15, 0.012), 'cream', [ax + mx, 0.165, az + 0.232])
+  for (const mz of [-0.14, 0, 0.14]) G.fine(box(0.012, 0.15, 0.012), 'cream', [ax + 0.182, 0.165, az + mz])
+
+  // 露台：木平台（板縫）、盆栽圍邊、三組桌椅（兩把陽傘）、兩根燈柱拉串燈
+  G.add(rbox(0.98, CAFE_DECK, 0.78, 0.012), 'creamDeep', [-0.55, CAFE_DECK / 2, 0.21])
+  for (let z = -0.1; z <= 0.56; z += 0.11) G.fine(box(0.96, 0.003, 0.006), 'wood', [-0.55, CAFE_DECK + 0.001, z])
+  planter(D, [-1.0, 0.17], 0.54, false)
+  planter(D, [-0.79, 0.565], 0.34)
+  planter(D, [-0.31, 0.565], 0.34)
+  bistroSet(D, [-0.8, 0.22], true)
+  bistroSet(D, [-0.4, 0.38], true)
+  bistroSet(D, [-0.42, 0.02])
+  const posts = [[-1.0, 0.565], [-0.1, 0.565]]
+  for (const [px, pz] of posts) {
+    D.fine(cyl(0.01, 0.013, 0.5, 6), 'roofDeep', [px, 0.25, pz])
+    D.fine(ball(0.016, 8, 6), 'roofDeep', [px, 0.505, pz])
   }
-  // 立牌、盆栽樹、路燈、腳踏車
-  L.fine(box(0.08, 0.12, 0.01), 'white', [0.3, 0.08, front + 0.14], [-0.2, 0.3, 0])
-  for (const [tx, tz] of [[-1.0, -0.9], [0.62, 0.55], [0.6, -0.85]]) {
-    L.fine(cyl(0.05, 0.04, 0.07, 10), 'dusty', [tx, 0.04, tz])
-    bloom(L, [tx, tz], 0.85)
+  const top = CAFE_LOT + CAFE_DECK + 0.5
+  const [left, near] = posts.map(([px, pz]) => [px, top, pz])
+  const hooks = [[-0.95, CAFE_LOT + 0.56, face + 0.01], [-0.06, CAFE_LOT + 0.56, face + 0.01]]
+  for (const hook of hooks) L.fine(ball(0.01, 6, 4), 'roofDeep', hook)
+  stringLights(L, hooks[0], left, 6)
+  stringLights(L, hooks[1], near, 6)
+  stringLights(L, left, near, 8, 0.06)
+
+  // 人行道：門口兩盆花、菜單立牌、腳踏車、開花小樹與綠樹、街燈、左側綠籬
+  for (const px of [-0.02, 0.2]) {
+    G.fine(cyl(0.034, 0.026, 0.06, 10), 'dusty', [px, 0.03, face + 0.06])
+    G.fine(ball(0.04, 10, 8), 'green', [px, 0.08, face + 0.06])
+    G.fine(ball(0.016, 6, 4), 'blossom', [px + 0.015, 0.11, face + 0.07])
   }
-  for (const [lx, lz] of [[0.66, 0.0], [-0.1, 0.78]]) lamp(L, lx, lz, 0.34)
-  const [cx, cz] = [0.42, 0.78]
-  for (const off of [-0.07, 0.07]) L.fine(ring(0.035, 0.005), 'pinkDeep', [cx + off, 0.04, cz])
-  L.strut([cx - 0.07, 0.04, cz], [cx, 0.08, cz], 0.005, 'pinkDeep', false)
-  L.strut([cx, 0.08, cz], [cx + 0.07, 0.04, cz], 0.005, 'pinkDeep', false)
-  L.fine(box(0.03, 0.025, 0.03), 'cream', [cx + 0.07, 0.09, cz])
-  // 道路上的粉色小車（點一下沿右側道路開一圈）與散步的客人
-  car(L, [0.9, 0.2], Math.PI / 2, 'pink', [-0.85, 1.25])
-  people(L, [[0.15, 0.55], [-0.25, 0.2], [0.45, 0.3], [-0.65, 0.42], [0.1, 0.84]])
+  G.fine(box(0.075, 0.1, 0.01), 'roofDeep', [0.1, 0.05, 0.06], [-0.18, 0.4, 0])
+  G.fine(box(0.06, 0.07, 0.004), 'cream', [0.1 + 0.004, 0.052, 0.068], [-0.18, 0.4, 0])
+  const bike = [0.42, -0.37]
+  for (const off of [-0.07, 0.07]) G.fine(ring(0.035, 0.005), 'roofDeep', [bike[0] + off, 0.04, bike[1]])
+  G.strut([bike[0] - 0.07, 0.04, bike[1]], [bike[0], 0.08, bike[1]], 0.005, 'pinkDeep', false)
+  G.strut([bike[0], 0.08, bike[1]], [bike[0] + 0.07, 0.04, bike[1]], 0.005, 'pinkDeep', false)
+  G.fine(box(0.03, 0.01, 0.02), 'roofDeep', [bike[0] - 0.02, 0.095, bike[1]])
+  G.fine(box(0.006, 0.01, 0.05), 'roofDeep', [bike[0] + 0.06, 0.09, bike[1]])
+  G.add(puck(0.15, 0.03, 0.012), 'grass', [0.48, 0, 0.44])
+  bloom(G, [0.48, 0.44], 1)
+  bloom(G, [0.62, -0.3], 0.85, 'green')
+  lamp(G, 0.64, 0.12, 0.36)
+  for (let z = -0.93; z <= -0.24; z += 0.115) shrub(G, [-1.04, z], 0.8)
+
+  // 右側道路的小車（點一下沿道路開一圈）、人行道散步的客人、斑馬線上過馬路的人
+  car(L, [0.9, 0.2], Math.PI / 2, 'pinkSoft', [-0.85, 1.25])
+  people(G, [[0.15, 0.25], [0.32, 0.55], [0.55, -0.12]])
+  const walker = L.rig([0.52, 0, 0.86], { type: 'walk', dir: [0, 1], amp: 0.06, laps: 1, steps: 14 })
+  walker.fine(capsule(0.012, 0.03), 'window', [0, 0.03, 0])
+  walker.fine(ball(0.012, 8, 6), 'cream', [0, 0.068, 0])
 }
 
 // ---------- 蘇州：七里山塘、西園寺、寒山寺 ----------

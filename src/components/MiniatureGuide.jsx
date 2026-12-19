@@ -31,6 +31,7 @@ import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
+import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -209,7 +210,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   rim.target = rimTarget
   scene.add(key, rim, keyTarget, rimTarget)
 
-  // 這一天自己的幾何（底板、小路、樹叢…）由 own 收集，換天時釋放；材質與模型來自舞台的共用 kit
+  // 這一天自己的幾何（底板、小路、風景的擺放…）由 own 收集，換天時釋放；材質與模型來自舞台的共用 kit
   const shared = stage.kit
   const local = []
   const kit = { ...shared, own: (resource) => (local.push(resource), resource) }
@@ -243,6 +244,10 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     path.receiveShadow = true
     scene.add(path)
   }
+
+  // 底板風景：柔和小丘、虛線小徑、小樹、小石、路燈與浮雲，避開每一站（scenery.js）
+  const scenery = buildScenery(kit, sceneryLayout(points, bounds, seedOf(stations.map(({ id }) => id).join('|'))))
+  scene.add(scenery.group)
 
   // 每站：微圓角底座（奶油色＋粉色內圈）、接觸陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
   const PAD_TOP = 0.15
@@ -331,7 +336,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
   // 自帶方形底座的微縮場景光圈放大一點，繞在底座外圍
-  const ringScale = (index) => (slots[index].model.userData.ownBase ? 1.24 : 1)
+  const ringScale = (index) => (slots[index].model.userData.ownBase ? 1.3 : 1)
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   ring.scale.setScalar(ringScale(start))
@@ -355,6 +360,8 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     const behind = focus.clone().sub(camera.position).setY(0).normalize()
     rimTarget.position.copy(keyTarget.position)
     rim.position.set(focus.x + behind.x * 8, 4.5, focus.z + behind.z * 8)
+    // 浮雲只留在目前站點後方，靠鏡頭那一側的淡出
+    scenery.update(camera.position, focus)
   }
 
   // ---------- 按需求繪製 ----------
