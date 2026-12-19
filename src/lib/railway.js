@@ -63,9 +63,9 @@ function sampled(xAt, zAt, yAt, count = 80) {
 }
 
 // 往地面的支線（使用者畫的平面路線）：出發站第二股道高架出站，以一道從出站就慢慢轉的弧線在主線前方（靠鏡頭）緩坡下到地面、
-// 從主線高架底下穿過 → 穿過後轉回往右、在主線後方和主線並行一段 → 再斜斜轉向右後方，一路開到底板後緣（方向角平滑變化，沒有急轉）
-const FREIGHT_AFTER = [0.45, 1.15] // 穿過後先轉回約 26°（往右），之後再轉到約 66°（0 = 往 +x，π/2 = 往後方 −z）
-function freightTrack(a, main, lead, turn, backZ) {
+// 從主線高架底下穿過 → 穿過後先往後方開一小段 → 再彎向右邊，斜斜開到底板後緣（方向角平滑變化，沒有急轉）
+const FREIGHT_AFTER = [0.6, 1.3] // 穿過後先照原方向往後方開一小段，再彎向右邊斜斜開到底板後緣；角度在這個範圍內挑最往右、盡頭又不碰到抵達站的（0 = 往 +x，π/2 = 往後方 −z）
+function freightTrack(a, main, lead, turn, backZ, after) {
   const step = 0.02
   const points = []
   let x = main.x0
@@ -75,13 +75,12 @@ function freightTrack(a, main, lead, turn, backZ) {
   let heading = 0
   let clear = true
   const mainZ = (px) => main.zAt((px - main.x0) / (main.x1 - main.x0))
-  const [right, out] = FREIGHT_AFTER
   while (z > backZ && points.length < 3000) {
     points.push(new Vector3(x, 0, z))
     if (!cross) heading = (Math.PI / 2) * smoother((s - lead) / turn)
     else {
       const t = s - cross.s
-      heading = cross.heading + (right - cross.heading) * smoother(t / 0.7) + (out - right) * smoother((t - 0.6) / 1.0)
+      heading = cross.heading + (after - cross.heading) * smoother((t - 0.35) / 0.9)
     }
     x += Math.cos(heading) * step
     z -= Math.sin(heading) * step
@@ -99,13 +98,14 @@ function freightOf(a, b, main, profile, backZ) {
   const lead = 0.3 + random() * 0.3
   // 找一個轉彎長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，穿過後不再碰到主線，盡頭不碰到抵達站
   let best = null
+  for (let after = FREIGHT_AFTER[0]; after <= FREIGHT_AFTER[1] + 1e-6; after += 0.05)
   for (let turn = 1.5; turn <= 7; turn += 0.1) {
-    const track = freightTrack(a, main, lead, turn, backZ)
+    const track = freightTrack(a, main, lead, turn, backZ, after)
     if (!track.cross || !track.clear || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.4) continue
-    const score = Math.abs(track.cross.f - profile.cross)
+    const score = Math.abs(track.cross.f - profile.cross) + (after - FREIGHT_AFTER[0]) * 0.15
     if (!best || score < best.score) best = { ...track, score }
   }
-  best ??= freightTrack(a, main, lead, 3, backZ)
+  best ??= freightTrack(a, main, lead, 3, backZ, 1.1)
   const crossD = best.cross?.s ?? best.length / 2
   const rampFrom = Math.min(0.45, crossD * 0.15)
   const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
