@@ -348,8 +348,24 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const rideTrain = buildRideTrain(kit)
   scene.add(railway.group, rideTrain.group)
   // 車站場景裡停在第一股道的那列火車（行駛中先藏起來，到站後再出現）
-  const parkedTrain = (index) =>
-    slots[index].model.userData.motions?.find(({ motion, node }) => motion.type === 'train' && node.userData.pivot[2] === 0)?.node
+  const trainOn = (index, track) =>
+    slots[index].model.userData.motions?.find(({ motion, node }) => motion.type === 'train' && node.userData.pivot[2] === track)?.node
+  const parkedTrain = (index) => trainOn(index, 0)
+  // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道的列車一開始停在這段的第一站、之後跟著小火車移動，
+  // 第二股道的列車只留在這段的最後一站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
+  const lineOf = new Map()
+  pairs.forEach((index) => {
+    const line = lineOf.get(index) ?? { first: index, at: index }
+    lineOf.set(index, line)
+    lineOf.set(index + 1, line)
+  })
+  lineOf.forEach((line, index) => {
+    const last = lineOf.get(index + 1) !== line
+    const first = parkedTrain(index)
+    const second = trainOn(index, 0.6)
+    if (first) first.visible = index === line.at
+    if (second) second.visible = last
+  })
 
   // 目前站點的玫瑰金光圈
   const ringGeometry = kit.own(new TorusGeometry(1.36, 0.055, 10, 64))
@@ -544,14 +560,18 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     onArrive(target)
     onLabel(target)
     const reverse = target < origin
-    const hidden = [parkedTrain(origin), parkedTrain(target)].filter(Boolean)
-    hidden.forEach((node) => (node.visible = false))
+    // 這段鐵路唯一的一列火車從出發站開出：先收起停在月台上的那列（不論停在哪一站），到站（或被打斷）時停到抵達站
+    const line = lineOf.get(origin)
+    const parked = line && parkedTrain(line.at)
+    if (parked) parked.visible = false
     rideTrain.group.visible = true
     rideTrain.place(route, 0, reverse)
     endRide = () => {
       endRide = null
       rideTrain.group.visible = false
-      hidden.forEach((node) => (node.visible = true))
+      if (line) line.at = target
+      const arrived = parkedTrain(target)
+      if (arrived) arrived.visible = true
     }
     const from = focus.clone()
     const to = anchor(target)
