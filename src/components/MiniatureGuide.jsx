@@ -225,7 +225,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])),
     Object.fromEntries(pairs.map((index) => [index + 1, RAIL_SHIFT])),
   )
-  // 鐵路「高架 → 草原平地 → 高架」的上下坡位置依兩站的 id 產生（同一個行程的同一天每次都一樣）
+  // 鐵路的彎道、分岔與地面支線的位置依兩站的 id 產生（同一個行程的同一天每次都一樣）
   const plans = railPlans(points, pairs, stations.map(({ id }) => id))
 
   // 底板：奶油色頂面、粉色厚邊的圓角厚板

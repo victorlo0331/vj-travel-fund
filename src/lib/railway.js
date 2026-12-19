@@ -62,41 +62,70 @@ function sampled(xAt, zAt, yAt, count = 80) {
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
-// 往地面的支線：出發站第二股道高架出站 → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 往底板後方開到盡頭
-function freightOf(a, main, profile, backZ) {
+// 往地面的支線（使用者畫的平面路線）：出發站第二股道高架出站，以一道從出站就慢慢轉的弧線在主線前方（靠鏡頭）緩坡下到地面、
+// 從主線高架底下穿過 → 穿過後順著原本的彎度往後方開一小段 → 平順地反彎向右邊，以固定彎度一路彎到底板後緣（沒有直線段，曲率連續變化，沒有急轉）
+const FREIGHT_BEND = [0.15, 0.9] // 穿過後往右彎的曲率範圍（每單位長度轉幾弧度）；挑最彎、又能在抵達站左側碰到底板後緣的
+function freightTrack(a, main, lead, turn, backZ, bend) {
+  const step = 0.02
+  const points = []
+  let x = main.x0
+  let z = a.z + TRACKS[1]
+  let s = 0
+  let cross = null
+  let heading = 0
+  let clear = true
+  const mainZ = (px) => main.zAt((px - main.x0) / (main.x1 - main.x0))
+  let curvature = 0
+  while (z > backZ && points.length < 3000) {
+    points.push(new Vector3(x, 0, z))
+    if (!cross) {
+      const next = (Math.PI / 2) * smoother((s - lead) / turn)
+      curvature = (next - heading) / step
+      heading = next
+    } else {
+      // 曲率從穿過時的彎度平順地換成往右的固定彎度（0 = 往 +x，π/2 = 往後方 −z）
+      const mix = smooth((s - cross.s) / 0.7)
+      heading += (cross.curvature * (1 - mix) - bend * mix) * step
+      if (heading < 0.3) return { points, cross, clear: false, length: s, endX: Infinity }
+    }
+    x += Math.cos(heading) * step
+    z -= Math.sin(heading) * step
+    s += step
+    if (!cross && x < main.x1 && z < mainZ(x)) cross = { s, heading, curvature, f: (x - main.x0) / (main.x1 - main.x0) }
+    // 穿過後要一直留在主線後方，不再碰到高架
+    if (cross && s - cross.s > 0.4 && x < main.x1 && z > mainZ(x) - 0.25) clear = false
+  }
+  points.push(new Vector3(x, 0, backZ))
+  return { points, cross, clear, length: s, endX: x }
+}
+
+function freightOf(a, b, main, profile, backZ) {
   const random = randomOf(`${profile.seed}|freight`)
-  const crossX = main.xAt(profile.cross)
-  const crossZ = main.zAt(profile.cross)
-  const endZ = Math.min(backZ, crossZ - 1.2)
-  const span = crossX - main.x0
-  const waypoints = [
-    [main.x0, a.z + TRACKS[1]],
-    [main.x0 + span * 0.25, a.z + TRACKS[1]],
-    [crossX - 0.55, main.zAt((crossX - 0.55 - main.x0) / (main.x1 - main.x0)) + 0.75],
-    [crossX, crossZ],
-    [crossX + 0.35 + random() * 0.15, (crossZ + endZ) / 2],
-    [crossX + 0.75 + random() * 0.3, endZ],
-  ].map(([x, z]) => new Vector3(x, 0, z))
-  const flat = new CatmullRomCurve3(waypoints, false, 'centripetal')
-  const count = 160
-  const points = flat.getSpacedPoints(count)
-  const length = flat.getLength()
-  // 主線正上方的位置（離穿越點最近的取樣）前就要到地面
-  let crossAt = 0
-  points.forEach((point, i) => {
-    if (point.distanceTo(waypoints[3]) < points[crossAt].distanceTo(waypoints[3])) crossAt = i
-  })
-  const crossD = (crossAt / count) * length
+  const lead = 0.3 + random() * 0.3
+  // 找一個轉彎長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，穿過後不再碰到主線，盡頭不碰到抵達站
+  let best = null
+  for (let bend = FREIGHT_BEND[0]; bend <= FREIGHT_BEND[1] + 1e-6; bend += 0.05)
+  for (let turn = 1.5; turn <= 7; turn += 0.1) {
+    const track = freightTrack(a, main, lead, turn, backZ, bend)
+    if (!track.cross || !track.clear || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.4) continue
+    const score = Math.abs(track.cross.f - profile.cross) + (FREIGHT_BEND[1] - bend) * 0.15
+    if (!best || score < best.score) best = { ...track, score }
+  }
+  best ??= freightTrack(a, main, lead, 3, backZ, FREIGHT_BEND[0])
+  const crossD = best.cross?.s ?? best.length / 2
   const rampFrom = Math.min(0.45, crossD * 0.15)
   const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
   const heightAt = (d) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((d - rampFrom) / (rampTo - rampFrom)))
-  const curve = new CatmullRomCurve3(points.map((point, i) => point.clone().setY(heightAt((i / count) * length))), false, 'centripetal')
+  const flat = new CatmullRomCurve3(best.points.filter((_, i, all) => i % 5 === 0 || i === all.length - 1), false, 'centripetal')
+  const count = 160
+  const length = flat.getLength()
+  const curve = new CatmullRomCurve3(flat.getSpacedPoints(count).map((point, i) => point.setY(heightAt((i / count) * length))), false, 'centripetal')
   return { curve, ground: rampTo / length }
 }
 
 // 每段相連車站的鐵路（純計算，不建立網格）：主線、接第二股道的高架支線、下到地面的支線，以及給風景避開用的取樣點
 export function railPlans(points, pairs, ids) {
-  const backZ = boardBounds(points).minZ + 0.45
+  const backZ = boardBounds(points).minZ // 底板後緣
   return pairs.map((index) => {
     const a = points[index]
     const b = points[index + 1]
@@ -112,7 +141,7 @@ export function railPlans(points, pairs, ids) {
       () => RAIL_Y,
       40,
     )
-    const freight = freightOf(a, main, profile, backZ)
+    const freight = freightOf(a, b, main, profile, backZ)
     const path = new CurvePath()
     path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z), mainLine.points[0].clone()))
     path.add(mainLine)
@@ -168,7 +197,7 @@ function buildMeadow(kit, group, plan) {
   const flowers = []
   const steps = 7
   for (let i = 0; i <= steps; i += 1) {
-    const u = from + ((1 - from) * i) / steps
+    const u = from + ((0.82 - from) * i) / steps
     const point = curve.getPointAt(u)
     const edge = i === 0 || i === steps ? 0.72 : 1
     const radius = (0.5 + random() * 0.14) * edge
@@ -205,7 +234,7 @@ function buildMeadow(kit, group, plan) {
     }
 }
 
-// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩（地面支線穿過的地方不放）；地面段底下鋪草原，盡頭放車擋
+// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩（地面支線穿過的地方不放）；地面段底下鋪草原
 export function buildRailway(kit, plans) {
   const group = new Group()
   const routes = new Map()
@@ -242,14 +271,6 @@ export function buildRailway(kit, plans) {
         group.add(mesh)
       }
     }
-    // 地面支線盡頭的車擋
-    const end = plan.freight.getPointAt(1)
-    const tangent = plan.freight.getTangentAt(1)
-    const stop = new Mesh(kit.own(rbox(0.07, 0.08, 0.16, 0.02)), kit.material('berry'))
-    stop.position.set(end.x, end.y + 0.03, end.z)
-    stop.rotation.y = Math.atan2(-tangent.z, tangent.x)
-    stop.castShadow = true
-    group.add(stop)
     buildMeadow(kit, group, plan)
   }
   return { group, routes }
