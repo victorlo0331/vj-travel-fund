@@ -35,27 +35,27 @@ export function railProfile(seed) {
   const down = between(0.04, 0.1) // 開始下坡
   const up = between(0.56, 0.64) // 開始上坡
   const heightAt = (u) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((u - down) / ramp) + smooth((u - up) / ramp))
-  // 彎道：兩個柔和的轉折（大弧線或 S 形），像真的鐵路繞過地形，但不急轉彎
+  // 彎道：一條連續平滑的曲線（大弧線＋一點 S 形），兩端斜率為 0，直直出站、直直進站，中間沒有折角
   const side = random() < 0.5 ? -1 : 1
-  const turn = random() < 0.55 ? -1 : 1 // -1：S 形，1：同一側的大弧線
-  const sway = [
-    { at: between(0.28, 0.36), off: side * between(0.4, 0.7) },
-    { at: between(0.64, 0.72), off: side * turn * between(0.3, 0.6) },
-  ]
+  const sway = { arc: side * between(0.35, 0.65), wave: (random() < 0.5 ? -1 : 1) * between(0.1, 0.3) }
   return { heightAt, flat: [down + ramp, up], sway, seed }
 }
 
-// 兩站之間的鐵路中心線（兩條股道中間）：從出發站股道末端直直出站，彎過幾個轉折，再直直進站
+// 兩站之間的鐵路中心線（兩條股道中間）：x 等速前進，z 由「平滑過渡＋弧線＋S 形」相加，都是兩端斜率為 0 的平滑函數
+const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10)
 function centerOf(a, b, profile) {
   const mid = TRACKS[1] / 2
   const exit = new Vector3(a.x + TRACK_END, 0, a.z + mid)
   const entry = new Vector3(b.x - TRACK_END, 0, b.z + mid)
-  const lead = 0.4
-  const at = (f, off) => {
-    const x = exit.x + lead + (entry.x - exit.x - 2 * lead) * f
-    return new Vector3(x, 0, exit.z + (entry.z - exit.z) * smooth(f) + off)
+  const { arc, wave } = profile.sway
+  const points = []
+  const count = 60
+  for (let i = 0; i <= count; i += 1) {
+    const f = i / count
+    const bump = Math.sin(Math.PI * f) ** 2
+    const z = exit.z + (entry.z - exit.z) * smoother(f) + arc * bump + wave * bump * Math.sin(2 * Math.PI * f)
+    points.push(new Vector3(exit.x + (entry.x - exit.x) * f, 0, z))
   }
-  const points = [exit, exit.clone().add(new Vector3(lead, 0, 0)), ...profile.sway.map(({ at: f, off }) => at(f, off)), entry.clone().add(new Vector3(-lead, 0, 0)), entry]
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
