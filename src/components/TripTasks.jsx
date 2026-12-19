@@ -315,10 +315,10 @@ export default function TripTasks({ goals, onGoHome }) {
           <div ref={setGuideSlot} className="min-w-0" />
 
           {/* 雙模式切換：行程規劃／行前任務 */}
-          <div role="tablist" aria-label="旅行工作區" className="relative grid grid-cols-2 rounded-full bg-white/70 p-1 shadow-card ring-1 ring-blush-100">
+          <div role="tablist" aria-label="旅行工作區" className="relative mx-2 grid grid-cols-2 rounded-full bg-white/70 p-1.5 shadow-card ring-1 ring-blush-100">
             <span
               aria-hidden="true"
-              className={`absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-linear-to-r from-blush-200 to-blush-100 shadow-card transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`absolute inset-y-1.5 left-1.5 w-[calc(50%-0.375rem)] rounded-full bg-linear-to-r from-blush-200 to-blush-100 shadow-card transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 view === 'tasks' ? 'translate-x-full' : ''
               }`}
             />
