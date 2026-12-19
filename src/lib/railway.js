@@ -1,10 +1,12 @@
-// 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，兩座車站之間拉開約一個微縮場景的距離（RAIL_GAP），
-// 用鐵路把兩座車站的兩條股道接起來：出站高架 → 緩坡下到草原平地 → 緩坡回高架進站，沿途彎來彎去（坡道與彎道依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
-// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿鐵路（上下坡）開到下一站月台停好
+// 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，兩座車站之間拉開約兩個微縮場景的距離（RAIL_GAP），
+// 主線（第一股道）全程高架、彎彎地接到抵達站，靠近抵達站時分出一條高架支線接進抵達站的第二股道；
+// 出發站的第二股道是另一條支線：出站後緩坡下到地面、從主線高架底下穿過去，往底板後方開走（彎道依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
+// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿高架主線開到下一站月台停好
 import { BoxGeometry, CatmullRomCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ball, cone, cyl, rbox } from './modelParts.js'
 import { PLINTH_TOP } from './dioramas.js'
+import { boardBounds } from './miniature.js'
 import { randomOf, seedOf } from './scenery.js'
 
 // 車站微縮場景（dioramas.js 的 trainStation）兩條股道：z = 0（第一股道，列車行駛這條）與 z = 0.6，鐵軌從 x = -1.06 到 1.06，列車停在 x = 0.12
@@ -19,6 +21,7 @@ export const RAIL_SHIFT = -2.2 // 鐵路抵達站往後方（離鏡頭遠的一�
 export const RAIL_GAP = 4.0 // 相連車站比一般站點多拉開的距離（兩座車站底座之間約兩個微縮場景寬）
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
+const smoother = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10))
 
 // 相鄰而且都是車站微縮場景的站點組合：回傳較前面那站的 index
 export function railPairs(keys) {
@@ -27,68 +30,100 @@ export function railPairs(keys) {
   return pairs
 }
 
-// 這段鐵路的高低起伏與彎道（純計算）：出站高架 → 緩坡下到草原平地 → 緩坡回高架進站，水平方向隨機彎來彎去；種子相同就一樣
+// 這段鐵路的彎道與分岔位置（純計算）：種子相同就一樣
 export function railProfile(seed) {
   const random = randomOf(seed)
   const between = (low, high) => low + (high - low) * random()
-  const ramp = 0.3 // 坡道佔整段的比例（長而緩）
-  const down = between(0.04, 0.1) // 開始下坡
-  const up = between(0.56, 0.64) // 開始上坡
-  const heightAt = (u) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((u - down) / ramp) + smooth((u - up) / ramp))
-  // 彎道：一條連續平滑的曲線（大弧線＋一點 S 形），兩端斜率為 0，直直出站、直直進站，中間沒有折角
   const side = random() < 0.5 ? -1 : 1
-  const sway = { arc: side * between(0.35, 0.65), wave: (random() < 0.5 ? -1 : 1) * between(0.1, 0.3) }
-  return { heightAt, flat: [down + ramp, up], sway, seed }
-}
-
-// 兩站之間的鐵路中心線（兩條股道中間）：x 等速前進，z 由「平滑過渡＋弧線＋S 形」相加，都是兩端斜率為 0 的平滑函數
-const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10)
-function centerOf(a, b, profile) {
-  const mid = TRACKS[1] / 2
-  const exit = new Vector3(a.x + TRACK_END, 0, a.z + mid)
-  const entry = new Vector3(b.x - TRACK_END, 0, b.z + mid)
-  const { arc, wave } = profile.sway
-  const points = []
-  const count = 60
-  for (let i = 0; i <= count; i += 1) {
-    const f = i / count
-    const bump = Math.sin(Math.PI * f) ** 2
-    const z = exit.z + (entry.z - exit.z) * smoother(f) + arc * bump + wave * bump * Math.sin(2 * Math.PI * f)
-    points.push(new Vector3(exit.x + (entry.x - exit.x) * f, 0, z))
+  return {
+    seed,
+    sway: { arc: side * between(0.3, 0.55), wave: (random() < 0.5 ? -1 : 1) * between(0.05, 0.15) },
+    fork: between(0.55, 0.65), // 主線在這裡分出接到抵達站第二股道的支線
+    cross: between(0.42, 0.5), // 下到地面的支線在主線這個位置底下穿過
   }
+}
+
+// 主線（第一股道）的水平走向：x 等速前進，z 由「平滑過渡＋弧線＋S 形」相加，兩端斜率為 0，直直出站、直直進站
+function mainOf(a, b, profile) {
+  const x0 = a.x + TRACK_END
+  const x1 = b.x - TRACK_END
+  const { arc, wave } = profile.sway
+  const zAt = (f) => {
+    const bump = Math.sin(Math.PI * f) ** 2
+    return a.z + (b.z - a.z) * smoother(f) + arc * bump + wave * bump * Math.sin(2 * Math.PI * f)
+  }
+  return { x0, x1, zAt, xAt: (f) => x0 + (x1 - x0) * f }
+}
+
+// 依 f（0～1）取樣成平滑曲線
+function sampled(xAt, zAt, yAt, count = 80) {
+  const points = []
+  for (let i = 0; i <= count; i += 1) points.push(new Vector3(xAt(i / count), yAt(i / count), zAt(i / count)))
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
-// 一條股道：中心線往左右平移（兩條股道永遠平行），高度依 profile 起伏
-function bridgeOf(center, track, profile) {
-  const offset = track - TRACKS[1] / 2
-  const count = 140
-  const points = center.getSpacedPoints(count).map((point, i) => {
-    const tangent = center.getTangentAt(i / count)
-    const normal = new Vector3(-tangent.z, 0, tangent.x).normalize()
-    return point.clone().add(normal.multiplyScalar(offset)).setY(profile.heightAt(i / count))
+// 往地面的支線：出發站第二股道高架出站 → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 往底板後方開到盡頭
+function freightOf(a, main, profile, backZ) {
+  const random = randomOf(`${profile.seed}|freight`)
+  const crossX = main.xAt(profile.cross)
+  const crossZ = main.zAt(profile.cross)
+  const endZ = Math.min(backZ, crossZ - 1.2)
+  const span = crossX - main.x0
+  const waypoints = [
+    [main.x0, a.z + TRACKS[1]],
+    [main.x0 + span * 0.25, a.z + TRACKS[1]],
+    [crossX - 0.55, main.zAt((crossX - 0.55 - main.x0) / (main.x1 - main.x0)) + 0.75],
+    [crossX, crossZ],
+    [crossX + 0.35 + random() * 0.15, (crossZ + endZ) / 2],
+    [crossX + 0.75 + random() * 0.3, endZ],
+  ].map(([x, z]) => new Vector3(x, 0, z))
+  const flat = new CatmullRomCurve3(waypoints, false, 'centripetal')
+  const count = 160
+  const points = flat.getSpacedPoints(count)
+  const length = flat.getLength()
+  // 主線正上方的位置（離穿越點最近的取樣）前就要到地面
+  let crossAt = 0
+  points.forEach((point, i) => {
+    if (point.distanceTo(waypoints[3]) < points[crossAt].distanceTo(waypoints[3])) crossAt = i
   })
-  return new CatmullRomCurve3(points, false, 'centripetal')
+  const crossD = (crossAt / count) * length
+  const rampFrom = Math.min(0.45, crossD * 0.15)
+  const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
+  const heightAt = (d) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((d - rampFrom) / (rampTo - rampFrom)))
+  const curve = new CatmullRomCurve3(points.map((point, i) => point.clone().setY(heightAt((i / count) * length))), false, 'centripetal')
+  return { curve, ground: rampTo / length }
 }
 
-// 一段完整路線：出發站整條股道 → 兩站之間的鐵路 → 抵達站整條股道（列車停在兩端的月台中間）
-function routeOf(a, b, track, profile, center) {
-  const bridge = bridgeOf(center, track, profile)
-  const path = new CurvePath()
-  path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z + track), bridge.points[0].clone()))
-  path.add(bridge)
-  path.add(new LineCurve3(bridge.points[bridge.points.length - 1].clone(), new Vector3(b.x + TRACK_END, RAIL_Y, b.z + track)))
-  return { path, bridge }
-}
-
-// 每段相連車站的鐵路（純計算，不建立網格）：兩條股道的曲線、草原平地的位置，以及給風景避開用的取樣點
+// 每段相連車站的鐵路（純計算，不建立網格）：主線、接第二股道的高架支線、下到地面的支線，以及給風景避開用的取樣點
 export function railPlans(points, pairs, ids) {
+  const backZ = boardBounds(points).minZ + 0.45
   return pairs.map((index) => {
+    const a = points[index]
+    const b = points[index + 1]
     const profile = railProfile(seedOf(`${ids[index]}|${ids[index + 1]}|rail`))
-    const center = centerOf(points[index], points[index + 1], profile)
-    const tracks = TRACKS.map((track) => routeOf(points[index], points[index + 1], track, profile, center))
-    const samples = tracks.flatMap(({ bridge }) => bridge.getSpacedPoints(40).map(({ x, z }) => ({ x, z })))
-    return { index, profile, tracks, samples }
+    const main = mainOf(a, b, profile)
+    const mainLine = sampled(main.xAt, main.zAt, () => RAIL_Y)
+    // 高架支線：從分岔點起慢慢往前方（靠鏡頭）偏出去，最後平行接進抵達站的第二股道
+    const { fork } = profile
+    const branchAt = (t) => fork + (1 - fork) * t
+    const branch = sampled(
+      (t) => main.xAt(branchAt(t)),
+      (t) => main.zAt(branchAt(t)) + TRACKS[1] * smoother(t),
+      () => RAIL_Y,
+      40,
+    )
+    const freight = freightOf(a, main, profile, backZ)
+    const path = new CurvePath()
+    path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z), mainLine.points[0].clone()))
+    path.add(mainLine)
+    path.add(new LineCurve3(mainLine.points[mainLine.points.length - 1].clone(), new Vector3(b.x + TRACK_END, RAIL_Y, b.z)))
+    const lines = [
+      { curve: mainLine, elevated: true },
+      { curve: branch, elevated: true },
+      { curve: freight.curve, elevated: false },
+    ]
+    const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
+    return { index, profile, path, lines, freight: freight.curve, ground: freight.ground, samples }
   })
 }
 
@@ -123,29 +158,28 @@ function railTube(curve, offset) {
   return new TubeGeometry(new CatmullRomCurve3(points), 120, 0.009, 6, false)
 }
 
-// 草原：平地段底下鋪一片柔和的草地（幾塊扁圓片疊成），點綴小草叢與小花
+// 草原：下到地面的支線底下鋪一片柔和的草地（幾塊扁圓片疊成），點綴小草叢與小花
 function buildMeadow(kit, group, plan) {
   const random = randomOf(plan.profile.seed)
-  const [from, to] = plan.profile.flat
-  const [first, second] = plan.tracks.map(({ bridge }) => bridge)
-  const mid = (u) => first.getPointAt(u).add(second.getPointAt(u)).multiplyScalar(0.5)
+  const curve = plan.freight
+  const from = Math.max(0, plan.ground - 0.08)
   const patches = []
   const tufts = []
   const flowers = []
   const steps = 7
   for (let i = 0; i <= steps; i += 1) {
-    const u = from - 0.02 + ((to - from + 0.04) * i) / steps
-    const point = mid(u)
+    const u = from + ((1 - from) * i) / steps
+    const point = curve.getPointAt(u)
     const edge = i === 0 || i === steps ? 0.72 : 1
-    const radius = (0.62 + random() * 0.14) * edge
-    patches.push(cyl(radius, radius, 0.008, 28).translate(point.x + (random() - 0.5) * 0.1, 0.004, point.z + (random() - 0.5) * 0.16))
-    // 草叢與小花放在兩條股道外側
+    const radius = (0.5 + random() * 0.14) * edge
+    patches.push(cyl(radius, radius, 0.008, 28).translate(point.x + (random() - 0.5) * 0.1, 0.004, point.z + (random() - 0.5) * 0.1))
+    // 草叢與小花放在鐵軌兩側
     for (const side of [-1, 1]) {
       if (random() < 0.35) continue
-      const tangent = first.getTangentAt(u)
+      const tangent = curve.getTangentAt(u)
       const normal = new Vector3(-tangent.z, 0, tangent.x).normalize()
-      const reach = 0.3 + 0.2 + random() * 0.16
-      const at = point.clone().add(normal.multiplyScalar(side * reach))
+      const at = point.clone().add(normal.multiplyScalar(side * (0.22 + random() * 0.14)))
+      if (plan.lines[0].curve.getSpacedPoints(60).some(({ x, z }) => Math.hypot(x - at.x, z - at.z) < 0.18)) continue
       if (random() < 0.6) tufts.push([at.x, at.z])
       else flowers.push([at.x, at.z, random() < 0.5 ? 'blossom' : 'cream'])
     }
@@ -171,23 +205,25 @@ function buildMeadow(kit, group, plan) {
     }
 }
 
-// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩；平地段底下鋪草原
+// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩（地面支線穿過的地方不放）；地面段底下鋪草原，盡頭放車擋
 export function buildRailway(kit, plans) {
   const group = new Group()
   const routes = new Map()
   for (const plan of plans) {
-    plan.tracks.forEach(({ path, bridge }, trackIndex) => {
-      if (trackIndex === 0) routes.set(plan.index, path)
-      const length = bridge.getLength()
-      const deck = kit.own(along(bridge, Math.max(8, Math.ceil(length / 0.06)), () => box(0.08, 0.03, 0.2).translate(0, -0.03, 0)))
-      const sleepers = kit.own(along(bridge, Math.max(6, Math.ceil(length / 0.09)), () => box(0.03, 0.01, 0.13).translate(0, -0.008, 0)))
-      // 橋墩只放在高架的地方（離地夠高），從道床底一路到地面
+    routes.set(plan.index, plan.path)
+    const below = plan.freight.getSpacedPoints(80).filter(({ y }) => y < 0.12)
+    for (const { curve } of plan.lines) {
+      const length = curve.getLength()
+      const deck = kit.own(along(curve, Math.max(8, Math.ceil(length / 0.06)), () => box(0.08, 0.03, 0.2).translate(0, -0.03, 0)))
+      const sleepers = kit.own(along(curve, Math.max(6, Math.ceil(length / 0.09)), () => box(0.03, 0.01, 0.13).translate(0, -0.008, 0)))
+      // 橋墩只放在高架的地方（離地夠高），從道床底一路到地面；地面支線經過的地方讓開
       const piers = along(
-        bridge,
+        curve,
         Math.max(2, Math.round(length / 0.42)),
         (i, u, point) => {
           const height = point.y - 0.045
           if (i === 0 || u === 1 || height < 0.07) return null
+          if (below.some(({ x, z }) => Math.hypot(x - point.x, z - point.z) < 0.3)) return null
           return rbox(0.07, height, 0.12, 0.02).translate(0, -0.045 - height / 2, 0)
         },
         false,
@@ -196,7 +232,7 @@ export function buildRailway(kit, plans) {
         [deck, 'road'],
         [sleepers, 'creamDeep'],
         [piers && kit.own(piers), 'dusty'],
-        ...[-1, 1].map((side) => [kit.own(railTube(bridge, side * 0.045)), 'roofDeep']),
+        ...[-1, 1].map((side) => [kit.own(railTube(curve, side * 0.045)), 'roofDeep']),
       ]
       for (const [geometry, token] of parts) {
         if (!geometry) continue
@@ -205,7 +241,15 @@ export function buildRailway(kit, plans) {
         mesh.receiveShadow = true
         group.add(mesh)
       }
-    })
+    }
+    // 地面支線盡頭的車擋
+    const end = plan.freight.getPointAt(1)
+    const tangent = plan.freight.getTangentAt(1)
+    const stop = new Mesh(kit.own(rbox(0.07, 0.08, 0.16, 0.02)), kit.material('berry'))
+    stop.position.set(end.x, end.y + 0.03, end.z)
+    stop.rotation.y = Math.atan2(-tangent.z, tangent.x)
+    stop.castShadow = true
+    group.add(stop)
     buildMeadow(kit, group, plan)
   }
   return { group, routes }
