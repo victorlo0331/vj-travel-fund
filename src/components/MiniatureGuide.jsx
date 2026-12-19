@@ -564,7 +564,8 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     azimuth += turn
     velocity = 0
     drag.velocity = (drag.velocity ?? 0) * 0.5 + turn * 0.5
-    if (drag.mouse) elevation = Math.min(Math.max(elevation + dy * 0.005, 0.25), 1.05)
+    // 上下拖曳調整俯角：滑鼠與手指都可以（手指在預設比例時，上下起手會交給頁面捲動，左右拖起來之後就能一起上下調）
+    elevation = Math.min(Math.max(elevation + dy * (drag.mouse ? 0.005 : 0.007), 0.25), 1.05)
     kick()
   }
   function onPointerUp(event) {
