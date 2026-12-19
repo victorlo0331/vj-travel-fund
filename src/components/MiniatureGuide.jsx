@@ -275,6 +275,17 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     timers.delete(timer)
   }
 
+  // 相連的車站：出發站固定古典款、抵達站（最後一站）固定現代款，中間的車站兩款輪流，起訖兩站不會長得一樣
+  const entries = stations.map(resolveModel)
+  const transit = (index) => entries[index]?.placeholder === 'cat_transit'
+  const placeholderOf = (index) => {
+    const { placeholder } = entries[index]
+    if (!transit(index)) return placeholder
+    let run = 0
+    while (transit(index - run - 1)) run += 1
+    if (run === 0) return placeholder
+    return !transit(index + 1) || run % 2 ? 'cat_transit_modern' : placeholder
+  }
   const slots = stations.map((station, index) => {
     const { x, z } = points[index]
     const pad = new Mesh(padGeometry, kit.material('creamDeep'))
@@ -289,8 +300,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const holder = new Group()
     holder.position.set(x, PAD_TOP, z)
     holder.userData.index = index
-    const entry = resolveModel(station)
-    const model = buildPlaceholder(shared, entry.placeholder)
+    const entry = entries[index]
+    const model = buildPlaceholder(shared, placeholderOf(index))
     // 機場的飛機：入境的起點機場播降落，其他機場站（回程）播起飛
     for (const { node, motion } of model.userData.motions ?? []) if (motion.type === 'plane') node.userData.leg = station.kind === 'airport' ? 'arrive' : 'depart'
     holder.add(model)
@@ -330,7 +341,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   })
 
   // 相鄰兩座車站之間的高架鐵軌，以及在兩站之間行駛的小火車（railway.js）
-  const pairs = railPairs(stations.map((station, index) => (slots[index].model.userData.ownBase ? resolveModel(station).key : '')))
+  const pairs = railPairs(entries.map((entry, index) => (slots[index].model.userData.ownBase ? entry.key : '')))
   const railway = buildRailway(kit, points, pairs)
   const rideTrain = buildRideTrain(kit)
   scene.add(railway.group, rideTrain.group)
