@@ -19,12 +19,8 @@ import {
   PlaneGeometry,
   Raycaster,
   Scene,
-  SRGBColorSpace,
   Shape,
   SphereGeometry,
-  Sprite,
-  SpriteMaterial,
-  TextureLoader,
   TorusGeometry,
   TubeGeometry,
   Vector2,
@@ -79,46 +75,6 @@ function loadGlb(url) {
         }),
     )
   return glbCache.get(url)
-}
-
-// ---------- 去背插畫（.webp／.png）：等角微縮插畫以立牌呈現，同一張圖這次開啟網頁期間只讀一次 ----------
-const imageCache = new Map()
-const imageFailed = new Set()
-function loadImage(url) {
-  if (imageFailed.has(url)) return Promise.reject(new Error('failed before'))
-  if (!imageCache.has(url))
-    imageCache.set(
-      url,
-      new TextureLoader().loadAsync(url).then(
-        (texture) => {
-          texture.colorSpace = SRGBColorSpace
-          texture.anisotropy = 4
-          return texture
-        },
-        (cause) => {
-          imageFailed.add(url)
-          imageCache.delete(url)
-          console.warn('[微縮導覽] 插畫讀取失敗，保留占位模型：', url, cause)
-          throw cause
-        },
-      ),
-    )
-  return imageCache.get(url)
-}
-
-// 插畫自帶圓角底座，寬度略小於站距；錨點放在圖中底座的中心附近，讓底座坐在站點上
-// 立牌永遠面向鏡頭，下半部會落到底板「下面」：不做深度測試，改由透明物件的遠近排序決定前後
-const CARD_WIDTH = 2.75
-const CARD_ANCHOR_Y = 0.34
-function imageCard(kit, texture) {
-  // 不受光照與色調映射影響，保留插畫原本的粉色
-  const material = kit.own(new SpriteMaterial({ map: texture, transparent: true, alphaTest: 0.04, depthTest: false, depthWrite: false, toneMapped: false }))
-  const card = new Sprite(material)
-  const { width, height } = texture.image
-  card.scale.set(CARD_WIDTH, (CARD_WIDTH * height) / width, 1)
-  card.center.set(0.5, CARD_ANCHOR_Y)
-  card.position.y = 0.02
-  return card
 }
 
 // 讀進來的模型大小不一：自動縮放到占地 2.2、高 3.4 以內，置中並放在底板上，再套用設定表的微調（tune）
@@ -220,7 +176,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   scene.environment = environment
   scene.environmentIntensity = 0.45
   // 半球光（粉白天空、玫瑰地面反光）＋暖白主光（投影）＋粉紫邊緣光（從鏡頭對面打亮輪廓）
-  scene.add(new HemisphereLight('#FFF6FA', '#F4C2D2', 0.85))
+  scene.add(new HemisphereLight('#FFF6FA', '#F4C2D2', 0.6))
   const key = new DirectionalLight('#FFF1E2', 2.3)
   key.castShadow = true
   key.shadow.mapSize.set(1024, 1024)
@@ -321,35 +277,16 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     const entry = resolveModel(station)
     const model = buildPlaceholder(kit, entry.placeholder)
     holder.add(model)
+    // 微縮場景自帶厚底座：收起站點的圓形底座，模型直接放在底板上
+    if (model.userData.ownBase) {
+      pad.visible = false
+      inlay.visible = false
+      holder.position.y = 0
+      shadow.position.y = 0.005
+      shadow.scale.setScalar(1.35)
+    }
     scene.add(pad, inlay, shadow, holder)
     const slot = { holder, model }
-    // 彈出替換占位模型：新模型從小放大、舊模型縮小消失
-    const swap = (next, onSwap) => {
-      const final = next.scale.clone()
-      next.scale.setScalar(0.001)
-      holder.add(next)
-      const old = slot.model
-      slot.model = next
-      onSwap?.()
-      animate(420, (p) => {
-        const grow = Math.max(easeOut(p), 0.001)
-        next.scale.set(final.x * grow, final.y * grow, final.z * grow)
-        old.scale.setScalar(Math.max(1 - p * 2, 0.001))
-        if (p >= 0.5) old.visible = false
-      }, () => holder.remove(old))
-    }
-    // 插畫自帶底座，換上後收起場景的底座與內圈，只留接觸陰影與光圈
-    const useImage = () =>
-      entry.image &&
-      loadImage(entry.image)
-        .then((texture) => {
-          if (disposed) return
-          swap(imageCard(kit, texture), () => {
-            pad.visible = false
-            inlay.visible = false
-          })
-        })
-        .catch(() => {})
     const { url } = entry
     if (url)
       loadGlb(url)
@@ -360,10 +297,18 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
             if (node.isMesh) node.castShadow = node.receiveShadow = true
           })
           fitModel(next, entry.tune)
-          swap(next)
+          const final = next.scale.x
+          next.scale.setScalar(0.001)
+          holder.add(next)
+          const old = slot.model
+          slot.model = next
+          animate(420, (p) => {
+            next.scale.setScalar(Math.max(final * easeOut(p), 0.001))
+            old.scale.setScalar(Math.max(1 - p * 2, 0.001))
+            if (p >= 0.5) old.visible = false
+          }, () => holder.remove(old))
         })
-        .catch(useImage)
-    else useImage()
+        .catch(() => {})
     return slot
   })
 
@@ -376,8 +321,11 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   // ---------- 鏡頭 ----------
   const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
+  // 自帶方形底座的微縮場景光圈放大一點，繞在底座外圍
+  const ringScale = (index) => (slots[index].model.userData.ownBase ? 1.24 : 1)
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
+  ring.scale.setScalar(ringScale(start))
   let azimuth = AZIMUTH
   let elevation = ELEVATION
   let radius = 9
@@ -456,12 +404,15 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     if (reduced || distance < 0.01) {
       focus.copy(to)
       ring.position.copy(ringTo)
+      ring.scale.setScalar(ringScale(target))
       boost = 0
       kick()
       return
     }
     const from = focus.clone()
     const ringFrom = ring.position.clone()
+    const scaleFrom = ring.scale.x
+    const scaleTo = ringScale(target)
     const boostFrom = boost
     // 鏡頭與焦點綁在一起（鏡頭位置由焦點＋角度＋距離算出），焦點插值時鏡頭同步移動
     const lift = Math.min(distance * 0.12, 1.4)
@@ -471,6 +422,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
         const e = easeOut(p)
         focus.lerpVectors(from, to, e)
         ring.position.lerpVectors(ringFrom, ringTo, e)
+        ring.scale.setScalar(scaleFrom + (scaleTo - scaleFrom) * e)
         boost = boostFrom * (1 - e) + Math.sin(Math.PI * p) * lift
       },
       () => {
@@ -667,7 +619,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     if (!w || !h) return
     renderer.setSize(w, h, false)
     camera.aspect = w / h
-    radius = camera.aspect < 1 ? 11.5 : camera.aspect < 1.6 ? 9.8 : 8.8
+    radius = camera.aspect < 1 ? 10.4 : camera.aspect < 1.6 ? 8.9 : 8
     camera.updateProjectionMatrix()
     kick()
   })
@@ -777,7 +729,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
       console.info(`[微縮導覽] 待替換 .glb 清單（${pending.length} 個，目前用幾何占位模型）：`)
       console.table(pending)
     }
-    console.table(models.map((model, index) => ({ 站: index, 名稱: stations[index]?.name, 層級: model.layer, 模型: model.key, 類別: model.category, glb: model.url || (model.image ? `（插畫）${model.image}` : '（占位）') })))
+    console.table(models.map((model, index) => ({ 站: index, 名稱: stations[index]?.name, 層級: model.layer, 模型: model.key, 類別: model.category, glb: model.url || '（占位）' })))
   }, [models])
 
   useEffect(() => {

@@ -1,0 +1,189 @@
+// 微縮模型的共用零件：材質色票、幾何零件、組裝器（builder）與依材質合併（bake）
+// placeholders.js（簡易占位模型）與 dioramas.js（粉色等角微縮場景）共用
+import {
+  BackSide,
+  CapsuleGeometry,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  Euler,
+  LatheGeometry,
+  Matrix4,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  Quaternion,
+  SphereGeometry,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+} from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+// ---------- 材質 ----------
+const FINISHES = {
+  matte: { roughness: 0.78, sheen: 0.5, sheenColor: new Color('#FFE6EE'), sheenRoughness: 0.7 },
+  satin: { roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.35 },
+  glaze: { roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.18 },
+  metal: { roughness: 0.3, metalness: 0.7 },
+  glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
+}
+
+// 色票：[顏色, 質感]
+export const SWATCHES = {
+  cream: ['#FFF3E6', 'matte'],
+  creamDeep: ['#F3D8C3', 'matte'],
+  stone: ['#F0DED3', 'matte'],
+  pink: ['#F5B5C8', 'satin'],
+  pinkSoft: ['#FCD6E1', 'matte'],
+  pinkDeep: ['#E8879F', 'glaze'],
+  rose: ['#D8668A', 'glaze'],
+  berry: ['#C2456D', 'glaze'],
+  gold: ['#E2AE98', 'metal'],
+  white: ['#FFFCFA', 'satin'],
+  glass: ['#E6DBFF', 'glass'],
+  glassPink: ['#F6CFE0', 'glass'],
+  water: ['#EBD3F2', 'glass'],
+  leaf: ['#F3A6BF', 'matte'],
+  boardTop: ['#FFF1E4', 'matte'],
+  boardSide: ['#F6C3D2', 'satin'],
+  path: ['#F7D7CF', 'matte'],
+  ring: ['#E8879F', 'glaze'],
+  // 微縮場景（dioramas.js）：霧玫瑰＋奶油的建築色、灰粉路面、鼠尾草綠草地
+  wall: ['#F4DCD1', 'matte'],
+  dusty: ['#DDA39B', 'satin'],
+  roof: ['#CF8580', 'glaze'],
+  roofDeep: ['#AF6B6C', 'glaze'],
+  window: ['#C59EA3', 'glaze'],
+  road: ['#CDC1BE', 'matte'],
+  grass: ['#D3CD9D', 'matte'],
+  green: ['#A9B57E', 'matte'],
+  blossom: ['#EFA9B6', 'matte'],
+  copper: ['#DCA595', 'metal'],
+  skyGlass: ['#EBCBD0', 'glass'],
+}
+
+const OUTLINE_COLOR = '#C47F95'
+const OUTLINE_WIDTH = 0.016
+
+// 反面外擴描邊：沿法線推出一點點、只畫背面，模型周圍就有一圈細線
+function outlineMaterial() {
+  const material = new MeshBasicMaterial({ color: OUTLINE_COLOR, side: BackSide })
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${OUTLINE_WIDTH.toFixed(3)};`)
+  }
+  return material
+}
+
+export function createKit() {
+  const materials = new Map()
+  const baked = new Map()
+  const owned = []
+  const own = (resource) => (owned.push(resource), resource)
+  const material = (token) => {
+    if (!materials.has(token)) {
+      const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
+      materials.set(token, own(new MeshPhysicalMaterial({ color, ...FINISHES[finish] })))
+    }
+    return materials.get(token)
+  }
+  let outline = null
+  return {
+    material,
+    outline: () => (outline ??= own(outlineMaterial())),
+    baked,
+    own,
+    dispose: () => owned.forEach((resource) => resource.dispose()),
+  }
+}
+
+// ---------- 幾何零件 ----------
+export const rbox = (w, h, d, r = Math.min(w, h, d, 0.4) * 0.22) => new RoundedBoxGeometry(w, h, d, 2, r)
+export const cyl = (top, bottom, h, segments = 20) => new CylinderGeometry(top, bottom, h, segments)
+export const cone = (r, h, segments = 4) => new ConeGeometry(r, h, segments)
+export const ball = (r, w = 18, h = 12) => new SphereGeometry(r, w, h)
+export const ring = (r, tube, arc = Math.PI * 2) => new TorusGeometry(r, tube, 8, 32, arc)
+export const capsule = (r, length) => new CapsuleGeometry(r, length, 4, 12)
+export const dome = (r) => new SphereGeometry(r, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2) // 下半球（碗）
+// 半圓筒：沿 x 方向延伸、往上拱（拱頂屋頂、拱橋）
+export const vault = (r, length) => new CylinderGeometry(r, r, length, 20, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2)
+// 圓角圓盤（車站月台、底座）
+export function puck(radius, height, fillet = 0.05) {
+  const f = Math.min(fillet, height / 2)
+  const points = [new Vector2(0, 0), new Vector2(radius - f, 0)]
+  for (let i = 0; i <= 6; i += 1) {
+    const angle = -Math.PI / 2 + (i / 6) * Math.PI
+    const y = i <= 3 ? f + Math.sin(angle) * f : height - f + Math.sin(angle) * f
+    points.push(new Vector2(radius - f + Math.cos(angle) * f, i === 3 ? height / 2 : y))
+  }
+  points.push(new Vector2(radius - f, height), new Vector2(0, height))
+  return new LatheGeometry(points, 40)
+}
+
+// 收集零件：add(幾何, 色票, 位置, 旋轉, 縮放)；strut(起點, 終點, 半徑, 色票) 畫兩點之間的柱子
+export function builder() {
+  const parts = []
+  const add = (geometry, token, [x = 0, y = 0, z = 0] = [], [rx = 0, ry = 0, rz = 0] = [], scale = 1, outline = true) => {
+    const s = Array.isArray(scale) ? scale : [scale, scale, scale]
+    const matrix = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), new Vector3(...s))
+    parts.push({ geometry, token, matrix, outline })
+  }
+  const strut = (from, to, radius, token, outline = true) => {
+    const a = new Vector3(...from)
+    const b = new Vector3(...to)
+    const direction = b.clone().sub(a)
+    const length = direction.length()
+    const matrix = new Matrix4().compose(
+      a.clone().add(b).multiplyScalar(0.5),
+      new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize()),
+      new Vector3(1, 1, 1),
+    )
+    parts.push({ geometry: cyl(radius, radius, length, 10), token, matrix, outline })
+  }
+  return { add, strut, parts }
+}
+
+// 依材質合併成少數網格，另外合併一份給描邊用
+export function bake(kit, parts) {
+  const byToken = new Map()
+  const outlined = []
+  const temporary = []
+  for (const { geometry, token, matrix, outline } of parts) {
+    const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone()
+    geometry.dispose()
+    piece.applyMatrix4(matrix)
+    for (const name of Object.keys(piece.attributes)) if (name !== 'position' && name !== 'normal') piece.deleteAttribute(name)
+    temporary.push(piece)
+    if (!byToken.has(token)) byToken.set(token, [])
+    byToken.get(token).push(piece)
+    if (outline) outlined.push(piece)
+  }
+  const meshes = [...byToken].map(([token, list]) => ({ geometry: kit.own(mergeGeometries(list)), material: kit.material(token) }))
+  const outline = outlined.length ? kit.own(mergeGeometries(outlined)) : null
+  temporary.forEach((piece) => piece.dispose())
+  return { meshes, outline }
+}
+
+// 小盆栽／樹叢
+export function bush(b, [x, z], size = 1) {
+  b.add(ball(0.16 * size), 'leaf', [x, 0.16 * size, z])
+  b.add(ball(0.11 * size), 'leaf', [x + 0.1 * size, 0.24 * size, z + 0.05 * size])
+  b.add(ball(0.09 * size), 'pinkSoft', [x - 0.08 * size, 0.27 * size, z - 0.04 * size])
+}
+// 粉色小樹
+export function tree(b, [x, z], size = 1) {
+  b.add(cyl(0.05 * size, 0.07 * size, 0.45 * size, 10), 'creamDeep', [x, 0.22 * size, z])
+  b.add(ball(0.26 * size), 'leaf', [x, 0.62 * size, z])
+  b.add(ball(0.18 * size), 'leaf', [x + 0.16 * size, 0.52 * size, z + 0.08 * size])
+  b.add(ball(0.15 * size), 'pinkSoft', [x - 0.13 * size, 0.78 * size, z - 0.05 * size])
+}
+// 條紋遮陽棚：寬 width、往前斜，前緣有扇貝小球
+export function awning(b, [x, y, z], width, stripes = 6) {
+  const stripe = width / stripes
+  for (let i = 0; i < stripes; i += 1) {
+    const sx = x - width / 2 + stripe * (i + 0.5)
+    b.add(rbox(stripe, 0.035, 0.42, 0.015), i % 2 ? 'white' : 'pinkDeep', [sx, y, z], [0.42, 0, 0])
+    b.add(ball(0.055, 10, 8), i % 2 ? 'white' : 'pinkDeep', [sx, y - 0.1, z + 0.19])
+  }
+}
+
