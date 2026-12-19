@@ -27,7 +27,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
-import { HOP_MS, boardBounds, dwellOf, easeOut, hopPath, layoutStations, stationsKey } from '../lib/miniature.js'
+import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from '../lib/miniature.js'
 import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
@@ -318,8 +318,8 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   let azimuth = AZIMUTH
   let elevation = ELEVATION
   let radius = 9
-  let boost = 0 // 跳躍途中稍微拉遠
-  let zoom = 1 // 使用者的縮放（跳站時保留，⟲ 才重設）
+  let boost = 0 // 遠距離轉場途中稍微拉遠，看得到起訖兩站
+  let zoom = 1 // 使用者的縮放（換站時保留，⟲ 才重設）
 
   function placeCamera() {
     const r = radius * zoom + boost
@@ -371,83 +371,51 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     if (tasks.size || velocity) kick()
   }
 
-  // ---------- 逐站跳躍 ----------
-  let current = start // 最後抵達的站
-  let token = 0
-  let hopTask = null
-  let dwellTimer = 0
+  // ---------- 直接轉場（單段平滑移動到目標站，不經過中間站） ----------
+  let moveTask = null
 
   function bounce(index) {
     const { holder } = slots[index]
     animate(280, (p) => holder.scale.setScalar(1 + Math.sin(Math.PI * p) * 0.08))
   }
 
-  function hop(index, done) {
+  function goTo(target) {
+    if (target < 0 || target >= slots.length) return
+    // 取消還沒完成的舊轉場，從「現在畫面上的位置」接著走，連點不會卡住或倒退
+    if (moveTask) tasks.delete(moveTask)
+    moveTask = null
+    // 點下去的當下，選中狀態與站名徽章就對應目標站
+    onArrive(target)
+    onLabel(target)
+    const to = anchor(target)
+    const ringTo = ringAt(target)
+    const distance = focus.distanceTo(to)
+    if (reduced || distance < 0.01) {
+      focus.copy(to)
+      ring.position.copy(ringTo)
+      boost = 0
+      kick()
+      return
+    }
     const from = focus.clone()
-    const to = anchor(index)
     const ringFrom = ring.position.clone()
-    const ringTo = ringAt(index)
-    onLabel(index, 'moving')
-    hopTask = animate(
-      HOP_MS,
+    const boostFrom = boost
+    // 鏡頭與焦點綁在一起（鏡頭位置由焦點＋角度＋距離算出），焦點插值時鏡頭同步移動
+    const lift = Math.min(distance * 0.12, 1.4)
+    moveTask = animate(
+      transitionMs(distance),
       (p) => {
         const e = easeOut(p)
         focus.lerpVectors(from, to, e)
-        focus.y += Math.sin(Math.PI * p) * 0.9
-        boost = Math.sin(Math.PI * p) * 1.2
         ring.position.lerpVectors(ringFrom, ringTo, e)
+        boost = boostFrom * (1 - e) + Math.sin(Math.PI * p) * lift
       },
       () => {
-        hopTask = null
+        moveTask = null
         boost = 0
-        done()
+        bounce(target)
       },
     )
-  }
-
-  function arrive(index, final) {
-    current = index
-    onArrive(index)
-    bounce(index)
-    onLabel(index, final ? 'final' : 'stop')
-  }
-
-  function goTo(target) {
-    if (target < 0 || target >= slots.length) return
-    token += 1
-    const mine = token
-    if (hopTask) {
-      tasks.delete(hopTask)
-      hopTask = null
-      boost = 0
-    }
-    cancel(dwellTimer)
-    if (reduced) {
-      focus.copy(anchor(target))
-      ring.position.copy(ringAt(target))
-      current = target
-      onArrive(target)
-      onLabel(target, 'final')
-      kick()
-      return
-    }
-    const path = hopPath(current, target)
-    // 同一站（例如跳到一半被打斷又點回來）：直接飛回去
-    if (path.length === 0) {
-      if (focus.distanceTo(anchor(target)) > 0.01) hop(target, () => mine === token && arrive(target, true))
-      else onLabel(target, 'final')
-      kick()
-      return
-    }
-    const dwell = dwellOf(path.length)
-    const step = (i) =>
-      hop(path[i], () => {
-        if (mine !== token) return
-        const last = i === path.length - 1
-        arrive(path[i], last)
-        if (!last) dwellTimer = later(() => mine === token && step(i + 1), dwell)
-      })
-    step(0)
   }
 
   // ---------- 拖曳旋轉（左右繞著目前站點轉；滑鼠可再上下微調俯角） ----------
@@ -647,7 +615,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   })
   seen.observe(host)
 
-  onLabel(start, 'final')
+  onLabel(start)
   kick()
 
   return {
@@ -701,7 +669,7 @@ function StationChips({ stations, current, onActive, scrollRef }) {
   )
 }
 
-// resetKey（行程頁傳入天數）改變時，躍進佇列回到第 0 站；畫布沿用不重建
+// resetKey（行程頁傳入天數）改變時，直接對齊該天的第 0 站；畫布沿用不重建
 export default function MiniatureGuide({ stations, activeId, onActive, resetKey }) {
   const hostRef = useRef(null)
   const chipsRef = useRef(null)
@@ -710,7 +678,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
   const resetRef = useRef(resetKey)
   const latest = useRef({ stations, onActive, resetKey })
   const [stage, setStage] = useState(null)
-  const [label, setLabel] = useState(null) // { index, phase: 'moving' | 'stop' | 'final' }
+  const [label, setLabel] = useState(null) // 站名徽章顯示的站
   const [failed, setFailed] = useState(false)
   const [dragged, setDragged] = useState(false)
   const key = stationsKey(stations)
@@ -762,7 +730,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
     const scene = createMiniature(stage, host, latest.current.stations, {
       start,
       reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-      onLabel: (index, phase) => setLabel({ index, phase }),
+      onLabel: (index) => setLabel(index),
       onArrive: (index) => (currentRef.current = index),
       onTap: (index) => {
         const station = latest.current.stations[index]
@@ -782,7 +750,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
   }, [target, key, failed, stage])
 
   // 站點列只捲動自己，讓目前的站保持在畫面中
-  const shownIndex = failed ? target : (label?.index ?? target)
+  const shownIndex = failed ? target : (label ?? target)
   useEffect(() => {
     const row = chipsRef.current
     const chip = row?.querySelector(`[data-index="${shownIndex}"]`)
@@ -791,7 +759,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
   }, [shownIndex])
 
   if (stations.length === 0) return null
-  const station = label && stations[label.index]
+  const station = label !== null && stations[label]
 
   return (
     <div className="miniature-frame relative isolate min-w-0 overflow-hidden rounded-3xl border border-white/80 shadow-card">
@@ -803,16 +771,11 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
 
       {!failed && station && (
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-4">
-          <div
-            key={`${label.index}-${label.phase === 'moving'}`}
-            className={`miniature-label flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-sm shadow-card ${
-              label.phase === 'moving' ? 'opacity-70' : ''
-            }`}
-          >
+          <div key={label} className="miniature-label flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-sm shadow-card">
             <span className="shrink-0 rounded-full bg-rose-deep px-1.5 text-[11px] font-semibold text-white">
-              {label.index === 0 && station.origin ? '起點' : `第 ${label.index} 站`}
+              {label === 0 && station.origin ? '起點' : `第 ${label} 站`}
             </span>
-            <span aria-hidden="true">{models[label.index]?.icon ?? '📍'}</span>
+            <span aria-hidden="true">{models[label]?.icon ?? '📍'}</span>
             <span className="truncate font-semibold text-rose-deeper">{station.name}</span>
           </div>
         </div>

@@ -1,10 +1,9 @@
-// 粉色微縮 3D 導覽框的純邏輯：站點清單、逐站跳躍路徑、底板排列與緩動曲線（不依賴 three，方便測試）
+// 粉色微縮 3D 導覽框的純邏輯：站點清單、轉場時間、底板排列與緩動曲線（不依賴 three，方便測試）
 
-// 跳一站的時間、每站停留時間；一次要跳很多站時中間站縮短停留
-export const HOP_MS = 550
-export const DWELL_MS = 500
-export const FAST_DWELL_MS = 160
-export const LONG_TRIP = 6
+// 直接轉場（不經過中間站）：距離越遠稍微久一點，落在 450～700ms
+export const TRANSITION_MIN_MS = 450
+export const TRANSITION_MAX_MS = 700
+export const transitionMs = (distance) => Math.round(Math.min(TRANSITION_MAX_MS, TRANSITION_MIN_MS + distance * 40))
 
 // 第 0 站為起點（Day 1 有去程航班時是抵達機場，否則是當晚住宿），行程卡片依序為第 1…N 站
 export function stationsOf(origin, places) {
@@ -16,17 +15,6 @@ export function stationsOf(origin, places) {
 
 // 站點內容的指紋：名稱、分類或順序改了才重建場景
 export const stationsKey = (stations) => stations.map(({ id, name, kind }) => `${id}|${name}|${kind}`).join('\n')
-
-// 從 from 站到 to 站依序經過的站（不含出發站）；往回點時倒著跳
-export function hopPath(from, to) {
-  const path = []
-  const step = to >= from ? 1 : -1
-  for (let index = from + step; step > 0 ? index <= to : index >= to; index += step) path.push(index)
-  return path
-}
-
-// 一次跳很多站時，中間站只短暫停一下，避免等太久
-export const dwellOf = (length) => (length > LONG_TRIP ? FAST_DWELL_MS : DWELL_MS)
 
 // 微縮底板上的位置：等距 S 形小路（像玩具棋盤），整體置中；回傳 [{ x, z }]
 export const SPACING = 2.9
