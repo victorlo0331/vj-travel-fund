@@ -276,7 +276,7 @@ function CitySelect({ value, cities, onChange, label }) {
 }
 
 // ---- 頂部天數導覽列 ----
-function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd }) {
+function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className = '-mx-4 sm:-mx-6', padding = 'px-4 sm:px-6' }) {
   const listRef = useRef(null)
   useEffect(() => {
     // 只捲動天數列本身；scrollIntoView 會連外層卡片一起橫向捲動，把整個規劃器往左推出畫面
@@ -287,8 +287,8 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd }) {
     list.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
   }, [selected])
   return (
-    <nav aria-label="選擇天數" data-no-swipe className="-mx-4 sm:-mx-6">
-      <div ref={listRef} className="relative flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:px-6">
+    <nav aria-label="選擇天數" data-no-swipe className={className}>
+      <div ref={listRef} className={`relative flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] ${padding}`}>
         {dayOptions(dayCount).map((day) => {
           const active = day === selected
           const city = cityOfDay(items, day)
@@ -1783,8 +1783,26 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
       aria-labelledby="itinerary-title"
       className="relative max-w-full min-w-0 overflow-clip rounded-3xl border border-white/80 bg-linear-to-br from-white/90 via-blush-50/80 to-amber-soft/40 px-4 py-5 shadow-card backdrop-blur-md sm:px-6"
     >
-      {/* 導覽框畫在卡片外面（旅程標題下方的位置） */}
-      {guideSlot && createPortal(guide, guideSlot)}
+      {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
+      {guideSlot &&
+        createPortal(
+          <div className="space-y-3">
+            {guide}
+            {data && !failed && (
+              <DayTabs
+                items={items}
+                dayCount={dayCount}
+                selected={day}
+                onSelect={setSelected}
+                onAdd={addDay}
+                canAdd={items.length < MAX_STOPS}
+                className="-mx-1"
+                padding="px-1"
+              />
+            )}
+          </div>,
+          guideSlot,
+        )}
       <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-10 size-44 rounded-full bg-blush-200/40 blur-3xl" />
       <div className="relative space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1828,8 +1846,6 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
               onApply={applyPlan}
               onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
             />
-
-            <DayTabs items={items} dayCount={dayCount} selected={day} onSelect={setSelected} onAdd={addDay} canAdd={items.length < MAX_STOPS} />
 
             {notice && (
               <div role="status" className="animate-tab-in space-y-1 rounded-2xl bg-white/80 px-3 py-2.5 text-sm shadow-card">
