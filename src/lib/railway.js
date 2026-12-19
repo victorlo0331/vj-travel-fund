@@ -62,9 +62,10 @@ function sampled(xAt, zAt, yAt, count = 80) {
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
-// 往地面的支線：出發站第二股道高架出站 → 一道從出站就慢慢轉向後方的大弧線（方向角平滑變化，不先往前凸再急轉）
-// → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 轉成直直往後方，一路開到底板邊緣
-function freightTrack(a, main, lead, turn, backZ) {
+// 往地面的支線（使用者畫的平面路線）：出發站第二股道高架出站，先在主線前方（靠鏡頭）和主線並行直直開一段、緩坡下到地面
+// → 平順地斜斜轉向右後方，從主線高架底下穿過 → 再微微轉得更朝後方，一路開到底板後緣（方向角平滑變化，沒有急轉）
+const FREIGHT_TURN = [0.75, 1.2] // 第一段轉向的角度範圍（約 43°～69°），之後再多轉約 20° 更朝後方（0 = 往 +x，π/2 = 往後方 −z）
+function freightTrack(a, main, lead, turn, backZ, first) {
   const step = 0.02
   const points = []
   let x = main.x0
@@ -72,9 +73,10 @@ function freightTrack(a, main, lead, turn, backZ) {
   let s = 0
   let cross = null
   const mainZ = (px) => main.zAt((px - main.x0) / (main.x1 - main.x0))
-  while (z > backZ && points.length < 2000) {
+  const last = Math.min(1.45, first + 0.35)
+  while (z > backZ && points.length < 3000) {
     points.push(new Vector3(x, 0, z))
-    const heading = (Math.PI / 2) * smoother((s - lead) / turn) // 0 = 往 +x，π/2 = 往後方（−z）
+    const heading = first * smoother((s - lead) / turn) + (last - first) * smoother((s - lead - turn - 0.4) / 1.2)
     x += Math.cos(heading) * step
     z -= Math.sin(heading) * step
     s += step
@@ -85,17 +87,18 @@ function freightTrack(a, main, lead, turn, backZ) {
 }
 
 function freightOf(a, b, main, profile, backZ) {
-  const random = randomOf(`${profile.seed}|freight`)
-  const lead = 0.3 + random() * 0.3
-  // 找一個轉彎長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，盡頭不碰到抵達站
+  const span = main.x1 - main.x0
+  // 找直線段與轉彎的長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，盡頭不碰到抵達站
   let best = null
-  for (let turn = 1.5; turn <= 7; turn += 0.1) {
-    const track = freightTrack(a, main, lead, turn, backZ)
-    if (!track.cross || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.6) continue
-    const score = Math.abs(track.cross.f - profile.cross)
-    if (!best || score < best.score) best = { ...track, score }
-  }
-  best ??= freightTrack(a, main, lead, 3, backZ)
+  for (let first = FREIGHT_TURN[0]; first <= FREIGHT_TURN[1] + 1e-6; first += 0.05)
+  for (let lead = span * 0.15; lead <= span * 0.45; lead += 0.15)
+    for (let turn = 0.8; turn <= 3; turn += 0.2) {
+      const track = freightTrack(a, main, lead, turn, backZ, first)
+      if (!track.cross || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.5) continue
+      const score = Math.abs(track.cross.f - profile.cross) * 4 + Math.abs(lead - span * 0.3) * 0.05 + Math.abs(turn - 1.8) * 0.02 + Math.abs(first - 0.95) * 0.1
+      if (!best || score < best.score) best = { ...track, score }
+    }
+  best ??= freightTrack(a, main, span * 0.3, 1.8, backZ, 1.1)
   const crossD = best.cross?.s ?? best.length / 2
   const rampFrom = Math.min(0.45, crossD * 0.15)
   const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
