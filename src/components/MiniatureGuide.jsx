@@ -30,6 +30,7 @@ import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from 
 import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
+import { PLAY_MS, applyMotion } from '../lib/motions.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -390,10 +391,23 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
 
   // ---------- 直接轉場（單段平滑移動到目標站，不經過中間站） ----------
   let moveTask = null
+  let current = start
 
   function bounce(index) {
     const { holder } = slots[index]
     animate(280, (p) => holder.scale.setScalar(1 + Math.sin(Math.PI * p) * 0.08))
+  }
+
+  // 生動小動畫：摩天輪轉、列車進出站、飛機起降、車子開、小人散步（motions.js）；播完回到原姿勢
+  function play(index) {
+    const slot = slots[index]
+    const motions = slot?.model.userData.motions
+    if (reduced || !motions?.length || slot.playing) return
+    const run = (p) => motions.forEach(({ node, motion }) => applyMotion(node, motion, p))
+    slot.playing = animate(PLAY_MS, run, () => {
+      run(1)
+      slot.playing = null
+    })
   }
 
   function goTo(target) {
@@ -402,6 +416,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     if (moveTask) tasks.delete(moveTask)
     moveTask = null
     // 點下去的當下，選中狀態與站名徽章就對應目標站
+    current = target
     onArrive(target)
     onLabel(target)
     const to = anchor(target)
@@ -435,6 +450,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
         moveTask = null
         boost = 0
         bounce(target)
+        play(target)
       },
     )
   }
@@ -593,7 +609,11 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
       const hit = raycaster.intersectObjects(slots.map(({ holder }) => holder), true)[0]
       let node = hit?.object
       while (node && node.userData.index === undefined) node = node.parent
-      if (node) onTap(node.userData.index)
+      // 點目前這一站：播放模型的小動畫；點其他站：跳過去（到站後也會播放）
+      if (node) {
+        if (node.userData.index === current) play(current)
+        else onTap(node.userData.index)
+      }
       return
     }
     // 放開後的慣性；停太久才放開就不滑

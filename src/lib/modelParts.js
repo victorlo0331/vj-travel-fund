@@ -122,8 +122,15 @@ export function puck(radius, height, fillet = 0.05) {
 }
 
 // 收集零件：add(幾何, 色票, 位置, 旋轉, 縮放)；strut(起點, 終點, 半徑, 色票) 畫兩點之間的柱子
+// rig(支點, 動作) 回傳一個子組裝器：裡面的零件以支點為原點、另外烘焙成會動的小群組（motions.js 的動作）
 export function builder() {
   const parts = []
+  const rigs = []
+  const rig = (pivot, motion) => {
+    const sub = builder()
+    rigs.push({ pivot, motion, parts: sub.parts })
+    return sub
+  }
   const add = (geometry, token, [x = 0, y = 0, z = 0] = [], [rx = 0, ry = 0, rz = 0] = [], scale = 1, outline = true) => {
     const s = Array.isArray(scale) ? scale : [scale, scale, scale]
     const matrix = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), new Vector3(...s))
@@ -141,7 +148,7 @@ export function builder() {
     )
     parts.push({ geometry: cyl(radius, radius, length, 10), token, matrix, outline })
   }
-  return { add, strut, parts }
+  return { add, strut, rig, parts, rigs }
 }
 
 // 依材質合併成少數網格，另外合併一份給描邊用

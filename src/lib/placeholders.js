@@ -69,10 +69,12 @@ function catTransit(b) {
   for (const x of [-0.8, 0, 0.8]) b.add(cyl(0.035, 0.04, 1.06, 10), 'gold', [x, 0.69, -0.32])
   b.add(rbox(1.96, 0.07, 0.56, 0.03), 'pinkDeep', [0, 1.24, -0.18], [0.12, 0, 0])
   b.add(cyl(0.11, 0.11, 0.04, 20), 'white', [0, 1.06, -0.3], [Math.PI / 2, 0, 0])
-  b.add(capsule(0.22, 1.25), 'white', [0, 0.42, 0.12], [0, 0, Math.PI / 2])
-  b.add(rbox(1.5, 0.05, 0.45, 0.02), 'pink', [0, 0.34, 0.12])
-  for (let i = -2; i <= 2; i += 1) b.add(rbox(0.16, 0.12, 0.02, 0.01), 'glass', [i * 0.24, 0.5, 0.33])
-  b.add(rbox(0.08, 0.1, 0.02, 0.01), 'glass', [0.78, 0.48, 0.3], [0, 0.6, 0])
+  // 子彈列車：點一下開出月台、再從另一側進站停好
+  const train = b.rig([0, 0.42, 0.12], { type: 'train', dir: [1, 0], distance: 2.2 })
+  train.add(capsule(0.22, 1.25), 'white', [0, 0, 0], [0, 0, Math.PI / 2])
+  train.add(rbox(1.5, 0.05, 0.45, 0.02), 'pink', [0, -0.08, 0])
+  for (let i = -2; i <= 2; i += 1) train.add(rbox(0.16, 0.12, 0.02, 0.01), 'glass', [i * 0.24, 0.08, 0.21])
+  train.add(rbox(0.08, 0.1, 0.02, 0.01), 'glass', [0.78, 0.06, 0.18], [0, 0.6, 0])
   b.add(cyl(0.018, 0.018, 0.7, 6), 'gold', [-0.86, 0.5, 0.36])
   b.add(rbox(0.32, 0.16, 0.04, 0.02), 'rose', [-0.86, 0.86, 0.36])
 }
@@ -150,17 +152,30 @@ export function buildPlaceholder(kit, type) {
   if (!kit.baked.has(key)) {
     const b = builder()
     PLACEHOLDERS[key](b)
-    kit.baked.set(key, { ...bake(kit, b.parts), plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase) })
+    const rigs = b.rigs.map(({ pivot, motion, parts }) => ({ pivot, motion, ...bake(kit, parts) }))
+    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase) })
   }
-  const { meshes, outline, plate, ownBase } = kit.baked.get(key)
+  const { meshes, outline, rigs, plate, ownBase } = kit.baked.get(key)
   const group = new Group()
-  for (const { geometry, material } of meshes) {
-    const mesh = new Mesh(geometry, material)
-    mesh.castShadow = true
-    mesh.receiveShadow = true
-    group.add(mesh)
+  const fill = (target, list, line) => {
+    for (const { geometry, material } of list) {
+      const mesh = new Mesh(geometry, material)
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      target.add(mesh)
+    }
+    if (line) target.add(new Mesh(line, kit.outline()))
   }
-  if (outline) group.add(new Mesh(outline, kit.outline()))
+  fill(group, meshes, outline)
+  // 會動的零件：各自一個小群組，放在支點上（motions.js 的 applyMotion 依播放進度移動）
+  group.userData.motions = rigs.map(({ pivot, motion, meshes: parts, outline: line }) => {
+    const node = new Group()
+    node.position.set(...pivot)
+    node.userData.pivot = pivot
+    fill(node, parts, line)
+    group.add(node)
+    return { node, motion }
+  })
   if (plate) {
     const label = new Mesh(plate.geometry, plate.material)
     label.position.set(...plate.position)
