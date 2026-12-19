@@ -93,6 +93,23 @@ import {
 } from '../lib/flights.js'
 
 const DayMap = lazy(() => import('./DayMap.jsx'))
+
+// 導覽框顯示微縮模型或路線地圖，記在這台裝置
+const GUIDE_VIEW_KEY = 'vj_guide_view'
+const readGuideView = () => {
+  try {
+    return localStorage.getItem(GUIDE_VIEW_KEY)
+  } catch {
+    return null
+  }
+}
+const saveGuideView = (key) => {
+  try {
+    localStorage.setItem(GUIDE_VIEW_KEY, key)
+  } catch {
+    // 無痕模式等無法寫入時，只在這次開啟期間有效
+  }
+}
 const MiniatureGuide = lazy(() => import('./MiniatureGuide.jsx'))
 
 const errorText = (cause, fallback) =>
@@ -1467,7 +1484,14 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState(null)
   const [selected, setSelected] = useState(1)
-  const [mapOpen, setMapOpen] = useState(false)
+  // 旅程標題下方的導覽框顯示 🧸 微縮模型或 🗺️ 路線地圖（記在這台裝置）；地圖第一次切過去才載入，之後兩者都保留不卸載
+  const [view, setView] = useState(() => (readGuideView() === 'map' ? 'map' : 'model'))
+  const [mapSeen, setMapSeen] = useState(view === 'map')
+  function pickView(key) {
+    setView(key)
+    if (key === 'map') setMapSeen(true)
+    saveGuideView(key)
+  }
   const [activeId, setActiveId] = useState(null)
   const [optimizing, setOptimizing] = useState(false)
   const optimizingRef = useRef(false)
@@ -1824,6 +1848,34 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     <MiniatureEmpty code={emptyCode} day={dayCount > 0 ? day : null} city={dayCount > 0 ? cityOfDay(items, day) : ''} hasDays={dayCount > 0} />
   )
 
+  // 路線地圖（在導覽框切到「🗺️ 路線地圖」時顯示）
+  const mapView = mapStops.length === 0 && unlocated.length === 0 ? (
+      <p className={`${guideHeight} flex items-center justify-center rounded-3xl border border-white/80 bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC] px-4 text-center text-sm text-ink-soft`}>這天還沒有地點，加入行程後就會畫出路線 📍</p>
+    ) : (
+      <Suspense fallback={<div className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />}>
+        <DayMap
+          stops={mapStops}
+          activeId={activeId}
+          onActive={setActiveId}
+          engine={engine}
+          mode={mode}
+          unlocated={unlocated}
+          onRetry={(id) => {
+            const item = items.find((entry) => entry.id === id)
+            if (item) retry(item)
+          }}
+          onRename={(id, name) => update(id, { name: name.slice(0, MAX_STOP_NAME) }).catch(() => {})}
+          onAddress={(id, value) => {
+            // 貼上經緯度或地圖網址時直接定位（同名住宿與寄放行李卡片一起更新），否則存成地址重新查詢
+            const point = parseCoords(value)
+            return point
+              ? run((latest) => locateItems(latest, id, point), '位置沒有儲存成功，請再試一次。')
+              : update(id, { address: value.slice(0, MAX_ADDRESS) }).catch(() => {})
+          }}
+        />
+      </Suspense>
+    )
+
   // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從前一晚的住宿出發（Day 1 為當晚住宿）
   const from = (index) => (index === 0 ? (airportOut ?? home) : shown[index - 1])
   const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : home && stay && home.id !== stay.id ? '🏨 從昨晚住宿出發' : '從住宿出發'
@@ -1851,7 +1903,23 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
       {guideSlot &&
         createPortal(
           <div className="space-y-3">
-            {guide}
+            {data && !failed && (
+              <div className="flex justify-center">
+                <Segmented
+                  label="導覽顯示"
+                  name={`guide-view-${goal.id}`}
+                  value={view}
+                  onChange={pickView}
+                  options={[
+                    { key: 'model', text: '🧸 微縮模型' },
+                    { key: 'map', text: '🗺️ 路線地圖' },
+                  ]}
+                />
+              </div>
+            )}
+            {/* 兩種畫面都保留不卸載（切回來不用重建 3D 或地圖），只隱藏沒選的那個 */}
+            <div className={view === 'map' && data && !failed ? 'hidden' : ''}>{guide}</div>
+            {data && !failed && mapSeen && <div className={view === 'map' ? 'animate-tab-in' : 'hidden'}>{mapView}</div>}
             {data && !failed && (
               <DayTabs
                 items={items}
@@ -1973,15 +2041,6 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      aria-expanded={mapOpen}
-                      className="btn btn-secondary min-h-10 px-3 text-sm"
-                      disabled={places.length === 0 && !stay}
-                      onClick={() => setMapOpen((value) => !value)}
-                    >
-                      🗺️ {mapOpen ? '收合地圖' : '路線地圖'}
-                    </button>
-                    <button
-                      type="button"
                       className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
                       disabled={optimizing || ai.locked || places.length < 2}
                       onClick={optimize}
@@ -2007,37 +2066,6 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 </div>
 
                 {evidence[day] && <TimingEvidence key={evidence[day].at} evidence={evidence[day]} />}
-
-                {mapOpen && (
-                  <div className="animate-tab-in">
-                    {mapStops.length === 0 && unlocated.length === 0 ? (
-                      <p className="rounded-2xl bg-white/70 px-4 py-6 text-center text-xs text-ink-soft">這天還沒有地點，加入行程後就會畫出路線 📍</p>
-                    ) : (
-                      <Suspense fallback={<div className="h-72 animate-pulse rounded-2xl bg-white/70 sm:h-96" />}>
-                        <DayMap
-                          stops={mapStops}
-                          activeId={activeId}
-                          onActive={setActiveId}
-                          engine={engine}
-                          mode={mode}
-                          unlocated={unlocated}
-                          onRetry={(id) => {
-                            const item = items.find((entry) => entry.id === id)
-                            if (item) retry(item)
-                          }}
-                          onRename={(id, name) => update(id, { name: name.slice(0, MAX_STOP_NAME) }).catch(() => {})}
-                          onAddress={(id, value) => {
-                            // 貼上經緯度或地圖網址時直接定位（同名住宿與寄放行李卡片一起更新），否則存成地址重新查詢
-                            const point = parseCoords(value)
-                            return point
-                              ? run((latest) => locateItems(latest, id, point), '位置沒有儲存成功，請再試一次。')
-                              : update(id, { address: value.slice(0, MAX_ADDRESS) }).catch(() => {})
-                          }}
-                        />
-                      </Suspense>
-                    )}
-                  </div>
-                )}
 
                 {arrival && <ArrivalCard flight={outFlight} plan={arrival} mode={mode} first={firstLeg ? shown[0].at ?? shown[0].name : ''} />}
 
