@@ -331,11 +331,11 @@ function skyline(b) {
 }
 
 // ---------- 機場 ----------
-// fly：點一下時滑行起飛、再從後方降落回來
-function plane(L0, [x0, z0], angle, size = 1, fly = false) {
+// fly：這架飛機另外做成會動的小群組（airportScene 的 PLANE_TRIP：點一下起飛離開、再點一下降落回來）
+function plane(L0, [x0, z0], angle, size = 1, fly = null) {
   const c = Math.cos(angle)
   const s = Math.sin(angle)
-  const L = fly ? L0.rig([x0, 0, z0], { type: 'flight', dir: [c, -s], distance: 1.6, height: 0.9 }) : L0
+  const L = fly ? L0.rig([x0, 0, z0], fly) : L0
   const [x, z] = fly ? [0, 0] : [x0, z0]
   const at = (lx, ly, lz) => [x + (lx * c + lz * s) * size, ly * size, z + (-lx * s + lz * c) * size]
   L.add(capsule(0.045, 0.46), 'white', at(0, 0.09, 0), [0, angle, Math.PI / 2], size)
@@ -347,14 +347,53 @@ function plane(L0, [x0, z0], angle, size = 1, fly = false) {
   for (const side of [-1, 1]) L.fine(cyl(0.022, 0.022, 0.07, 10), 'dusty', at(0.04, 0.06, side * 0.12), [0, angle, Math.PI / 2], size)
   L.fine(box(0.3, 0.012, 0.106), 'roof', at(0, 0.09, 0), [0, angle, 0], size)
 }
+// 停機位那架飛機的航線（相對停機位的位移；機頭原本朝 +z、朝向跑道）
+// 跑道在前方（z = RUNWAY_Z），由左往右起飛；降落也從左邊進場。yaw：0 朝 +z、π/2 朝 +x、π 朝 −z
+const GATE = [0.1, 0.48]
+const RUNWAY_Z = 0.95
+const QUARTER = Math.PI / 2
+const PLANE_TRIP = (() => {
+  const dz = RUNWAY_Z - GATE[1]
+  const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, scale: 1, ease: 'inout', ...extra })
+  return {
+    type: 'plane',
+    ms: 7500,
+    // 起飛：滑出停機位 → 左轉到跑道左端 → 掉頭 → 加速滑跑、拉起、爬升遠去
+    depart: [
+      key(0, 0, 0, 0, 0),
+      key(0.12, 0, 0, dz, 0),
+      key(0.2, 0, 0, dz, -QUARTER),
+      key(0.38, -0.95, 0, dz, -QUARTER),
+      key(0.5, -0.95, 0, dz, QUARTER),
+      key(0.74, 0.35, 0, dz, QUARTER, { ease: 'in' }),
+      key(0.84, 0.95, 0.18, dz, QUARTER, { pitch: 0.32, ease: 'linear' }),
+      key(1, 1.7, 0.85, dz, QUARTER, { pitch: 0.32, scale: 0, ease: 'linear' }),
+    ],
+    // 降落：從左上方進場 → 著陸減速 → 左轉離開跑道 → 滑回停機位 → 原地轉回機頭朝前
+    arrive: [
+      key(0, -2.0, 0.85, dz, QUARTER, { pitch: -0.08, scale: 0 }),
+      key(0.14, -1.45, 0.42, dz, QUARTER, { pitch: -0.08, ease: 'linear' }),
+      key(0.3, -0.85, 0, dz, QUARTER, { pitch: 0.06, ease: 'linear' }),
+      key(0.52, 0, 0, dz, QUARTER, { ease: 'out' }),
+      key(0.62, 0, 0, dz, Math.PI),
+      key(0.8, 0, 0, 0, Math.PI),
+      key(1, 0, 0, 0, Math.PI * 2),
+    ],
+  }
+})()
+
 function airportScene(label) {
   return (b) => {
     const L = plinth(b, label)
     L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
     // 停機坪標線
-    for (const x of [-0.6, 0, 0.6]) L.fine(box(0.02, 0.004, 0.75), 'white', [x, 0.014, 0.45])
-    dashes(L, 0.95, -1.0, 1.0)
+    for (const x of [-0.6, 0, 0.6]) L.fine(box(0.02, 0.004, 0.55), 'white', [x, 0.014, 0.32])
+    // 前方跑道：深色路面、中心虛線、兩端斑馬線與邊燈
+    L.add(rbox(2.12, 0.014, 0.26, 0.01), 'tarmac', [0, 0.014, RUNWAY_Z], [0, 0, 0], 1, false)
+    dashes(L, RUNWAY_Z, -0.7, 0.7, true, 0.16)
+    for (const end of [-1, 1]) for (let i = 0; i < 5; i += 1) L.fine(box(0.08, 0.004, 0.022), 'white', [end * 0.93, 0.023, RUNWAY_Z - 0.09 + i * 0.045])
+    for (let i = 0; i < 9; i += 1) for (const side of [-1, 1]) L.fine(ball(0.012, 6, 4), 'gold', [-0.96 + i * 0.24, 0.024, RUNWAY_Z + side * 0.14])
     // 航廈：基座、玻璃帷幕、三段拱頂與肋條
     L.add(rbox(1.92, 0.3, 0.62, 0.03), 'wall', [0, 0.15, -0.38])
     L.add(box(1.86, 0.2, 0.02), 'skyGlass', [0, 0.17, -0.06])
@@ -370,9 +409,9 @@ function airportScene(label) {
       L.fine(cyl(0.012, 0.012, 0.16, 6), 'roofDeep', [x + 0.18, 0.08, 0.3])
     }
     // 飛機（機頭朝航廈）、塔台
-    plane(L, [-0.5, 0.58], -Math.PI / 2)
-    plane(L, [0.1, 0.62], -Math.PI / 2, 1, true)
-    plane(L, [0.72, 0.55], -Math.PI / 2, 0.9)
+    plane(L, [-0.5, 0.46], -Math.PI / 2, 0.85)
+    plane(L, [...GATE], -Math.PI / 2, 0.85, PLANE_TRIP)
+    plane(L, [0.7, 0.45], -Math.PI / 2, 0.8)
     const [tx, tz] = [0.82, -0.82]
     L.add(cyl(0.06, 0.09, 1.0, 14), 'wall', [tx, 0.5, tz])
     L.add(cyl(0.13, 0.09, 0.07, 14), 'dusty', [tx, 1.03, tz])
@@ -381,8 +420,7 @@ function airportScene(label) {
     L.add(cap(0.12), 'wall', [tx, 1.25, tz])
     L.fine(cyl(0.008, 0.012, 0.2, 6), 'gold', [tx, 1.45, tz])
     // 地勤車與路燈
-    for (const [cx, cz, token] of [[-0.85, 0.15, 'white'], [-0.72, 0.18, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.2, 0.9, 'pinkSoft']]) car(L, [cx, cz], 0, token)
-    bus(L, [0.62, 0.92], 0, [-1.45, 0.2])
+    for (const [cx, cz, token] of [[-0.85, 0.15, 'white'], [-0.72, 0.18, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.92, 0.66, 'pinkSoft']]) car(L, [cx, cz], 0, token)
     for (const [lx, lz] of [[-0.95, -0.05], [0.95, 0.0], [-0.3, 0.3], [0.32, 0.32]]) lamp(L, lx, lz, 0.3)
     for (let i = 0; i < 7; i += 1) shrub(L, [-0.9 + i * 0.3, -0.92], 1.1)
   }
