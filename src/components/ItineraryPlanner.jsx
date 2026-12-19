@@ -2061,9 +2061,11 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                       onChange={(key) => save(() => setTravelMode(goal.id, key))}
                       options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
                     />
+                    {/* 手機上兩顆按鈕平分整行，與上方交通方式切換同寬 */}
+                    <div className="flex w-full gap-2 sm:contents">
                     <button
                       type="button"
-                      className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
+                      className="btn min-h-10 flex-1 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50 sm:flex-none"
                       disabled={optimizing || ai.locked || places.length < 2}
                       onClick={optimize}
                     >
@@ -2071,13 +2073,14 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-secondary min-h-10 px-3 text-sm"
+                      className="btn btn-secondary min-h-10 flex-1 px-3 text-sm sm:flex-none"
                       disabled={analyzing || ai.locked || ai.wait > 0 || timingTargets.length === 0}
                       title={timingFresh ? '這天的站點 30 天內都查過了' : '依網路上的真實評價查詢最佳造訪時段、人少時段與公休日'}
                       onClick={analyze}
                     >
                       {analyzing ? '查詢中…（約 10～20 秒）' : aiWaitLabel(ai, '稍後再查') || '🔎 查網路評價時段'}
                     </button>
+                    </div>
                     {total.legs > 0 && (
                       <span className="text-xs text-ink-soft tabular-nums">
                         交通合計 <strong className="text-rose-deeper">{formatMinutes(total.minutes)}</strong>
