@@ -61,8 +61,11 @@ import {
   TIMING_REASONS,
   analyzeTiming,
   applySchedule,
+  importTripLink,
   optimizeDay,
   planSchedule,
+  TRIP_LINK,
+  tripLinkOf,
 } from '../lib/aiPlanner.js'
 import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
@@ -1227,8 +1230,26 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
   const [synced, setSynced] = useState(null)
+  const [imported, setImported] = useState(null) // Trip.com 連結讀取結果
   const hasInput = text.trim() || items.some(isPlanItem)
   const generating = useRef(false)
+  const tripLink = tripLinkOf(text)
+
+  // 貼上 Trip.com 行程連結：先讀取頁面、把每天的地點換進輸入框，確認後再按 AI 一鍵排程（不連續送兩個請求）
+  async function readTrip() {
+    if (ai.locked || generating.current || !tripLink) return
+    generating.current = true
+    setBusy(true)
+    setImported(null)
+    try {
+      const result = await importTripLink(tripLink)
+      setImported(result)
+      if (result.ok) setText((current) => current.replace(TRIP_LINK, result.text).trim())
+    } finally {
+      generating.current = false
+      setBusy(false)
+    }
+  }
 
   async function run() {
     if (ai.locked || generating.current) return
@@ -1274,7 +1295,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
             ✨ AI 智慧排程
           </h3>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-            貼上去回程訂票文字，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
+            貼上去回程訂票文字或 Trip.com 行程連結，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
           </p>
         </div>
         {scheduled && !plan && (
@@ -1287,12 +1308,24 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
         className="field min-h-36 w-full resize-y text-sm leading-relaxed"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder={'例如：五天四夜，想去武康大樓、東方明珠，第二天去蘇州拙政園，不想太早起。\n\n也可以直接貼上去回程訂票文字，航班會自動帶入 ✈️'}
-        aria-label="貼上訂票文字或用口語描述行程需求"
+        placeholder={'例如：五天四夜，想去武康大樓、東方明珠，第二天去蘇州拙政園，不想太早起。\n\n也可以直接貼上去回程訂票文字（航班會自動帶入 ✈️），或貼上 Trip.com 行程分享連結 🔗'}
+        aria-label="貼上訂票文字、Trip.com 行程連結，或用口語描述行程需求"
       />
-      <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
-        {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
-      </button>
+      {imported?.ok && (
+        <p role="status" className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed font-medium text-rose-deeper">
+          ✅ 已從 Trip.com 帶入 {imported.days.length} 天、{imported.places} 個地點，確認輸入框的內容後按「AI 一鍵排程」
+        </p>
+      )}
+      {imported && !imported.ok && <ReasonBox result={imported} />}
+      {tripLink ? (
+        <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked} onClick={readTrip}>
+          {busy ? '正在讀取 Trip.com 行程，約需 10～20 秒…' : aiWaitLabel(ai, '稍後再讀取') || '🔗 讀取 Trip.com 行程'}
+        </button>
+      ) : (
+        <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
+          {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
+        </button>
+      )}
 
       {plan && (
         <section aria-label="AI 排程預覽" className="animate-tab-in mb-2 space-y-2 rounded-2xl border border-white/80 bg-white/80 p-3 shadow-card">
