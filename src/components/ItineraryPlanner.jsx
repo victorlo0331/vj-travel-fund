@@ -341,7 +341,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
   }, [selected])
   return (
     <nav aria-label="選擇天數" data-no-swipe className={className}>
-      <div ref={listRef} className={`relative flex items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] ${padding}`}>
+      <div ref={listRef} className={`relative flex items-center gap-2.5 overflow-x-auto py-4 [scrollbar-width:none] ${padding}`}>
         {dayOptions(dayCount).map((day) => {
           const active = day === selected
           const city = cityOfDay(items, day)
@@ -354,8 +354,8 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
               onClick={() => onSelect(day)}
               className={`flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl px-3 transition-all duration-300 ${
                 active
-                  ? 'bg-linear-to-br from-rose-deep to-blush-300 text-white shadow-[0_8px_20px_-8px_rgb(177_70_96/0.7)]'
-                  : 'border border-white/80 bg-white/70 text-ink-soft hover:bg-white'
+                  ? 'border border-transparent bg-linear-to-br from-rose-deep to-blush-300 text-white shadow-glow'
+                  : 'border border-white/80 bg-white/70 text-ink-soft shadow-soft hover:bg-white'
               }`}
             >
               <span className="text-sm font-bold tabular-nums">Day {day}</span>
@@ -370,7 +370,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
           type="button"
           onClick={onAdd}
           disabled={!canAdd}
-          className="flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl border border-dashed border-blush-300 bg-white/50 px-3 text-xs font-medium text-rose-deep transition-colors hover:bg-white disabled:opacity-40"
+          className="flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl border border-dashed border-blush-300 bg-white/50 px-3 shadow-soft text-xs font-medium text-rose-deep transition-colors hover:bg-white disabled:opacity-40"
           aria-label="新增天數"
         >
           <span className="text-lg leading-none" aria-hidden="true">
@@ -1171,7 +1171,7 @@ function Gems({ gems, onAdd }) {
   return (
     <section aria-label="順路私房推薦" className="animate-tab-in">
       <h4 className="text-sm font-bold text-rose-deeper">✨ 順路私房推薦</h4>
-      <ul data-no-swipe className="-mx-1 mt-1.5 flex snap-x gap-2 overflow-x-auto overscroll-x-contain px-1 pb-1.5 [scrollbar-width:none]">
+      <ul data-no-swipe className="-mx-2 -mb-2 flex snap-x scroll-px-2 gap-2 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-3.5 [scrollbar-width:none]">
         {gems.map((gem) => (
           <li
             key={gem.name}
@@ -1971,7 +1971,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative max-w-full min-w-0 overflow-clip px-2 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+      className="relative max-w-full min-w-0 px-2 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&
@@ -2002,8 +2002,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 onSelect={setSelected}
                 onAdd={addDay}
                 canAdd={items.length < MAX_STOPS}
-                className=""
-                padding="px-3 pb-2 scroll-px-3"
+                className="-my-3"
+                padding="px-3 scroll-px-3"
               />
             )}
           </div>,
