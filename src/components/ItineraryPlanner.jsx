@@ -286,17 +286,18 @@ const pick = ({ time, duration, bestTimeTip }) => ({ ...(time && { time }), ...(
 
 const dayOptions = (count) => Array.from({ length: count }, (_, index) => index + 1)
 
-function Segmented({ label, options, value, onChange, name }) {
+// stretch：手機上撐滿整行、選項平均分配（sm 以上恢復依內容寬度）
+function Segmented({ label, options, value, onChange, name, stretch = false }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex max-w-full gap-1 rounded-full border border-white/70 bg-blush-50/80 p-1 shadow-[inset_0_1px_2px_rgb(150_55_79/0.06)]"
+      className={`${stretch ? 'flex w-full sm:inline-flex sm:w-auto' : 'inline-flex max-w-full'} gap-1 rounded-full border border-white/70 bg-blush-50/80 p-1 shadow-[inset_0_1px_2px_rgb(150_55_79/0.06)]`}
     >
       {options.map(({ key, text }) => (
         <label
           key={key}
-          className="flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-full px-3 text-xs font-medium whitespace-nowrap text-ink-soft transition-all duration-300 has-checked:bg-white has-checked:text-rose-deeper has-checked:shadow-card has-focus-visible:outline-2 has-focus-visible:outline-rose-deep sm:text-sm"
+          className={`${stretch ? 'flex-1 sm:flex-none' : ''} flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-full px-3 text-xs font-medium whitespace-nowrap text-ink-soft transition-all duration-300 has-checked:bg-white has-checked:text-rose-deeper has-checked:shadow-card has-focus-visible:outline-2 has-focus-visible:outline-rose-deep sm:text-sm`}
         >
           <input type="radio" name={name} className="sr-only" checked={value === key} onChange={() => onChange(key)} />
           {text}
@@ -2055,6 +2056,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                     <Segmented
                       label="交通方式"
                       name={`mode-${goal.id}`}
+                      stretch
                       value={mode}
                       onChange={(key) => save(() => setTravelMode(goal.id, key))}
                       options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
