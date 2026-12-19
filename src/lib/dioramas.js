@@ -347,37 +347,38 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null) {
   for (const side of [-1, 1]) L.fine(cyl(0.022, 0.022, 0.07, 10), 'dusty', at(0.04, 0.06, side * 0.12), [0, angle, Math.PI / 2], size)
   L.fine(box(0.3, 0.012, 0.106), 'roof', at(0, 0.09, 0), [0, angle, 0], size)
 }
-// 停機位那架飛機的航線（相對停機位的位移；機頭原本朝 +z、朝向跑道）
-// 跑道在前方（z = RUNWAY_Z），由左往右起飛；降落也從左邊進場。yaw：0 朝 +z、π/2 朝 +x、π 朝 −z
-const GATE = [0.1, 0.48]
-const RUNWAY_Z = 0.95
+// 停機位那架飛機的航線（相對停機位的位移）。停機時機頭朝航廈（−z），和真實機場一樣機頭進、推出離開
+// 跑道在前方（z = RUNWAY_Z），由左往右起降。yaw：0 機頭朝 −z（航廈）、−π/2 朝 +x、π/2 朝 −x
+const GATE = [0.1, 0.52]
+const RUNWAY_Z = 0.97
 const QUARTER = Math.PI / 2
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, scale: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
+    nose: -1, // 機頭朝 −z
     ms: 7500,
-    // 起飛：滑出停機位 → 左轉到跑道左端 → 掉頭 → 加速滑跑、拉起、爬升遠去
+    // 起飛：推出停機位（邊退邊轉向左）→ 滑上跑道左端 → 掉頭 → 加速滑跑、拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.12, 0, 0, dz, 0),
-      key(0.2, 0, 0, dz, -QUARTER),
-      key(0.38, -0.95, 0, dz, -QUARTER),
-      key(0.5, -0.95, 0, dz, QUARTER),
-      key(0.74, 0.35, 0, dz, QUARTER, { ease: 'in' }),
-      key(0.84, 0.95, 0.18, dz, QUARTER, { pitch: 0.32, ease: 'linear' }),
-      key(1, 1.7, 0.85, dz, QUARTER, { pitch: 0.32, scale: 0, ease: 'linear' }),
+      key(0.16, 0, 0, 0.22, QUARTER),
+      key(0.26, -0.2, 0, dz, QUARTER),
+      key(0.4, -0.95, 0, dz, QUARTER),
+      key(0.52, -0.95, 0, dz, -QUARTER),
+      key(0.74, 0.35, 0, dz, -QUARTER, { ease: 'in' }),
+      key(0.84, 0.95, 0.18, dz, -QUARTER, { pitch: 0.32, ease: 'linear' }),
+      key(1, 1.7, 0.85, dz, -QUARTER, { pitch: 0.32, scale: 0, ease: 'linear' }),
     ],
-    // 降落：從左上方進場 → 著陸減速 → 左轉離開跑道 → 滑回停機位 → 原地轉回機頭朝前
+    // 降落：從左上方進場 → 著陸減速 → 轉向航廈 → 機頭朝前滑進停機位、慢慢停好
     arrive: [
-      key(0, -2.0, 0.85, dz, QUARTER, { pitch: -0.08, scale: 0 }),
-      key(0.14, -1.45, 0.42, dz, QUARTER, { pitch: -0.08, ease: 'linear' }),
-      key(0.3, -0.85, 0, dz, QUARTER, { pitch: 0.06, ease: 'linear' }),
-      key(0.52, 0, 0, dz, QUARTER, { ease: 'out' }),
-      key(0.62, 0, 0, dz, Math.PI),
-      key(0.8, 0, 0, 0, Math.PI),
-      key(1, 0, 0, 0, Math.PI * 2),
+      key(0, -2.0, 0.85, dz, -QUARTER, { pitch: -0.08, scale: 0 }),
+      key(0.14, -1.45, 0.42, dz, -QUARTER, { pitch: -0.08, ease: 'linear' }),
+      key(0.3, -0.85, 0, dz, -QUARTER, { pitch: 0.06, ease: 'linear' }),
+      key(0.5, 0, 0, dz, -QUARTER, { ease: 'out' }),
+      key(0.62, 0, 0, dz - 0.04, 0),
+      key(0.84, 0, 0, 0.1, 0),
+      key(1, 0, 0, 0, 0),
     ],
   }
 })()
@@ -393,7 +394,7 @@ function airportScene(label) {
     L.add(rbox(2.12, 0.014, 0.26, 0.01), 'tarmac', [0, 0.014, RUNWAY_Z], [0, 0, 0], 1, false)
     dashes(L, RUNWAY_Z, -0.7, 0.7, true, 0.16)
     for (const end of [-1, 1]) for (let i = 0; i < 5; i += 1) L.fine(box(0.08, 0.004, 0.022), 'white', [end * 0.93, 0.023, RUNWAY_Z - 0.09 + i * 0.045])
-    for (let i = 0; i < 9; i += 1) for (const side of [-1, 1]) L.fine(ball(0.012, 6, 4), 'gold', [-0.96 + i * 0.24, 0.024, RUNWAY_Z + side * 0.14])
+    for (let i = 0; i < 9; i += 1) for (const side of [-1, 1]) L.fine(ball(0.012, 6, 4), 'gold', [-0.96 + i * 0.24, 0.024, RUNWAY_Z + side * 0.125])
     // 航廈：基座、玻璃帷幕、三段拱頂與肋條
     L.add(rbox(1.92, 0.3, 0.62, 0.03), 'wall', [0, 0.15, -0.38])
     L.add(box(1.86, 0.2, 0.02), 'skyGlass', [0, 0.17, -0.06])
@@ -408,10 +409,11 @@ function airportScene(label) {
       L.add(rbox(0.07, 0.07, 0.36, 0.02), 'wall', [x + 0.12, 0.2, 0.15], [0, -0.35, 0])
       L.fine(cyl(0.012, 0.012, 0.16, 6), 'roofDeep', [x + 0.18, 0.08, 0.3])
     }
-    // 飛機（機頭朝航廈）、塔台
-    plane(L, [-0.5, 0.46], -Math.PI / 2, 0.85)
-    plane(L, [...GATE], -Math.PI / 2, 0.85, PLANE_TRIP)
-    plane(L, [0.7, 0.45], -Math.PI / 2, 0.8)
+    // 塔台
+    // 飛機機頭朝航廈停靠空橋
+    plane(L, [-0.5, 0.52], Math.PI / 2, 0.8)
+    plane(L, [...GATE], Math.PI / 2, 0.8, PLANE_TRIP)
+    plane(L, [0.7, 0.52], Math.PI / 2, 0.8)
     const [tx, tz] = [0.82, -0.82]
     L.add(cyl(0.06, 0.09, 1.0, 14), 'wall', [tx, 0.5, tz])
     L.add(cyl(0.13, 0.09, 0.07, 14), 'dusty', [tx, 1.03, tz])
