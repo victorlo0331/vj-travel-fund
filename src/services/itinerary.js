@@ -71,6 +71,7 @@ function cleanItem(item) {
     ...(item.note && { note: item.note }),
     ...(item.city && { city: item.city }),
     ...(item.address && { address: String(item.address).slice(0, MAX_ADDRESS) }),
+    ...(item.kind !== 'stay' && typeof item.stayId === 'string' && item.stayId && { stayId: item.stayId }),
     ...(transit && { transit }),
     ...(timing && { timing }),
     ...(Number.isFinite(item.lat) && Number.isFinite(item.lng) && { lat: item.lat, lng: item.lng }),
