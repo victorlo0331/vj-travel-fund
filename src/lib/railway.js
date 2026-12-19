@@ -15,7 +15,7 @@ const RAIL_Y = PLINTH_TOP + 0.016 // 車站與高架段的軌面高度
 const LOW_Y = 0.034 // 平地段的軌面高度（道床貼著底板）
 const CAR_LIFT = 0.069 // 車廂中心離軌面的高度
 export const RIDE_MS = 4200
-export const RAIL_SHIFT = -1.2 // 鐵路抵達站往後方（離鏡頭遠的一側）挪的距離，鐵路斜斜彎進站，看起來比較自然
+export const RAIL_SHIFT = -2.2 // 鐵路抵達站往後方（離鏡頭遠的一側）挪的距離，鐵路斜斜彎進站，看起來比較自然
 export const RAIL_GAP = 4.0 // 相連車站比一般站點多拉開的距離（兩座車站底座之間約兩個微縮場景寬）
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
