@@ -1,7 +1,8 @@
 // 微縮導覽框的模型設定表：「特殊地標優先＋類別通用 Fallback」
 // 判斷順序：0. byId 指定 → 1. 客製地標（名稱關鍵字＋分類限制）→ 2. 類別通用（依行程項目的 kind，spot 再用關鍵字細分）
 // 擴充：類別模型照 key 命名（例如 cat_park.glb）放進 public/models/ 就自動生效；新地標在 landmarks 補一行並放入 {key}.glb
-// 檔案不存在或讀取失敗時一律使用 placeholder（placeholders.js 的 PLACEHOLDERS）
+// 每個 key 依序找 {key}.glb（3D 模型）→ {key}.webp／.png（去背的等角微縮插畫，以立牌呈現）→ placeholder（placeholders.js 的 PLACEHOLDERS）
+// 檔案不存在或讀取失敗時退回下一種
 import { toSimplified } from './address.js'
 
 export const MODEL_DIR = `${import.meta.env.BASE_URL}models/`
@@ -19,6 +20,7 @@ export const modelRegistry = {
     { key: 'oriental_pearl', label: '東方明珠', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
     { key: 'yuyuan', label: '豫園', match: ['豫園', '城隍廟', 'Yu Garden', 'Yuyuan'], placeholder: 'garden' },
     { key: 'lujiazui', label: '陸家嘴', match: ['陸家嘴', '上海中心', '環球金融中心', '金茂', 'Lujiazui'], placeholder: 'skyline' },
+    { key: 'airport_pvg', label: '浦東機場', icon: '✈️', match: ['浦東機場', '浦東國際機場', 'PVG', 'Pudong'], kinds: ['airport', 'transport'], placeholder: 'airport' },
     { key: 'airport', label: '機場', icon: '✈️', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
   ],
 
@@ -86,7 +88,10 @@ function entryOf(key) {
   return null
 }
 
-// 一個站點要用的模型：{ key, layer: 'id' | 'landmark' | 'category', category, icon, placeholder, url, tune }
+const imageOf = (entry) => [entry.image, `${entry.key}.webp`, `${entry.key}.png`].map((file) => file && urlOf(file)).find(Boolean) ?? ''
+
+// 一個站點要用的模型：{ key, layer: 'id' | 'landmark' | 'category', category, icon, placeholder, url, image, tune }
+// url 為 .glb（優先），image 為去背插畫（沒有 .glb 時使用）
 export function resolveModel(station) {
   const category = categoryOf(station)
   const forced = modelRegistry.byId[station.id] && entryOf(modelRegistry.byId[station.id])
@@ -99,13 +104,14 @@ export function resolveModel(station) {
     icon: entry.icon ?? modelRegistry.categories[category].icon,
     placeholder: entry.placeholder,
     url: urlOf(entry.file ?? `${entry.key}.glb`),
+    image: imageOf(entry),
     tune: entry.tune ?? {},
   }
 }
 
-// 待替換清單：還沒放 .glb、目前用幾何占位模型的地標與類別（開發模式會在 console 列出）
+// 待替換清單：還沒放 .glb 也沒有插畫、目前用幾何占位模型的地標與類別（開發模式會在 console 列出）
 export function pendingModels() {
-  const landmarks = modelRegistry.landmarks.map(({ key, label, file }) => ({ 層級: '地標', key, 名稱: label, 檔案: file ?? `${key}.glb` }))
-  const categories = Object.entries(modelRegistry.categories).map(([key, { label }]) => ({ 層級: '類別', key, 名稱: label, 檔案: `${key}.glb` }))
-  return [...landmarks, ...categories].filter(({ 檔案 }) => !AVAILABLE.has(檔案))
+  const landmarks = modelRegistry.landmarks.map((entry) => ({ 層級: '地標', key: entry.key, 名稱: entry.label, 檔案: entry.file ?? `${entry.key}.glb`, 插畫: imageOf(entry) }))
+  const categories = Object.entries(modelRegistry.categories).map(([key, { label }]) => ({ 層級: '類別', key, 名稱: label, 檔案: `${key}.glb`, 插畫: imageOf({ key }) }))
+  return [...landmarks, ...categories].filter(({ 檔案, 插畫 }) => !AVAILABLE.has(檔案) && !插畫).map(({ 插畫, ...row }) => row)
 }
