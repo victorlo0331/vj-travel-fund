@@ -1957,7 +1957,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative max-w-full min-w-0 overflow-clip rounded-3xl border border-white/80 bg-linear-to-br from-white/90 via-blush-50/80 to-amber-soft/40 px-4 py-5 shadow-card backdrop-blur-md sm:px-6"
+      className="relative max-w-full min-w-0 overflow-clip"
     >
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&
@@ -1995,14 +1995,13 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
           </div>,
           guideSlot,
         )}
-      <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-10 size-44 rounded-full bg-blush-200/40 blur-3xl" />
       <div className="relative space-y-4">
         <h2 id="itinerary-title" className="sr-only">
           行程規劃
         </h2>
         {/* 目前使用的地圖：依地區自動，只做半透明標示 */}
-        <p className="pointer-events-none absolute -top-3 right-0 rounded-full bg-white/50 px-2 py-0.5 text-[10px] text-ink-soft/70 backdrop-blur-sm sm:-top-3.5">
-          🗺️ {MAP_ENGINES[engine].label}
+        <p className="-mb-2 flex justify-end">
+          <span className="rounded-full bg-white/50 px-2 py-0.5 text-[10px] text-ink-soft/70">🗺️ {MAP_ENGINES[engine].label}</span>
         </p>
 
         <p role="alert" className="text-sm font-medium text-rose-deep empty:hidden">
