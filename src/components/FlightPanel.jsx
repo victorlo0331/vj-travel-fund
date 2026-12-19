@@ -150,12 +150,13 @@ function EntryGuide({ guide, busy, onGenerate, onToggle, renderReason, result })
 }
 
 // ✈️ 航班與入境資訊：去回程航班驅動 Day 1 與最後一天的時間，並附上可勾選的入境備忘錄
-export default function FlightPanel({ goal, engine, items, onRun, renderReason }) {
+// open／onOpen 由行程規劃器控制（展開位置跟著按下的航班卡片）；bare：已有航班且收合時，上方只留「依航班建立 N 天」
+export default function FlightPanel({ goal, engine, items, onRun, renderReason, open, onOpen, bare }) {
   const ai = useAiStatus()
   const out = flightOf(items, 'out')
   const back = flightOf(items, 'back')
   const guide = guideOf(items)
-  const [open, setOpen] = useState(false)
+  const setOpen = (value) => onOpen(typeof value === 'function' ? value(open) : value)
   const [form, setForm] = useState(null)
   const [paste, setPaste] = useState('')
   const [pasteHint, setPasteHint] = useState('')
@@ -267,6 +268,17 @@ export default function FlightPanel({ goal, engine, items, onRun, renderReason }
     return `${flight.no || flightLabel(flight) || '航班'} ${date}${depart.time || '--:--'}→${arrive.time || '--:--'}`
   }
   const expanded = open || Boolean(form)
+
+  if (bare && !form)
+    return days > dayCount ? (
+      <button
+        type="button"
+        className="rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-3 py-1 text-xs font-medium text-white"
+        onClick={() => onRun((latest) => withDays(latest, days), '天數沒有建立成功。')}
+      >
+        依航班建立 {days} 天行程
+      </button>
+    ) : null
 
   return (
     <section

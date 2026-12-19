@@ -1,7 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { placeLabel } from '../lib/cities.js'
-import { countryOf } from '../lib/countries.js'
 import { parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
 import { stationsOf } from '../lib/miniature.js'
@@ -68,7 +66,7 @@ import {
   optimizeDay,
   planSchedule,
 } from '../lib/aiPlanner.js'
-import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
+import { changeItems, removeItem, saveStopPoint, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
@@ -180,27 +178,55 @@ function withStay(items, day, { name, pending, note, address, lat, lng }) {
 
 // 最佳化只帶回時間、停留與錯峰建議
 // ---- 頭尾日的航班卡片 ----
-function FlightStep({ icon, title, children, tone }) {
+function FlightStep({ icon, title, children, tone, action }) {
   return (
     <div className={`flex items-start gap-2.5 rounded-2xl border p-3 shadow-card ${tone}`}>
       <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-xl shadow-card" aria-hidden="true">
         {icon}
       </span>
       <div className="min-w-0 flex-1 text-xs leading-relaxed text-ink-soft">
-        <p className="text-sm font-bold text-ink">{title}</p>
+        <div className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 text-sm font-bold text-ink">{title}</p>
+          {action}
+        </div>
         {children}
       </div>
     </div>
   )
 }
 
-function ArrivalCard({ flight, plan, first, mode }) {
+// 航班號＋起飛日期時間，例如「9C8952 · 4/15 11:15 起飛」（原本上方航班摘要條的內容併進這裡）
+function flightBrief(flight) {
+  const { date, time } = splitDateTime(flight.depart)
+  const day = date ? `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} ` : ''
+  const no = [flight.airline, flight.no].filter(Boolean).join(' ')
+  return [no, (day || time) && `${day}${time || '--:--'} 起飛`].filter(Boolean).join(' · ')
+}
+
+// 航班卡片右上角：打開航班設定與入境備忘錄
+function FlightToggle({ open, onToggle, text }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      className="inline-flex min-h-7 shrink-0 items-center rounded-full bg-white/90 px-2 text-[11px] font-medium whitespace-nowrap text-rose-deep ring-1 ring-blush-200 hover:bg-white"
+      onClick={onToggle}
+    >
+      {open ? '收合 ▴' : `${text} ▾`}
+    </button>
+  )
+}
+
+function ArrivalCard({ flight, plan, first, mode, panel, onToggle }) {
+  const brief = flightBrief(flight)
   return (
     <FlightStep
       icon="🛬"
       title={`航班抵達 ${plan.arrive}${flight.to ? ` · ${flight.to}` : ''}${flight.toTerminal ? ` T${flight.toTerminal}` : ''}`}
       tone="border-blush-200 bg-linear-to-br from-blush-50 to-white"
+      action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="入境備忘 / 航班" />}
     >
+      {brief && <p className="font-medium text-ink tabular-nums">✈️ {brief}</p>}
       <p className="tabular-nums">
         🛂 入境領行李約 {ARRIVAL_BUFFER.immigration} 分（{plan.landed} 出關）→ {TRAVEL_MODES[mode].icon}{' '}
         {first ? `前往「${first}」${formatMinutes(plan.transfer)}（見下方路線）` : `進市區約 ${plan.transfer} 分（定位完成後重新估算）`}
@@ -214,11 +240,16 @@ function ArrivalCard({ flight, plan, first, mode }) {
 }
 
 // 最後一天時間軸最下方：出發前往回程機場（最晚出發時間＝起飛前提前報到－往機場的估算車程）
-function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit }) {
+function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit, panel, onToggle }) {
   const target = airport ?? { name: flight.from || '機場', city: '' }
   const route = mode === 'transit' && from ? transit : null
   return (
-    <FlightStep icon="✈️" title={`出發前往 ${target.name}`} tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white">
+    <FlightStep
+      icon="✈️"
+      title={`出發前往 ${target.name}`}
+      tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white"
+      action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="航班" />}
+    >
       <p>
         建議最晚 <strong className="text-base text-rose-deeper tabular-nums">{plan.leave}</strong> 出發
       </p>
@@ -1523,15 +1554,16 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const dayCount = dayCountOf(items)
   const day = Math.min(Math.max(selected, 1), Math.max(dayCount, 1))
   const mode = TRAVEL_MODES[data?.mode] ? data.mode : DEFAULT_MODE
-  const auto = autoEngine(goal.countryCode)
-  const engine = MAP_ENGINES[data?.engine] ? data.engine : auto
+  // 地圖依地區自動決定：中國一律高德，其他一律 Google 地圖（不提供手動切換）
+  const engine = autoEngine(goal.countryCode)
+  // 航班設定與入境備忘錄展開的位置：'top'（還沒有航班時的設定條）、'arrival'、'departure'；null 為收合
+  const [flightAt, setFlightAt] = useState(null)
   const cities = goal.cities ?? []
   const places = useMemo(() => placesOfDay(items, day), [items, day])
   const { stay } = stayOfDay(items, day)
   // 早上的出發點：前一晚的住宿（Day 1 為當晚住宿）；晚上回到當晚的住宿（stay）
   const startStay = startStayOf(items, day)
   const home = startStay && !startStay.pending ? startStay : null
-  const country = countryOf(goal.countryCode)
   const outFlight = flightOf(items, 'out')
   const backFlight = flightOf(items, 'back')
   const lastDay = dayCount > 0 && day === dayCount
@@ -1903,6 +1935,25 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     { minutes: 0, legs: 0, maxKm: 0, straight: false },
   )
 
+  // 航班與入境資訊：有航班時摘要併進 Day 1「航班抵達」與最後一天「出發前往機場」卡片，點卡片上的按鈕才在卡片下方展開
+  const hasFlights = Boolean(outFlight || backFlight)
+  const flightPanel = (at) => {
+    const open = flightAt === at || (at === 'top' && flightAt && !hasFlights)
+    if (at !== 'top' && !open) return null
+    return (
+      <FlightPanel
+        goal={goal}
+        engine={engine}
+        items={items}
+        onRun={run}
+        renderReason={(result) => <ReasonBox result={result} />}
+        open={Boolean(open)}
+        onOpen={(value) => setFlightAt(value ? at : null)}
+        bare={at === 'top' && hasFlights && !open}
+      />
+    )
+  }
+
   return (
     <section
       aria-labelledby="itinerary-title"
@@ -1946,24 +1997,13 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
         )}
       <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-10 size-44 rounded-full bg-blush-200/40 blur-3xl" />
       <div className="relative space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="itinerary-title" className="text-xl font-bold">
-              行程規劃器 🗺️
-            </h2>
-            <p className="mt-1 text-xs text-ink-soft">
-              分天排好住宿與景點，看錯峰時段、順路推薦與路線地圖
-              {country && <span className="text-gold"> · {placeLabel(country.name, cities)}</span>}
-            </p>
-          </div>
-          <Segmented
-            label="地圖引擎"
-            name={`engine-${goal.id}`}
-            value={engine}
-            onChange={(key) => save(() => setMapEngine(goal.id, key === auto ? null : key))}
-            options={Object.entries(MAP_ENGINES).map(([key, { short }]) => ({ key, text: key === auto ? `${short}（自動）` : short }))}
-          />
-        </div>
+        <h2 id="itinerary-title" className="sr-only">
+          行程規劃
+        </h2>
+        {/* 目前使用的地圖：依地區自動，只做半透明標示 */}
+        <p className="pointer-events-none absolute -top-3 right-0 rounded-full bg-white/50 px-2 py-0.5 text-[10px] text-ink-soft/70 backdrop-blur-sm sm:-top-3.5">
+          🗺️ {MAP_ENGINES[engine].label}
+        </p>
 
         <p role="alert" className="text-sm font-medium text-rose-deep empty:hidden">
           {error}
@@ -1978,7 +2018,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
         ) : (
           <>
             {/* 第一層：航班摘要條；第二層：AI 智慧排程 */}
-            <FlightPanel goal={goal} engine={engine} items={items} onRun={run} renderReason={(result) => <ReasonBox result={result} />} />
+            {flightPanel('top')}
             <AiSchedule
               goal={goal}
               engine={engine}
@@ -2088,7 +2128,17 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
                 {evidence[day] && <TimingEvidence key={evidence[day].at} evidence={evidence[day]} />}
 
-                {arrival && <ArrivalCard flight={outFlight} plan={arrival} mode={mode} first={firstLeg ? shown[0].at ?? shown[0].name : ''} />}
+                {arrival && (
+                  <ArrivalCard
+                    flight={outFlight}
+                    plan={arrival}
+                    mode={mode}
+                    first={firstLeg ? shown[0].at ?? shown[0].name : ''}
+                    panel={flightAt === 'arrival'}
+                    onToggle={() => setFlightAt((at) => (at === 'arrival' ? null : 'arrival'))}
+                  />
+                )}
+                {arrival && flightPanel('arrival')}
 
                 {places.length === 0 ? (
                   <p className="rounded-2xl bg-white/50 px-4 py-4 text-center text-sm text-ink-soft">
@@ -2153,8 +2203,11 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                     engine={engine}
                     mode={mode}
                     transit={mode === 'transit' && lastStop && backFlight.transit?.from === lastStop.id ? backFlight.transit : null}
+                    panel={flightAt === 'departure'}
+                    onToggle={() => setFlightAt((at) => (at === 'departure' ? null : 'departure'))}
                   />
                 )}
+                {departure && flightPanel('departure')}
 
                 <Gems gems={gems[day]} onAdd={addGem} />
               </div>

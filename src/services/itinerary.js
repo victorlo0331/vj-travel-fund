@@ -126,6 +126,3 @@ export const saveStopPoint = (goalId, stop, point) =>
   })
 
 export const setTravelMode = (goalId, mode) => change(goalId, () => ({ mode }))
-
-// engine 為 null 時恢復依國家自動判斷
-export const setMapEngine = (goalId, engine) => change(goalId, () => ({ engine }))
