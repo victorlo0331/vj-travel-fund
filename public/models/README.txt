@@ -12,3 +12,8 @@
 5. 模型會自動縮放置中到底座上；方向或高度不對時用 tune: { scale, rotateY（弧度）, lift } 微調
 6. 建議規格：每個模型 30k 三角面以內、1 MB 以內、貼圖 1024px 以內，
    先壓縮：npx @gltf-transform/cli optimize in.glb out.glb --compress meshopt
+
+待替換清單（目前全部使用幾何占位模型；開發模式在 console 會列出最新清單，放入檔案後自動消失）
+- 地標：airport.glb（機場）、yuyuan.glb（豫園）、oriental_pearl.glb（東方明珠）、lujiazui.glb（陸家嘴）
+- 類別：cat_hotel.glb、cat_food.glb、cat_park.glb、cat_shop.glb、cat_transit.glb、cat_luggage.glb、cat_default.glb
+- 打光：場景有環境貼圖、暖白主光（投影）與粉紫邊緣光，.glb 建議用 PBR 材質（MeshStandard），不要烘死光影

@@ -14,12 +14,12 @@ export const modelRegistry = {
   },
 
   // 第 1 層：客製地標。kinds 省略時只比對景點（spot），避免「豫園南翔饅頭店」被畫成豫園
-  // file 省略時為 `${key}.glb`；tune 可微調 { scale, rotateY（弧度）, lift }
+  // file 省略時為 `${key}.glb`；tune 可微調 { scale, rotateY（弧度）, lift }；icon 省略時用所屬類別的圖示
   landmarks: [
-    { key: 'oriental_pearl', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
-    { key: 'yuyuan', match: ['豫園', '城隍廟', 'Yu Garden', 'Yuyuan'], placeholder: 'garden' },
-    { key: 'lujiazui', match: ['陸家嘴', '上海中心', '環球金融中心', '金茂', 'Lujiazui'], placeholder: 'skyline' },
-    { key: 'airport', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
+    { key: 'oriental_pearl', label: '東方明珠', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
+    { key: 'yuyuan', label: '豫園', match: ['豫園', '城隍廟', 'Yu Garden', 'Yuyuan'], placeholder: 'garden' },
+    { key: 'lujiazui', label: '陸家嘴', match: ['陸家嘴', '上海中心', '環球金融中心', '金茂', 'Lujiazui'], placeholder: 'skyline' },
+    { key: 'airport', label: '機場', icon: '✈️', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
   ],
 
   // 第 2 層：類別通用（每類都有占位模型）
@@ -96,9 +96,16 @@ export function resolveModel(station) {
     key: entry.key,
     layer: forced ? 'id' : entry.layer,
     category,
-    icon: modelRegistry.categories[category].icon,
+    icon: entry.icon ?? modelRegistry.categories[category].icon,
     placeholder: entry.placeholder,
     url: urlOf(entry.file ?? `${entry.key}.glb`),
     tune: entry.tune ?? {},
   }
+}
+
+// 待替換清單：還沒放 .glb、目前用幾何占位模型的地標與類別（開發模式會在 console 列出）
+export function pendingModels() {
+  const landmarks = modelRegistry.landmarks.map(({ key, label, file }) => ({ 層級: '地標', key, 名稱: label, 檔案: file ?? `${key}.glb` }))
+  const categories = Object.entries(modelRegistry.categories).map(([key, { label }]) => ({ 層級: '類別', key, 名稱: label, 檔案: `${key}.glb` }))
+  return [...landmarks, ...categories].filter(({ 檔案 }) => !AVAILABLE.has(檔案))
 }

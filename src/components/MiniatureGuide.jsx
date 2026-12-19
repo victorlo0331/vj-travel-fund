@@ -11,21 +11,26 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
+  NeutralToneMapping,
+  Object3D,
+  PCFShadowMap,
+  PMREMGenerator,
   PerspectiveCamera,
   PlaneGeometry,
   Raycaster,
   Scene,
   Shape,
+  SphereGeometry,
   TorusGeometry,
   TubeGeometry,
-  CylinderGeometry,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three'
 import { HOP_MS, boardBounds, dwellOf, easeOut, hopPath, layoutStations, stationsKey } from '../lib/miniature.js'
-import { resolveModel } from '../lib/modelRegistry.js'
-import { PALETTE, buildPlaceholder, createKit } from '../lib/placeholders.js'
+import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -100,14 +105,14 @@ function roundedRect(x, y, width, height, radius) {
   return shape
 }
 
-// 柔邊圓形假陰影（比 shadow map 省一次深度渲染）
+// 柔邊圓形接觸陰影：補在主光陰影底下，讓模型「坐」在底座上
 function shadowTexture() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 64
   const context = canvas.getContext('2d')
   const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32)
-  gradient.addColorStop(0, 'rgba(150, 60, 90, 0.26)')
-  gradient.addColorStop(0.6, 'rgba(150, 60, 90, 0.1)')
+  gradient.addColorStop(0, 'rgba(170, 70, 110, 0.16)')
+  gradient.addColorStop(0.6, 'rgba(170, 70, 110, 0.06)')
   gradient.addColorStop(1, 'rgba(150, 60, 90, 0)')
   context.fillStyle = gradient
   context.fillRect(0, 0, 64, 64)
@@ -125,6 +130,12 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
   renderer.setClearColor(0x000000, 0)
+  // 中性色調映射：保留粉色的飽和度，不像 ACES 會把粉色洗灰
+  renderer.toneMapping = NeutralToneMapping
+  renderer.toneMappingExposure = 1.0
+  // 柔和陰影：只在需要時繪製，所以每幀多一次陰影渲染也不會常駐耗電
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFShadowMap
   const canvas = renderer.domElement
   canvas.style.display = 'block'
   canvas.style.width = '100%'
@@ -134,10 +145,30 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
 
   const scene = new Scene()
   const camera = new PerspectiveCamera(32, 1, 0.1, 200)
-  scene.add(new HemisphereLight('#FFF5F7', '#F8BBD0', 1.7))
-  const sun = new DirectionalLight('#FFFFFF', 1.5)
-  sun.position.set(5, 9, 6)
-  scene.add(sun)
+  // 環境貼圖（柔光攝影棚）：給釉面、玻璃與玫瑰金反光，整體提亮、不再偏灰
+  const pmrem = new PMREMGenerator(renderer)
+  const studio = new RoomEnvironment()
+  const environment = pmrem.fromScene(studio, 0.04).texture
+  studio.traverse((node) => node.geometry?.dispose?.())
+  pmrem.dispose()
+  scene.environment = environment
+  scene.environmentIntensity = 0.45
+  // 半球光（粉白天空、玫瑰地面反光）＋暖白主光（投影）＋粉紫邊緣光（從鏡頭對面打亮輪廓）
+  scene.add(new HemisphereLight('#FFF6FA', '#F4C2D2', 0.85))
+  const key = new DirectionalLight('#FFF1E2', 2.3)
+  key.castShadow = true
+  key.shadow.mapSize.set(1024, 1024)
+  Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 30 })
+  key.shadow.camera.updateProjectionMatrix()
+  key.shadow.bias = -0.0004
+  key.shadow.normalBias = 0.025
+  key.shadow.radius = 4 // 柔化陰影邊緣
+  const rim = new DirectionalLight('#DDB6FF', 1.25)
+  const keyTarget = new Object3D()
+  const rimTarget = new Object3D()
+  key.target = keyTarget
+  rim.target = rimTarget
+  scene.add(key, rim, keyTarget, rimTarget)
 
   const kit = createKit()
   const points = layoutStations(stations.length)
@@ -158,18 +189,36 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
   )
   boardGeometry.rotateX(-Math.PI / 2)
   boardGeometry.translate(0, -0.42, 0)
-  scene.add(new Mesh(boardGeometry, [kit.material(PALETTE.cream), kit.material(PALETTE.pinkSoft)]))
+  const board = new Mesh(boardGeometry, [kit.material('boardTop'), kit.material('boardSide')])
+  board.receiveShadow = true
+  scene.add(board)
 
   // 站與站之間的小路
   if (points.length > 1) {
     const curve = new CatmullRomCurve3(points.map(({ x, z }) => new Vector3(x, 0.02, z)))
-    const path = new Mesh(kit.own(new TubeGeometry(curve, (points.length - 1) * 16, 0.17, 6, false)), kit.material('#F3D2C9'))
+    const path = new Mesh(kit.own(new TubeGeometry(curve, (points.length - 1) * 20, 0.17, 8, false)), kit.material('path'))
     path.scale.y = 0.3
+    path.receiveShadow = true
     scene.add(path)
   }
 
-  // 每站：圓形底座、假陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
-  const padGeometry = kit.own(new CylinderGeometry(1.2, 1.25, 0.06, 24))
+  // 底板邊緣的小樹叢點綴（站與站之間、小路兩側交錯）
+  const bushGeometry = kit.own(new SphereGeometry(0.2, 14, 10))
+  points.forEach(({ x, z }, index) => {
+    const side = index % 2 ? 1 : -1
+    for (const [dx, dz, size, token] of [[1.45, 2.05, 1, 'leaf'], [1.7, 1.85, 0.65, 'pinkSoft']]) {
+      const leaf = new Mesh(bushGeometry, kit.material(token))
+      leaf.position.set(x + dx, 0.12 * size, z + side * dz)
+      leaf.scale.set(size, size * 0.8, size)
+      leaf.castShadow = true
+      scene.add(leaf)
+    }
+  })
+
+  // 每站：微圓角底座（奶油色＋粉色內圈）、接觸陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
+  const PAD_TOP = 0.15
+  const padGeometry = kit.own(puck(1.25, 0.14, 0.06))
+  const inlayGeometry = kit.own(puck(1.02, 0.02, 0.01))
   const shadowMap = kit.own(shadowTexture())
   const shadowMaterial = kit.own(new MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false }))
   const shadowGeometry = kit.own(new PlaneGeometry(2.8, 2.8))
@@ -191,17 +240,22 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
 
   const slots = stations.map((station, index) => {
     const { x, z } = points[index]
-    const pad = new Mesh(padGeometry, kit.material(PALETTE.creamDeep))
-    pad.position.set(x, 0.03, z)
+    const pad = new Mesh(padGeometry, kit.material('creamDeep'))
+    pad.position.set(x, 0, z)
+    pad.receiveShadow = true
+    pad.castShadow = true
+    const inlay = new Mesh(inlayGeometry, kit.material('pinkSoft'))
+    inlay.position.set(x, 0.135, z)
+    inlay.receiveShadow = true
     const shadow = new Mesh(shadowGeometry, shadowMaterial)
-    shadow.position.set(x, 0.065, z)
+    shadow.position.set(x, PAD_TOP + 0.005, z)
     const holder = new Group()
-    holder.position.set(x, 0.06, z)
+    holder.position.set(x, PAD_TOP, z)
     holder.userData.index = index
     const entry = resolveModel(station)
     const model = buildPlaceholder(kit, entry.placeholder)
     holder.add(model)
-    scene.add(pad, shadow, holder)
+    scene.add(pad, inlay, shadow, holder)
     const slot = { holder, model }
     const { url } = entry
     if (url)
@@ -209,6 +263,9 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
         .then((source) => {
           if (disposed) return
           const next = source.clone(true)
+          next.traverse((node) => {
+            if (node.isMesh) node.castShadow = node.receiveShadow = true
+          })
           fitModel(next, entry.tune)
           const final = next.scale.x
           next.scale.setScalar(0.001)
@@ -226,14 +283,14 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
   })
 
   // 目前站點的玫瑰金光圈
-  const ringGeometry = kit.own(new TorusGeometry(1.32, 0.06, 6, 40))
+  const ringGeometry = kit.own(new TorusGeometry(1.36, 0.055, 10, 64))
   ringGeometry.rotateX(Math.PI / 2)
-  const ring = new Mesh(ringGeometry, kit.material(PALETTE.pinkDeep))
+  const ring = new Mesh(ringGeometry, kit.material('ring'))
   scene.add(ring)
 
   // ---------- 鏡頭 ----------
   const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
-  const ringAt = (index) => new Vector3(points[index].x, 0.08, points[index].z)
+  const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   let azimuth = AZIMUTH
@@ -250,6 +307,12 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
       focus.z + r * Math.cos(elevation) * Math.cos(azimuth),
     )
     camera.lookAt(focus)
+    // 主光跟著目前站點（陰影範圍集中、解析度夠），邊緣光永遠從鏡頭對面打過來
+    keyTarget.position.set(focus.x, 0, focus.z)
+    key.position.set(focus.x + 4.5, 9, focus.z + 5.5)
+    const behind = focus.clone().sub(camera.position).setY(0).normalize()
+    rimTarget.position.copy(keyTarget.position)
+    rim.position.set(focus.x + behind.x * 8, 4.5, focus.z + behind.z * 8)
   }
 
   // ---------- 按需求繪製 ----------
@@ -588,6 +651,7 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
       canvas.removeEventListener('webglcontextlost', onContextLost)
       canvas.removeEventListener('wheel', onWheel)
       kit.dispose()
+      environment.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       canvas.remove()
@@ -644,6 +708,11 @@ export default function MiniatureGuide({ stations, activeId, onActive }) {
   // 開發時在 console 列出每站命中的層級與模型，方便確認設定表
   useEffect(() => {
     if (!import.meta.env.DEV) return
+    const pending = pendingModels()
+    if (pending.length) {
+      console.info(`[微縮導覽] 待替換 .glb 清單（${pending.length} 個，目前用幾何占位模型）：`)
+      console.table(pending)
+    }
     console.table(models.map((model, index) => ({ 站: index, 名稱: stations[index]?.name, 層級: model.layer, 模型: model.key, 類別: model.category, glb: model.url || '（占位）' })))
   }, [models])
 
