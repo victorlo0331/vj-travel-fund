@@ -1,9 +1,9 @@
 // 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，兩座車站之間拉開約一個微縮場景的距離（RAIL_GAP），
-// 用鐵路把兩座車站的兩條股道接起來：高架、平地、偶爾穿過山洞，組合依兩站的 id 隨機產生，同一個行程的同一天每次打開都一樣；
-// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿鐵路（上下坡、穿山洞）開到下一站月台停好
-import { BoxGeometry, CatmullRomCurve3, CubicBezierCurve3, CurvePath, ExtrudeGeometry, Group, LineCurve3, Mesh, Object3D, Quaternion, Shape, TubeGeometry, Vector3 } from 'three'
+// 用鐵路把兩座車站的兩條股道接起來：出站高架 → 下坡到草原平地 → 上坡回高架進站（坡道位置依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
+// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿鐵路（上下坡）開到下一站月台停好
+import { BoxGeometry, CatmullRomCurve3, CubicBezierCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { ball, cyl, rbox } from './modelParts.js'
+import { ball, cone, cyl, rbox } from './modelParts.js'
 import { PLINTH_TOP } from './dioramas.js'
 import { randomOf, seedOf } from './scenery.js'
 
@@ -14,8 +14,8 @@ const PLATFORM_X = 0.12
 const RAIL_Y = PLINTH_TOP + 0.016 // 車站與高架段的軌面高度
 const LOW_Y = 0.034 // 平地段的軌面高度（道床貼著底板）
 const CAR_LIFT = 0.069 // 車廂中心離軌面的高度
-export const RIDE_MS = 3600
-export const RAIL_GAP = 2.4 // 相連車站比一般站點多拉開的距離（兩座車站底座之間約一個微縮場景寬）
+export const RIDE_MS = 4200
+export const RAIL_GAP = 4.0 // 相連車站比一般站點多拉開的距離（兩座車站底座之間約兩個微縮場景寬）
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 
@@ -26,17 +26,15 @@ export function railPairs(keys) {
   return pairs
 }
 
-// 這段鐵路的高低起伏（純計算）：出站高架 → 下坡到平地 →（偶爾）山洞 → 上坡回高架進站；種子相同就一樣
+// 這段鐵路的高低起伏（純計算）：出站高架 → 下坡到草原平地 → 上坡回高架進站；種子相同就一樣
 export function railProfile(seed) {
   const random = randomOf(seed)
   const between = (low, high) => low + (high - low) * random()
-  const ramp = 0.15
-  const down = between(0.05, 0.3) // 開始下坡
-  const up = between(0.7, 0.95) - ramp // 開始上坡
-  const flat = up - (down + ramp)
-  const tunnel = flat >= 0.3 && random() < 0.65 ? { center: between(down + ramp + 0.13, up - 0.13), half: 0.11 } : null
+  const ramp = 0.14
+  const down = between(0.12, 0.22) // 開始下坡
+  const up = between(0.64, 0.74) // 開始上坡
   const heightAt = (u) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((u - down) / ramp) + smooth((u - up) / ramp))
-  return { heightAt, tunnel }
+  return { heightAt, flat: [down + ramp, up], seed }
 }
 
 // 兩站之間一條股道的曲線：水平方向是 S 形，高度依 profile 起伏
@@ -59,7 +57,7 @@ function routeOf(a, b, track, profile) {
   return { path, bridge }
 }
 
-// 每段相連車站的鐵路（純計算，不建立網格）：兩條股道的曲線、山洞位置，以及給風景避開用的取樣點
+// 每段相連車站的鐵路（純計算，不建立網格）：兩條股道的曲線、草原平地的位置，以及給風景避開用的取樣點
 export function railPlans(points, pairs, ids) {
   return pairs.map((index) => {
     const profile = railProfile(seedOf(`${ids[index]}|${ids[index + 1]}|rail`))
@@ -100,83 +98,55 @@ function railTube(curve, offset) {
   return new TubeGeometry(new CatmullRomCurve3(points), 120, 0.009, 6, false)
 }
 
-// 山洞：橫跨兩條股道的長條小山（兩端切平當洞口），洞口有深色拱門與石砌拱圈，山頂幾棵小樹
-const HILL_W = 0.88 // 小山半寬（兩條股道中心線往外）
-const HILL_H = 0.4
-const BEVEL = 0.08 // 小山兩端的倒角（洞口貼在倒角外面）
-function archShape(width, height) {
-  const shape = new Shape()
-  const r = width / 2
-  shape.moveTo(-r, 0)
-  shape.lineTo(-r, height - r)
-  shape.absarc(0, height - r, r, Math.PI, 0, true)
-  shape.lineTo(r, 0)
-  shape.lineTo(-r, 0)
-  return shape
-}
-function buildTunnel(kit, group, plan) {
-  const { center, half } = plan.profile.tunnel
+// 草原：平地段底下鋪一片柔和的草地（幾塊扁圓片疊成），點綴小草叢與小花
+function buildMeadow(kit, group, plan) {
+  const random = randomOf(plan.profile.seed)
+  const [from, to] = plan.profile.flat
   const [first, second] = plan.tracks.map(({ bridge }) => bridge)
   const mid = (u) => first.getPointAt(u).add(second.getPointAt(u)).multiplyScalar(0.5)
-  const from = mid(center - half)
-  const to = mid(center + half)
-  const length = from.distanceTo(to)
-  const dir = to.clone().sub(from).normalize()
-  // 橫剖面：中間平、往兩側柔和落到地面，洞內高度足夠讓列車通過
-  const shape = new Shape()
-  const steps = 24
+  const patches = []
+  const tufts = []
+  const flowers = []
+  const steps = 7
   for (let i = 0; i <= steps; i += 1) {
-    const l = -HILL_W + (2 * HILL_W * i) / steps
-    const y = HILL_H * (1 - Math.abs(l / HILL_W) ** 2.6)
-    if (i === 0) shape.moveTo(l, 0)
-    shape.lineTo(l, Math.max(y, 0))
-  }
-  shape.lineTo(HILL_W, 0)
-  // 兩端以倒角收圓，看起來像一座小山而不是切開的長條
-  const hill = kit.own(new ExtrudeGeometry(shape, { depth: length, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: 0.06, bevelSegments: 4, curveSegments: 4 }))
-  hill.translate(0, 0, -length / 2)
-  const holder = new Group()
-  holder.position.set((from.x + to.x) / 2, 0, (from.z + to.z) / 2)
-  holder.rotation.y = Math.atan2(dir.x, dir.z)
-  const mesh = new Mesh(hill, kit.material('pinkSoft'))
-  mesh.castShadow = true
-  mesh.receiveShadow = true
-  holder.add(mesh)
-  // 兩端洞口（每條股道一個）：深色拱門＋石砌拱圈
-  const mouth = kit.own(new ExtrudeGeometry(archShape(0.25, 0.25), { depth: 0.004, bevelEnabled: false, curveSegments: 10 }))
-  const ringShape = archShape(0.36, 0.31)
-  ringShape.holes.push(archShape(0.25, 0.25))
-  const ring = kit.own(new ExtrudeGeometry(ringShape, { depth: 0.03, bevelEnabled: false, curveSegments: 10 }))
-  // 兩條股道在小山局部座標的橫向位置（local x 與世界的左側法線方向相反）
-  const lateral = TRACKS.map((track) => -(track - TRACKS[1] / 2))
-  for (const end of [-1, 1]) {
-    for (const x of lateral) {
-      const z = end * (length / 2 + BEVEL + 0.002)
-      const dark = new Mesh(mouth, kit.material('tile'))
-      dark.position.set(x, LOW_Y - 0.02, z + (end < 0 ? -0.004 : 0))
-      const stone = new Mesh(ring, kit.material('stone'))
-      stone.position.set(x, LOW_Y - 0.02, z + (end < 0 ? -0.03 : 0))
-      stone.castShadow = true
-      holder.add(dark, stone)
+    const u = from - 0.02 + ((to - from + 0.04) * i) / steps
+    const point = mid(u)
+    const edge = i === 0 || i === steps ? 0.72 : 1
+    const radius = (0.62 + random() * 0.14) * edge
+    patches.push(cyl(radius, radius, 0.008, 28).translate(point.x + (random() - 0.5) * 0.1, 0.004, point.z + (random() - 0.5) * 0.16))
+    // 草叢與小花放在兩條股道外側
+    for (const side of [-1, 1]) {
+      if (random() < 0.35) continue
+      const tangent = first.getTangentAt(u)
+      const normal = new Vector3(-tangent.z, 0, tangent.x).normalize()
+      const reach = 0.3 + 0.2 + random() * 0.16
+      const at = point.clone().add(normal.multiplyScalar(side * reach))
+      if (random() < 0.6) tufts.push([at.x, at.z])
+      else flowers.push([at.x, at.z, random() < 0.5 ? 'blossom' : 'cream'])
     }
   }
-  // 山頂小樹
-  const trunk = kit.own(cyl(0.018, 0.018, 0.09, 6))
-  const crown = kit.own(ball(0.075, 10, 8))
-  ;[[-0.22, -0.18, 'green'], [0.12, 0.05, 'blossom'], [0.3, length / 2 - 0.12, 'green'], [-0.05, -length / 2 + 0.1, 'blossom']].forEach(([x, z, token]) => {
-    const l = Math.min(Math.abs(x), HILL_W)
-    const y = HILL_H * (1 - (l / HILL_W) ** 2.6) - 0.01
-    const t = new Mesh(trunk, kit.material('wood'))
-    t.position.set(x, y + 0.045, z)
-    const c = new Mesh(crown, kit.material(token))
-    c.position.set(x, y + 0.12, z)
-    c.castShadow = true
-    holder.add(t, c)
-  })
-  group.add(holder)
+  const meadow = new Mesh(kit.own(mergeGeometries(patches)), kit.material('grass'))
+  patches.forEach((geometry) => geometry.dispose())
+  meadow.receiveShadow = true
+  group.add(meadow)
+  const blade = kit.own(cone(0.035, 0.09, 5))
+  for (const [x, z] of tufts)
+    for (const [dx, dz, scale] of [[0, 0, 1], [0.035, 0.02, 0.75], [-0.03, 0.025, 0.8]]) {
+      const mesh = new Mesh(blade, kit.material('green'))
+      mesh.position.set(x + dx, 0.008 + 0.045 * scale, z + dz)
+      mesh.scale.setScalar(scale)
+      group.add(mesh)
+    }
+  const petal = kit.own(ball(0.028, 8, 6))
+  for (const [x, z, token] of flowers)
+    for (const [dx, dz] of [[0, 0], [0.05, 0.03], [-0.04, 0.035]]) {
+      const mesh = new Mesh(petal, kit.material(token))
+      mesh.position.set(x + dx, 0.03, z + dz)
+      group.add(mesh)
+    }
 }
 
-// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩；有山洞的路段加上小山
+// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩；平地段底下鋪草原
 export function buildRailway(kit, plans) {
   const group = new Group()
   const routes = new Map()
@@ -211,7 +181,7 @@ export function buildRailway(kit, plans) {
         group.add(mesh)
       }
     })
-    if (plan.profile.tunnel) buildTunnel(kit, group, plan)
+    buildMeadow(kit, group, plan)
   }
   return { group, routes }
 }

@@ -221,7 +221,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const entries = stations.map(resolveModel)
   const pairs = railPairs(entries.map(({ key }) => key))
   const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])))
-  // 鐵路的高架、平地與山洞依兩站的 id 隨機產生（同一個行程的同一天每次都一樣）
+  // 鐵路「高架 → 草原平地 → 高架」的上下坡位置依兩站的 id 產生（同一個行程的同一天每次都一樣）
   const plans = railPlans(points, pairs, stations.map(({ id }) => id))
 
   // 底板：奶油色頂面、粉色厚邊的圓角厚板
