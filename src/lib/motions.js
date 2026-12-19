@@ -105,7 +105,7 @@ export function applyMotion(node, motion, p) {
       const frame = keyframe(node.userData.leg === 'arrive' ? motion.arrive : motion.depart, p)
       node.position.set(px + frame.at[0], py + frame.at[1], pz + frame.at[2])
       node.rotation.order = 'YXZ'
-      node.rotation.set(-frame.pitch, frame.yaw, 0) // 機頭原本朝 +z：繞自己的 x 軸抬頭，再轉向
+      node.rotation.set(-frame.pitch * (motion.nose ?? 1), frame.yaw, 0) // 機頭朝 ±z（nose）：繞自己的 x 軸抬頭，再轉向
       node.scale.setScalar(Math.max(frame.scale, 0.001))
       break
     }
