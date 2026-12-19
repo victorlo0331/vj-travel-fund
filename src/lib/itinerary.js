@@ -173,10 +173,41 @@ export function luggageRisks(items, day, { arriving = false, departing = false }
 const LUGGAGE_AT_STATION = /站|機場|机场|置物櫃|置物柜|寄存櫃|寄存柜|locker/i
 const LUGGAGE_AT_HOTEL = /(?:飯店|酒店|旅館|民宿|住宿).*(?:寄放|入住|退房)|辦理入住|寄放行李/
 export function luggageHome(items, place) {
-  if (!place?.day || (place.kind !== 'luggage' && !LUGGAGE_AT_HOTEL.test(place.name ?? ''))) return null
+  if (!place?.day) return null
+  // 中途飯店停靠（stayId 指定哪一間住宿）：直接用那間，不看名稱
+  if (place.stayId) {
+    const pinned = items.find((item) => item.kind === 'stay' && item.id === place.stayId)
+    if (pinned && !pinned.pending) return pinned
+  }
+  if (place.kind !== 'luggage' && !LUGGAGE_AT_HOTEL.test(place.name ?? '')) return null
   if (LUGGAGE_AT_STATION.test(place.name ?? '')) return null
   const home = stayOfDay(items, place.day).stay ?? stayOfDay(items, place.day - 1).stay
   return home && !home.pending ? home : null
+}
+
+// 中途飯店停靠：在時間軸中間加一張「到飯店寄放行李／辦理入住」卡片（stayId 綁定住宿，位置沿用飯店）。
+// 換飯店的那天放在當天最後一張交通卡片（例如高鐵）之後，沒有交通卡片時放在最前面；其他天放在當天最後
+export const HOTEL_STOP_ACTIONS = {
+  luggage: { name: '到飯店寄放行李', duration: 30 },
+  checkin: { name: '到飯店辦理入住', duration: 20 },
+}
+export function withHotelStop(items, day, stayId, action = 'luggage') {
+  const stay = items.find((item) => item.kind === 'stay' && item.id === stayId)
+  if (!stay) return items
+  const { name, duration } = HOTEL_STOP_ACTIONS[action] ?? HOTEL_STOP_ACTIONS.luggage
+  const card = { id: newStopId(), kind: 'luggage', name, day, stayId, duration, ...(stay.city && { city: stay.city }) }
+  const places = placesOfDay(items, day)
+  const lastTransport = places.findLast((place) => place.kind === 'transport')
+  const anchor = stayChanges(items, day)
+    ? lastTransport
+      ? items.indexOf(lastTransport) + 1
+      : places.length
+        ? items.indexOf(places[0])
+        : items.length
+    : places.length
+      ? items.indexOf(places.at(-1)) + 1
+      : items.length
+  return withDays([...items.slice(0, anchor), card, ...items.slice(anchor)], day)
 }
 
 // 手動定位（貼上經緯度或地圖網址）：寫入該項目，並同步給同名、還沒定位的住宿與行程卡片；

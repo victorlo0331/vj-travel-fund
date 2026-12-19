@@ -44,6 +44,9 @@ import {
   reorderDay,
   routeUrl,
   startStayOf,
+  stayChanges,
+  withHotelStop,
+  HOTEL_STOP_ACTIONS,
   stayOfDay,
   withDays,
   TIMING_KINDS,
@@ -270,6 +273,116 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
         </a>
       )}
     </FlightStep>
+  )
+}
+
+// 時間軸的頭尾：早上從住宿出發、晚上回到今晚住宿（釘在時間軸虛線上，和行程卡片對齊）
+function HotelStop({ stay, role, sub, engine, onSetup }) {
+  const start = role === 'start'
+  const rail = `absolute left-[20px] border-l-2 border-dotted border-blush-300 ${start ? 'top-1/2 bottom-0' : 'top-0 bottom-1/2'}`
+  if (!stay)
+    return (
+      <div className="relative pl-10">
+        <span className={rail} aria-hidden="true" />
+        <span className="absolute top-1/2 left-[7px] flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white text-sm shadow-soft ring-2 ring-white" aria-hidden="true">
+          🏨
+        </span>
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-1.5 rounded-2xl border border-dashed border-gold-light bg-white/50 px-3 text-left text-xs font-medium text-amber-deep hover:bg-white"
+          onClick={onSetup}
+        >
+          {start ? '還沒有出發的住宿，點此設定' : '還沒有今晚住宿，點此設定'}
+        </button>
+      </div>
+    )
+  return (
+    <div className="relative pl-10">
+      <span className={rail} aria-hidden="true" />
+      <span className="absolute top-1/2 left-[5px] flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-linear-to-br from-amber-soft to-white text-base shadow-card ring-2 ring-white" aria-hidden="true">
+        🏨
+      </span>
+      <div className="rounded-2xl border border-gold-light/60 bg-linear-to-br from-amber-soft/50 to-white px-3 py-2 shadow-soft">
+        <p className="text-[11px] font-medium text-amber-deep">{sub}</p>
+        {stay.pending ? (
+          <p className="text-sm font-bold break-words text-ink">住宿待確認{stay.note ? `（${stay.note}）` : ''}</p>
+        ) : (
+          <a href={placeUrl(engine, stay)} target="_blank" rel="noreferrer" className="block text-sm font-bold break-words text-ink hover:text-rose-deep">
+            {stay.name}
+          </a>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// 中途去飯店：例如換城市那天搭高鐵到蘇州後先去飯店寄放行李，再繼續玩
+function HotelStopAdder({ items, day, stays, onRun }) {
+  const [open, setOpen] = useState(false)
+  const [stayId, setStayId] = useState('')
+  const [action, setAction] = useState('luggage')
+  const choices = stays.filter((stay, index) => stay && !stay.pending && stays.findIndex((other) => other?.id === stay.id) === index)
+  const picked = choices.find((stay) => stay.id === stayId) ?? choices[0]
+  const changing = stayChanges(items, day)
+
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-dashed border-gold-light bg-white/50 text-sm font-medium text-amber-deep transition-colors hover:bg-white"
+        onClick={() => setOpen(true)}
+      >
+        🏨 中途去飯店（寄放行李／入住）
+      </button>
+    )
+  return (
+    <div className="animate-tab-in space-y-2.5 rounded-2xl border border-gold-light/60 bg-white/80 p-3">
+      {choices.length === 0 ? (
+        <p className="text-xs text-ink-soft">這天還沒有確定的住宿，先在上方「🏨」設定今晚住宿，再加入中途停靠。</p>
+      ) : (
+        <>
+          {choices.length > 1 && (
+            <Segmented
+              label="哪一間飯店"
+              name={`hotel-stop-${day}`}
+              value={picked.id}
+              onChange={setStayId}
+              stretch
+              options={choices.map((stay, index) => ({ key: stay.id, text: index === 0 ? '🌙 今晚的飯店' : '☀️ 昨晚的飯店' }))}
+            />
+          )}
+          <p className="text-sm font-bold break-words text-ink">🏨 {picked.name}</p>
+          <Segmented
+            stretch
+            label="去飯店做什麼"
+            name={`hotel-action-${day}`}
+            value={action}
+            onChange={setAction}
+            options={Object.entries(HOTEL_STOP_ACTIONS).map(([key, { name }]) => ({ key, text: name.replace('到飯店', '') }))}
+          />
+          <p className="text-[11px] leading-relaxed text-ink-soft">
+            {changing ? '會放在當天最後一段交通（例如高鐵）之後' : '會放在當天最後'}，位置與導航沿用這間飯店，加入後可以拖曳調整順序。
+          </p>
+        </>
+      )}
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn min-h-9 px-3 text-sm text-ink-soft hover:text-rose-deep" onClick={() => setOpen(false)}>
+          取消
+        </button>
+        {picked && (
+          <button
+            type="button"
+            className="btn btn-primary min-h-9 px-4 text-sm"
+            disabled={items.length >= MAX_STOPS}
+            onClick={() =>
+              onRun((latest) => withHotelStop(latest, day, picked.id, action), '沒有加入成功，請再試一次。').then((ok) => ok && setOpen(false))
+            }
+          >
+            加入時間軸
+          </button>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -1627,11 +1740,13 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
         : null,
     [lastDay, backFlight, backQuery, airportPoints],
   )
+  // 晚上回到的住宿（時間軸最後一張）：回程搭飛機的最後一天改成前往機場
+  const endStay = !(lastDay && backFlight) && stay && !stay.pending ? stay : null
   // 當天依序經過的點（起點 → 各站 → 終點）的真實道路距離，交通時間依此估算；與地圖共用同一個請求與快取
   const routePoints = useMemo(() => {
     const start = airportOut ?? home
-    return [start, ...shown, airportBack].filter(hasPoint)
-  }, [airportOut, home, shown, airportBack])
+    return [start, ...shown, airportBack ?? endStay].filter(hasPoint)
+  }, [airportOut, home, shown, airportBack, endStay])
   const routeKey = routePoints.map((point) => `${point.lat},${point.lng}`).join(';')
   const [roads, setRoads] = useState({})
   useEffect(() => {
@@ -1933,10 +2048,13 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
   // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從前一晚的住宿出發（Day 1 為當晚住宿）
   const from = (index) => (index === 0 ? (airportOut ?? home) : shown[index - 1])
-  const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : home && stay && home.id !== stay.id ? '🏨 從昨晚住宿出發' : '從住宿出發'
-  const total = shown.reduce(
+  const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : ''
+  // 時間軸最後：最後一站回到今晚住宿的交通
+  const endFrom = endStay && shown.at(-1)
+  const endLeg = endFrom ? estimateLeg(endFrom, endStay, mode, roadKm(endFrom, endStay)) : null
+  const total = [...shown, ...(endFrom ? [endStay] : [])].reduce(
     (sum, place, index) => {
-      const leg = from(index) && estimateLeg(from(index), place, mode, roadKm(from(index), place))
+      const leg = index === shown.length ? endLeg : from(index) && estimateLeg(from(index), place, mode, roadKm(from(index), place))
       return leg && !leg.same
         ? {
             minutes: sum.minutes + leg.minutes,
@@ -2153,8 +2271,21 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 )}
                 {arrival && flightPanel('arrival')}
 
+                {/* 起點住宿、行程卡片與終點住宿接成同一條時間軸（中間不留間距，虛線不中斷） */}
+                <div>
+                {/* 時間軸開頭：早上從住宿出發（Day 1 搭飛機抵達時由上方的航班抵達卡片當起點） */}
+                {!airportOut && (
+                  <HotelStop
+                    stay={startStay}
+                    role="start"
+                    engine={engine}
+                    sub={day > 1 && stay && startStay && startStay.id !== stay.id ? '🧳 退房出發 · 今晚換到新的飯店' : '☀️ 早上從住宿出發'}
+                    onSetup={() => setDayPanel(true)}
+                  />
+                )}
+
                 {places.length === 0 ? (
-                  <p className="rounded-2xl bg-white/50 px-4 py-4 text-center text-sm text-ink-soft">
+                  <p className="my-3 rounded-2xl bg-white/50 px-4 py-4 text-center text-sm text-ink-soft">
                     這天還沒有行程，用下面的「＋ 新增行程」加入，或交給上方的 AI 一鍵排程 ✨
                   </p>
                 ) : (
@@ -2202,7 +2333,23 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                   </div>
                 )}
 
+                {/* 時間軸結尾：晚上回到今晚住宿（回程搭飛機的最後一天改由下方的出發前往機場卡片收尾） */}
+                {!(lastDay && backFlight) && (
+                  <div>
+                    {endFrom && <Leg from={endFrom} to={endStay} mode={mode} engine={engine} label="🏨 回飯店" roadKm={roadKm(endFrom, endStay)} />}
+                    <HotelStop
+                      stay={stay}
+                      role="end"
+                      engine={engine}
+                      sub={stay && startStay && stay.id === startStay.id && day > 1 ? '🌙 晚上回到住宿（續住）' : '🌙 晚上回到今晚住宿'}
+                      onSetup={() => setDayPanel(true)}
+                    />
+                  </div>
+                )}
+                </div>
+
                 <AddPlace goal={goal} items={items} day={day} onRun={run} />
+                <HotelStopAdder key={`hotel-${day}`} items={items} day={day} stays={[stay, startStay]} onRun={run} />
 
                 <FoodExplorer key={day} goal={goal} engine={engine} items={items} day={day} onRun={run} />
 
