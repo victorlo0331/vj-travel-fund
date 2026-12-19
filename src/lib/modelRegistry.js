@@ -48,7 +48,16 @@ const KIND_CATEGORY = { airport: 'cat_transit', stay: 'cat_hotel', food: 'cat_fo
 
 const normalize = (text) => toSimplified(String(text ?? '')).toLowerCase().replace(/\s+/g, '')
 
+// 模型看的是「地點」不是「做什麼」：在飯店寄放行李／辦理入住用飯店模型（與 itinerary.js 的 luggageHome 同一套判斷），
+// 在車站或機場寄放用交通站模型，只有地點不明的置物櫃才用行李箱
+const AT_TRANSIT = /站|機場|机场/
+const AT_STATION = /站|機場|机场|置物櫃|置物柜|寄存櫃|寄存柜|locker/i
+const AT_HOTEL = /(?:飯店|酒店|旅館|民宿|住宿).*(?:寄放|入住|退房)|辦理入住|办理入住|寄放行李/
+const atHotel = (station) => (station.kind === 'luggage' || AT_HOTEL.test(station.name ?? '')) && !AT_STATION.test(station.name ?? '')
+
 export function categoryOf(station) {
+  if (station.kind !== 'stay' && station.kind !== 'airport' && atHotel(station)) return 'cat_hotel'
+  if (station.kind === 'luggage' && AT_TRANSIT.test(station.name ?? '')) return 'cat_transit'
   if (KIND_CATEGORY[station.kind]) return KIND_CATEGORY[station.kind]
   if (station.kind === 'spot') {
     const name = normalize(station.name)
