@@ -62,38 +62,48 @@ function sampled(xAt, zAt, yAt, count = 80) {
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
-// 往地面的支線：出發站第二股道高架出站 → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 往底板後方一路開到底板邊緣
-function freightOf(a, main, profile, backZ) {
-  const random = randomOf(`${profile.seed}|freight`)
-  const crossX = main.xAt(profile.cross)
-  const crossZ = main.zAt(profile.cross)
-  const endZ = Math.min(backZ + 0.9, crossZ - 1.2)
-  const exitX = crossX + 0.75 + random() * 0.3
-  const span = crossX - main.x0
-  const waypoints = [
-    [main.x0, a.z + TRACKS[1]],
-    [main.x0 + span * 0.25, a.z + TRACKS[1]],
-    [crossX - 0.55, main.zAt((crossX - 0.55 - main.x0) / (main.x1 - main.x0)) + 0.75],
-    [crossX, crossZ],
-    [crossX + 0.35 + random() * 0.15, (crossZ + endZ) / 2],
-    [exitX, endZ + 0.45],
-    [exitX, backZ], // 直直開到底板邊緣，沒有車擋，像一路開往遠方
+// 往地面的支線：出發站第二股道高架出站 → 一道從出站就慢慢轉向後方的大弧線（方向角平滑變化，不先往前凸再急轉）
+// → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 轉成直直往後方，一路開到底板邊緣
+function freightTrack(a, main, lead, turn, backZ) {
+  const step = 0.02
+  const points = []
+  let x = main.x0
+  let z = a.z + TRACKS[1]
+  let s = 0
+  let cross = null
+  const mainZ = (px) => main.zAt((px - main.x0) / (main.x1 - main.x0))
+  while (z > backZ && points.length < 2000) {
+    points.push(new Vector3(x, 0, z))
+    const heading = (Math.PI / 2) * smoother((s - lead) / turn) // 0 = 往 +x，π/2 = 往後方（−z）
+    x += Math.cos(heading) * step
+    z -= Math.sin(heading) * step
+    s += step
+    if (!cross && x < main.x1 && z < mainZ(x)) cross = { s, f: (x - main.x0) / (main.x1 - main.x0) }
+  }
+  points.push(new Vector3(x, 0, backZ))
+  return { points, cross, length: s, endX: x }
+}
 
-  ].map(([x, z]) => new Vector3(x, 0, z))
-  const flat = new CatmullRomCurve3(waypoints, false, 'centripetal')
-  const count = 160
-  const points = flat.getSpacedPoints(count)
-  const length = flat.getLength()
-  // 主線正上方的位置（離穿越點最近的取樣）前就要到地面
-  let crossAt = 0
-  points.forEach((point, i) => {
-    if (point.distanceTo(waypoints[3]) < points[crossAt].distanceTo(waypoints[3])) crossAt = i
-  })
-  const crossD = (crossAt / count) * length
+function freightOf(a, b, main, profile, backZ) {
+  const random = randomOf(`${profile.seed}|freight`)
+  const lead = 0.3 + random() * 0.3
+  // 找一個轉彎長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，盡頭不碰到抵達站
+  let best = null
+  for (let turn = 1.5; turn <= 7; turn += 0.1) {
+    const track = freightTrack(a, main, lead, turn, backZ)
+    if (!track.cross || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.6) continue
+    const score = Math.abs(track.cross.f - profile.cross)
+    if (!best || score < best.score) best = { ...track, score }
+  }
+  best ??= freightTrack(a, main, lead, 3, backZ)
+  const crossD = best.cross?.s ?? best.length / 2
   const rampFrom = Math.min(0.45, crossD * 0.15)
   const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
   const heightAt = (d) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((d - rampFrom) / (rampTo - rampFrom)))
-  const curve = new CatmullRomCurve3(points.map((point, i) => point.clone().setY(heightAt((i / count) * length))), false, 'centripetal')
+  const flat = new CatmullRomCurve3(best.points.filter((_, i, all) => i % 5 === 0 || i === all.length - 1), false, 'centripetal')
+  const count = 160
+  const length = flat.getLength()
+  const curve = new CatmullRomCurve3(flat.getSpacedPoints(count).map((point, i) => point.setY(heightAt((i / count) * length))), false, 'centripetal')
   return { curve, ground: rampTo / length }
 }
 
@@ -115,7 +125,7 @@ export function railPlans(points, pairs, ids) {
       () => RAIL_Y,
       40,
     )
-    const freight = freightOf(a, main, profile, backZ)
+    const freight = freightOf(a, b, main, profile, backZ)
     const path = new CurvePath()
     path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z), mainLine.points[0].clone()))
     path.add(mainLine)
