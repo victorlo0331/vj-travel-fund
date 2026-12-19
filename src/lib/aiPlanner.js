@@ -48,6 +48,7 @@ import {
   parsePool,
   placesOfDay,
   poolOf,
+  startStayOf,
   stayOfDay,
   TIMING_KINDS,
   cleanTiming,
@@ -116,7 +117,7 @@ const PLACE = {
     duration: { type: 'integer', description: '建議停留分鐘數' },
     bestTimeTip: { type: 'string', description: '⏰ 最佳錯峰時段與避坑提示，30 字以內，例如「8:30 開門就進，避開 10 點後的團客」' },
     note: { type: 'string', description: '小備註，20 字以內，可為空字串' },
-    travelHere: { ...TRAVEL, description: '從前一站到這一站的交通；當天第一站為從住宿出發，落地首日的第一站從抵達機場出發' },
+    travelHere: { ...TRAVEL, description: '從前一站到這一站的交通；當天第一站為從前一晚的住宿出發（Day 1 從當晚住宿），落地首日的第一站從抵達機場出發' },
   },
   required: ['name', 'kind', 'time', 'duration', 'bestTimeTip', 'note', 'travelHere'],
 }
@@ -339,7 +340,7 @@ function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }
     `- detectedFlights：使用者的文字裡有航班（訂票資料）時，把去程與回程填進 detectedFlights，沒有就全部留空字串。${FLIGHT_RULE}航班與機場本身不要排成 stops 裡的景點；Day 1 從落地後的可開始時間排起，最後一天在最晚出發往機場的時間前結束。`,
     luggageRules(goal.countryCode),
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
-    '- 每天 3～6 站為宜，travelHere 是從前一站到這一站的交通方式與分鐘數（第一站從住宿出發，落地首日從抵達機場出發）。有回程航班時，最後一天的 travelToAirport 寫從最後一站到回程機場的交通。',
+    '- 每天 3～6 站為宜，travelHere 是從前一站到這一站的交通方式與分鐘數（第一站從前一晚的住宿出發：Day 2 從 Day 1 的住宿、Day 3 從 Day 2 的住宿，以此類推；落地首日從抵達機場出發）。有回程航班時，最後一天的 travelToAirport 寫從最後一站到回程機場的交通。',
     timed ? TIMING_RULE : '',
     timed && tripDateOf(items, 1, goal.departureDate)
       ? `- Day 1 的日期是 ${tripDateOf(items, 1, goal.departureDate)}（${weekdayOf(tripDateOf(items, 1, goal.departureDate))}），之後每天加一天，判斷公休日時以此為準。`
@@ -352,7 +353,7 @@ function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }
     .join('\n')
 }
 
-function optimizePrompt({ goal, engine, day, city, stay, places, items, date }) {
+function optimizePrompt({ goal, engine, day, city, start, stay, places, items, date }) {
   const arrival = day === 1 ? arrivalPlan(flightOf(items, 'out')) : null
   const departure = day === dayCountOf(items) ? departurePlan(flightOf(items, 'back')) : null
   const timed = places.some((place) => timingText(place.timing))
@@ -361,7 +362,13 @@ function optimizePrompt({ goal, engine, day, city, stay, places, items, date }) 
     tripContext(goal, engine),
     arrival ? `這天搭飛機抵達，最早 ${arrival.ready} 才能開始行程，第一站時間不可早於它。` : '',
     departure ? `這天要搭飛機回程，最晚 ${departure.leave} 要出發往機場，所有行程須在這之前結束。` : '',
-    `Day ${day}${date ? `（${date} ${weekdayOf(date)}）` : ''}${city ? `（${city}）` : ''}${stay ? `，當晚住宿：${stay}（從這裡出發、最後回到這裡）` : ''}。`,
+    `Day ${day}${date ? `（${date} ${weekdayOf(date)}）` : ''}${city ? `（${city}）` : ''}${
+      start && stay && start !== stay
+        ? `，早上從前一晚的住宿「${start}」出發，晚上入住「${stay}」`
+        : stay || start
+          ? `，住宿：${stay || start}（從這裡出發、最後回到這裡）`
+          : ''
+    }。`,
     `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.kind === 'luggage' ? '🧳 ' : ''}${place.name}${timingText(place.timing)}`).join('\n')}`,
     '規則：',
     '- order 要包含每一個原本的編號剛好一次，依建議的造訪順序排列，並給每站建議抵達時間與停留分鐘數。',
@@ -749,7 +756,9 @@ function localSchedule(places, goal, dayCount = 0, items = []) {
     const route = routeOrder(stays[0], spots)
     chunk(route, count).forEach((part, index) => {
       const stay = stays[Math.min(index, stays.length - 1)] ?? null
-      days.push({ day: days.length + 1, city, stayPlace: stay, stops: routeOrder(stay, part) })
+      // 早上從前一晚的住宿出發（第一天從當晚住宿）
+      const morning = days.at(-1)?.stayPlace ?? stay
+      days.push({ day: days.length + 1, city, stayPlace: stay, morning, stops: routeOrder(morning, part) })
     })
   }
   while (days.length < dayCount) days.push({ day: days.length + 1, city: days[0]?.city ?? '', stayPlace: days[0]?.stayPlace ?? null, stops: [] })
@@ -773,14 +782,14 @@ function localSchedule(places, goal, dayCount = 0, items = []) {
     summary: days.length
       ? `先依城市分成 ${days.length} 天，每天從住宿出發串成最順路的順序，並依路網估算補上時間；之後可以再用「🪄 本日順路最佳化」細調。`
       : '',
-    days: days.map(({ day, city, stayPlace, stops }) => {
+    days: days.map(({ day, city, stayPlace, morning, stops }) => {
       const { arrive, drop, pickup, leave } = lists[day - 1]
       const start = day === 1 && arrival ? (arrival.overnight ? '' : arrival.ready) : DAY_START
       return {
         day,
         city,
         stay: stayPlace?.name ?? '',
-        stops: timed([...arrive, ...drop, ...stops, ...pickup, ...leave], start, day === 1 && arrival ? null : stayPlace),
+        stops: timed([...arrive, ...drop, ...stops, ...pickup, ...leave], start, day === 1 && arrival ? null : (morning ?? stayPlace)),
         gems: [],
       }
     }),
@@ -951,14 +960,15 @@ export function applySchedule(items, plan) {
       })
     }
   }
-  // 交通資訊記下起點（前一站；第一站為當晚住宿，落地首日為去程航班），之後順序變了就不會顯示過時的路線
+  // 交通資訊記下起點（前一站；第一站為前一晚的住宿（Day 1 為當晚住宿），落地首日為去程航班），之後順序變了就不會顯示過時的路線
   const outFlight = flightOf(items, 'out')
   let backFlight = flightOf(items, 'back')
   const lastDay = plan.days.at(-1)?.day
   for (const day of plan.days) {
     const places = placesOfDay(next, day.day)
-    const { stay } = stayOfDay(next, day.day)
-    const start = day.day === 1 && outFlight ? outFlight.id : stay && !stay.pending ? stay.id : null
+    const morning = startStayOf(next, day.day)
+    const home = morning && !morning.pending ? morning : null
+    const start = day.day === 1 && outFlight ? outFlight.id : (home?.id ?? null)
     places.forEach((place, index) => {
       if (!place.transit) return
       const from = index === 0 ? start : places[index - 1].id
@@ -966,7 +976,7 @@ export function applySchedule(items, plan) {
       else delete place.transit
     })
     // 最後一天往回程機場的交通，存在回程航班上
-    const last = places.at(-1) ?? (stay && !stay.pending ? stay : null)
+    const last = places.at(-1) ?? home
     if (day.day === lastDay && backFlight && last) {
       const { transit: _, ...flight } = backFlight
       backFlight = day.toAirport?.transit ? { ...flight, transit: { ...day.toAirport.transit, from: last.id } } : flight
@@ -986,6 +996,9 @@ export function applySchedule(items, plan) {
 export async function optimizeDay(items, day, { goal, engine, mode }) {
   const places = placesOfDay(items, day)
   const { stay } = stayOfDay(items, day)
+  // 早上從前一晚的住宿出發（Day 1 為當晚住宿）
+  const morning = startStayOf(items, day)
+  const home = morning && !morning.pending ? morning : null
   const city = cityOfDay(items, day)
   const date = tripDateOf(items, day, goal.departureDate)
   let ordered
@@ -995,7 +1008,7 @@ export async function optimizeDay(items, day, { goal, engine, mode }) {
   let cached = false
   try {
     const answer = await askAi(
-      optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places, items, date }),
+      optimizePrompt({ goal, engine, day, city, start: home?.name ?? '', stay: stay?.pending ? '' : stay?.name, places, items, date }),
       OPTIMIZE_SCHEMA,
       '請排出這一天最順路、避開人潮的順序。',
     )
@@ -1020,14 +1033,14 @@ export async function optimizeDay(items, day, { goal, engine, mode }) {
     const arrival = day === 1 ? arrivalPlan(flightOf(items, 'out')) : null
     const startTime = arrival ? (arrival.overnight ? '' : arrival.ready) : DAY_START
     const timed = places.some((place) => place.timing && (place.timing.best || place.timing.avoid?.length || place.timing.closed?.length))
-    ordered = timeAwareOrder(stay?.pending ? null : stay, places, { mode, startTime: startTime || DAY_START, date })
+    ordered = timeAwareOrder(home, places, { mode, startTime: startTime || DAY_START, date })
     // 落地已經過午夜時不推算時間，保留原本的時間
     if (arrival?.overnight) {
       const original = new Map(places.map((place) => [place.id, place.time]))
       ordered = ordered.map((place) => ({ ...place, time: original.get(place.id) }))
     }
     const located = places.filter(hasPoint).length
-    const from = stay && hasPoint(stay) ? '住宿' : '第一站'
+    const from = home && hasPoint(home) ? (stay && home.id !== stay.id ? '前一晚的住宿' : '住宿') : '第一站'
     summary =
       located > 1
         ? timed

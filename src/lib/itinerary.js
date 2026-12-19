@@ -69,6 +69,12 @@ export function stayOfDay(items, day) {
   return carried ? { stay: carried, carried: true } : { stay: null, carried: false }
 }
 
+// 當天早上的出發點：前一晚的住宿（第二天從第一天的住宿出發，以此類推）；
+// Day 1 或前一晚沒有設定住宿時用當晚住宿。待確認的住宿照樣回傳，由呼叫端決定是否當作起點
+export function startStayOf(items, day) {
+  return (day > 1 && stayOfDay(items, day - 1).stay) || stayOfDay(items, day).stay
+}
+
 export const placesOfDay = (items, day) => items.filter((item) => item.day === day && PLACE_KINDS.includes(item.kind))
 // 住宿與行程卡片（不含天數標記、航班與入境備忘錄）
 export const isPlanItem = (item) => Boolean(STOP_KINDS[item.kind])
