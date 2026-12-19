@@ -62,12 +62,13 @@ function sampled(xAt, zAt, yAt, count = 80) {
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
-// 往地面的支線：出發站第二股道高架出站 → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 往底板後方開到盡頭
+// 往地面的支線：出發站第二股道高架出站 → 在主線前方（靠鏡頭）緩坡下到地面 → 從主線高架底下穿過 → 往底板後方一路開到底板邊緣
 function freightOf(a, main, profile, backZ) {
   const random = randomOf(`${profile.seed}|freight`)
   const crossX = main.xAt(profile.cross)
   const crossZ = main.zAt(profile.cross)
-  const endZ = Math.min(backZ, crossZ - 1.2)
+  const endZ = Math.min(backZ + 0.9, crossZ - 1.2)
+  const exitX = crossX + 0.75 + random() * 0.3
   const span = crossX - main.x0
   const waypoints = [
     [main.x0, a.z + TRACKS[1]],
@@ -75,7 +76,9 @@ function freightOf(a, main, profile, backZ) {
     [crossX - 0.55, main.zAt((crossX - 0.55 - main.x0) / (main.x1 - main.x0)) + 0.75],
     [crossX, crossZ],
     [crossX + 0.35 + random() * 0.15, (crossZ + endZ) / 2],
-    [crossX + 0.75 + random() * 0.3, endZ],
+    [exitX, endZ + 0.45],
+    [exitX, backZ], // 直直開到底板邊緣，沒有車擋，像一路開往遠方
+
   ].map(([x, z]) => new Vector3(x, 0, z))
   const flat = new CatmullRomCurve3(waypoints, false, 'centripetal')
   const count = 160
@@ -96,7 +99,7 @@ function freightOf(a, main, profile, backZ) {
 
 // 每段相連車站的鐵路（純計算，不建立網格）：主線、接第二股道的高架支線、下到地面的支線，以及給風景避開用的取樣點
 export function railPlans(points, pairs, ids) {
-  const backZ = boardBounds(points).minZ + 0.45
+  const backZ = boardBounds(points).minZ // 底板後緣
   return pairs.map((index) => {
     const a = points[index]
     const b = points[index + 1]
@@ -168,7 +171,7 @@ function buildMeadow(kit, group, plan) {
   const flowers = []
   const steps = 7
   for (let i = 0; i <= steps; i += 1) {
-    const u = from + ((1 - from) * i) / steps
+    const u = from + ((0.82 - from) * i) / steps
     const point = curve.getPointAt(u)
     const edge = i === 0 || i === steps ? 0.72 : 1
     const radius = (0.5 + random() * 0.14) * edge
@@ -205,7 +208,7 @@ function buildMeadow(kit, group, plan) {
     }
 }
 
-// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩（地面支線穿過的地方不放）；地面段底下鋪草原，盡頭放車擋
+// 鐵路網格：道床、枕木、兩條鋼軌，高架段加橋墩（地面支線穿過的地方不放）；地面段底下鋪草原
 export function buildRailway(kit, plans) {
   const group = new Group()
   const routes = new Map()
@@ -242,14 +245,6 @@ export function buildRailway(kit, plans) {
         group.add(mesh)
       }
     }
-    // 地面支線盡頭的車擋
-    const end = plan.freight.getPointAt(1)
-    const tangent = plan.freight.getTangentAt(1)
-    const stop = new Mesh(kit.own(rbox(0.07, 0.08, 0.16, 0.02)), kit.material('berry'))
-    stop.position.set(end.x, end.y + 0.03, end.z)
-    stop.rotation.y = Math.atan2(-tangent.z, tangent.x)
-    stop.castShadow = true
-    group.add(stop)
     buildMeadow(kit, group, plan)
   }
   return { group, routes }
