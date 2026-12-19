@@ -63,6 +63,10 @@ export const SWATCHES = {
   skyGlass: ['#EBCBD0', 'glass'],
   brick: ['#C98676', 'matte'],
   tarmac: ['#B7A9A8', 'matte'], // 機場跑道
+  tile: ['#9C7882', 'matte'], // 水鄉黛瓦
+  wood: ['#B98C7C', 'matte'],
+  ochre: ['#EBCB98', 'matte'], // 廟宇黃牆
+  willow: ['#BCC491', 'matte'],
 }
 
 const OUTLINE_COLOR = '#C47F95'
