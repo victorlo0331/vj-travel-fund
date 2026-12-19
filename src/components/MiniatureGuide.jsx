@@ -685,6 +685,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
       key.dispose()
       rim.dispose()
       local.forEach((resource) => resource.dispose())
+      scene.traverse((node) => node.userData.owned?.forEach((resource) => resource.dispose())) // 淡入淡出時複製的材質
     },
   }
 }

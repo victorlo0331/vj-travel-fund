@@ -354,7 +354,7 @@ const RUNWAY_Z = 0.97
 const QUARTER = Math.PI / 2
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
-  const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, scale: 1, ease: 'inout', ...extra })
+  const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
     nose: -1, // 機頭朝 −z
@@ -368,11 +368,11 @@ const PLANE_TRIP = (() => {
       key(0.52, -0.95, 0, dz, -QUARTER),
       key(0.74, 0.35, 0, dz, -QUARTER, { ease: 'in' }),
       key(0.84, 0.95, 0.18, dz, -QUARTER, { pitch: 0.32, ease: 'linear' }),
-      key(1, 1.7, 0.85, dz, -QUARTER, { pitch: 0.32, scale: 0, ease: 'linear' }),
+      key(1, 1.7, 0.85, dz, -QUARTER, { pitch: 0.32, alpha: 0, ease: 'linear' }),
     ],
     // 降落：從左上方進場 → 著陸減速 → 轉向航廈 → 機頭朝前滑進停機位、慢慢停好
     arrive: [
-      key(0, -2.0, 0.85, dz, -QUARTER, { pitch: -0.08, scale: 0 }),
+      key(0, -2.0, 0.85, dz, -QUARTER, { pitch: -0.08, alpha: 0 }),
       key(0.14, -1.45, 0.42, dz, -QUARTER, { pitch: -0.08, ease: 'linear' }),
       key(0.3, -0.85, 0, dz, -QUARTER, { pitch: 0.06, ease: 'linear' }),
       key(0.5, 0, 0, dz, -QUARTER, { ease: 'out' }),
