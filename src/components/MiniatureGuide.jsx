@@ -30,7 +30,7 @@ import {
 import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from '../lib/miniature.js'
 import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
+import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -154,12 +154,29 @@ function createStage(host, onFail) {
     onFail()
   }
   canvas.addEventListener('webglcontextlost', onContextLost)
+  // 共用材質與烘焙好的模型：換天數時直接沿用，不必重新合併幾何、編譯材質（換天才不會頓一下）
+  const kit = createKit()
+  // 閒置時一個一個先烘焙好所有模型，之後換到哪一天都不必當下才合併幾何
+  const idle = window.requestIdleCallback ?? ((callback) => setTimeout(callback, 120))
+  const cancelIdle = window.cancelIdleCallback ?? clearTimeout
+  const queue = Object.keys(PLACEHOLDERS)
+  let idleId = null
+  const warm = () => {
+    const next = queue.shift()
+    if (!next) return
+    buildPlaceholder(kit, next)
+    idleId = idle(warm)
+  }
+  idleId = idle(warm)
   return {
     renderer,
     canvas,
     environment,
+    kit,
     dispose() {
       canvas.removeEventListener('webglcontextlost', onContextLost)
+      cancelIdle(idleId)
+      kit.dispose()
       environment.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
@@ -192,7 +209,10 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   rim.target = rimTarget
   scene.add(key, rim, keyTarget, rimTarget)
 
-  const kit = createKit()
+  // 這一天自己的幾何（底板、小路、樹叢…）由 own 收集，換天時釋放；材質與模型來自舞台的共用 kit
+  const shared = stage.kit
+  const local = []
+  const kit = { ...shared, own: (resource) => (local.push(resource), resource) }
   const points = layoutStations(stations.length)
 
   // 底板：奶油色頂面、粉色厚邊的圓角厚板
@@ -275,7 +295,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     holder.position.set(x, PAD_TOP, z)
     holder.userData.index = index
     const entry = resolveModel(station)
-    const model = buildPlaceholder(kit, entry.placeholder)
+    const model = buildPlaceholder(shared, entry.placeholder)
     holder.add(model)
     // 微縮場景自帶厚底座：收起站點的圓形底座，模型直接放在底板上
     if (model.userData.ownBase) {
@@ -655,7 +675,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
       canvas.removeEventListener('touchmove', onTouchMove)
       key.dispose()
       rim.dispose()
-      kit.dispose()
+      local.forEach((resource) => resource.dispose())
     },
   }
 }
@@ -705,8 +725,10 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
   const found = stations.findIndex(({ id }) => id === activeId)
   const target = found < 0 ? 0 : found
 
+  const targetRef = useRef(target)
   useEffect(() => {
     latest.current = { stations, onActive, resetKey }
+    targetRef.current = target
   })
 
   // 舞台：每次掛載只建立一次
@@ -746,20 +768,26 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
     }
     const count = latest.current.stations.length
     const start = Math.min(currentRef.current, count - 1)
-    const scene = createMiniature(stage, host, latest.current.stations, {
-      start,
-      reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-      onLabel: (index) => setLabel(index),
-      onArrive: (index) => (currentRef.current = index),
-      onTap: (index) => {
-        const station = latest.current.stations[index]
-        if (station) latest.current.onActive(station.id)
-      },
-      onDrag: () => setDragged(true),
+    // 等天數按鈕的選中狀態先畫上去，下一幀再重建場景，按下去的回饋不會被卡住
+    let scene = null
+    const frame = requestAnimationFrame(() => {
+      scene = createMiniature(stage, host, latest.current.stations, {
+        start,
+        reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+        onLabel: (index) => setLabel(index),
+        onArrive: (index) => (currentRef.current = index),
+        onTap: (index) => {
+          const station = latest.current.stations[index]
+          if (station) latest.current.onActive(station.id)
+        },
+        onDrag: () => setDragged(true),
+      })
+      sceneRef.current = scene
+      scene.goTo(targetRef.current)
     })
-    sceneRef.current = scene
     return () => {
-      scene.dispose()
+      cancelAnimationFrame(frame)
+      scene?.dispose()
       sceneRef.current = null
     }
   }, [key, failed, stage])
