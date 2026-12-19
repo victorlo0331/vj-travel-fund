@@ -894,17 +894,47 @@ function willow(L, [x, z], size = 1) {
     L.fine(cone(0.04 * size, 0.2 * size, 6), 'willow', [x + Math.cos(a) * 0.11 * size, 0.22 * size, z + Math.sin(a) * 0.11 * size], [Math.PI, 0, 0])
   }
 }
-// 烏篷小船：點一下沿河道輕輕划過去再回來
-function boat(L, [x, z], angle, amp = 0.2) {
-  const B = L.rig([x, 0, z], { type: 'walk', dir: [Math.cos(angle), -Math.sin(angle)], amp, laps: 1, steps: 3 })
-  B.add(rbox(0.26, 0.04, 0.09, 0.02), 'wood', [0, 0.025, 0], [0, angle, 0])
-  B.fine(vault(0.04, 0.11), 'roofDeep', [0, 0.045, 0], [0, angle, 0], [1, 0.8, 1])
+// 烏篷小船：drive = [往後最多, 往前最多] 時，點一下沿河道往船頭方向划過去，划出畫面後從另一頭回來
+function boat(L, [x, z], angle, drive) {
+  const B = drive ? L.rig([x, 0, z], { type: 'drive', dir: [Math.cos(angle), -Math.sin(angle)], min: drive[0], max: drive[1] }) : null
+  const [V, bx, bz] = B ? [B, 0, 0] : [L, x, z]
+  V.add(rbox(0.26, 0.04, 0.09, 0.02), 'wood', [bx, 0.025, bz], [0, angle, 0])
+  V.fine(vault(0.04, 0.11), 'roofDeep', [bx, 0.045, bz], [0, angle, 0], [1, 0.8, 1])
 }
-// 石拱橋：橋面為半圓環壓扁，兩側欄杆；rotY = 0 時跨越 x 方向
-function archBridge(L, [x, z], span, width = 0.16, rotY = 0) {
-  const r = span / 2
-  L.add(ring(r, 0.03, Math.PI), 'stone', [x, 0, z], [0, rotY, 0], [1, 0.6, width / 0.06])
-  for (const side of [-1, 1]) L.fine(ring(r, 0.008, Math.PI), 'white', [x - Math.sin(rotY) * side * width * 0.48, 0.04, z - Math.cos(rotY) * side * width * 0.48], [0, rotY, 0], [1, 0.62, 1])
+// 石拱橋：側面輪廓（兩端落在 base 高度、中間拱起、下方半圓橋洞）沿寬度擠出，兩側實心欄板、橋面有階梯線
+// rotY = 0 時橋身沿 x 方向（跨越沿 z 流的河）
+function archBridge(L, [x, z], span, width = 0.18, rotY = 0, base = 0) {
+  const half = span / 2
+  const h0 = base + 0.02
+  const rise = span * 0.26
+  const hole = Math.min(span * 0.28, h0 + rise - 0.08)
+  const c = Math.cos(rotY)
+  const s = Math.sin(rotY)
+  const at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c]
+  const body = new Shape()
+  body.moveTo(-half, 0)
+  body.lineTo(-half, h0)
+  body.quadraticCurveTo(0, h0 + 2 * rise, half, h0)
+  body.lineTo(half, 0)
+  body.lineTo(hole, 0)
+  body.absarc(0, 0, hole, 0, Math.PI, false)
+  body.lineTo(-half, 0)
+  L.add(new ExtrudeGeometry(body, { depth: width, bevelEnabled: false }).translate(0, 0, -width / 2), 'stone', [x, 0, z], [0, rotY, 0])
+  const rail = new Shape()
+  rail.moveTo(-half, h0)
+  rail.quadraticCurveTo(0, h0 + 2 * rise, half, h0)
+  rail.lineTo(half, h0 + 0.045)
+  rail.quadraticCurveTo(0, h0 + 2 * rise + 0.045, -half, h0 + 0.045)
+  rail.closePath()
+  for (const side of [-1, 1]) {
+    const [rx, rz] = at(0, side * (width / 2 - 0.008))
+    L.add(new ExtrudeGeometry(rail, { depth: 0.016, bevelEnabled: false }).translate(0, 0, -0.008), 'white', [rx, 0, rz], [0, rotY, 0])
+  }
+  for (let i = 1; i < 12; i += 1) {
+    const t = i / 12
+    const [sx, sz] = at(half * (2 * t - 1), 0)
+    L.fine(box(0.008, 0.006, width - 0.04), 'creamDeep', [sx, h0 + 4 * rise * t * (1 - t) + 0.003, sz], [0, rotY, 0])
+  }
 }
 // 帶瓦頂的圍牆
 function tiledWall(L, x1, z1, x2, z2, h = 0.16, token = 'wall', top = 'roof') {
@@ -961,11 +991,11 @@ function shantang(b) {
     E.fine(box(x1 - x0, 0.012, 0.016), 'white', [(x0 + x1) / 2, 0.05, -0.25])
   }
   // 拱橋：跨越河道
-  archBridge(L, [-0.14, 0.07], 0.62, 0.2, Math.PI / 2)
+  archBridge(L, [-0.14, 0.07], 0.76, 0.2, Math.PI / 2, 0.08)
   // 小船、荷葉
-  boat(L, [0.45, 0.06], 0, 0.3)
-  boat(L, [-0.6, 0.2], 0.3, 0.15)
-  boat(L, [-0.55, 0.72], -0.4, 0.1)
+  boat(L, [0.45, 0.02], 0, [-1.55, 0.6])
+  boat(L, [-0.62, 0.18], Math.PI, [-1.65, 0.42])
+  boat(L, [-0.55, 0.72], -0.4)
   for (const [lx, lz] of [[0.15, 0.25], [-0.35, -0.1], [0.95, 0.0], [-0.9, 0.5]]) L.fine(new CylinderGeometry(0.03, 0.03, 0.006, 10), 'green', [lx, 0.012, lz])
   // 垂柳、花盆、碼頭階梯
   willow(E, [-0.95, -0.38], 1)
@@ -1016,13 +1046,14 @@ function xiyuan(b) {
   chineseRoof(L, [tx, 0.18, tz], 0.3, 0.3, 0.16)
   L.fine(cyl(0.006, 0.01, 0.06, 6), 'gold', [tx, 0.36, tz])
   for (const [zx, zz, a] of [[0.6, 0.5, 0.6], [0.78, 0.68, -0.6]]) L.add(rbox(0.24, 0.025, 0.07, 0.008), 'white', [zx, 0.05, zz], [0, a, 0])
-  archBridge(L, [-0.3, 0.88], 0.36, 0.14)
-  L.add(rbox(1.1, 0.01, 0.14, 0.04), 'water', [-0.3, 0.008, 0.88])
-  for (const [rx, rz] of [[0.95, 0.9], [0.4, 0.92], [-0.95, 0.85]]) L.add(ball(0.06, 7, 5), 'stone', [rx, 0.05, rz], [0.3, rx, 0], [1, 1.3, 0.9])
+  L.add(rbox(1.36, 0.01, 0.2, 0.05), 'water', [-0.36, 0.008, 0.82])
+  for (const [x0, x1] of [[-1.02, 0.02], [0.22, 0.3]]) for (const side of [-1, 1]) L.fine(box(x1 - x0, 0.03, 0.014), 'white', [(x0 + x1) / 2, 0.02, 0.82 + side * 0.105])
+  archBridge(L, [0.12, 0.82], 0.4, 0.16, Math.PI / 2)
+  for (const [rx, rz] of [[0.95, 0.9], [0.42, 0.98], [-0.95, 1.0]]) L.add(ball(0.06, 7, 5), 'stone', [rx, 0.05, rz], [0.3, rx, 0], [1, 1.3, 0.9])
   willow(L, [0.92, -0.38], 0.9)
-  bloom(L, [-0.75, 0.82], 0.7)
+  bloom(L, [-0.7, 1.0], 0.55)
   bloom(L, [0.52, 0.9], 0.6)
-  people(L, [[-0.25, -0.15], [0.3, -0.05], [-0.4, 0.2], [0.12, 0.68], [-0.6, 0.7]])
+  people(L, [[-0.25, -0.15], [0.3, -0.05], [-0.4, 0.2], [0.12, 0.6], [-0.6, 0.66]])
 }
 
 // 五層寶塔：每層牆身＋出簷屋頂，往上漸縮，頂端金色塔剎
@@ -1048,9 +1079,9 @@ function hanshan(b) {
   // 左前方的河與拱橋（楓橋意象）、草坡
   L.add(rbox(0.62, 0.016, 1.3, 0.1), 'water', [-0.72, 0.008, 0.42])
   L.add(rbox(0.3, 0.02, 0.6, 0.06), 'grass', [-0.95, 0.012, -0.5])
-  archBridge(L, [-0.72, 0.42], 0.5, 0.18)
+  archBridge(L, [-0.72, 0.42], 0.66, 0.18)
   for (let x = -1.0; x <= -0.45; x += 0.1) L.fine(box(0.012, 0.05, 0.012), 'white', [x, 0.03, 1.02])
-  boat(L, [-0.72, 0.82], Math.PI / 2, 0.1)
+  boat(L, [-0.72, 0.82], -Math.PI / 2, [-0.92, 0.2])
   // 粉牆院落
   tiledWall(L, -0.4, -1.0, 0.25, -1.0)
   tiledWall(L, -0.4, -1.0, -0.4, 0.95)
