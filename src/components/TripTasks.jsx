@@ -237,6 +237,7 @@ export default function TripTasks({ goals, onGoHome }) {
   const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete', card? }
   const [error, setError] = useState('')
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務
+  const [guideSlot, setGuideSlot] = useState(null) // 3D 導覽框的位置（行程規劃器以 portal 畫進來）
 
   useEffect(
     () =>
@@ -310,6 +311,9 @@ export default function TripTasks({ goals, onGoHome }) {
             </span>
           </div>
 
+          {/* 3D 微縮導覽框：旅程標題正下方、雙模式切換上方，兩個分頁都顯示 */}
+          <div ref={setGuideSlot} className="min-w-0" />
+
           {/* 雙模式切換：行程規劃／行前任務 */}
           <div role="tablist" aria-label="旅行工作區" className="relative grid grid-cols-2 rounded-full bg-white/70 p-1 shadow-card ring-1 ring-blush-100">
             <span
@@ -339,11 +343,11 @@ export default function TripTasks({ goals, onGoHome }) {
             ))}
           </div>
 
-          {view === 'plan' ? (
-            <div key="plan" id="trip-panel-plan" role="tabpanel" aria-labelledby="trip-tab-plan" className="animate-tab-in">
-              <ItineraryPlanner goal={goal} />
-            </div>
-          ) : (
+          {/* 行程規劃器切到行前任務時只隱藏不卸載：天數、選中的站與上方的導覽框都保留 */}
+          <div id="trip-panel-plan" role="tabpanel" aria-labelledby="trip-tab-plan" hidden={view !== 'plan'} className="animate-tab-in">
+            <ItineraryPlanner goal={goal} guideSlot={guideSlot} />
+          </div>
+          {view === 'tasks' && (
             <div key="tasks" id="trip-panel-tasks" role="tabpanel" aria-labelledby="trip-tab-tasks" className="animate-tab-in space-y-6">
               <section
                 aria-label={`${goal.name}整體任務進度`}

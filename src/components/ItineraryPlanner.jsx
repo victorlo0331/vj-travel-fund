@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { placeLabel } from '../lib/cities.js'
 import { countryOf } from '../lib/countries.js'
 import { parseCoords } from '../lib/address.js'
@@ -1405,7 +1406,8 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
 // 名稱或城市改了要重新定位
 const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.address ?? ''}`
 
-export default function ItineraryPlanner({ goal }) {
+// guideSlot：旅行頁在旅程標題下方預留的位置，3D 導覽框以 portal 畫在那裡（行程規劃器卡片外面）
+export default function ItineraryPlanner({ goal, guideSlot }) {
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
   const [locate, setLocate] = useState({}) // { [id]: 'loading' | 'miss' | 'error' }
@@ -1743,6 +1745,22 @@ export default function ItineraryPlanner({ goal }) {
   const guideOrigin = airportOut ?? stay
   const guideStations = useMemo(() => stationsOf(guideOrigin, places), [guideOrigin, places])
 
+  // 3D 微縮導覽框：常駐在旅程標題下方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D）
+  // 高度固定（含邊框），讀取中、有行程、未規劃三種畫面切換時下面的頁籤不會跳動
+  const guideHeight = 'h-[calc(18rem+2px)] sm:h-[calc(24rem+2px)]'
+  const emptyCode = goal.countryCode || countryOfAirport(outFlight?.to) || ''
+  const guide = failed ? (
+    <MiniatureEmpty code={emptyCode} day={null} city="" hasDays={false} />
+  ) : !data ? (
+    <div role="status" aria-label="微縮導覽讀取中" className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />
+  ) : places.length > 0 ? (
+    <Suspense fallback={<div className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />}>
+      <MiniatureGuide stations={guideStations} activeId={activeId} onActive={setActiveId} resetKey={`${goal.id}|${day}`} />
+    </Suspense>
+  ) : (
+    <MiniatureEmpty code={emptyCode} day={dayCount > 0 ? day : null} city={dayCount > 0 ? cityOfDay(items, day) : ''} hasDays={dayCount > 0} />
+  )
+
   // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從住宿出發
   const from = (index) => (index === 0 ? (airportOut ?? (stay && !stay.pending ? stay : null)) : shown[index - 1])
   const total = shown.reduce(
@@ -1765,6 +1783,8 @@ export default function ItineraryPlanner({ goal }) {
       aria-labelledby="itinerary-title"
       className="relative max-w-full min-w-0 overflow-clip rounded-3xl border border-white/80 bg-linear-to-br from-white/90 via-blush-50/80 to-amber-soft/40 px-4 py-5 shadow-card backdrop-blur-md sm:px-6"
     >
+      {/* 導覽框畫在卡片外面（旅程標題下方的位置） */}
+      {guideSlot && createPortal(guide, guideSlot)}
       <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-10 size-44 rounded-full bg-blush-200/40 blur-3xl" />
       <div className="relative space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1808,20 +1828,6 @@ export default function ItineraryPlanner({ goal }) {
               onApply={applyPlan}
               onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
             />
-
-            {/* 3D 微縮導覽框：常駐在天數列上方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D） */}
-            {places.length > 0 ? (
-              <Suspense fallback={<div className="h-72 animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC] sm:h-96" />}>
-                <MiniatureGuide stations={guideStations} activeId={activeId} onActive={setActiveId} resetKey={day} />
-              </Suspense>
-            ) : (
-              <MiniatureEmpty
-                code={goal.countryCode || countryOfAirport(outFlight?.to) || ''}
-                day={dayCount > 0 ? day : null}
-                city={dayCount > 0 ? cityOfDay(items, day) : ''}
-                hasDays={dayCount > 0}
-              />
-            )}
 
             <DayTabs items={items} dayCount={dayCount} selected={day} onSelect={setSelected} onAdd={addDay} canAdd={items.length < MAX_STOPS} />
 

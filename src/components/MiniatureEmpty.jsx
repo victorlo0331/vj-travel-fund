@@ -41,7 +41,7 @@ export default function MiniatureEmpty({ code, day, city, hasDays }) {
       <p className="mt-4 text-lg font-bold tracking-wide text-rose-deeper">尚未規劃</p>
       {detail && <p className="mt-1 text-xs text-ink-soft">{detail}</p>}
       <p className="mt-2 max-w-64 text-xs leading-relaxed text-ink-soft">
-        {hasDays ? '在下方「＋ 新增行程」加入景點，或用上方 AI 一鍵排程 ✨' : '用上方 AI 一鍵排程，或在下方新增 Day 1 開始安排 ✨'}
+        {hasDays ? '在行程規劃的「＋ 新增行程」加入景點，或用 AI 一鍵排程 ✨' : '到下方行程規劃用 AI 一鍵排程，或新增 Day 1 開始安排 ✨'}
       </p>
     </div>
   )

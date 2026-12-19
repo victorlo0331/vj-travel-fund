@@ -346,8 +346,12 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
     markerLayerRef.current = L.layerGroup().addTo(map)
     // 容器展開動畫結束後重新計算尺寸
     const timer = setTimeout(() => map.invalidateSize(), 250)
+    // 容器尺寸改變（例如切到「行前任務」再切回來，期間地圖被隱藏）時也重新計算
+    const resize = new ResizeObserver(() => frameRef.current?.clientWidth && map.invalidateSize())
+    resize.observe(frameRef.current)
     return () => {
       clearTimeout(timer)
+      resize.disconnect()
       map.remove()
     }
   }, [])
