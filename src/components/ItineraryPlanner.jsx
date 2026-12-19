@@ -341,7 +341,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
   }, [selected])
   return (
     <nav aria-label="選擇天數" data-no-swipe className={className}>
-      <div ref={listRef} className={`relative flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] ${padding}`}>
+      <div ref={listRef} className={`relative flex items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] ${padding}`}>
         {dayOptions(dayCount).map((day) => {
           const active = day === selected
           const city = cityOfDay(items, day)
@@ -352,7 +352,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
               type="button"
               aria-current={active}
               onClick={() => onSelect(day)}
-              className={`flex min-h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl px-3 transition-all duration-300 ${
+              className={`flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl px-3 transition-all duration-300 ${
                 active
                   ? 'bg-linear-to-br from-rose-deep to-blush-300 text-white shadow-[0_8px_20px_-8px_rgb(177_70_96/0.7)]'
                   : 'border border-white/80 bg-white/70 text-ink-soft hover:bg-white'
@@ -370,7 +370,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
           type="button"
           onClick={onAdd}
           disabled={!canAdd}
-          className="flex min-h-14 min-w-14 shrink-0 flex-col items-center justify-center rounded-2xl border border-dashed border-blush-300 bg-white/50 px-3 text-xs font-medium text-rose-deep transition-colors hover:bg-white disabled:opacity-40"
+          className="flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl border border-dashed border-blush-300 bg-white/50 px-3 text-xs font-medium text-rose-deep transition-colors hover:bg-white disabled:opacity-40"
           aria-label="新增天數"
         >
           <span className="text-lg leading-none" aria-hidden="true">
@@ -1273,6 +1273,13 @@ function AddPlace({ goal, items, day, onRun }) {
 
 // ---- AI 一鍵排程 ----
 // 放在航班摘要正下方：還沒排行程時展開，已有行程時收合成一條按鈕
+// 目前使用的地圖（依地區自動）：半透明小標示，放在 AI 排程列標題右側
+function MapBadge({ engine }) {
+  return (
+    <span className="rounded-full bg-white/60 px-2 py-0.5 text-[10px] font-normal whitespace-nowrap text-ink-soft/80">🗺️ {MAP_ENGINES[engine].label}</span>
+  )
+}
+
 function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   const ai = useAiStatus()
   const [open, setOpen] = useState(null)
@@ -1331,8 +1338,11 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
         onClick={() => setOpen(true)}
       >
         <span className="min-w-0 flex-1 truncate text-left">✨ 用 AI 重新排程 / 貼上航班</span>
-        <span aria-hidden="true" className="text-xs text-rose-deep">
-          ▾
+        <span className="flex shrink-0 items-center gap-2">
+          <MapBadge engine={engine} />
+          <span aria-hidden="true" className="text-xs text-rose-deep">
+            ▾
+          </span>
         </span>
       </button>
     )
@@ -1351,11 +1361,14 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
             貼上去回程訂票文字或上傳 Trip.com 行程截圖，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
           </p>
         </div>
-        {scheduled && !plan && (
-          <button type="button" className="shrink-0 text-xs font-medium text-rose-deep hover:underline" onClick={() => setOpen(false)}>
-            收合 ▴
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          <MapBadge engine={engine} />
+          {scheduled && !plan && (
+            <button type="button" className="text-xs font-medium text-rose-deep hover:underline" onClick={() => setOpen(false)}>
+              收合 ▴
+            </button>
+          )}
+        </div>
       </div>
       <textarea
         className="field min-h-36 w-full resize-y text-sm leading-relaxed"
@@ -1958,7 +1971,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative max-w-full min-w-0 overflow-clip px-2 pb-2"
+      className="relative max-w-full min-w-0 overflow-clip px-2 pb-[calc(6rem+env(safe-area-inset-bottom))]"
     >
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&
@@ -1990,7 +2003,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 onAdd={addDay}
                 canAdd={items.length < MAX_STOPS}
                 className=""
-                padding="px-2 pb-2"
+                padding="px-3 pb-2 scroll-px-3"
               />
             )}
           </div>,
@@ -2000,11 +2013,6 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
         <h2 id="itinerary-title" className="sr-only">
           行程規劃
         </h2>
-        {/* 目前使用的地圖：依地區自動，只做半透明標示 */}
-        <p className="-mb-2 flex justify-end">
-          <span className="rounded-full bg-white/50 px-2 py-0.5 text-[10px] text-ink-soft/70">🗺️ {MAP_ENGINES[engine].label}</span>
-        </p>
-
         <p role="alert" className="text-sm font-medium text-rose-deep empty:hidden">
           {error}
         </p>
@@ -2089,7 +2097,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                     <button
                       type="button"
                       aria-expanded={dayPanel}
-                      className="ml-auto flex max-w-[12rem] min-w-0 items-center gap-1 rounded-full border border-gold-light/60 bg-white/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-white"
+                      className="ml-auto flex max-w-[70%] min-w-0 items-center gap-1 rounded-full border border-gold-light/60 bg-white/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-white sm:max-w-[22rem]"
+                      title={stay && !stay.pending ? stay.name : undefined}
                       onClick={() => setDayPanel((open) => !open)}
                     >
                       <span className="truncate">🏨 {stay ? (stay.pending ? '住宿待確認' : stay.name) : '設定住宿'}</span>
