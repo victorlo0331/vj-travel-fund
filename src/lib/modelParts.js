@@ -27,6 +27,7 @@ const FINISHES = {
   glaze: { roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.18 },
   metal: { roughness: 0.3, metalness: 0.7 },
   glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
+  glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
 
 // 色票：[顏色, 質感]
@@ -67,6 +68,13 @@ export const SWATCHES = {
   wood: ['#B98C7C', 'matte'],
   ochre: ['#EBCB98', 'matte'], // 廟宇黃牆
   willow: ['#BCC491', 'matte'],
+  // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
+  trail: ['#DFA0AA', 'matte'],
+  pebble: ['#C4C2AD', 'matte'],
+  pebbleLight: ['#DDD8C6', 'matte'],
+  cloud: ['#FFFDFB', 'matte'],
+  lamp: ['#FFF6E6', 'glow'],
+  tint: ['#FFFFFF', 'matte'], // 每個實例各自上色（InstancedMesh 的 instanceColor）：小樹樹冠、小石
 }
 
 const OUTLINE_COLOR = '#C47F95'
@@ -94,13 +102,20 @@ export function createKit() {
     return materials.get(token)
   }
   let outline = null
-  return {
+  const kept = new Map()
+  const kit = {
     material,
     outline: () => (outline ??= own(outlineMaterial())),
     baked,
     own,
+    // 只建立一次、換天時沿用的零件（底板風景的小樹、小石、路燈、浮雲）：make 收到共用 kit，資源跟著舞台一起釋放
+    keep: (key, make) => {
+      if (!kept.has(key)) kept.set(key, make(kit))
+      return kept.get(key)
+    },
     dispose: () => owned.forEach((resource) => resource.dispose()),
   }
+  return kit
 }
 
 // ---------- 幾何零件 ----------
