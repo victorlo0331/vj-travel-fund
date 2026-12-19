@@ -62,43 +62,50 @@ function sampled(xAt, zAt, yAt, count = 80) {
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
-// 往地面的支線（使用者畫的平面路線）：出發站第二股道高架出站，先在主線前方（靠鏡頭）和主線並行直直開一段、緩坡下到地面
-// → 平順地斜斜轉向右後方，從主線高架底下穿過 → 再微微轉得更朝後方，一路開到底板後緣（方向角平滑變化，沒有急轉）
-const FREIGHT_TURN = [0.75, 1.2] // 第一段轉向的角度範圍（約 43°～69°），之後再多轉約 20° 更朝後方（0 = 往 +x，π/2 = 往後方 −z）
-function freightTrack(a, main, lead, turn, backZ, first) {
+// 往地面的支線（使用者畫的平面路線）：出發站第二股道高架出站，以一道從出站就慢慢轉的弧線在主線前方（靠鏡頭）緩坡下到地面、
+// 從主線高架底下穿過 → 穿過後轉回往右、在主線後方和主線並行一段 → 再斜斜轉向右後方，一路開到底板後緣（方向角平滑變化，沒有急轉）
+const FREIGHT_AFTER = [0.45, 1.15] // 穿過後先轉回約 26°（往右），之後再轉到約 66°（0 = 往 +x，π/2 = 往後方 −z）
+function freightTrack(a, main, lead, turn, backZ) {
   const step = 0.02
   const points = []
   let x = main.x0
   let z = a.z + TRACKS[1]
   let s = 0
   let cross = null
+  let heading = 0
+  let clear = true
   const mainZ = (px) => main.zAt((px - main.x0) / (main.x1 - main.x0))
-  const last = Math.min(1.45, first + 0.35)
+  const [right, out] = FREIGHT_AFTER
   while (z > backZ && points.length < 3000) {
     points.push(new Vector3(x, 0, z))
-    const heading = first * smoother((s - lead) / turn) + (last - first) * smoother((s - lead - turn - 0.4) / 1.2)
+    if (!cross) heading = (Math.PI / 2) * smoother((s - lead) / turn)
+    else {
+      const t = s - cross.s
+      heading = cross.heading + (right - cross.heading) * smoother(t / 0.7) + (out - right) * smoother((t - 0.6) / 1.0)
+    }
     x += Math.cos(heading) * step
     z -= Math.sin(heading) * step
     s += step
-    if (!cross && x < main.x1 && z < mainZ(x)) cross = { s, f: (x - main.x0) / (main.x1 - main.x0) }
+    if (!cross && x < main.x1 && z < mainZ(x)) cross = { s, heading, f: (x - main.x0) / (main.x1 - main.x0) }
+    // 穿過後要一直留在主線後方，不再碰到高架
+    if (cross && s - cross.s > 0.4 && x < main.x1 && z > mainZ(x) - 0.25) clear = false
   }
   points.push(new Vector3(x, 0, backZ))
-  return { points, cross, length: s, endX: x }
+  return { points, cross, clear, length: s, endX: x }
 }
 
 function freightOf(a, b, main, profile, backZ) {
-  const span = main.x1 - main.x0
-  // 找直線段與轉彎的長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，盡頭不碰到抵達站
+  const random = randomOf(`${profile.seed}|freight`)
+  const lead = 0.3 + random() * 0.3
+  // 找一個轉彎長度：穿過主線的位置接近 profile.cross、在分岔之前，下到地面的坡道夠長，穿過後不再碰到主線，盡頭不碰到抵達站
   let best = null
-  for (let first = FREIGHT_TURN[0]; first <= FREIGHT_TURN[1] + 1e-6; first += 0.05)
-  for (let lead = span * 0.15; lead <= span * 0.45; lead += 0.15)
-    for (let turn = 0.8; turn <= 3; turn += 0.2) {
-      const track = freightTrack(a, main, lead, turn, backZ, first)
-      if (!track.cross || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.5) continue
-      const score = Math.abs(track.cross.f - profile.cross) * 4 + Math.abs(lead - span * 0.3) * 0.05 + Math.abs(turn - 1.8) * 0.02 + Math.abs(first - 0.95) * 0.1
-      if (!best || score < best.score) best = { ...track, score }
-    }
-  best ??= freightTrack(a, main, span * 0.3, 1.8, backZ, 1.1)
+  for (let turn = 1.5; turn <= 7; turn += 0.1) {
+    const track = freightTrack(a, main, lead, turn, backZ)
+    if (!track.cross || !track.clear || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.4) continue
+    const score = Math.abs(track.cross.f - profile.cross)
+    if (!best || score < best.score) best = { ...track, score }
+  }
+  best ??= freightTrack(a, main, lead, 3, backZ)
   const crossD = best.cross?.s ?? best.length / 2
   const rampFrom = Math.min(0.45, crossD * 0.15)
   const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
