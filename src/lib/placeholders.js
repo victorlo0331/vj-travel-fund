@@ -114,7 +114,11 @@ export function buildPlaceholder(kit, type) {
       mesh.receiveShadow = true
       target.add(mesh)
     }
-    if (line) target.add(new Mesh(line, kit.outline()))
+    if (line) {
+      const edge = new Mesh(line, kit.outline())
+      edge.userData.outline = true
+      target.add(edge)
+    }
   }
   fill(group, meshes, outline)
   // 會動的零件：各自一個小群組，放在支點上（motions.js 的 applyMotion 依播放進度移動）
