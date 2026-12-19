@@ -1485,6 +1485,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const [notice, setNotice] = useState(null)
   const [selected, setSelected] = useState(1)
   // 旅程標題下方的導覽框顯示 🧸 微縮模型或 🗺️ 路線地圖（記在這台裝置）；地圖第一次切過去才載入，之後兩者都保留不卸載
+  // 當日的住宿、城市與刪除這天收在工具列的「🏨」按鈕裡
+  const [dayPanel, setDayPanel] = useState(false)
   const [view, setView] = useState(() => (readGuideView() === 'map' ? 'map' : 'model'))
   const [mapSeen, setMapSeen] = useState(view === 'map')
   function pickView(key) {
@@ -2008,44 +2010,16 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
               </div>
             ) : (
               <div key={day} className="animate-tab-in space-y-3">
-                {/* 第三層：當日控制台（城市、住宿、交通方式、路線地圖、順路最佳化） */}
-                <div className="space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 shadow-card">
+                {/* 當日工具列：交通方式、本日順路最佳化、查網路評價時段與交通合計；住宿、城市與刪除這天收在「🏨」按鈕裡 */}
+                <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg font-bold text-rose-deeper tabular-nums">Day {day}</h3>
-                    <CitySelect value={cityOfDay(items, day)} cities={cities} label={`Day ${day} 的城市`} onChange={setDayCity} />
-                    <div className="ml-auto flex items-center gap-1">
-                      {confirmDelete ? (
-                        <>
-                          <button type="button" className="rounded-full bg-expense px-3 py-1.5 text-xs font-bold text-white" onClick={deleteDay}>
-                            確定刪除 Day {day}
-                          </button>
-                          <button type="button" className="rounded-full px-2 py-1.5 text-xs text-ink-soft" onClick={() => setConfirmDelete(false)}>
-                            取消
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="rounded-full px-2.5 py-1.5 text-xs text-ink-soft hover:bg-white hover:text-expense"
-                          onClick={() => setConfirmDelete(true)}
-                        >
-                          刪除這天
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
-
-                  <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} />
-
-                  <Segmented
-                    label="交通方式"
-                    name={`mode-${goal.id}`}
-                    value={mode}
-                    onChange={(key) => save(() => setTravelMode(goal.id, key))}
-                    options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
-                  />
-                  <div className="flex flex-wrap items-center gap-2">
+                    <Segmented
+                      label="交通方式"
+                      name={`mode-${goal.id}`}
+                      value={mode}
+                      onChange={(key) => save(() => setTravelMode(goal.id, key))}
+                      options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
+                    />
                     <button
                       type="button"
                       className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
@@ -2068,8 +2042,48 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                         交通合計 <strong className="text-rose-deeper">{formatMinutes(total.minutes)}</strong>
                       </span>
                     )}
+                    <button
+                      type="button"
+                      aria-expanded={dayPanel}
+                      className="ml-auto flex max-w-[12rem] min-w-0 items-center gap-1 rounded-full border border-gold-light/60 bg-white/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-white"
+                      onClick={() => setDayPanel((open) => !open)}
+                    >
+                      <span className="truncate">🏨 {stay ? (stay.pending ? '住宿待確認' : stay.name) : '設定住宿'}</span>
+                      <span aria-hidden="true">{dayPanel ? '▴' : '▾'}</span>
+                    </button>
                   </div>
-                  <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
+                  {dayPanel && (
+                    <div className="animate-tab-in space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 shadow-card">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-bold text-rose-deeper tabular-nums">Day {day}</h3>
+                        <CitySelect value={cityOfDay(items, day)} cities={cities} label={`Day ${day} 的城市`} onChange={setDayCity} />
+                        <div className="ml-auto flex items-center gap-1">
+                          {confirmDelete ? (
+                            <>
+                              <button type="button" className="rounded-full bg-expense px-3 py-1.5 text-xs font-bold text-white" onClick={deleteDay}>
+                                確定刪除 Day {day}
+                              </button>
+                              <button type="button" className="rounded-full px-2 py-1.5 text-xs text-ink-soft" onClick={() => setConfirmDelete(false)}>
+                                取消
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="rounded-full px-2.5 py-1.5 text-xs text-ink-soft hover:bg-white hover:text-expense"
+                              onClick={() => setConfirmDelete(true)}
+                            >
+                              刪除這天
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
+
+                      <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} />
+                      <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
+                    </div>
+                  )}
                 </div>
 
                 {evidence[day] && <TimingEvidence key={evidence[day].at} evidence={evidence[day]} />}
