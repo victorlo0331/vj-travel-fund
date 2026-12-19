@@ -19,6 +19,9 @@ function lifted(b, dy) {
     add,
     fine: (geometry, token, position, rotation, scale) => add(geometry, token, position, rotation, scale, false),
     strut: (from, to, radius, token, outline) => b.strut([from[0], from[1] + dy, from[2]], [to[0], to[1] + dy, to[2]], radius, token, outline),
+    // 會動的零件：支點以場景座標表示，子組裝器裡的零件以支點為原點（orbit 的圓心也一起抬高）
+    rig: ([x, y, z], motion) =>
+      lifted(b.rig([x, y + dy, z], motion.center ? { ...motion, center: [motion.center[0], motion.center[1] + dy] } : motion), 0),
   }
 }
 
@@ -49,24 +52,35 @@ function shrub(L, [x, z], size = 1, token = 'green') {
   L.fine(ball(0.06 * size, 10, 8), token, [x, 0.045 * size, z], [0, 0, 0], [1, 0.75, 1])
 }
 const PEOPLE = ['roofDeep', 'pinkDeep', 'window', 'rose']
+// 小人：點一下時來回散步（方向與步調依序錯開）
 function people(L, spots) {
   spots.forEach(([x, z], index) => {
-    L.fine(capsule(0.012, 0.03), PEOPLE[index % PEOPLE.length], [x, 0.03, z])
-    L.fine(ball(0.012, 8, 6), 'cream', [x, 0.068, z])
+    const along = index % 2 ? [0, 1] : [1, 0]
+    const P = L.rig([x, 0, z], { type: 'walk', dir: index % 3 ? along : along.map((v) => -v), amp: 0.06 + (index % 3) * 0.015, laps: 1 + (index % 2), steps: 14 + (index % 3) * 2 })
+    P.fine(capsule(0.012, 0.03), PEOPLE[index % PEOPLE.length], [0, 0.03, 0])
+    P.fine(ball(0.012, 8, 6), 'cream', [0, 0.068, 0])
   })
 }
 // 車道虛線（沿 x 或沿 z）
 function dashes(L, fixed, from, to, alongX = true, step = 0.2) {
   for (let t = from; t <= to + 1e-6; t += step) L.fine(box(alongX ? 0.09 : 0.02, 0.004, alongX ? 0.02 : 0.09), 'white', alongX ? [t, 0.014, fixed] : [fixed, 0.014, t])
 }
-function car(L, [x, z], angle = 0, token = 'pinkSoft') {
-  L.add(rbox(0.17, 0.05, 0.09, 0.02), token, [x, 0.04, z], [0, angle, 0])
-  L.fine(rbox(0.09, 0.04, 0.08, 0.015), 'white', [x, 0.08, z], [0, angle, 0])
+// 車與公車：drive = [往後最多, 往前最多]（沿車頭方向、相對目前位置）時，點一下會沿著道路開一圈
+const driving = (angle, drive) => (drive ? { type: 'drive', dir: [Math.cos(angle), -Math.sin(angle)], min: drive[0], max: drive[1] } : null)
+function vehicle(L, [x, z], angle, drive) {
+  const motion = driving(angle, drive)
+  return motion ? [L.rig([x, 0, z], motion), 0, 0] : [L, x, z]
 }
-function bus(L, [x, z], angle = 0) {
-  L.add(rbox(0.36, 0.11, 0.12, 0.03), 'cream', [x, 0.07, z], [0, angle, 0])
-  L.fine(box(0.34, 0.035, 0.125), 'window', [x, 0.09, z], [0, angle, 0])
-  L.fine(box(0.365, 0.02, 0.125), 'dusty', [x, 0.04, z], [0, angle, 0])
+function car(L, [x, z], angle = 0, token = 'pinkSoft', drive) {
+  const [V, vx, vz] = vehicle(L, [x, z], angle, drive)
+  V.add(rbox(0.17, 0.05, 0.09, 0.02), token, [vx, 0.04, vz], [0, angle, 0])
+  V.fine(rbox(0.09, 0.04, 0.08, 0.015), 'white', [vx, 0.08, vz], [0, angle, 0])
+}
+function bus(L, [x, z], angle = 0, drive) {
+  const [V, vx, vz] = vehicle(L, [x, z], angle, drive)
+  V.add(rbox(0.36, 0.11, 0.12, 0.03), 'cream', [vx, 0.07, vz], [0, angle, 0])
+  V.fine(box(0.34, 0.035, 0.125), 'window', [vx, 0.09, vz], [0, angle, 0])
+  V.fine(box(0.365, 0.02, 0.125), 'dusty', [vx, 0.04, vz], [0, angle, 0])
 }
 // 一排窗戶：沿 x 方向（面向 +z，face = 牆面 z）或沿 z 方向（面向 ±x）
 function windowRow(L, { y, count, span, center, face, alongX = true, w = 0.07, h = 0.1, token = 'window' }) {
@@ -170,11 +184,11 @@ function hotel(b) {
   L.fine(puck(0.12, 0.02, 0.01), 'water', [0, 0.07, 0.66])
   L.fine(cyl(0.02, 0.03, 0.12, 8), 'white', [0, 0.12, 0.66])
   L.fine(cyl(0.06, 0.04, 0.02, 12), 'white', [0, 0.18, 0.66])
-  L.fine(ball(0.025, 8, 6), 'water', [0, 0.21, 0.66])
+  L.rig([0, 0.21, 0.66], { type: 'bob', times: 8, height: 0.05 }).fine(ball(0.025, 8, 6), 'water', [0, 0, 0])
   for (const [lx, lz] of [[-0.85, 0.35], [0.85, 0.35], [-0.85, -0.85], [0.85, -0.85], [-0.4, 0.75], [0.4, 0.75]]) lamp(L, lx, lz)
   for (const [tx, tz] of [[-0.92, 0.05], [0.92, -0.2], [-0.92, -0.5]]) bloom(L, [tx, tz], 0.9)
-  car(L, [-0.55, 0.85], 0, 'pinkSoft')
-  bus(L, [0.86, 0.62], Math.PI / 2)
+  car(L, [-0.55, 0.85], 0, 'pinkSoft', [-0.4, 1.45])
+  bus(L, [0.86, 0.62], Math.PI / 2, [-0.2, 1.35])
   people(L, [[-0.25, 0.48], [0.22, 0.5], [0.3, 0.8], [-0.62, 0.42], [0.55, 0.42]])
 }
 
@@ -311,15 +325,18 @@ function skyline(b) {
   for (let i = 0; i < 5; i += 1) shrub(L, [0.25 + i * 0.12, 0.26], 1.1)
   for (const [tx, tz] of [[-0.25, 0.85], [0.1, 0.88], [-0.9, 0.85], [0.92, 0.9]]) bloom(L, [tx, tz], 0.7, 'green')
   bus(L, [0.18, 0.9])
-  car(L, [-0.2, -0.05], 0, 'white')
-  car(L, [0.12, 0.62], Math.PI / 2, 'pinkSoft')
+  car(L, [-0.2, -0.05], 0, 'white', [-0.75, 1.15])
+  car(L, [0.12, 0.62], Math.PI / 2, 'pinkSoft', [-0.3, 1.55])
   people(L, [[-0.3, 0.52], [0.3, 0.45], [-0.05, 0.8]])
 }
 
 // ---------- 機場 ----------
-function plane(L, [x, z], angle, size = 1) {
+// fly：點一下時滑行起飛、再從後方降落回來
+function plane(L0, [x0, z0], angle, size = 1, fly = false) {
   const c = Math.cos(angle)
   const s = Math.sin(angle)
+  const L = fly ? L0.rig([x0, 0, z0], { type: 'flight', dir: [c, -s], distance: 1.6, height: 0.9 }) : L0
+  const [x, z] = fly ? [0, 0] : [x0, z0]
   const at = (lx, ly, lz) => [x + (lx * c + lz * s) * size, ly * size, z + (-lx * s + lz * c) * size]
   L.add(capsule(0.045, 0.46), 'white', at(0, 0.09, 0), [0, angle, Math.PI / 2], size)
   for (const side of [-1, 1]) {
@@ -354,7 +371,7 @@ function airportScene(label) {
     }
     // 飛機（機頭朝航廈）、塔台
     plane(L, [-0.5, 0.58], -Math.PI / 2)
-    plane(L, [0.1, 0.62], -Math.PI / 2)
+    plane(L, [0.1, 0.62], -Math.PI / 2, 1, true)
     plane(L, [0.72, 0.55], -Math.PI / 2, 0.9)
     const [tx, tz] = [0.82, -0.82]
     L.add(cyl(0.06, 0.09, 1.0, 14), 'wall', [tx, 0.5, tz])
@@ -365,7 +382,7 @@ function airportScene(label) {
     L.fine(cyl(0.008, 0.012, 0.2, 6), 'gold', [tx, 1.45, tz])
     // 地勤車與路燈
     for (const [cx, cz, token] of [[-0.85, 0.15, 'white'], [-0.72, 0.18, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.2, 0.9, 'pinkSoft']]) car(L, [cx, cz], 0, token)
-    bus(L, [0.62, 0.92])
+    bus(L, [0.62, 0.92], 0, [-1.45, 0.2])
     for (const [lx, lz] of [[-0.95, -0.05], [0.95, 0.0], [-0.3, 0.3], [0.32, 0.32]]) lamp(L, lx, lz, 0.3)
     for (let i = 0; i < 7; i += 1) shrub(L, [-0.9 + i * 0.3, -0.92], 1.1)
   }
@@ -444,18 +461,24 @@ function amusementPark(b) {
     const z = wz + side * 0.17
     L.strut([wx - 0.5, 0.02, z], [wx, wy, z], 0.03, 'wall')
     L.strut([wx + 0.5, 0.02, z], [wx, wy, z], 0.03, 'wall')
-    L.add(ring(radius, 0.022), 'dusty', [wx, wy, wz + side * 0.07])
-    L.fine(ring(radius * 0.62, 0.012), 'white', [wx, wy, wz + side * 0.07])
   }
   L.add(cyl(0.035, 0.035, 0.4, 10), 'gold', [wx, wy, wz], [Math.PI / 2, 0, 0])
   L.add(ball(0.07, 12, 10), 'gold', [wx, wy, wz])
-  for (let i = 0; i < 8; i += 1) L.fine(box(radius * 2, 0.012, 0.012), 'white', [wx, wy, wz], [0, 0, (i * Math.PI) / 8])
+  // 點一下：輪圈與輪輻轉一圈，座艙跟著公轉但保持直立
+  const WHEEL = { turns: 1 }
+  const wheel = L.rig([wx, wy, wz], { type: 'spin', axis: 'z', ...WHEEL })
+  for (const side of [-1, 1]) {
+    wheel.add(ring(radius, 0.022), 'dusty', [0, 0, side * 0.07])
+    wheel.fine(ring(radius * 0.62, 0.012), 'white', [0, 0, side * 0.07])
+  }
+  for (let i = 0; i < 8; i += 1) wheel.fine(box(radius * 2, 0.012, 0.012), 'white', [0, 0, 0], [0, 0, (i * Math.PI) / 8])
   for (let i = 0; i < 16; i += 1) {
     const angle = (i / 16) * Math.PI * 2
     const [x, y] = [wx + Math.cos(angle) * radius, wy + Math.sin(angle) * radius]
-    L.fine(cyl(0.006, 0.006, 0.05, 4), 'gold', [x, y - 0.025, wz])
-    L.add(rbox(0.08, 0.08, 0.09, 0.025), i % 2 ? 'roof' : 'blossom', [x, y - 0.09, wz])
-    L.fine(box(0.082, 0.03, 0.092), 'window', [x, y - 0.085, wz])
+    const cabin = L.rig([x, y, wz], { type: 'orbit', center: [wx, wy], radius, angle, ...WHEEL })
+    cabin.fine(cyl(0.006, 0.006, 0.05, 4), 'gold', [0, -0.025, 0])
+    cabin.add(rbox(0.08, 0.08, 0.09, 0.025), i % 2 ? 'roof' : 'blossom', [0, -0.09, 0])
+    cabin.fine(box(0.082, 0.03, 0.092), 'window', [0, -0.085, 0])
   }
   L.add(rbox(0.36, 0.14, 0.2, 0.02), 'dusty', [wx, 0.07, wz + 0.32])
   L.add(rbox(0.4, 0.03, 0.24, 0.01), 'roof', [wx, 0.155, wz + 0.32])
@@ -474,26 +497,30 @@ function amusementPark(b) {
     const point = curve.getPointAt(i / 24)
     L.fine(cyl(0.008, 0.01, point.y, 6), 'white', [point.x, point.y / 2, point.z])
   }
+  // 小列車：點一下沿軌道跑兩圈
   for (let i = 0; i < 3; i += 1) {
-    const point = curve.getPointAt(0.3 + i * 0.018)
-    L.add(rbox(0.07, 0.05, 0.07, 0.015), 'berry', [point.x, point.y + 0.04, point.z])
+    const at = 0.3 + i * 0.018
+    const point = curve.getPointAt(at)
+    L.rig([point.x, point.y + 0.04, point.z], { type: 'track', curve, at, laps: 2 }).add(rbox(0.07, 0.05, 0.07, 0.015), 'berry', [0, 0, 0])
   }
   // 旋轉木馬
   const [mx, mz] = [0.48, 0.55]
   L.add(puck(0.26, 0.05, 0.02), 'wall', [mx, 0.01, mz])
-  L.add(cyl(0.025, 0.025, 0.3, 8), 'gold', [mx, 0.2, mz])
+  // 點一下：整座木馬轉兩圈
+  const spin = L.rig([mx, 0, mz], { type: 'spin', axis: 'y', turns: 2, dir: -1 })
+  spin.add(cyl(0.025, 0.025, 0.3, 8), 'gold', [0, 0.2, 0])
   for (let i = 0; i < 6; i += 1) {
     const angle = (i / 6) * Math.PI * 2
-    const [x, z] = [mx + Math.cos(angle) * 0.18, mz + Math.sin(angle) * 0.18]
-    L.fine(cyl(0.006, 0.006, 0.28, 4), 'gold', [x, 0.2, z])
-    L.fine(capsule(0.025, 0.05), i % 2 ? 'white' : 'blossom', [x, 0.13, z], [0, -angle, Math.PI / 2])
+    const [x, z] = [Math.cos(angle) * 0.18, Math.sin(angle) * 0.18]
+    spin.fine(cyl(0.006, 0.006, 0.28, 4), 'gold', [x, 0.2, z])
+    spin.fine(capsule(0.025, 0.05), i % 2 ? 'white' : 'blossom', [x, 0.13, z], [0, -angle, Math.PI / 2])
   }
-  L.add(cone(0.32, 0.17, 18), 'roof', [mx, 0.43, mz])
+  spin.add(cone(0.32, 0.17, 18), 'roof', [0, 0.43, 0])
   for (let i = 0; i < 12; i += 1) {
     const angle = (i / 12) * Math.PI * 2
-    L.fine(ball(0.025, 8, 6), i % 2 ? 'white' : 'roof', [mx + Math.cos(angle) * 0.3, 0.34, mz + Math.sin(angle) * 0.3])
+    spin.fine(ball(0.025, 8, 6), i % 2 ? 'white' : 'roof', [Math.cos(angle) * 0.3, 0.34, Math.sin(angle) * 0.3])
   }
-  L.fine(ball(0.03, 8, 6), 'gold', [mx, 0.54, mz])
+  spin.fine(ball(0.03, 8, 6), 'gold', [0, 0.54, 0])
   // 入口拱門
   const [gx, gz] = [-0.55, 0.88]
   for (const side of [-1, 1]) L.add(rbox(0.08, 0.32, 0.08, 0.02), 'dusty', [gx + side * 0.2, 0.16, gz])
@@ -600,11 +627,11 @@ function wukang(b) {
   // 行道樹、車、公車、路燈與行人
   for (const [tx, tz] of [[0.55, 0.82], [0.82, 0.8], [-0.9, -0.55], [-0.95, -0.25], [0.95, 0.35]]) bloom(L, [tx, tz], 0.85)
   for (const [lx, lz] of [[-0.85, 0.4], [0.15, 0.45], [0.92, -0.62], [-0.3, -0.62]]) lamp(L, lx, lz, 0.32)
-  car(L, [0.3, 0.6], 0, 'pinkSoft')
-  car(L, [-0.15, 0.68], 0, 'white')
+  car(L, [0.3, 0.6], 0, 'pinkSoft', [-1.2, 0.65])
+  car(L, [-0.15, 0.68], 0, 'white', [-0.75, 1.1])
   car(L, [-0.75, -0.75], Math.PI / 2, 'cream')
   bus(L, [-0.8, 0.2], Math.PI / 2)
-  car(L, [0.55, -0.85], 0, 'pinkSoft')
+  car(L, [0.55, -0.85], 0, 'pinkSoft', [-1.45, 0.4])
   people(L, [[-0.4, 0.3], [0.0, 0.28], [0.35, 0.3], [0.62, 0.3], [-0.72, 0.15], [0.85, -0.2], [-0.5, -0.4]])
 }
 
