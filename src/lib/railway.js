@@ -5,8 +5,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rbox } from './modelParts.js'
 import { PLINTH_TOP } from './dioramas.js'
 
-// 車站微縮場景（dioramas.js 的 trainStation）第一股道：z = 0，鐵軌從 x = -1.06 到 1.06，列車停在 x = 0.12
+// 車站微縮場景（dioramas.js 的 trainStation）兩條股道：z = 0（第一股道，列車行駛這條）與 z = 0.6，鐵軌從 x = -1.06 到 1.06，列車停在 x = 0.12
 const TRACK_END = 1.06
+const TRACKS = [0, 0.6]
 const PLATFORM_X = 0.12
 const RAIL_Y = PLINTH_TOP + 0.016
 const CAR_Y = PLINTH_TOP + 0.085
@@ -21,12 +22,12 @@ export function railPairs(keys) {
 }
 
 // 一段完整路線：出發站整條第一股道 → 高架鐵軌（S 形）→ 抵達站整條第一股道（列車停在兩端的月台中間）
-function routeOf(a, b) {
+function routeOf(a, b, track = 0) {
   const y = RAIL_Y
-  const start = new Vector3(a.x - TRACK_END, y, a.z)
-  const exit = new Vector3(a.x + TRACK_END, y, a.z)
-  const entry = new Vector3(b.x - TRACK_END, y, b.z)
-  const stop = new Vector3(b.x + TRACK_END, y, b.z)
+  const start = new Vector3(a.x - TRACK_END, y, a.z + track)
+  const exit = new Vector3(a.x + TRACK_END, y, a.z + track)
+  const entry = new Vector3(b.x - TRACK_END, y, b.z + track)
+  const stop = new Vector3(b.x + TRACK_END, y, b.z + track)
   const reach = Math.max(entry.x - exit.x, 0.3) * 0.5 + Math.abs(b.z - a.z) * 0.25
   const path = new CurvePath()
   path.add(new LineCurve3(start, exit))
@@ -65,13 +66,14 @@ function railTube(curve, offset) {
   return new TubeGeometry(new CatmullRomCurve3(points), 64, 0.009, 6, false)
 }
 
-// 高架鐵軌：道床、枕木、兩條鋼軌與橋墩（只畫兩座車站底座之間的那一段）
+// 高架鐵軌：道床、枕木、兩條鋼軌與橋墩（只畫兩座車站底座之間的那一段，兩條股道各一座）
 export function buildRailway(kit, points, pairs) {
   const group = new Group()
   const routes = new Map()
-  for (const index of pairs) {
-    const { path, bridge } = routeOf(points[index], points[index + 1])
-    routes.set(index, path)
+  // 兩條股道都接到下一站（列車走第一股道）
+  for (const index of pairs) for (const track of TRACKS) {
+    const { path, bridge } = routeOf(points[index], points[index + 1], track)
+    if (track === 0) routes.set(index, path)
     const length = bridge.getLength()
     const deck = kit.own(along(bridge, Math.max(8, Math.ceil(length / 0.06)), () => box(0.08, 0.03, 0.2).translate(0, -0.03, 0)))
     const sleepers = kit.own(along(bridge, Math.max(6, Math.ceil(length / 0.09)), () => box(0.03, 0.01, 0.13).translate(0, -0.008, 0)))
