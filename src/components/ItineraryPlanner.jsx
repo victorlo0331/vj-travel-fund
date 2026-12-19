@@ -286,17 +286,18 @@ const pick = ({ time, duration, bestTimeTip }) => ({ ...(time && { time }), ...(
 
 const dayOptions = (count) => Array.from({ length: count }, (_, index) => index + 1)
 
-function Segmented({ label, options, value, onChange, name }) {
+// stretch：手機上撐滿整行、選項平均分配（sm 以上恢復依內容寬度）
+function Segmented({ label, options, value, onChange, name, stretch = false }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex max-w-full gap-1 rounded-full border border-white/70 bg-blush-50/80 p-1 shadow-[inset_0_1px_2px_rgb(150_55_79/0.06)]"
+      className={`${stretch ? 'flex w-full sm:inline-flex sm:w-auto' : 'inline-flex max-w-full'} gap-1 rounded-full border border-white/70 bg-blush-50/80 p-1 shadow-[inset_0_1px_2px_rgb(150_55_79/0.06)]`}
     >
       {options.map(({ key, text }) => (
         <label
           key={key}
-          className="flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-full px-3 text-xs font-medium whitespace-nowrap text-ink-soft transition-all duration-300 has-checked:bg-white has-checked:text-rose-deeper has-checked:shadow-card has-focus-visible:outline-2 has-focus-visible:outline-rose-deep sm:text-sm"
+          className={`${stretch ? 'flex-1 sm:flex-none' : ''} flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-full px-3 text-xs font-medium whitespace-nowrap text-ink-soft transition-all duration-300 has-checked:bg-white has-checked:text-rose-deeper has-checked:shadow-card has-focus-visible:outline-2 has-focus-visible:outline-rose-deep sm:text-sm`}
         >
           <input type="radio" name={name} className="sr-only" checked={value === key} onChange={() => onChange(key)} />
           {text}
@@ -1957,7 +1958,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative max-w-full min-w-0 overflow-clip rounded-3xl border border-white/80 bg-linear-to-br from-white/90 via-blush-50/80 to-amber-soft/40 px-4 py-5 shadow-card backdrop-blur-md sm:px-6"
+      className="relative max-w-full min-w-0 overflow-clip px-2 pb-2"
     >
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&
@@ -1988,21 +1989,20 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 onSelect={setSelected}
                 onAdd={addDay}
                 canAdd={items.length < MAX_STOPS}
-                className="-mx-1"
-                padding="px-1"
+                className=""
+                padding="px-2 pb-2"
               />
             )}
           </div>,
           guideSlot,
         )}
-      <div aria-hidden="true" className="pointer-events-none absolute -top-16 -right-10 size-44 rounded-full bg-blush-200/40 blur-3xl" />
       <div className="relative space-y-4">
         <h2 id="itinerary-title" className="sr-only">
           行程規劃
         </h2>
         {/* 目前使用的地圖：依地區自動，只做半透明標示 */}
-        <p className="pointer-events-none absolute -top-3 right-0 rounded-full bg-white/50 px-2 py-0.5 text-[10px] text-ink-soft/70 backdrop-blur-sm sm:-top-3.5">
-          🗺️ {MAP_ENGINES[engine].label}
+        <p className="-mb-2 flex justify-end">
+          <span className="rounded-full bg-white/50 px-2 py-0.5 text-[10px] text-ink-soft/70">🗺️ {MAP_ENGINES[engine].label}</span>
         </p>
 
         <p role="alert" className="text-sm font-medium text-rose-deep empty:hidden">
@@ -2056,13 +2056,16 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                     <Segmented
                       label="交通方式"
                       name={`mode-${goal.id}`}
+                      stretch
                       value={mode}
                       onChange={(key) => save(() => setTravelMode(goal.id, key))}
                       options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
                     />
+                    {/* 手機上兩顆按鈕平分整行，與上方交通方式切換同寬 */}
+                    <div className="flex w-full gap-2 sm:contents">
                     <button
                       type="button"
-                      className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
+                      className="btn min-h-10 flex-1 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50 sm:flex-none"
                       disabled={optimizing || ai.locked || places.length < 2}
                       onClick={optimize}
                     >
@@ -2070,13 +2073,14 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                     </button>
                     <button
                       type="button"
-                      className="btn btn-secondary min-h-10 px-3 text-sm"
+                      className="btn btn-secondary min-h-10 flex-1 px-3 text-sm sm:flex-none"
                       disabled={analyzing || ai.locked || ai.wait > 0 || timingTargets.length === 0}
                       title={timingFresh ? '這天的站點 30 天內都查過了' : '依網路上的真實評價查詢最佳造訪時段、人少時段與公休日'}
                       onClick={analyze}
                     >
                       {analyzing ? '查詢中…（約 10～20 秒）' : aiWaitLabel(ai, '稍後再查') || '🔎 查網路評價時段'}
                     </button>
+                    </div>
                     {total.legs > 0 && (
                       <span className="text-xs text-ink-soft tabular-nums">
                         交通合計 <strong className="text-rose-deeper">{formatMinutes(total.minutes)}</strong>
