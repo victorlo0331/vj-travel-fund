@@ -67,6 +67,15 @@ export function airportQuery(name) {
 // 航班機場顯示名稱（含航廈）
 export const airportLabel = (name, terminal) => [name, terminal && `T${terminal}`].filter(Boolean).join(' ')
 
+// Day N 的日期 YYYY-MM-DD：去程航班抵達日＋(N−1)，沒有航班時用出發日＋(N−1)，兩者都沒有時回傳空字串
+export function tripDateOf(items, day, departureDate) {
+  const base = splitDateTime(flightOf(items, 'out')?.arrive).date || departureDate || ''
+  const match = base.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match || !(day >= 1)) return ''
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + day - 1)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
 // 依去回程日期算出旅程天數
 export function tripDays(out, back) {
   const start = splitDateTime(out?.arrive || out?.depart).date

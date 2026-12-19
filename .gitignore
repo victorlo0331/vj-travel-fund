@@ -8,3 +8,7 @@ dist
 firebase-debug.log
 functions/.env.local
 *.local
+
+# 給 AI 閱讀的本機暫存檔（不上傳）
+project_snapshot_for_ai.md
+PROJECT_HANDOVER.md

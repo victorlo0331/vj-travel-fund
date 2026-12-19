@@ -3,6 +3,7 @@ import { placeLabel } from '../lib/cities.js'
 import { countryOf } from '../lib/countries.js'
 import { parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
+import { stationsOf } from '../lib/miniature.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
   DEFAULT_MODE,
@@ -45,8 +46,23 @@ import {
   routeUrl,
   stayOfDay,
   withDays,
+  TIMING_KINDS,
+  formatRange,
+  hasTimingData,
+  timingAlerts,
+  timingStale,
+  withTiming,
 } from '../lib/itinerary.js'
-import { AI_LOGIC_CONSOLE, APP_CHECK_CONSOLE, FALLBACK_REASONS, applySchedule, optimizeDay, planSchedule } from '../lib/aiPlanner.js'
+import {
+  AI_LOGIC_CONSOLE,
+  APP_CHECK_CONSOLE,
+  FALLBACK_REASONS,
+  TIMING_REASONS,
+  analyzeTiming,
+  applySchedule,
+  optimizeDay,
+  planSchedule,
+} from '../lib/aiPlanner.js'
 import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
@@ -66,10 +82,12 @@ import {
   flightOf,
   splitDateTime,
   timeToMinutes,
+  tripDateOf,
   withFlights,
 } from '../lib/flights.js'
 
 const DayMap = lazy(() => import('./DayMap.jsx'))
+const MiniatureGuide = lazy(() => import('./MiniatureGuide.jsx'))
 
 const errorText = (cause, fallback) =>
   cause.code === 'permission-denied' ? '沒有儲存成功：Firebase 後台的安全規則不允許這個動作（permission-denied）。' : (cause.userMessage ?? fallback)
@@ -90,6 +108,24 @@ function writeGems(goalId, gems) {
   try {
     const all = JSON.parse(localStorage.getItem(GEMS_KEY)) ?? {}
     localStorage.setItem(GEMS_KEY, JSON.stringify({ ...all, [goalId]: gems }))
+  } catch {
+    // 無法儲存時只在這次使用
+  }
+}
+
+// ---- 網路評價時段的查詢依據：Google 搜尋建議與來源記在這台裝置（每個旅程、每一天） ----
+const EVIDENCE_KEY = 'vj_timing_evidence'
+function readEvidence(goalId) {
+  try {
+    return JSON.parse(localStorage.getItem(EVIDENCE_KEY))?.[goalId] ?? {}
+  } catch {
+    return {}
+  }
+}
+function writeEvidence(goalId, evidence) {
+  try {
+    const all = JSON.parse(localStorage.getItem(EVIDENCE_KEY)) ?? {}
+    localStorage.setItem(EVIDENCE_KEY, JSON.stringify({ ...all, [goalId]: evidence }))
   } catch {
     // 無法儲存時只在這次使用
   }
@@ -788,9 +824,11 @@ function PlaceCard({
   onRetry,
   onMakeStay,
   carrying,
+  date,
   located = place,
 }) {
   const [editing, setEditing] = useState(false)
+  const alerts = timingAlerts(place, date)
   const [menuOpen, setMenuOpen] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300 opacity-60 hover:opacity-100' })
   const nextKind = PLACE_KINDS[(PLACE_KINDS.indexOf(place.kind) + 1) % PLACE_KINDS.length]
@@ -871,8 +909,13 @@ function PlaceCard({
                 <span className="min-w-0 break-words">{place.bestTimeTip}</span>
               </p>
             )}
+            {place.timing && <TimingLine timing={place.timing} />}
             {place.note && <p className="mt-1 text-xs break-words text-ink-soft">💬 {place.note}</p>}
             {warning && <p className="mt-1 text-[11px] font-medium text-expense">⚠️ {warning}</p>}
+            {alerts.closed && <p className="mt-1 text-[11px] font-bold text-expense">🚫 這天公休</p>}
+            {alerts.crowded && (
+              <p className="mt-1 text-[11px] font-medium text-amber-deep">⚠️ 這個時段通常人多（{place.timing.grounded ? '網路評價' : 'AI 推測'}）</p>
+            )}
             {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
             {isPendingStayName(place.name) && (
               <button
@@ -925,12 +968,118 @@ function PlaceCard({
   )
 }
 
+// ---- 網路評價時段：卡片上的一行摘要，點開看建議與來源 ----
+function TimingLine({ timing }) {
+  const [open, setOpen] = useState(false)
+  const parts = [
+    timing.best && `👍 最佳 ${formatRange(timing.best)}`,
+    timing.quiet && `🙂 人少 ${formatRange(timing.quiet)}`,
+    timing.closed?.length && `公休 ${timing.closed.join('、')}`,
+  ].filter(Boolean)
+  const label = parts.length
+    ? parts.join(' · ')
+    : timing.avoid?.length
+      ? `😵 人多 ${timing.avoid.map(formatRange).join('、')}`
+      : hasTimingData(timing)
+        ? '💡 時段建議'
+        : '🔎 查不到明確時段'
+  return (
+    <div className="mt-1" onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="inline-flex max-w-full items-start gap-1 text-left text-[11px] leading-relaxed font-medium text-rose-deeper hover:text-rose-deep"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="min-w-0 break-words">{label}</span>
+        {!timing.grounded && <span className="shrink-0 font-normal text-ink-soft">· 🤖 AI 推測</span>}
+        <span aria-hidden="true" className="shrink-0 text-ink-soft">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && (
+        <div className="mt-1 space-y-1 rounded-xl bg-white/80 px-2.5 py-2 text-[11px] leading-relaxed text-ink-soft ring-1 ring-blush-100">
+          {timing.avoid?.length > 0 && <p>😵 人多／不建議：{timing.avoid.map(formatRange).join('、')}</p>}
+          {timing.tip && <p className="text-ink">💡 {timing.tip}</p>}
+          {!hasTimingData(timing) && <p>網路上沒有找到這個地點明確的時段資料。</p>}
+          {timing.sources?.length > 0 && (
+            <ul className="space-y-0.5">
+              {timing.sources.map((source) => (
+                <li key={source.uri} className="min-w-0 truncate">
+                  🔗{' '}
+                  <a href={source.uri} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-rose-deep">
+                    {source.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!timing.grounded && <p className="text-amber-deep">🤖 AI 推測，未找到網路依據，僅供參考。</p>}
+          <p className="text-[10px] text-ink-soft/80">
+            {timing.grounded ? '依網路評價整理' : 'AI 推測'} · 查詢於 {timing.checkedAt}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Google 搜尋建議：依規定原樣顯示 renderedContent，放在沙盒 iframe 裡隔離（不執行腳本、不接觸本頁），連結開新分頁
+function SearchSuggestions({ html }) {
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{margin:0}</style></head><body>${html}</body></html>`
+  return (
+    <iframe
+      title="Google 搜尋建議"
+      sandbox="allow-popups allow-popups-to-escape-sandbox"
+      srcDoc={doc}
+      referrerPolicy="no-referrer"
+      className="h-20 w-full rounded-xl border-0 bg-white"
+    />
+  )
+}
+
+// 「🔎 查詢依據」：這一天最近一次查詢的 Google 搜尋建議、搜尋字詞與來源
+function TimingEvidence({ evidence }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-2xl border border-white/80 bg-white/60 px-3 py-2 text-xs shadow-card">
+      <summary className="cursor-pointer font-bold text-rose-deeper">
+        🔎 查詢依據
+        <span className="ml-1 font-normal text-ink-soft">
+          {evidence.date || `Day ${evidence.day}`} · {evidence.grounded ? 'Google 搜尋' : 'AI 推測'}
+        </span>
+      </summary>
+      <div className="mt-2 space-y-2 leading-relaxed text-ink-soft">
+        {evidence.grounded ? (
+          <p>時段依這次 Google 搜尋到的評價、官方網站與旅遊網站整理，實際以現場公告為準。</p>
+        ) : (
+          <p className="text-amber-deep">🤖 AI 推測，未找到網路依據：這次沒有實際搜尋網路，時段僅供參考。</p>
+        )}
+        {evidence.renderedContent && <SearchSuggestions html={evidence.renderedContent} />}
+        {evidence.queries?.length > 0 && <p>搜尋字詞：{evidence.queries.join('、')}</p>}
+        {evidence.sources?.length > 0 && (
+          <ul className="space-y-0.5">
+            {evidence.sources.map((source) => (
+              <li key={source.uri} className="min-w-0 truncate">
+                🔗{' '}
+                <a href={source.uri} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-rose-deep">
+                  {source.title || source.uri}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
+  )
+}
+
 function ReasonBox({ result }) {
   const ai = useAiStatus()
   if (!result?.reason) return null
   return (
     <div className="rounded-xl bg-amber-soft/50 px-3 py-2 text-xs leading-relaxed text-amber-deep">
-      <p>{FALLBACK_REASONS[result.reason]}</p>
+      <p>{result.reasonText ?? FALLBACK_REASONS[result.reason]}</p>
       {(result.reason === 'busy' || result.reason === 'quota') && (
         <p className="mt-0.5 font-medium tabular-nums">{ai.wait ? `⏳ AI 冷卻中，${formatWait(ai.wait)}後可再試` : '✨ 冷卻結束，可以再試一次 AI 排程'}</p>
       )}
@@ -1263,9 +1412,13 @@ export default function ItineraryPlanner({ goal }) {
   const [notice, setNotice] = useState(null)
   const [selected, setSelected] = useState(1)
   const [mapOpen, setMapOpen] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
   const [activeId, setActiveId] = useState(null)
   const [optimizing, setOptimizing] = useState(false)
   const optimizingRef = useRef(false)
+  const [analyzing, setAnalyzing] = useState(false)
+  const analyzingRef = useRef(false)
+  const [evidence, setEvidence] = useState(() => readEvidence(goal.id))
   const ai = useAiStatus()
   const [gems, setGems] = useState(() => readGems(goal.id))
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -1278,6 +1431,7 @@ export default function ItineraryPlanner({ goal }) {
     setNotice(null)
     setSelected(1)
     setGems(readGems(goal.id))
+    setEvidence(readEvidence(goal.id))
     return subscribeItinerary(goal.id, setData, (cause) => {
       console.error('[行程規劃器]', cause.code, cause.message)
       setFailed(true)
@@ -1299,6 +1453,11 @@ export default function ItineraryPlanner({ goal }) {
   const lastDay = dayCount > 0 && day === dayCount
   // 寄放行李卡片繼承飯店位置後的樣子（畫面、交通與地圖用；編輯仍用原本的項目）
   const shown = useMemo(() => places.map((place) => resolvePlace(items, place)), [items, places])
+  // 這一天的日期（判斷公休日用）：去程抵達日或出發日＋(Day−1)，都沒有時為空字串
+  const date = tripDateOf(items, day, goal.departureDate)
+  // 可以查網路評價時段的站點（景點與美食；交通、寄放行李、待選店家不查）
+  const timingTargets = places.filter((place) => TIMING_KINDS.includes(place.kind) && !isAirportStop(place) && !isPlaceholderStop(place))
+  const timingFresh = timingTargets.length > 0 && timingTargets.every((place) => !timingStale(place))
 
   // 去程抵達與回程出發的機場：用名稱定位（結果快取在這台裝置），當作 Day 1 的起點與最後一天的終點
   const [airportPoints, setAirportPoints] = useState({})
@@ -1470,7 +1629,7 @@ export default function ItineraryPlanner({ goal }) {
     setOptimizing(true)
     setNotice(null)
     try {
-      const result = await optimizeDay(items, day, { goal, engine })
+      const result = await optimizeDay(items, day, { goal, engine, mode })
       const ordered = placesOfDay(result.items, day)
       const byId = Object.fromEntries(ordered.map((place) => [place.id, place]))
       const ok = await run(
@@ -1488,6 +1647,51 @@ export default function ItineraryPlanner({ goal }) {
     } finally {
       optimizingRef.current = false
       setOptimizing(false)
+    }
+  }
+
+  // 🔎 查網路評價時段：只查還沒查過或超過 30 天的站點，結果寫回行程（兩人共用）
+  async function analyze() {
+    if (ai.locked || ai.wait || analyzingRef.current) return
+    analyzingRef.current = true
+    setAnalyzing(true)
+    setNotice(null)
+    try {
+      const result = await analyzeTiming(items, day, { goal })
+      const updates = Object.values(result.updates)
+      if (updates.length) {
+        const ok = await run((latest) => withTiming(latest, result.updates), '網路評價時段沒有儲存成功，請再試一次。')
+        if (!ok) return
+      }
+      if (result.evidence) {
+        const next = { ...evidence, [day]: result.evidence }
+        setEvidence(next)
+        writeEvidence(goal.id, next)
+      }
+      const found = updates.filter(({ timing }) => hasTimingData(timing)).length
+      const title = {
+        none: '✅ 這天的站點都查過了',
+        cache: '♻️ 已沿用這台裝置查過的時段資料',
+        grounded: `🔎 已依網路評價整理 ${updates.length} 個站點的時段`,
+        ai: `🤖 已整理 ${updates.length} 個站點的時段（AI 推測，未找到網路依據）`,
+        local: '🔎 這次沒有查成功',
+      }[result.source]
+      const summary =
+        result.source === 'none'
+          ? '30 天內查過的站點不會重複查詢；改了名稱或城市的站點會重新查。'
+          : result.source === 'local'
+            ? result.fromCache
+              ? `已先沿用 ${result.fromCache} 個查過的站點。`
+              : ''
+            : `${found ? `${found} 個站點有時段資料` : '沒有找到明確的時段資料'}，點卡片上的時段看建議與來源；想依時段重排可以按「🪄 本日順路最佳化」。`
+      setNotice({
+        title,
+        summary,
+        ...(result.reason && { reason: result.reason, errorCode: result.errorCode, reasonText: TIMING_REASONS[result.reason] ?? TIMING_REASONS.unavailable }),
+      })
+    } finally {
+      analyzingRef.current = false
+      setAnalyzing(false)
     }
   }
 
@@ -1534,6 +1738,10 @@ export default function ItineraryPlanner({ goal }) {
         .map((item) => ({ id: item.id, name: item.name, address: item.address, status: locate[item.id] ?? 'loading' })),
     [items, places, stay, locate],
   )
+
+  // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則當晚住宿），行程卡片依序為第 1…N 站
+  const guideOrigin = airportOut ?? stay
+  const guideStations = useMemo(() => stationsOf(guideOrigin, places), [guideOrigin, places])
 
   // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從住宿出發
   const from = (index) => (index === 0 ? (airportOut ?? (stay && !stay.pending ? stay : null)) : shown[index - 1])
@@ -1674,11 +1882,29 @@ export default function ItineraryPlanner({ goal }) {
                     </button>
                     <button
                       type="button"
+                      aria-expanded={guideOpen}
+                      className="btn btn-secondary min-h-10 px-3 text-sm"
+                      disabled={guideStations.length === 0}
+                      onClick={() => setGuideOpen((value) => !value)}
+                    >
+                      🧸 {guideOpen ? '收合導覽' : '微縮導覽'}
+                    </button>
+                    <button
+                      type="button"
                       className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
                       disabled={optimizing || ai.locked || places.length < 2}
                       onClick={optimize}
                     >
                       {optimizing ? '最佳化中…' : aiWaitLabel(ai, '依距離排序') || '🪄 本日順路最佳化'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary min-h-10 px-3 text-sm"
+                      disabled={analyzing || ai.locked || ai.wait > 0 || timingTargets.length === 0}
+                      title={timingFresh ? '這天的站點 30 天內都查過了' : '依網路上的真實評價查詢最佳造訪時段、人少時段與公休日'}
+                      onClick={analyze}
+                    >
+                      {analyzing ? '查詢中…（約 10～20 秒）' : aiWaitLabel(ai, '稍後再查') || '🔎 查網路評價時段'}
                     </button>
                     {total.legs > 0 && (
                       <span className="text-xs text-ink-soft tabular-nums">
@@ -1688,6 +1914,8 @@ export default function ItineraryPlanner({ goal }) {
                   </div>
                   <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
                 </div>
+
+                {evidence[day] && <TimingEvidence key={evidence[day].at} evidence={evidence[day]} />}
 
                 {mapOpen && (
                   <div className="animate-tab-in">
@@ -1720,6 +1948,14 @@ export default function ItineraryPlanner({ goal }) {
                   </div>
                 )}
 
+                {guideOpen && guideStations.length > 0 && (
+                  <div className="animate-tab-in">
+                    <Suspense fallback={<div className="h-72 animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC] sm:h-96" />}>
+                      <MiniatureGuide key={day} stations={guideStations} activeId={activeId} onActive={setActiveId} />
+                    </Suspense>
+                  </div>
+                )}
+
                 {arrival && <ArrivalCard flight={outFlight} plan={arrival} mode={mode} first={firstLeg ? shown[0].at ?? shown[0].name : ''} />}
 
                 {places.length === 0 ? (
@@ -1743,6 +1979,7 @@ export default function ItineraryPlanner({ goal }) {
                           status={locate[place.id]}
                           warning={flightWarning(place, arrival, departure)}
                           carrying={carrying.has(place.id)}
+                          date={date}
                           located={shown[index]}
                           leg={
                             from(index) && (

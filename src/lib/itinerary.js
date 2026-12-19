@@ -9,6 +9,7 @@ import { cityOptions, sameCity } from './cities.js'
 // - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
 // 共同欄位：id、name、note?、city?、address?（詳細地址，定位與導航優先使用）、lat?、lng?
 // 行程卡片可帶 transit?: { from, route, schedule?, payment?, fare? }：AI 給的「從 from 這一站到這裡」的大眾運輸資訊，from 對不上（順序變了）時不顯示
+// 行程卡片可帶 timing?: 網路評價時段（最佳、人少、避開、公休、來源），格式見下方「網路評價時段」；名稱或城市改了就清掉
 export const MAX_STOPS = 50
 export const MAX_STOP_NAME = 40
 export const MAX_STOP_NOTE = 60
@@ -333,6 +334,223 @@ export function routeOrder(start, places) {
     path.splice(anchor ? path.indexOf(anchor) + 1 : 0, 0, place)
   })
   return path
+}
+
+// 寄放／領取行李的卡片固定在原本的位置，其他卡片依新的順序填進剩下的位置
+export function pinLuggage(original, ordered) {
+  const byId = new Map(ordered.map((place) => [place.id, place]))
+  const rest = ordered.filter((place) => place.kind !== 'luggage')
+  return original.map((place) => (place.kind === 'luggage' ? (byId.get(place.id) ?? place) : rest.shift())).filter(Boolean)
+}
+
+// ---- 網路評價時段（timing） ----
+// 行程卡片的選填欄位 timing：{ best?, quiet?, avoid?: string[], closed?: string[], tip?, sources?: [{ title, uri }], grounded, checkedAt }
+// 時間一律 'HH:MM-HH:MM'（結束早於開始代表跨夜），closed 為「週一」～「週日」，checkedAt 為查詢日期 YYYY-MM-DD。
+// grounded 為 true 才是有網路依據的評價；false 是 AI 推測。
+export const TIMING_MAX_AGE_DAYS = 30
+export const MAX_TIMING_TIP = 30
+export const MAX_SOURCE_TITLE = 60
+export const MAX_TIMING_SOURCES = 3
+// 只查景點與美食；交通、寄放行李不查
+export const TIMING_KINDS = ['spot', 'food']
+export const WEEKDAYS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六']
+// 預設停留分鐘數（沒有填停留時間時推算抵達時間用）
+export const DEFAULT_DWELL = { spot: 90, food: 60, luggage: 30, transport: 30 }
+
+const pad2 = (value) => String(value).padStart(2, '0')
+const clockOf = (time) => {
+  const match = String(time ?? '').match(/^(\d{1,2}):(\d{2})$/)
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null
+}
+
+// 這台裝置的當地日期 YYYY-MM-DD
+export const isoDate = (date = new Date()) => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+
+// 'YYYY-MM-DD' → 「週一」；格式不對時回傳空字串
+export function weekdayOf(date) {
+  const match = String(date ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return ''
+  return WEEKDAYS[new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getDay()]
+}
+
+// 各種寫法的時段 → 'HH:MM-HH:MM'（9:00～10:30、09：00 - 10：30 都可以）；看不懂時回傳空字串
+export function normalizeRange(text) {
+  const match = String(text ?? '')
+    .replace(/：/g, ':')
+    .replace(/\s/g, '')
+    .replace(/[～~〜–—至到]/g, '-')
+    .match(/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/)
+  if (!match) return ''
+  const [h1, m1, h2, m2] = match.slice(1).map(Number)
+  if (h1 > 23 || m1 > 59 || h2 > 24 || m2 > 59 || (h2 === 24 && m2 > 0)) return ''
+  if (h1 * 60 + m1 === (h2 % 24) * 60 + m2) return ''
+  return `${pad2(h1)}:${pad2(m1)}-${pad2(h2)}:${pad2(m2)}`
+}
+
+// 分鐘數是否落在時段內（含開始、不含結束；結束早於開始時視為跨夜）
+export function inRange(range, minutes) {
+  const [start, end] = String(range ?? '')
+    .split('-')
+    .map(clockOf)
+  if (start === null || end === null || !Number.isFinite(minutes)) return false
+  const value = ((minutes % 1440) + 1440) % 1440
+  return end > start ? value >= start && value < end : value >= start || value < end
+}
+
+// 畫面顯示：'09:00-10:30' → '9:00-10:30'
+export const formatRange = (range) =>
+  String(range ?? '')
+    .split('-')
+    .map((time) => time.replace(/^0(\d)/, '$1'))
+    .join('-')
+
+const DAY_CHARS = { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 }
+const EN_DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 }
+// 「週一／周一／星期一／Mon」→「週一」；「無」「不定休」等回傳空字串
+export function normalizeWeekday(text) {
+  const value = String(text ?? '')
+    .trim()
+    .toLowerCase()
+  const zh = value.match(/^(?:週|周|星期|禮拜|礼拜)?([日天一二三四五六])$/)
+  if (zh) return WEEKDAYS[DAY_CHARS[zh[1]]]
+  const en = EN_DAYS[value.slice(0, 3)]
+  return en === undefined ? '' : WEEKDAYS[en]
+}
+
+const httpUrl = (value) => /^https?:\/\/\S+$/i.test(String(value ?? '')) && String(value).length <= 1000
+const hostOf = (uri) => {
+  try {
+    return new URL(uri).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+// 清洗 timing：只留格式正確、有填的欄位；不是物件時回傳 null
+export function cleanTiming(timing) {
+  if (!timing || typeof timing !== 'object') return null
+  const list = (value) => (Array.isArray(value) ? value : String(value ?? '').split(/[,，、;；]/))
+  const best = normalizeRange(timing.best)
+  const quiet = normalizeRange(timing.quiet)
+  const avoid = [...new Set(list(timing.avoid).map(normalizeRange).filter(Boolean))].slice(0, 4)
+  const closed = [...new Set(list(timing.closed).map(normalizeWeekday).filter(Boolean))].sort((a, b) => WEEKDAYS.indexOf(a) - WEEKDAYS.indexOf(b))
+  const tip = String(timing.tip ?? '')
+    .trim()
+    .slice(0, MAX_TIMING_TIP)
+  const seen = new Set()
+  const sources = (Array.isArray(timing.sources) ? timing.sources : [])
+    .filter((source) => httpUrl(source?.uri) && !seen.has(source.uri) && seen.add(source.uri))
+    .slice(0, MAX_TIMING_SOURCES)
+    .map((source) => ({ title: String(source.title || hostOf(source.uri) || '來源').slice(0, MAX_SOURCE_TITLE), uri: String(source.uri) }))
+  const checkedAt = /^\d{4}-\d{2}-\d{2}$/.test(timing.checkedAt ?? '') ? timing.checkedAt : isoDate()
+  return {
+    ...(best && { best }),
+    ...(quiet && { quiet }),
+    ...(avoid.length && { avoid }),
+    ...(closed.length && { closed }),
+    ...(tip && { tip }),
+    ...(sources.length && { sources }),
+    grounded: Boolean(timing.grounded),
+    checkedAt,
+  }
+}
+
+// 有沒有任何時段資料（全部留空代表查不到）
+export const hasTimingData = (timing) => Boolean(timing && (timing.best || timing.quiet || timing.avoid?.length || timing.closed?.length || timing.tip))
+
+// 還沒查過，或上次查詢超過 30 天
+export function timingStale(place, today = isoDate()) {
+  const checked = place?.timing?.checkedAt
+  if (!checked) return true
+  return (Date.parse(today) - Date.parse(checked)) / 86400000 > TIMING_MAX_AGE_DAYS
+}
+
+// 卡片的提醒：排定時間落在 avoid（crowded），或那天是公休日（closed；date 為空時不判斷）
+export function timingAlerts(place, date) {
+  const timing = place?.timing
+  if (!timing) return { crowded: false, closed: false }
+  const start = clockOf(place.time)
+  const weekday = weekdayOf(date)
+  return {
+    crowded: start !== null && (timing.avoid ?? []).some((range) => inRange(range, start)),
+    closed: Boolean(weekday && timing.closed?.includes(weekday)),
+  }
+}
+
+// 寫回查詢結果：updates 為 { [id]: { name, timing } }，名稱已被改掉的項目不寫入
+export const withTiming = (items, updates) =>
+  items.map((item) => {
+    const update = updates[item.id]
+    return update && item.name === update.name ? { ...item, timing: update.timing } : item
+  })
+
+// 依序推算每站的抵達時間（分鐘）：交通用 estimateLeg（未定位時以 20 分鐘計），停留用 duration（沒填用預設值）。
+// start 為出發點（住宿或機場，可為 null）；roadKm(from, to) 可回傳真實道路公里數。
+export function scheduleTimes(start, places, { mode = DEFAULT_MODE, roadKm, startTime } = {}) {
+  let clock = clockOf(startTime) ?? clockOf('09:30')
+  let travel = 0
+  const times = places.map((place, index) => {
+    const from = index === 0 ? start : places[index - 1]
+    if (from) {
+      const leg = estimateLeg(from, place, mode, roadKm?.(from, place))
+      const minutes = leg ? leg.minutes : 20
+      clock += minutes
+      travel += minutes
+    }
+    const arrive = Math.ceil(clock / 5) * 5
+    clock = arrive + (place.duration ?? DEFAULT_DWELL[place.kind] ?? 60)
+    return arrive
+  })
+  return { times, travel }
+}
+
+// 每站的時段成本：落在 avoid +60、有 best 但不在 best 內 +20、公休日 +240
+const TIMING_COST = { avoid: 60, offBest: 20, closed: 240 }
+function timingCost(place, arrive, weekday) {
+  const timing = place.timing
+  if (!timing) return 0
+  let cost = 0
+  if ((timing.avoid ?? []).some((range) => inRange(range, arrive))) cost += TIMING_COST.avoid
+  if (timing.best && !inRange(timing.best, arrive)) cost += TIMING_COST.offBest
+  if (weekday && timing.closed?.includes(weekday)) cost += TIMING_COST.closed
+  return cost
+}
+
+// 兼顧順路與時段的排序：從 routeOrder 的結果開始，成本＝總交通分鐘＋各站時段成本，
+// 用相鄰交換與 2-opt（反轉一段）改善，最多 200 次迭代；寄放與領取行李的卡片固定在原位。
+// 回傳新順序的卡片，並補上推算出的抵達時間 time（超過午夜的不補）。
+export function timeAwareOrder(start, places, { mode = DEFAULT_MODE, roadKm, startTime, date } = {}) {
+  const origin = start ?? null
+  const weekday = weekdayOf(date)
+  const free = places.filter((place) => place.kind !== 'luggage')
+  const evaluate = (order) => {
+    const sequence = pinLuggage(places, order)
+    const { times, travel } = scheduleTimes(origin, sequence, { mode, roadKm, startTime })
+    return travel + sequence.reduce((sum, place, index) => sum + timingCost(place, times[index], weekday), 0)
+  }
+  let best = routeOrder(origin, free)
+  let bestCost = evaluate(best)
+  for (let round = 0; round < 200; round += 1) {
+    let next = null
+    let nextCost = bestCost
+    // j = i + 1 時就是相鄰交換，其餘為 2-opt
+    for (let i = 0; i < best.length - 1; i += 1) {
+      for (let j = i + 1; j < best.length; j += 1) {
+        const candidate = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)]
+        const cost = evaluate(candidate)
+        if (cost < nextCost - 1e-6) {
+          next = candidate
+          nextCost = cost
+        }
+      }
+    }
+    if (!next) break
+    best = next
+    bestCost = nextCost
+  }
+  const sequence = pinLuggage(places, best)
+  const { times } = scheduleTimes(origin, sequence, { mode, roadKm, startTime })
+  return sequence.map((place, index) => (times[index] < 1440 ? { ...place, time: `${pad2(Math.floor(times[index] / 60))}:${pad2(times[index] % 60)}` } : place))
 }
 
 // ---- 地圖連結 ----

@@ -1,0 +1,739 @@
+// 粉色微縮 3D 導覽框：當天站點排在粉色玩具底板上，點行程卡片時鏡頭依序一站一站跳過去，停下後可左右拖曳旋轉
+// 只在需要時繪製（跳躍、拖曳、慣性期間），靜止時不耗電；捲出畫面時暫停，卸載時釋放所有 WebGL 資源
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Box3,
+  CanvasTexture,
+  CatmullRomCurve3,
+  DirectionalLight,
+  ExtrudeGeometry,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Raycaster,
+  Scene,
+  Shape,
+  TorusGeometry,
+  TubeGeometry,
+  CylinderGeometry,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from 'three'
+import { HOP_MS, boardBounds, dwellOf, easeOut, hopPath, layoutStations, stationsKey } from '../lib/miniature.js'
+import { resolveModel } from '../lib/modelRegistry.js'
+import { PALETTE, buildPlaceholder, createKit } from '../lib/placeholders.js'
+import ZoomControls from './ZoomControls.jsx'
+import './miniature.css'
+
+
+const AZIMUTH = 0.42 // 預設水平角度（弧度）
+const ELEVATION = 0.6 // 預設俯角
+const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
+const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
+const FOCUS_HEIGHT = 0.9
+// 縮放：鏡頭距離為預設的 0.55～1.6 倍（數字越小越近），按鈕每次 1.8 倍
+const MIN_ZOOM = 0.55
+const MAX_ZOOM = 1.6
+const ZOOM_STEP = 1.8
+const clampZoom = (value) => Math.min(Math.max(value, MIN_ZOOM), MAX_ZOOM)
+
+// ---------- .glb 讀取：同一個網址在這次開啟網頁期間只讀一次，失敗就記住不再嘗試 ----------
+const glbCache = new Map()
+const glbFailed = new Set()
+let loaderPromise = null
+const getLoader = () =>
+  (loaderPromise ??= Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]).then(
+    ([{ GLTFLoader }, { MeshoptDecoder }]) => {
+      const loader = new GLTFLoader()
+      loader.setMeshoptDecoder(MeshoptDecoder)
+      return loader
+    },
+  ))
+
+function loadGlb(url) {
+  if (glbFailed.has(url)) return Promise.reject(new Error('failed before'))
+  if (!glbCache.has(url))
+    glbCache.set(
+      url,
+      getLoader()
+        .then((loader) => loader.loadAsync(url))
+        .then((gltf) => gltf.scene)
+        .catch((cause) => {
+          glbFailed.add(url)
+          glbCache.delete(url)
+          console.warn('[微縮導覽] 模型讀取失敗，保留占位模型：', url, cause)
+          throw cause
+        }),
+    )
+  return glbCache.get(url)
+}
+
+// 讀進來的模型大小不一：自動縮放到占地 2.2、高 3.4 以內，置中並放在底板上，再套用設定表的微調（tune）
+function fitModel(model, entry) {
+  model.position.set(0, 0, 0)
+  model.rotation.set(0, entry.rotateY ?? 0, 0)
+  model.scale.setScalar(1)
+  const box = new Box3().setFromObject(model)
+  const size = box.getSize(new Vector3())
+  const scale = Math.min(2.2 / Math.max(size.x, size.z, 1e-3), 3.4 / Math.max(size.y, 1e-3)) * (entry.scale ?? 1)
+  model.scale.setScalar(scale)
+  box.setFromObject(model)
+  const center = box.getCenter(new Vector3())
+  model.position.set(-center.x, -box.min.y + (entry.lift ?? 0), -center.z)
+}
+
+function roundedRect(x, y, width, height, radius) {
+  const shape = new Shape()
+  shape.moveTo(x + radius, y)
+  shape.lineTo(x + width - radius, y)
+  shape.quadraticCurveTo(x + width, y, x + width, y + radius)
+  shape.lineTo(x + width, y + height - radius)
+  shape.quadraticCurveTo(x + width, y + height, x + width - radius, y + height)
+  shape.lineTo(x + radius, y + height)
+  shape.quadraticCurveTo(x, y + height, x, y + height - radius)
+  shape.lineTo(x, y + radius)
+  shape.quadraticCurveTo(x, y, x + radius, y)
+  return shape
+}
+
+// 柔邊圓形假陰影（比 shadow map 省一次深度渲染）
+function shadowTexture() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 64
+  const context = canvas.getContext('2d')
+  const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gradient.addColorStop(0, 'rgba(150, 60, 90, 0.26)')
+  gradient.addColorStop(0.6, 'rgba(150, 60, 90, 0.1)')
+  gradient.addColorStop(1, 'rgba(150, 60, 90, 0)')
+  context.fillStyle = gradient
+  context.fillRect(0, 0, 64, 64)
+  return new CanvasTexture(canvas)
+}
+
+// 建立場景；回傳 { goTo, dispose }，WebGL 無法使用時回傳 null
+function createMiniature(host, stations, { start, reduced, onLabel, onArrive, onTap, onDrag, onFail }) {
+  let renderer
+  try {
+    renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
+  } catch (cause) {
+    console.warn('[微縮導覽] 這台裝置無法使用 WebGL：', cause)
+    return null
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+  renderer.setClearColor(0x000000, 0)
+  const canvas = renderer.domElement
+  canvas.style.display = 'block'
+  canvas.style.width = '100%'
+  canvas.style.height = '100%'
+  canvas.style.touchAction = 'pan-y'
+  host.appendChild(canvas)
+
+  const scene = new Scene()
+  const camera = new PerspectiveCamera(32, 1, 0.1, 200)
+  scene.add(new HemisphereLight('#FFF5F7', '#F8BBD0', 1.7))
+  const sun = new DirectionalLight('#FFFFFF', 1.5)
+  sun.position.set(5, 9, 6)
+  scene.add(sun)
+
+  const kit = createKit()
+  const points = layoutStations(stations.length)
+
+  // 底板：奶油色頂面、粉色厚邊的圓角厚板
+  const bounds = boardBounds(points)
+  const width = bounds.maxX - bounds.minX
+  const depth = bounds.maxZ - bounds.minZ
+  const boardGeometry = kit.own(
+    new ExtrudeGeometry(roundedRect(bounds.minX, -bounds.maxZ, width, depth, 1.2), {
+      depth: 0.3,
+      bevelEnabled: true,
+      bevelThickness: 0.12,
+      bevelSize: 0.12,
+      bevelSegments: 3,
+      curveSegments: 8,
+    }),
+  )
+  boardGeometry.rotateX(-Math.PI / 2)
+  boardGeometry.translate(0, -0.42, 0)
+  scene.add(new Mesh(boardGeometry, [kit.material(PALETTE.cream), kit.material(PALETTE.pinkSoft)]))
+
+  // 站與站之間的小路
+  if (points.length > 1) {
+    const curve = new CatmullRomCurve3(points.map(({ x, z }) => new Vector3(x, 0.02, z)))
+    const path = new Mesh(kit.own(new TubeGeometry(curve, (points.length - 1) * 16, 0.17, 6, false)), kit.material('#F3D2C9'))
+    path.scale.y = 0.3
+    scene.add(path)
+  }
+
+  // 每站：圓形底座、假陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
+  const padGeometry = kit.own(new CylinderGeometry(1.2, 1.25, 0.06, 24))
+  const shadowMap = kit.own(shadowTexture())
+  const shadowMaterial = kit.own(new MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false }))
+  const shadowGeometry = kit.own(new PlaneGeometry(2.8, 2.8))
+  shadowGeometry.rotateX(-Math.PI / 2)
+  let disposed = false
+  const timers = new Set()
+  const later = (fn, ms) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      fn()
+    }, ms)
+    timers.add(timer)
+    return timer
+  }
+  const cancel = (timer) => {
+    clearTimeout(timer)
+    timers.delete(timer)
+  }
+
+  const slots = stations.map((station, index) => {
+    const { x, z } = points[index]
+    const pad = new Mesh(padGeometry, kit.material(PALETTE.creamDeep))
+    pad.position.set(x, 0.03, z)
+    const shadow = new Mesh(shadowGeometry, shadowMaterial)
+    shadow.position.set(x, 0.065, z)
+    const holder = new Group()
+    holder.position.set(x, 0.06, z)
+    holder.userData.index = index
+    const entry = resolveModel(station)
+    const model = buildPlaceholder(kit, entry.placeholder)
+    holder.add(model)
+    scene.add(pad, shadow, holder)
+    const slot = { holder, model }
+    const { url } = entry
+    if (url)
+      loadGlb(url)
+        .then((source) => {
+          if (disposed) return
+          const next = source.clone(true)
+          fitModel(next, entry.tune)
+          const final = next.scale.x
+          next.scale.setScalar(0.001)
+          holder.add(next)
+          const old = slot.model
+          slot.model = next
+          animate(420, (p) => {
+            next.scale.setScalar(Math.max(final * easeOut(p), 0.001))
+            old.scale.setScalar(Math.max(1 - p * 2, 0.001))
+            if (p >= 0.5) old.visible = false
+          }, () => holder.remove(old))
+        })
+        .catch(() => {})
+    return slot
+  })
+
+  // 目前站點的玫瑰金光圈
+  const ringGeometry = kit.own(new TorusGeometry(1.32, 0.06, 6, 40))
+  ringGeometry.rotateX(Math.PI / 2)
+  const ring = new Mesh(ringGeometry, kit.material(PALETTE.pinkDeep))
+  scene.add(ring)
+
+  // ---------- 鏡頭 ----------
+  const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
+  const ringAt = (index) => new Vector3(points[index].x, 0.08, points[index].z)
+  const focus = anchor(start)
+  ring.position.copy(ringAt(start))
+  let azimuth = AZIMUTH
+  let elevation = ELEVATION
+  let radius = 9
+  let boost = 0 // 跳躍途中稍微拉遠
+  let zoom = 1 // 使用者的縮放（跳站時保留，⟲ 才重設）
+
+  function placeCamera() {
+    const r = radius * zoom + boost
+    camera.position.set(
+      focus.x + r * Math.cos(elevation) * Math.sin(azimuth),
+      focus.y + r * Math.sin(elevation),
+      focus.z + r * Math.cos(elevation) * Math.cos(azimuth),
+    )
+    camera.lookAt(focus)
+  }
+
+  // ---------- 按需求繪製 ----------
+  const tasks = new Set()
+  let frameId = 0
+  let visible = true
+  let velocity = 0
+  function kick() {
+    if (!frameId && !disposed) frameId = requestAnimationFrame(frame)
+  }
+  function animate(duration, step, done) {
+    const task = { start: performance.now(), duration, step, done }
+    tasks.add(task)
+    kick()
+    return task
+  }
+  function frame(now) {
+    frameId = 0
+    for (const task of [...tasks]) {
+      const progress = Math.min(Math.max((now - task.start) / task.duration, 0), 1)
+      task.step(progress)
+      if (progress >= 1) {
+        tasks.delete(task)
+        task.done?.()
+      }
+    }
+    if (velocity) {
+      azimuth += velocity
+      velocity *= 0.92
+      if (Math.abs(velocity) < 0.0005) velocity = 0
+    }
+    placeCamera()
+    if (visible) renderer.render(scene, camera)
+    if (tasks.size || velocity) kick()
+  }
+
+  // ---------- 逐站跳躍 ----------
+  let current = start // 最後抵達的站
+  let token = 0
+  let hopTask = null
+  let dwellTimer = 0
+
+  function bounce(index) {
+    const { holder } = slots[index]
+    animate(280, (p) => holder.scale.setScalar(1 + Math.sin(Math.PI * p) * 0.08))
+  }
+
+  function hop(index, done) {
+    const from = focus.clone()
+    const to = anchor(index)
+    const ringFrom = ring.position.clone()
+    const ringTo = ringAt(index)
+    onLabel(index, 'moving')
+    hopTask = animate(
+      HOP_MS,
+      (p) => {
+        const e = easeOut(p)
+        focus.lerpVectors(from, to, e)
+        focus.y += Math.sin(Math.PI * p) * 0.9
+        boost = Math.sin(Math.PI * p) * 1.2
+        ring.position.lerpVectors(ringFrom, ringTo, e)
+      },
+      () => {
+        hopTask = null
+        boost = 0
+        done()
+      },
+    )
+  }
+
+  function arrive(index, final) {
+    current = index
+    onArrive(index)
+    bounce(index)
+    onLabel(index, final ? 'final' : 'stop')
+  }
+
+  function goTo(target) {
+    if (target < 0 || target >= slots.length) return
+    token += 1
+    const mine = token
+    if (hopTask) {
+      tasks.delete(hopTask)
+      hopTask = null
+      boost = 0
+    }
+    cancel(dwellTimer)
+    if (reduced) {
+      focus.copy(anchor(target))
+      ring.position.copy(ringAt(target))
+      current = target
+      onArrive(target)
+      onLabel(target, 'final')
+      kick()
+      return
+    }
+    const path = hopPath(current, target)
+    // 同一站（例如跳到一半被打斷又點回來）：直接飛回去
+    if (path.length === 0) {
+      if (focus.distanceTo(anchor(target)) > 0.01) hop(target, () => mine === token && arrive(target, true))
+      else onLabel(target, 'final')
+      kick()
+      return
+    }
+    const dwell = dwellOf(path.length)
+    const step = (i) =>
+      hop(path[i], () => {
+        if (mine !== token) return
+        const last = i === path.length - 1
+        arrive(path[i], last)
+        if (!last) dwellTimer = later(() => mine === token && step(i + 1), dwell)
+      })
+    step(0)
+  }
+
+  // ---------- 拖曳旋轉（左右繞著目前站點轉；滑鼠可再上下微調俯角） ----------
+  let drag = null
+  let returnTimer = 0
+  let returnTask = null
+  const raycaster = new Raycaster()
+
+  function stopReturn() {
+    cancel(returnTimer)
+    if (returnTask) tasks.delete(returnTask)
+    returnTask = null
+  }
+  function scheduleReturn() {
+    stopReturn()
+    returnTimer = later(() => {
+      const fromAzimuth = azimuth
+      const fromElevation = elevation
+      // 走最近的方向轉回正面
+      let diff = (AZIMUTH - azimuth) % (Math.PI * 2)
+      if (diff > Math.PI) diff -= Math.PI * 2
+      if (diff < -Math.PI) diff += Math.PI * 2
+      returnTask = animate(900, (p) => {
+        const e = easeOut(p)
+        azimuth = fromAzimuth + diff * e
+        elevation = fromElevation + (ELEVATION - fromElevation) * e
+      }, () => (returnTask = null))
+    }, RETURN_AFTER_MS)
+  }
+
+  // ---------- 縮放（按鈕、滾輪、雙指） ----------
+  let zoomTask = null
+  // 預設比例時上下滑動交給頁面捲動；放大或縮小後手指操作全部交給 3D（否則雙指與拖曳會被瀏覽器搶走）
+  function setZoom(value) {
+    zoom = clampZoom(value)
+    canvas.style.touchAction = Math.abs(zoom - 1) < 0.001 ? 'pan-y' : 'none'
+    kick()
+  }
+  function animateZoom(to, duration = 400) {
+    if (zoomTask) tasks.delete(zoomTask)
+    const from = zoom
+    const target = clampZoom(to)
+    zoomTask = animate(duration, (p) => setZoom(from + (target - from) * easeOut(p)), () => (zoomTask = null))
+  }
+  const stopZoom = () => {
+    if (zoomTask) tasks.delete(zoomTask)
+    zoomTask = null
+  }
+  // ⟲：縮放、水平角度與俯角一起回到預設
+  function resetView() {
+    stopReturn()
+    stopZoom()
+    velocity = 0
+    const fromAzimuth = azimuth
+    const fromElevation = elevation
+    const fromZoom = zoom
+    let diff = (AZIMUTH - azimuth) % (Math.PI * 2)
+    if (diff > Math.PI) diff -= Math.PI * 2
+    if (diff < -Math.PI) diff += Math.PI * 2
+    zoomTask = animate(500, (p) => {
+      const e = easeOut(p)
+      azimuth = fromAzimuth + diff * e
+      elevation = fromElevation + (ELEVATION - fromElevation) * e
+      setZoom(p >= 1 ? 1 : fromZoom + (1 - fromZoom) * e)
+    }, () => (zoomTask = null))
+  }
+
+  // 游標在框內滾動滾輪時縮放 3D、不捲動外層頁面；觸控板雙指捏合（ctrlKey）的位移很小，提高靈敏度
+  function onWheel(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1
+    const delta = Math.max(-120, Math.min(120, event.deltaY * unit))
+    stopZoom()
+    setZoom(zoom * Math.exp(delta * (event.ctrlKey ? 0.01 : 0.0015)))
+    onDrag()
+  }
+
+  // 雙指：兩指距離的比例就是縮放倍率；兩指一起移動不旋轉
+  const touches = new Map()
+  let pinch = null
+  const spread = () => {
+    const [a, b] = [...touches.values()]
+    return Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1)
+  }
+  function capture(id) {
+    try {
+      canvas.setPointerCapture(id)
+    } catch {
+      // 指標已經結束時不需要捕捉
+    }
+  }
+
+  function onPointerDown(event) {
+    event.stopPropagation()
+    if (event.button > 0) return
+    touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    stopReturn()
+    velocity = 0
+    if (touches.size === 2) {
+      // 第二根手指放下：改成縮放，取消拖曳與輕點
+      stopZoom()
+      pinch = { distance: spread(), zoom }
+      for (const id of touches.keys()) capture(id)
+      drag = null
+      onDrag()
+      return
+    }
+    if (touches.size > 2 || pinch) return
+    drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, at: performance.now(), moved: false, mouse: event.pointerType === 'mouse' }
+  }
+  function onPointerMove(event) {
+    if (touches.has(event.pointerId)) touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (pinch) {
+      if (touches.size >= 2) setZoom(pinch.zoom * (pinch.distance / spread()))
+      return
+    }
+    if (!drag || event.pointerId !== drag.id) return
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= DRAG_PX) return
+      drag.moved = true
+      capture(event.pointerId)
+      onDrag()
+    }
+    const dx = event.clientX - drag.x
+    const dy = event.clientY - drag.y
+    drag.x = event.clientX
+    drag.y = event.clientY
+    drag.at = performance.now()
+    const turn = -dx * 0.009
+    azimuth += turn
+    velocity = 0
+    drag.velocity = (drag.velocity ?? 0) * 0.5 + turn * 0.5
+    if (drag.mouse) elevation = Math.min(Math.max(elevation + dy * 0.005, 0.25), 1.05)
+    kick()
+  }
+  function onPointerUp(event) {
+    touches.delete(event.pointerId)
+    if (pinch) {
+      // 手指全部放開才結束縮放，剩下的那根手指不會變成拖曳或輕點
+      if (touches.size === 0) {
+        pinch = null
+        scheduleReturn()
+      }
+      return
+    }
+    if (!drag || event.pointerId !== drag.id) return
+    const ended = drag
+    drag = null
+    if (!ended.moved) {
+      // 輕點模型：跳到那一站
+      const rect = canvas.getBoundingClientRect()
+      const pointer = new Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+      raycaster.setFromCamera(pointer, camera)
+      const hit = raycaster.intersectObjects(slots.map(({ holder }) => holder), true)[0]
+      let node = hit?.object
+      while (node && node.userData.index === undefined) node = node.parent
+      if (node) onTap(node.userData.index)
+      return
+    }
+    // 放開後的慣性；停太久才放開就不滑
+    velocity = performance.now() - ended.at < 80 ? (ended.velocity ?? 0) : 0
+    kick()
+    scheduleReturn()
+  }
+  function onPointerCancel(event) {
+    touches.delete(event.pointerId)
+    if (pinch && touches.size === 0) pinch = null
+    // 手指改成上下捲動頁面時瀏覽器會取消指標
+    if (drag && event.pointerId === drag.id) {
+      if (drag.moved) scheduleReturn()
+      drag = null
+    }
+  }
+  function onContextLost(event) {
+    event.preventDefault()
+    onFail()
+  }
+  canvas.addEventListener('pointerdown', onPointerDown)
+  canvas.addEventListener('pointermove', onPointerMove)
+  canvas.addEventListener('pointerup', onPointerUp)
+  canvas.addEventListener('pointercancel', onPointerCancel)
+  canvas.addEventListener('webglcontextlost', onContextLost)
+  // React 的 onWheel 是被動監聽，preventDefault 無效，改用非被動的原生監聽
+  canvas.addEventListener('wheel', onWheel, { passive: false })
+
+  // ---------- 尺寸與可見度 ----------
+  const resize = new ResizeObserver(() => {
+    const w = host.clientWidth
+    const h = host.clientHeight
+    if (!w || !h) return
+    renderer.setSize(w, h, false)
+    camera.aspect = w / h
+    radius = camera.aspect < 1 ? 11.5 : camera.aspect < 1.6 ? 9.8 : 8.8
+    camera.updateProjectionMatrix()
+    kick()
+  })
+  resize.observe(host)
+  const seen = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+    if (visible) kick()
+  })
+  seen.observe(host)
+
+  onLabel(start, 'final')
+  kick()
+
+  return {
+    goTo,
+    zoomIn: () => (stopReturn(), animateZoom(zoom / ZOOM_STEP)),
+    zoomOut: () => (stopReturn(), animateZoom(zoom * ZOOM_STEP)),
+    resetView,
+    dispose() {
+      disposed = true
+      cancelAnimationFrame(frameId)
+      timers.forEach(clearTimeout)
+      resize.disconnect()
+      seen.disconnect()
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointermove', onPointerMove)
+      canvas.removeEventListener('pointerup', onPointerUp)
+      canvas.removeEventListener('pointercancel', onPointerCancel)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('wheel', onWheel)
+      kit.dispose()
+      renderer.dispose()
+      renderer.forceContextLoss()
+      canvas.remove()
+    },
+  }
+}
+
+// WebGL 無法使用時的 2D 站點列
+function StationChips({ stations, current, onActive, scrollRef }) {
+  return (
+    <div ref={scrollRef} data-no-swipe className="miniature-chips flex gap-1.5 overflow-x-auto px-3 pb-3 pt-6">
+      {stations.map((station) => {
+        const active = station.index === current
+        return (
+          <button
+            key={station.id}
+            type="button"
+            data-index={station.index}
+            title={station.name}
+            aria-current={active ? 'step' : undefined}
+            onClick={() => onActive(station.id)}
+            className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs shadow-card transition-colors ${
+              active ? 'border-rose-deep bg-rose-deep text-white' : 'border-white/80 bg-white/80 text-ink-soft hover:bg-white'
+            }`}
+          >
+            <span className="font-semibold">{station.index === 0 && station.origin ? '起' : station.index}</span>
+            <span className="max-w-24 truncate">{station.name}</span>
+          </button>
+        )
+      })}
+      <span className="w-1 shrink-0" aria-hidden="true" />
+    </div>
+  )
+}
+
+export default function MiniatureGuide({ stations, activeId, onActive }) {
+  const hostRef = useRef(null)
+  const chipsRef = useRef(null)
+  const sceneRef = useRef(null)
+  const currentRef = useRef(0)
+  const latest = useRef({ stations, onActive })
+  const [label, setLabel] = useState(null) // { index, phase: 'moving' | 'stop' | 'final' }
+  const [failed, setFailed] = useState(false)
+  const [dragged, setDragged] = useState(false)
+  const key = stationsKey(stations)
+  const models = useMemo(() => stations.map(resolveModel), [key])
+  const found = stations.findIndex(({ id }) => id === activeId)
+  const target = found < 0 ? 0 : found
+
+  useEffect(() => {
+    latest.current = { stations, onActive }
+  })
+
+  // 開發時在 console 列出每站命中的層級與模型，方便確認設定表
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    console.table(models.map((model, index) => ({ 站: index, 名稱: stations[index]?.name, 層級: model.layer, 模型: model.key, 類別: model.category, glb: model.url || '（占位）' })))
+  }, [models])
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (failed || !host || latest.current.stations.length === 0) return
+    const count = latest.current.stations.length
+    const start = Math.min(currentRef.current, count - 1)
+    const scene = createMiniature(host, latest.current.stations, {
+      start,
+      reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+      onLabel: (index, phase) => setLabel({ index, phase }),
+      onArrive: (index) => (currentRef.current = index),
+      onTap: (index) => {
+        const station = latest.current.stations[index]
+        if (station) latest.current.onActive(station.id)
+      },
+      onDrag: () => setDragged(true),
+      onFail: () => setFailed(true),
+    })
+    if (!scene) {
+      setFailed(true)
+      return
+    }
+    sceneRef.current = scene
+    return () => {
+      scene.dispose()
+      sceneRef.current = null
+    }
+  }, [key, failed])
+
+  useEffect(() => {
+    sceneRef.current?.goTo(target)
+  }, [target, key, failed])
+
+  // 站點列只捲動自己，讓目前的站保持在畫面中
+  const shownIndex = failed ? target : (label?.index ?? target)
+  useEffect(() => {
+    const row = chipsRef.current
+    const chip = row?.querySelector(`[data-index="${shownIndex}"]`)
+    if (!row || !chip) return
+    row.scrollTo({ left: chip.offsetLeft - row.clientWidth / 2 + chip.offsetWidth / 2, behavior: 'smooth' })
+  }, [shownIndex])
+
+  if (stations.length === 0) return null
+  const station = label && stations[label.index]
+
+  return (
+    <div className="miniature-frame relative isolate min-w-0 overflow-hidden rounded-3xl border border-white/80 shadow-card">
+      {failed ? (
+        <p className="px-4 pb-1 pt-5 text-center text-xs text-ink-soft">這台裝置無法顯示 3D 微縮場景，改用站點列表 🧸</p>
+      ) : (
+        <div ref={hostRef} data-no-swipe className="h-72 w-full touch-pan-y select-none sm:h-96" />
+      )}
+
+      {!failed && station && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-4">
+          <div
+            key={`${label.index}-${label.phase === 'moving'}`}
+            className={`miniature-label flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-sm shadow-card ${
+              label.phase === 'moving' ? 'opacity-70' : ''
+            }`}
+          >
+            <span className="shrink-0 rounded-full bg-rose-deep px-1.5 text-[11px] font-semibold text-white">
+              {label.index === 0 && station.origin ? '起點' : `第 ${label.index} 站`}
+            </span>
+            <span aria-hidden="true">{models[label.index]?.icon ?? '📍'}</span>
+            <span className="truncate font-semibold text-rose-deeper">{station.name}</span>
+          </div>
+        </div>
+      )}
+
+      {!failed && !dragged && (
+        <p className="pointer-events-none absolute right-3 top-14 rounded-full bg-white/70 px-2 py-0.5 text-[11px] text-ink-soft">↔ 拖曳旋轉・雙指縮放</p>
+      )}
+
+      <div className={failed ? '' : 'absolute inset-x-0 bottom-0'}>
+        <StationChips stations={stations} current={shownIndex} onActive={onActive} scrollRef={chipsRef} />
+      </div>
+
+      {!failed && (
+        <ZoomControls
+          className="right-3 bottom-14"
+          controls={[
+            ['放大', '＋', () => sceneRef.current?.zoomIn()],
+            ['縮小', '－', () => sceneRef.current?.zoomOut()],
+            ['重設視角', '⟲', () => sceneRef.current?.resetView()],
+          ]}
+        />
+      )}
+    </div>
+  )
+}

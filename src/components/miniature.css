@@ -1,0 +1,38 @@
+/* 粉色微縮 3D 導覽框：柔和粉白漸層底、毛玻璃站名膠囊 */
+.miniature-frame {
+  background: linear-gradient(160deg, #fff5f7 0%, #fce4ec 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.85),
+    0 10px 30px -18px rgb(177 70 96 / 0.45);
+}
+
+.miniature-label {
+  background: rgb(255 255 255 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: miniature-label-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.2s ease;
+}
+
+@keyframes miniature-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
+
+/* 站點列：底部淡出漸層，讓膠囊浮在場景上 */
+.miniature-chips {
+  background: linear-gradient(to top, rgb(252 228 236 / 0.95), rgb(252 228 236 / 0));
+  scrollbar-width: none;
+}
+.miniature-chips::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miniature-label {
+    animation: none;
+  }
+}

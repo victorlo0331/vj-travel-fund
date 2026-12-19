@@ -19,6 +19,7 @@ import {
   addMinutes,
   timeToMinutes,
   tripDays,
+  tripDateOf,
   withFlights,
   toGuideSections,
 } from './flights.js'
@@ -48,8 +49,25 @@ import {
   placesOfDay,
   poolOf,
   stayOfDay,
+  TIMING_KINDS,
+  cleanTiming,
+  formatRange,
+  isoDate,
+  pinLuggage,
+  timeAwareOrder,
+  timingStale,
+  weekdayOf,
 } from './itinerary.js'
-import { alignRequests, describeRequests, isRequestPhrase, normalizeRequest, parseRequests, scheduleHighlights, stripIntent } from './requests.js'
+import {
+  alignRequests,
+  describeRequests,
+  isPlaceholderStop,
+  isRequestPhrase,
+  normalizeRequest,
+  parseRequests,
+  scheduleHighlights,
+  stripIntent,
+} from './requests.js'
 
 const clip = (text, max) =>
   String(text ?? '')
@@ -217,6 +235,20 @@ function tripContext(goal, engine) {
   ].join('\n')
 }
 
+// 已查過的網路評價時段，寫進提示詞：「【時段（網路評價）最佳 9:00-10:30；人少 …；避開 …；公休 週一】」
+function timingText(timing) {
+  if (!timing) return ''
+  const parts = [
+    timing.best && `最佳 ${formatRange(timing.best)}`,
+    timing.quiet && `人少 ${formatRange(timing.quiet)}`,
+    timing.avoid?.length && `避開 ${timing.avoid.map(formatRange).join('、')}`,
+    timing.closed?.length && `公休 ${timing.closed.join('、')}`,
+  ].filter(Boolean)
+  return parts.length ? ` 【時段（${timing.grounded ? '網路評價' : 'AI 推測'}）${parts.join('；')}】` : ''
+}
+const TIMING_RULE =
+  '- 標有【時段】的站點：抵達時間盡量落在「最佳」或「人少」區間、避開「避開」區間；遇到公休日的站點改排到其他天，沒辦法時在 summary 提醒。時段只是排序參考，仍要兼顧順路。'
+
 // 航班帶來的頭尾日限制
 function flightContext(items) {
   const out = flightOf(items, 'out')
@@ -287,8 +319,9 @@ function luggageRules(countryCode) {
 function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }) {
   const list = places.map(
     (place, index) =>
-      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}`,
+      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}${timingText(place.timing)}`,
   )
+  const timed = places.some((place) => timingText(place.timing))
   return [
     '你是 V 與 J 這對情侶的在地旅遊顧問，擅長排出順路、錯峰的分天行程。',
     tripContext(goal, engine),
@@ -307,6 +340,10 @@ function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }
     luggageRules(goal.countryCode),
     '- 使用者只說了類型（例如「想吃生煎」）時，可以推薦具體、真實存在的地點並在 note 註明「推薦」。',
     '- 每天 3～6 站為宜，travelHere 是從前一站到這一站的交通方式與分鐘數（第一站從住宿出發，落地首日從抵達機場出發）。有回程航班時，最後一天的 travelToAirport 寫從最後一站到回程機場的交通。',
+    timed ? TIMING_RULE : '',
+    timed && tripDateOf(items, 1, goal.departureDate)
+      ? `- Day 1 的日期是 ${tripDateOf(items, 1, goal.departureDate)}（${weekdayOf(tripDateOf(items, 1, goal.departureDate))}），之後每天加一天，判斷公休日時以此為準。`
+      : '',
     transitRules(goal.countryCode),
     '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
     ...RULES,
@@ -315,19 +352,21 @@ function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }
     .join('\n')
 }
 
-function optimizePrompt({ goal, engine, day, city, stay, places, items }) {
+function optimizePrompt({ goal, engine, day, city, stay, places, items, date }) {
   const arrival = day === 1 ? arrivalPlan(flightOf(items, 'out')) : null
   const departure = day === dayCountOf(items) ? departurePlan(flightOf(items, 'back')) : null
+  const timed = places.some((place) => timingText(place.timing))
   return [
     '你是 V 與 J 這對情侶的在地旅遊顧問。請把下面這一天的行程重新排成最順路、最能避開人潮的順序。',
     tripContext(goal, engine),
     arrival ? `這天搭飛機抵達，最早 ${arrival.ready} 才能開始行程，第一站時間不可早於它。` : '',
     departure ? `這天要搭飛機回程，最晚 ${departure.leave} 要出發往機場，所有行程須在這之前結束。` : '',
-    `Day ${day}${city ? `（${city}）` : ''}${stay ? `，當晚住宿：${stay}（從這裡出發、最後回到這裡）` : ''}。`,
-    `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.kind === 'luggage' ? '🧳 ' : ''}${place.name}`).join('\n')}`,
+    `Day ${day}${date ? `（${date} ${weekdayOf(date)}）` : ''}${city ? `（${city}）` : ''}${stay ? `，當晚住宿：${stay}（從這裡出發、最後回到這裡）` : ''}。`,
+    `目前的行程：\n${places.map((place, index) => `${index + 1}. ${place.kind === 'luggage' ? '🧳 ' : ''}${place.name}${timingText(place.timing)}`).join('\n')}`,
     '規則：',
     '- order 要包含每一個原本的編號剛好一次，依建議的造訪順序排列，並給每站建議抵達時間與停留分鐘數。',
     '- 🧳 是寄放或領取行李的節點，維持在原本的位置（寄放之前帶著大件行李，不能把景點排到寄放之前）。',
+    timed ? TIMING_RULE.replace('改排到其他天，沒辦法時', '無法改天，') : '',
     ...RULES,
   ]
     .filter(Boolean)
@@ -391,16 +430,19 @@ function cleanSchedule(plan) {
 
 let modelPromise = null
 
-// 延遲載入 firebase/ai，第一次使用時才初始化
+// 延遲載入 firebase/ai，第一次使用時才初始化。
+// 兩種模型：JSON 模型（responseJsonSchema）與連網模型（tools: googleSearch，不設 JSON schema）。
+// 兩者不可放在同一個請求：同時開啟時 JSON 的開頭可能被截斷，所以連網模型改輸出逐行文字、在本地解析。
 function loadModel() {
   modelPromise ??= import('firebase/ai').then(({ getAI, getGenerativeModel, GoogleAIBackend }) => {
     const ai = getAI(app, { backend: new GoogleAIBackend() })
-    return (model, systemInstruction, schema) =>
-      getGenerativeModel(ai, {
-        model,
-        systemInstruction,
-        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
-      })
+    return (model, systemInstruction, schema, { search = false } = {}) =>
+      getGenerativeModel(
+        ai,
+        search
+          ? { model, systemInstruction, tools: [{ googleSearch: {} }] }
+          : { model, systemInstruction, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema } },
+      )
   })
   return modelPromise.catch((cause) => {
     modelPromise = null
@@ -541,6 +583,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const CACHES = {
   plan: { key: 'vj_ai_cache', max: 12, ttl: 7 * DAY_MS },
   food: { key: 'vj_food_cache', max: 40, ttl: 30 * DAY_MS },
+  // 網路評價時段：鍵為「城市｜名稱」，一個地點一筆
+  timing: { key: 'vj_timing_cache', max: 200, ttl: 30 * DAY_MS },
 }
 
 // 53 位元的字串雜湊（cyrb53），當作快取鍵
@@ -566,8 +610,12 @@ function readCache(store) {
   }
 }
 
-function writeCache(store, key, data) {
-  const entries = [{ key, at: Date.now(), data }, ...readCache(store).filter((entry) => entry.key !== key)]
+const writeCache = (store, key, data) => writeEntries(store, [[key, data]])
+
+// 一次寫入多筆 [key, data]（新的排在最前面，超過上限時捨棄最舊的）
+function writeEntries(store, pairs) {
+  const keys = new Set(pairs.map(([key]) => key))
+  const entries = [...pairs.map(([key, data]) => ({ key, at: Date.now(), data })), ...readCache(store).filter((entry) => !keys.has(entry.key))]
   for (let count = Math.min(entries.length, store.max); count > 0; count -= 1) {
     try {
       return localStorage.setItem(store.key, JSON.stringify(entries.slice(0, count)))
@@ -586,12 +634,14 @@ const compact = (text) =>
 
 const statusOf = (cause) => cause?.customErrorData?.status ?? Number(String(cause?.message ?? '').match(/\[(\d{3})\s/)?.[1])
 
-async function generate(systemInstruction, schema, text) {
+// search 為 false 時回傳解析好的 JSON；為 true 時以 Google 搜尋連網，回傳 { text, grounding }（grounding 為 groundingMetadata，沒有實際搜尋時為 null）
+async function generate(systemInstruction, schema, text, { search = false } = {}) {
   const factory = await loadModel()
   for (let index = modelIndex; ; index += 1) {
     try {
-      const result = await factory(MODELS[index], compact(systemInstruction), schema).generateContent(compact(text))
-      return JSON.parse(result.response.text())
+      const result = await factory(MODELS[index], compact(systemInstruction), search ? null : schema, { search }).generateContent(compact(text))
+      if (!search) return JSON.parse(result.response.text())
+      return { text: result.response.text(), grounding: result.response.candidates?.[0]?.groundingMetadata ?? null }
     } catch (cause) {
       const status = statusOf(cause)
       // 429 不換模型（交給冷卻機制）；只有模型不存在或伺服器過載才降級到下一個
@@ -608,10 +658,15 @@ async function askAi(systemInstruction, schema, text, { cache = 'plan' } = {}) {
   const key = hashOf([compact(systemInstruction), JSON.stringify(schema), compact(text)].join('\u0000'))
   const hit = readCache(store).find((entry) => entry.key === key)
   if (hit) return { data: hit.data, cached: true }
+  const data = await guarded(() => generate(systemInstruction, schema, text))
+  writeCache(store, key, data)
+  return { data, cached: false }
+}
+
+// 經過同一把請求鎖與 429 冷卻，失敗時把錯誤分類成畫面上的原因
+async function guarded(task) {
   try {
-    const data = await exclusive(() => generate(systemInstruction, schema, text))
-    writeCache(store, key, data)
-    return { data, cached: false }
+    return await exclusive(task)
   } catch (cause) {
     if (!cause.reason) cause.reason = reasonOf(cause)
     if (cause.reason === 'appcheck') cause.detail = await diagnoseAppCheck(cause)
@@ -922,19 +977,14 @@ export function applySchedule(items, plan) {
   return { items: all.slice(0, MAX_STOPS), dropped: Math.max(0, all.length - MAX_STOPS), gems: Object.fromEntries(plan.days.map((day) => [day.day, day.gems])) }
 }
 
-// 寄放／領取行李的卡片固定在原本的位置，其他卡片依新的順序填進剩下的位置
-function pinLuggage(original, ordered) {
-  const byId = new Map(ordered.map((place) => [place.id, place]))
-  const rest = ordered.filter((place) => place.kind !== 'luggage')
-  return original.map((place) => (place.kind === 'luggage' ? (byId.get(place.id) ?? place) : rest.shift())).filter(Boolean)
-}
-
-// 本日順路最佳化：AI 重排當天順序並補上時間與錯峰建議；不能用時依距離從住宿出發排序。
+// 本日順路最佳化：AI 重排當天順序並補上時間與錯峰建議（帶入各站的網路評價時段）；
+// 不能用時以 timeAwareOrder 兼顧距離與時段排序，並補上推算出的抵達時間。
 // 回傳 { source, summary, items（整份新的 items）, gems, reason?, errorCode? }
-export async function optimizeDay(items, day, { goal, engine }) {
+export async function optimizeDay(items, day, { goal, engine, mode }) {
   const places = placesOfDay(items, day)
   const { stay } = stayOfDay(items, day)
   const city = cityOfDay(items, day)
+  const date = tripDateOf(items, day, goal.departureDate)
   let ordered
   let summary
   let gems = []
@@ -942,7 +992,7 @@ export async function optimizeDay(items, day, { goal, engine }) {
   let cached = false
   try {
     const answer = await askAi(
-      optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places, items }),
+      optimizePrompt({ goal, engine, day, city, stay: stay?.pending ? '' : stay?.name, places, items, date }),
       OPTIMIZE_SCHEMA,
       '請排出這一天最順路、避開人潮的順序。',
     )
@@ -964,9 +1014,23 @@ export async function optimizeDay(items, day, { goal, engine }) {
     gems = cleanGems(result.hiddenGems)
   } catch (cause) {
     fallback = fallbackOf(cause)
-    ordered = routeOrder(stay, places)
+    const arrival = day === 1 ? arrivalPlan(flightOf(items, 'out')) : null
+    const startTime = arrival ? (arrival.overnight ? '' : arrival.ready) : DAY_START
+    const timed = places.some((place) => place.timing && (place.timing.best || place.timing.avoid?.length || place.timing.closed?.length))
+    ordered = timeAwareOrder(stay?.pending ? null : stay, places, { mode, startTime: startTime || DAY_START, date })
+    // 落地已經過午夜時不推算時間，保留原本的時間
+    if (arrival?.overnight) {
+      const original = new Map(places.map((place) => [place.id, place.time]))
+      ordered = ordered.map((place) => ({ ...place, time: original.get(place.id) }))
+    }
     const located = places.filter(hasPoint).length
-    summary = located > 1 ? `依距離從${stay && hasPoint(stay) ? '住宿' : '第一站'}出發，排成最近的下一站順序。` : '地點還在定位中，定位完成後就能依距離排序。'
+    const from = stay && hasPoint(stay) ? '住宿' : '第一站'
+    summary =
+      located > 1
+        ? timed
+          ? `依距離與網路評價時段從${from}出發排序（避開人多與公休時段），並推算好抵達時間。`
+          : `依距離從${from}出發，排成最順路的順序，並推算好抵達時間。`
+        : '地點還在定位中，定位完成後就能依距離排序。'
   }
   ordered = pinLuggage(places, ordered)
   const fromCache = !fallback && cached
@@ -1061,7 +1125,252 @@ export async function exploreFood({ goal, engine, city, anchors, category }) {
   }
 }
 
+// ---- 🔎 網路評價時段分析：用 Google 搜尋查各站的最佳、人少、不建議時段與公休日 ----
+// 連網模型不設 JSON schema（同時使用會讓 JSON 開頭被截斷），改要求固定的逐行格式，在本地解析；一天只送一個請求。
+// 不支援連網（Gemini API 免費方案、400／403）時改用不連網的 JSON 請求產生同格式的 AI 推測（grounded: false）。
+const timingKey = (place, city) => `${(place.city || city || '').trim()}|${String(place.name).trim()}`.toLowerCase()
+// 這次開啟網頁期間已確認不能連網查詢，之後直接用 AI 推測，不再白送一次會失敗的請求
+let groundingOff = false
+
+const TIMING_LINE = '#編號|best=HH:MM-HH:MM|quiet=HH:MM-HH:MM|avoid=HH:MM-HH:MM,HH:MM-HH:MM|closed=週一,週二|tip=30字內'
+const TIMING_FIELDS = ['best', 'quiet', 'avoid', 'closed', 'tip']
+const TIMING_SCHEMA = {
+  type: 'object',
+  properties: {
+    places: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer', description: '清單中的編號' },
+          best: { type: 'string', description: '最推薦的造訪時段 HH:MM-HH:MM；沒有把握留空字串' },
+          quiet: { type: 'string', description: '人比較少的時段 HH:MM-HH:MM；沒有把握留空字串' },
+          avoid: { type: 'array', items: { type: 'string' }, description: '人潮最多或不建議的時段 HH:MM-HH:MM；沒有把握給空陣列' },
+          closed: { type: 'array', items: { type: 'string' }, description: '固定公休的星期，例如「週一」；沒有把握或全年無休給空陣列' },
+          tip: { type: 'string', description: '30 字以內的具體建議，繁體中文；沒有把握留空字串' },
+        },
+        required: ['index', ...TIMING_FIELDS],
+      },
+    },
+  },
+  required: ['places'],
+}
+
+function timingPrompt({ goal, city, date, places, search }) {
+  const country = countryOf(goal.countryCode)
+  const list = places.map(
+    (place, index) => `#${index + 1} ${place.name}（${place.city || city || goal.cities?.[0] || '城市未填'}${country ? `，${country.name}` : ''}）${place.address ? ` 地址：${place.address}` : ''}`,
+  )
+  return [
+    search
+      ? '你是幫 V 與 J 查證景點造訪時段的旅遊研究助理。請用 Google 搜尋查詢下列每個地點的網路評價、官方網站或旅遊網站，整理最佳造訪時段、人少時段、不建議的時段與固定公休日。'
+      : '你是幫 V 與 J 整理景點造訪時段的旅遊顧問。這次無法上網查詢，只能依你確定知道的資訊回答。',
+    date ? `造訪日期：${date}（${weekdayOf(date)}）。` : '',
+    `地點清單（括號內是城市）：\n${list.join('\n')}`,
+    '欄位：best＝最推薦的造訪時段；quiet＝人比較少的時段；avoid＝人潮最多或不建議的時段，可以有多段；closed＝固定公休的星期（週一～週日）；tip＝30 字以內的具體建議（繁體中文）。時間一律 24 小時制 HH:MM-HH:MM。',
+    '【嚴格防幻覺】',
+    search ? '- 只根據這次搜尋到的評價、官方網站或旅遊網站整理；沒有找到依據的欄位一律留空。' : '- 沒有把握的欄位一律留空，不要猜。',
+    '- 不可編造營業時間、公休日或排隊時間；沒有固定公休時 closed 留空。',
+    '- 同名景點要以城市區分，只採用該城市的那一個地點。',
+    ...(search
+      ? [
+          '輸出格式：每個地點剛好一行，只輸出這些行，不要標題、說明、空行或 Markdown：',
+          TIMING_LINE,
+          '查不到的欄位等號後面留空，例如「#2|best=|quiet=|avoid=|closed=|tip=」。',
+        ]
+      : ['index 用清單中的編號。']),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+// 解析逐行格式 → Map(編號 → { fields, raw })；看不懂的行略過
+export function parseTimingLines(text, count) {
+  const rows = new Map()
+  for (const line of String(text ?? '').split('\n')) {
+    const match = line
+      .trim()
+      .replace(/^[-*•`>\s]+/, '')
+      .match(/^#\s*(\d+)[^|｜]*[|｜](.*)$/)
+    const index = Number(match?.[1])
+    if (!match || index < 1 || index > count || rows.has(index)) continue
+    const fields = {}
+    const parts = match[2].split(/[|｜]/)
+    for (let part = 0; part < parts.length; part += 1) {
+      const pair = parts[part].match(/^\s*(best|quiet|avoid|closed|tip)\s*[=:：]\s*(.*)$/i)
+      if (!pair) continue
+      const key = pair[1].toLowerCase()
+      // tip 是最後一欄，裡面若出現直線也一併保留
+      fields[key] = (key === 'tip' ? [pair[2], ...parts.slice(part + 1)].join('|') : pair[2]).trim()
+      if (key === 'tip') break
+    }
+    rows.set(index, { fields, raw: line })
+  }
+  return rows
+}
+
+// 每個編號對應到的來源（groundingSupports 的片段落在哪一行，就把它的 groundingChunkIndices 給那一行）
+function sourcesByRow(text, grounding) {
+  const result = new Map()
+  const add = (index, chunkIndices) => result.set(index, [...new Set([...(result.get(index) ?? []), ...(chunkIndices ?? [])])])
+  // 片段位置以 UTF-8 位元組計算；先算出每一行的位元組範圍，比對不到文字時備用
+  const encoder = new TextEncoder()
+  const lines = []
+  let offset = 0
+  for (const line of String(text).split('\n')) {
+    const bytes = encoder.encode(line).length
+    const index = Number(
+      line
+        .trim()
+        .replace(/^[-*•`>\s]+/, '')
+        .match(/^#\s*(\d+)/)?.[1],
+    )
+    if (index) lines.push({ index, line, start: offset, end: offset + bytes })
+    offset += bytes + 1
+  }
+  for (const support of grounding?.groundingSupports ?? []) {
+    const segment = support?.segment ?? {}
+    const piece = String(segment.text ?? '').trim()
+    const byText = new Set([...piece.matchAll(/#\s*(\d+)\s*[|｜]/g)].map((match) => Number(match[1])))
+    // 片段只出現在唯一一行時才算（太短的片段，例如「best=」，每一行都有）
+    const containing = piece.length >= 4 ? lines.filter(({ line }) => line.includes(piece)) : []
+    if (containing.length === 1) byText.add(containing[0].index)
+    if (!byText.size && !segment.partIndex)
+      for (const { index, start, end } of lines) if ((segment.startIndex ?? 0) < end && (segment.endIndex ?? 0) > start) byText.add(index)
+    for (const index of byText) add(index, support.groundingChunkIndices)
+  }
+  return result
+}
+
+const fieldsOf = (entry) => Object.fromEntries(TIMING_FIELDS.map((key) => [key, entry?.[key]]))
+const webOf = (chunk) => (chunk?.web?.uri ? { title: chunk.web.title ?? '', uri: chunk.web.uri } : null)
+
+async function groundedTiming(places, { today, ...context }) {
+  const { text, grounding } = await generate(timingPrompt({ ...context, places, search: true }), null, `請查詢這 ${places.length} 個地點的造訪時段。`, {
+    search: true,
+  })
+  const rows = parseTimingLines(text, places.length)
+  if (rows.size === 0) throw Object.assign(new SyntaxError('時段格式無法解析'), { reason: 'parse' })
+  const chunks = grounding?.groundingChunks ?? []
+  const searched = Boolean(grounding && (chunks.length || grounding.webSearchQueries?.length || grounding.searchEntryPoint?.renderedContent))
+  const supported = searched ? sourcesByRow(text, grounding) : new Map()
+  // 有提供片段對應時，只有找得到來源的地點才算有網路依據；完全沒有片段資訊時以整次回應是否有搜尋為準
+  const hasSupports = (grounding?.groundingSupports?.length ?? 0) > 0
+  const timings = places.map((_, index) => {
+    const sources = (supported.get(index + 1) ?? []).map((chunk) => webOf(chunks[chunk])).filter(Boolean)
+    return cleanTiming({ ...fieldsOf(rows.get(index + 1)?.fields), sources, grounded: searched && (sources.length > 0 || !hasSupports), checkedAt: today })
+  })
+  const seen = new Set()
+  return {
+    source: searched ? 'grounded' : 'ai',
+    timings,
+    evidence: {
+      grounded: searched,
+      renderedContent: grounding?.searchEntryPoint?.renderedContent ?? '',
+      queries: (grounding?.webSearchQueries ?? []).slice(0, 8),
+      sources: chunks
+        .map(webOf)
+        .filter((web) => web && !seen.has(web.uri) && seen.add(web.uri))
+        .slice(0, 10),
+    },
+  }
+}
+
+async function jsonTiming(places, { today, ...context }) {
+  const data = await generate(timingPrompt({ ...context, places, search: false }), TIMING_SCHEMA, `請整理這 ${places.length} 個地點的造訪時段。`)
+  const byIndex = new Map((Array.isArray(data?.places) ? data.places : []).map((entry) => [Math.round(Number(entry?.index)), entry]))
+  return {
+    source: 'ai',
+    timings: places.map((_, index) => cleanTiming({ ...fieldsOf(byIndex.get(index + 1)), grounded: false, checkedAt: today })),
+    evidence: { grounded: false, renderedContent: '', queries: [], sources: [] },
+  }
+}
+
+// 不支援 Google 搜尋連網（免費方案或專案未開啟）時的錯誤：400／403，App Check 與 API 未啟用除外
+function isNoGrounding(cause) {
+  const status = statusOf(cause)
+  const message = String(cause?.message ?? '')
+  if (/App Check|SERVICE_DISABLED|has not been used/i.test(message)) return false
+  return status === 400 || status === 403 || (status !== 429 && /google[_ ]?search|grounding/i.test(message))
+}
+
+async function timingTask(places, context) {
+  if (!groundingOff) {
+    try {
+      return await groundedTiming(places, context)
+    } catch (cause) {
+      if (!isNoGrounding(cause)) throw cause
+      console.warn('[網路評價] 無法使用 Google 搜尋，改用 AI 推測：', errorCodeOf(cause), cause.message)
+      const result = await jsonTiming(places, context)
+      groundingOff = true
+      return { ...result, reason: 'nogrounding', errorCode: errorCodeOf(cause) }
+    }
+  }
+  return { ...(await jsonTiming(places, context)), reason: 'nogrounding' }
+}
+
+// 查詢當天還沒有 timing 或超過 30 天的站點（景點與美食；交通、寄放行李、待選店家不查），一天只送一個請求。
+// 回傳 { source: 'grounded' | 'ai' | 'cache' | 'none' | 'local', updates: { [id]: { name, timing } }, evidence?, asked, fromCache, reason?, errorCode? }
+// updates 交給 withTiming 寫回；evidence 為 Google 搜尋建議（renderedContent）、搜尋字詞與來源，畫面必須原樣顯示搜尋建議。
+export async function analyzeTiming(items, day, { goal }) {
+  const today = isoDate()
+  const city = cityOfDay(items, day)
+  const date = tripDateOf(items, day, goal.departureDate)
+  const targets = placesOfDay(items, day).filter(
+    (place) => TIMING_KINDS.includes(place.kind) && !isAirportStop(place) && !isPlaceholderStop(place) && timingStale(place, today),
+  )
+  if (targets.length === 0) return { source: 'none', updates: {}, asked: 0, fromCache: 0 }
+  const store = CACHES.timing
+  const cache = readCache(store)
+  const updates = {}
+  const ask = []
+  for (const place of targets) {
+    const hit = cache.find((entry) => entry.key === timingKey(place, city))
+    const timing = hit && cleanTiming(hit.data)
+    if (timing) updates[place.id] = { name: place.name, timing }
+    else ask.push(place)
+  }
+  const fromCache = targets.length - ask.length
+  if (ask.length === 0) return { source: 'cache', cached: true, updates, asked: 0, fromCache }
+  try {
+    const result = await guarded(() => timingTask(ask, { goal, city, date, today }))
+    writeEntries(
+      store,
+      ask.map((place, index) => [timingKey(place, city), result.timings[index]]),
+    )
+    ask.forEach((place, index) => {
+      updates[place.id] = { name: place.name, timing: result.timings[index] }
+    })
+    return {
+      source: result.source,
+      updates,
+      evidence: { ...result.evidence, day, date, at: Date.now() },
+      asked: ask.length,
+      fromCache,
+      ...(result.reason && { reason: result.reason, errorCode: result.errorCode ?? null }),
+    }
+  } catch (cause) {
+    return { source: 'local', ...fallbackOf(cause), updates, asked: 0, fromCache }
+  }
+}
+
+// 網路評價查詢失敗時的說明（沒有距離初稿可用，所以和 FALLBACK_REASONS 分開）
+export const TIMING_REASONS = {
+  nogrounding: '網路評價查詢需要在 Firebase 後台開啟付費方案，先改用 AI 推測 🤖',
+  notready: 'AI 顧問還沒啟用，暫時查不了網路評價。',
+  appcheck: 'AI 顧問還差最後一步設定，暫時查不了網路評價。',
+  model: 'AI 模型暫時無法使用，晚點再查網路評價。',
+  busy: 'AI 請求太頻繁，先暫停 1 分鐘再查網路評價。',
+  quota: '連續遇到使用上限，可能是今日 AI 額度已用完，晚點再查網路評價。',
+  locked: 'AI 正在處理上一個請求，稍候再查。',
+  parse: 'AI 回傳的時段格式讀不懂，這次沒有更新，請再試一次。',
+  offline: 'AI 暫時連不上，請確認網路後再查。',
+  unavailable: '網路評價這次沒有查成功，請稍後再試。',
+  empty: '網路評價這次沒有查到資料。',
+}
+
 export const FALLBACK_REASONS = {
+  nogrounding: TIMING_REASONS.nogrounding,
   notready: 'AI 顧問還沒啟用，先用距離幫你排好初稿 🧭',
   appcheck: 'AI 顧問還差最後一步設定，先用距離幫你排好初稿 🧭',
   model: 'AI 模型暫時無法使用，先用距離幫你排好初稿 🧭',

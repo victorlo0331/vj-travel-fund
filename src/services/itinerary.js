@@ -1,7 +1,7 @@
 import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
-import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, locateItems } from '../lib/itinerary.js'
+import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, cleanTiming, locateItems } from '../lib/itinerary.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
 // 修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
@@ -38,6 +38,7 @@ function cleanTransit(transit) {
 // 只存有填的欄位
 function cleanItem(item) {
   const transit = cleanTransit(item.transit)
+  const timing = item.kind !== 'stay' && cleanTiming(item.timing)
   if (item.kind === 'day') return { id: item.id, kind: 'day', day: item.day, ...(item.city && { city: item.city }) }
   if (item.kind === 'flight')
     return {
@@ -71,6 +72,7 @@ function cleanItem(item) {
     ...(item.city && { city: item.city }),
     ...(item.address && { address: String(item.address).slice(0, MAX_ADDRESS) }),
     ...(transit && { transit }),
+    ...(timing && { timing }),
     ...(Number.isFinite(item.lat) && Number.isFinite(item.lng) && { lat: item.lat, lng: item.lng }),
   }
 }
@@ -97,21 +99,22 @@ function change(goalId, update) {
 // 以最新的 items 套用 transform（純函式，見 src/lib/itinerary.js），兩人同時編輯也不會互相覆蓋
 export const changeItems = (goalId, transform) => change(goalId, (saved) => ({ items: transform(saved.items ?? []) }))
 
-// 修改一個項目；名稱、城市或地址改了就清掉舊的經緯度重新定位（同時給了新的 lat／lng 時直接採用）
-export const updateItem = (goalId, id, changes) =>
-  changeItems(goalId, (items) =>
-    items.map((item) => {
-      if (item.id !== id) return item
-      const next = { ...item, ...changes }
-      for (const [key, value] of Object.entries(changes)) if (value === undefined || value === '' || value === null) delete next[key]
-      const moved = next.name !== item.name || (next.city ?? '') !== (item.city ?? '') || (next.address ?? '') !== (item.address ?? '')
-      if (moved && !Number.isFinite(changes.lat)) {
-        delete next.lat
-        delete next.lng
-      }
-      return next
-    }),
-  )
+// 修改一個項目；名稱、城市或地址改了就清掉舊的經緯度重新定位（同時給了新的 lat／lng 時直接採用）。
+// 名稱或城市改了也清掉網路評價時段（timing），之後重新查詢。
+export const updateItem = (goalId, id, changes) => changeItems(goalId, (items) => items.map((item) => (item.id === id ? applyChanges(item, changes) : item)))
+
+export function applyChanges(item, changes) {
+  const next = { ...item, ...changes }
+  for (const [key, value] of Object.entries(changes)) if (value === undefined || value === '' || value === null) delete next[key]
+  const renamed = next.name !== item.name || (next.city ?? '') !== (item.city ?? '')
+  const moved = renamed || (next.address ?? '') !== (item.address ?? '')
+  if (moved && !Number.isFinite(changes.lat)) {
+    delete next.lat
+    delete next.lng
+  }
+  if (renamed && !changes.timing) delete next.timing
+  return next
+}
 
 export const removeItem = (goalId, id) => changeItems(goalId, (items) => items.filter((item) => item.id !== id))
 
