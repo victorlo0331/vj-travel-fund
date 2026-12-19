@@ -342,6 +342,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
 
   // 相鄰兩座車站之間的高架鐵軌，以及在兩站之間行駛的小火車（railway.js）
   const pairs = railPairs(entries.map((entry, index) => (slots[index].model.userData.ownBase ? entry.key : '')))
+  // 有鐵軌相連的車站不播自己的列車進出站動畫（會開出底座、看起來像出軌），只在切到相鄰車站時由小火車開過去
+  const linked = new Set(pairs.flatMap((index) => [index, index + 1]))
   const railway = buildRailway(kit, points, pairs)
   const rideTrain = buildRideTrain(kit)
   scene.add(railway.group, rideTrain.group)
@@ -467,7 +469,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   function play(index) {
     const slot = slots[index]
     const motions = slot?.model.userData.motions
-    if (reduced || !motions?.length || slot.playing) return
+    if (reduced || !motions?.length || slot.playing || linked.has(index)) return
     const longest = Math.max(...motions.map(({ motion }) => motionMs(motion)))
     const run = (p) => motions.forEach(({ node, motion }) => applyMotion(node, motion, Math.min((p * longest) / motionMs(motion), 1)))
     slot.playing = animate(longest, run, () => {
