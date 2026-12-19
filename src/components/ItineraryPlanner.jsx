@@ -44,6 +44,9 @@ import {
   reorderDay,
   routeUrl,
   startStayOf,
+  stationsOfCity,
+  needsDepartureStation,
+  withStationBefore,
   stayChanges,
   withHotelStop,
   HOTEL_STOP_ACTIONS,
@@ -755,7 +758,7 @@ function TransitNote({ total, mode, engine, countryCode }) {
 const RAIL = 'absolute top-0 bottom-0 left-[20px] border-l-2 border-dotted border-blush-300'
 
 // 交通連接條：一行顯示交通方式、時間、距離與外部路線；AI 的參考路線另起一行，班距、支付與車資收在展開裡
-function Leg({ from, to, mode, engine, label, transit, roadKm }) {
+function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null }) {
   const estimate = estimateLeg(from, to, mode, roadKm)
   if (estimate?.same)
     return (
@@ -804,6 +807,65 @@ function Leg({ from, to, mode, engine, label, transit, roadKm }) {
           <p className="px-1 text-[10px] text-ink-soft/80">🤖 AI 參考資訊，實際路線、班次與車資請以{MAP_ENGINES[engine].label}即時查詢為準</p>
         </details>
       )}
+      {extra}
+    </div>
+  )
+}
+
+// 跨城市卻沒有出發車站（例如從上海的飯店直接連到「蘇州站」）：提醒補上出發城市的車站，只列真實的主要車站，不寫車次
+function StationPrompt({ city, onAdd }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const options = stationsOfCity(city)
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="mt-1 ml-1 inline-flex min-h-7 items-center gap-1 rounded-full bg-amber-soft/70 px-2.5 text-[11px] font-medium text-amber-deep ring-1 ring-gold-light/60 hover:bg-white"
+        onClick={() => setOpen(true)}
+      >
+        🚄 跨城移動：還沒有{city}的出發車站，點此補上
+      </button>
+    )
+  const add = (name) => name.trim() && onAdd(name.trim())
+  return (
+    <div className="animate-tab-in mt-1 space-y-2 rounded-2xl border border-gold-light/60 bg-white/85 p-2.5 shadow-soft">
+      <p className="text-[11px] font-medium text-ink-soft">從{city}哪個車站出發？（車次與時刻請在 Trip.com／12306 查詢）</p>
+      {options.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {options.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="min-h-8 rounded-full bg-blush-50 px-3 text-xs font-medium text-rose-deeper ring-1 ring-blush-200 hover:bg-white"
+              onClick={() => add(name)}
+            >
+              🚉 {name}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          add(text)
+        }}
+      >
+        <input
+          className="field min-h-9 min-w-0 flex-1 text-sm"
+          value={text}
+          maxLength={MAX_STOP_NAME}
+          placeholder={options.length ? '或輸入其他車站' : `輸入${city}的車站名稱`}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button type="submit" className="btn btn-primary min-h-9 px-3 text-sm" disabled={!text.trim()}>
+          加入
+        </button>
+        <button type="button" className="btn min-h-9 px-2 text-sm text-ink-soft" onClick={() => setOpen(false)}>
+          取消
+        </button>
+      </form>
     </div>
   )
 }
@@ -2048,6 +2110,17 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
   // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從前一晚的住宿出發（Day 1 為當晚住宿）
   const from = (index) => (index === 0 ? (airportOut ?? home) : shown[index - 1])
+  // 起點的城市：有寫城市就用，住宿沒寫時用它那天的城市；機場不算（落地後的移動不需要出發車站）
+  const cityOfPoint = (point) => (!point || point.air ? '' : point.city || (point.kind === 'stay' && point.day ? cityOfDay(items, point.day) : ''))
+  const stationPrompt = (index) => {
+    const start = from(index)
+    const place = shown[index]
+    const city = cityOfPoint(start)
+    if (!start || place.kind === 'transport' && start.kind === 'transport') return null
+    const km = estimateLeg(start, place, mode, roadKm(start, place))?.km ?? 0
+    if (!needsDepartureStation(city, place, km)) return null
+    return <StationPrompt city={city} onAdd={(name) => run((latest) => withStationBefore(latest, place.id, name, city), '車站沒有加入成功，請再試一次。')} />
+  }
   const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : ''
   // 時間軸最後：最後一站回到今晚住宿的交通
   const endFrom = endStay && shown.at(-1)
@@ -2317,6 +2390,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                                 label={index === 0 ? startLabel : ''}
                                 roadKm={roadKm(from(index), shown[index])}
                                 transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
+                                extra={stationPrompt(index)}
                               />
                             )
                           }

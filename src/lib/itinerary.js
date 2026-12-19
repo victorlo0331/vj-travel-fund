@@ -210,6 +210,38 @@ export function withHotelStop(items, day, stayId, action = 'luggage') {
   return withDays([...items.slice(0, anchor), card, ...items.slice(anchor)], day)
 }
 
+// 跨城市移動：前一站和這一站在不同城市、距離又遠時，提醒補上出發城市的車站（例如上海→蘇州只寫了「蘇州站」）。
+// 只列真實存在的主要車站供點選，不寫車次或時刻；沒有收錄的城市讓使用者自己輸入
+export const CITY_STATIONS = {
+  上海: ['上海虹橋站', '上海站', '上海南站'],
+  蘇州: ['蘇州站', '蘇州北站', '蘇州園區站'],
+  杭州: ['杭州東站', '杭州站', '杭州西站'],
+  南京: ['南京南站', '南京站'],
+  北京: ['北京南站', '北京站', '北京西站'],
+  無錫: ['無錫站', '無錫東站'],
+  東京: ['東京站', '品川站', '新宿站'],
+  大阪: ['新大阪站', '大阪站'],
+  京都: ['京都站'],
+  名古屋: ['名古屋站'],
+}
+const SIMPLE_CITY = { 苏州: '蘇州', 无锡: '無錫', 东京: '東京' }
+export function stationsOfCity(city) {
+  const key = String(city ?? '').replace(/[市縣县]$/, '')
+  return CITY_STATIONS[SIMPLE_CITY[key] ?? key] ?? []
+}
+export const CROSS_CITY_KM = 30
+export function needsDepartureStation(fromCity, place, km) {
+  return Boolean(fromCity && place?.city && !sameCity(fromCity, place.city) && km > CROSS_CITY_KM)
+}
+// 在某張卡片前面插入出發車站（交通卡片，城市為出發城市）
+export function withStationBefore(items, beforeId, name, city) {
+  const target = items.find((item) => item.id === beforeId)
+  if (!target?.day || !name.trim()) return items
+  const at = items.indexOf(target)
+  const card = { id: newStopId(), kind: 'transport', name: name.trim().slice(0, MAX_STOP_NAME), day: target.day, duration: 30, ...(city && { city }) }
+  return [...items.slice(0, at), card, ...items.slice(at)]
+}
+
 // 手動定位（貼上經緯度或地圖網址）：寫入該項目，並同步給同名、還沒定位的住宿與行程卡片；
 // 寄放行李／辦理入住的卡片會透過 resolvePlace 自動沿用住宿的新座標
 export function locateItems(items, id, point) {
