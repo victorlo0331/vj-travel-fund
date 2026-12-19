@@ -436,14 +436,12 @@ let modelPromise = null
 function loadModel() {
   modelPromise ??= import('firebase/ai').then(({ getAI, getGenerativeModel, GoogleAIBackend }) => {
     const ai = getAI(app, { backend: new GoogleAIBackend() })
-    return (model, systemInstruction, schema, { search = false, url = false } = {}) =>
+    return (model, systemInstruction, schema, { search = false } = {}) =>
       getGenerativeModel(
         ai,
         search
           ? { model, systemInstruction, tools: [{ googleSearch: {} }] }
-          : url
-            ? { model, systemInstruction, tools: [{ urlContext: {} }] }
-            : { model, systemInstruction, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema } },
+          : { model, systemInstruction, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema } },
       )
   })
   return modelPromise.catch((cause) => {
@@ -637,16 +635,14 @@ const compact = (text) =>
 const statusOf = (cause) => cause?.customErrorData?.status ?? Number(String(cause?.message ?? '').match(/\[(\d{3})\s/)?.[1])
 
 // search 為 false 時回傳解析好的 JSON；為 true 時以 Google 搜尋連網，回傳 { text, grounding }（grounding 為 groundingMetadata，沒有實際搜尋時為 null）
-// url 為 true 時以 URL context 讀取訊息裡的網址，回傳 { text, urlMeta }（urlMeta 為 urlContextMetadata）
 // images 為 [{ mimeType, data(base64) }]：與文字一起送出（看圖整理行程截圖）
-async function generate(systemInstruction, schema, text, { search = false, url = false, images = [] } = {}) {
+async function generate(systemInstruction, schema, text, { search = false, images = [] } = {}) {
   const factory = await loadModel()
   for (let index = modelIndex; ; index += 1) {
     try {
-      const result = await factory(MODELS[index], compact(systemInstruction), search || url ? null : schema, { search, url }).generateContent(
+      const result = await factory(MODELS[index], compact(systemInstruction), search ? null : schema, { search }).generateContent(
         images.length ? [...images.map((inlineData) => ({ inlineData })), { text: compact(text) }] : compact(text),
       )
-      if (url) return { text: result.response.text(), urlMeta: result.response.candidates?.[0]?.urlContextMetadata ?? null }
       if (!search) return JSON.parse(result.response.text())
       return { text: result.response.text(), grounding: result.response.candidates?.[0]?.groundingMetadata ?? null }
     } catch (cause) {
@@ -1390,50 +1386,8 @@ export const FALLBACK_REASONS = {
   empty: 'AI 沒有找到可以安排的地點，先用距離幫你排好初稿 🧭',
 }
 
-// ---- 🔗 Trip.com 行程連結：用 URL context 讀取分享頁面，整理成可以排程的文字 ----
-// 不可與 responseJsonSchema 放在同一個請求，改要求逐行格式在本地解析。只整理頁面上實際寫的內容，讀不到就回報，不編造。
-export const TRIP_LINK = /https?:\/\/(?:[\w-]+\.)*trip\.com\/[^\s"'<>]+/i
-export const tripLinkOf = (text) => (String(text ?? '').match(TRIP_LINK)?.[0] ?? '').replace(/&amp;/g, '&')
+// ---- Trip.com 行程截圖共用 ----
 const MAX_TRIP_PLACES = 40
-
-export const TRIP_REASONS = {
-  urlfail: '讀不到這個 Trip.com 連結的內容（可能需要登入、連結已失效或頁面擋住讀取）。可以在 Trip.com 打開行程，把每天的景點複製貼上 ✍️',
-  urlempty: '有讀到頁面，但沒有找到每天的行程內容。可以在 Trip.com 打開行程，把每天的景點複製貼上 ✍️',
-  nourl: '目前的 AI 方案沒辦法讀取網址內容。可以在 Trip.com 打開行程，把每天的景點複製貼上 ✍️',
-  parse: 'AI 回傳的格式不完整，沒辦法整理成行程，請再試一次 🙏',
-}
-
-const TRIP_PROMPT = `你是行程資料擷取器。請用 URL context 讀取使用者提供的 Trip.com 行程規劃頁面，只整理頁面上實際寫出的內容。
-嚴格禁止自行補充、推薦或編造任何地點、飯店、城市、天數或順序；看不到就不要寫。
-讀不到頁面，或頁面上沒有行程內容時，只輸出一行：NONE
-輸出純文字，不要 Markdown、不要任何說明，每行一筆，依頁面順序：
-TITLE|行程名稱
-DAY|天數數字|當天城市（頁面沒寫就留空）
-STAY|當晚住宿名稱（頁面有寫才輸出）
-SPOT|地點名稱（保留頁面原文，繁簡皆可）`
-
-// 解析逐行格式 → { title, days: [{ day, city, stay, spots: [] }] }
-export function parseTripLines(text) {
-  const days = []
-  let title = ''
-  let count = 0
-  let current = null
-  const ensure = () => (current ??= (days.push({ day: days.length + 1, city: '', stay: '', spots: [] }), days.at(-1)))
-  for (const raw of String(text ?? '').split('\n')) {
-    const [tag, ...rest] = raw.replace(/^[\s*\-•]+/, '').split('|').map((part) => part.trim())
-    const key = tag?.toUpperCase()
-    if (key === 'TITLE') title = clip(rest[0], 60)
-    else if (key === 'DAY') {
-      current = { day: days.length + 1, city: clip(rest[1], 20), stay: '', spots: [] }
-      days.push(current)
-    } else if (key === 'STAY' && rest[0]) ensure().stay = clip(rest[0], 60)
-    else if (key === 'SPOT' && rest[0] && count < MAX_TRIP_PLACES) {
-      ensure().spots.push(clip(rest[0], 60))
-      count += 1
-    }
-  }
-  return { title, days: days.filter((day) => day.spots.length || day.stay) }
-}
 
 // 整理成排程輸入框的文字：AI 看得懂天數與順序；距離初稿也能從「城市：地點、地點」拆出地點
 export function tripText({ title, days }) {
@@ -1446,25 +1400,7 @@ export function tripText({ title, days }) {
   return lines.join('\n')
 }
 
-// 回傳 { ok: true, title, days, text, places } 或 { ok: false, reason, reasonText, errorCode }
-export async function importTripLink(url) {
-  try {
-    const { text, urlMeta } = await guarded(() => generate(TRIP_PROMPT, null, `請讀取這個 Trip.com 行程連結並整理：${url}`, { url: true }))
-    const fetched = urlMeta?.urlMetadata ?? []
-    if (fetched.length && fetched.every((entry) => entry.urlRetrievalStatus !== 'URL_RETRIEVAL_STATUS_SUCCESS')) throw blocked('urlfail', 'url-retrieval-error')
-    if (/^\s*NONE\s*$/im.test(text) && !/SPOT\|/i.test(text)) throw blocked(fetched.length ? 'urlempty' : 'urlfail', 'no-itinerary')
-    const trip = parseTripLines(text)
-    if (trip.days.length === 0) throw blocked('parse', 'trip-parse')
-    const places = trip.days.reduce((sum, day) => sum + day.spots.length, 0)
-    return { ok: true, ...trip, places, text: tripText(trip) }
-  } catch (cause) {
-    if (!cause.local && statusOf(cause) === 400) cause.reason = 'nourl'
-    const { reason, errorCode } = fallbackOf(cause)
-    return { ok: false, reason, errorCode, reasonText: TRIP_REASONS[reason] ?? (FALLBACK_REASONS[reason] ?? '').replace(/，?先用距離幫你排好初稿 🧭/, '，請稍後再試 🙏') }
-  }
-}
-
-// ---- 📸 行程截圖：AI 看圖整理每天的景點與住宿（不受網站防機器人限制） ----
+// ---- 📸 行程截圖：AI 看圖整理每天的景點與住宿 ----
 export const MAX_TRIP_IMAGES = 6
 const TRIP_IMAGE_SCHEMA = {
   type: 'object',
