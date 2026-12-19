@@ -1957,7 +1957,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative max-w-full min-w-0 overflow-clip"
+      className="relative max-w-full min-w-0 overflow-clip px-2 pb-2"
     >
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&
@@ -1988,8 +1988,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 onSelect={setSelected}
                 onAdd={addDay}
                 canAdd={items.length < MAX_STOPS}
-                className="-mx-1"
-                padding="px-1"
+                className=""
+                padding="px-2 pb-2"
               />
             )}
           </div>,
