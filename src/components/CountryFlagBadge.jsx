@@ -5,7 +5,10 @@ import { countryOf } from '../lib/countries.js'
 const FLAGS = import.meta.glob('/node_modules/flag-icons/flags/1x1/{tw,jp,kr,cn,hk,mo,th,vn,sg,my,ph,id,kh,la,mm,in,np,lk,mv,mn,gb,ie,fr,de,it,es,pt,ch,at,nl,be,cz,hu,pl,gr,hr,dk,se,no,fi,is,ru,us,ca,mx,br,ar,pe,cl,au,nz,gu,pw,fj,ae,tr,eg,ma,za,ke}.svg', { eager: true, query: '?url', import: 'default' })
 const flagUrl = (code) => FLAGS[`/node_modules/flag-icons/flags/1x1/${code.toLowerCase()}.svg`]
 
-const SIZES = { sm: 'size-4', md: 'size-[18px]', stamp: 'size-6', lg: 'size-7', xl: 'size-10' }
+const SIZES = { sm: 'size-4', md: 'size-[18px]', stamp: 'size-6', lg: 'size-7', xl: 'size-10', hero: 'size-20' }
+
+// 這個國家有沒有內建國旗（沒有時呼叫端自行顯示預設圖示）
+export const hasFlag = (code) => Boolean(code && flagUrl(code))
 
 // 琺瑯徽章般的圓形國旗：細金邊、內光澤與微陰影。名稱由旁邊的文字提供，所以圖片本身不朗讀。
 export default function CountryFlagBadge({ code, size = 'md', className = '' }) {

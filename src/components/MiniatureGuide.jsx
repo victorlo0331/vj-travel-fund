@@ -119,8 +119,8 @@ function shadowTexture() {
   return new CanvasTexture(canvas)
 }
 
-// 建立場景；回傳 { goTo, dispose }，WebGL 無法使用時回傳 null
-function createMiniature(host, stations, { start, reduced, onLabel, onArrive, onTap, onDrag, onFail }) {
+// 舞台：renderer、畫布與環境貼圖，每次掛載只建立一次，換天數時沿用（只重建場景）；WebGL 無法使用時回傳 null
+function createStage(host, onFail) {
   let renderer
   try {
     renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
@@ -142,15 +142,37 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
   canvas.style.height = '100%'
   canvas.style.touchAction = 'pan-y'
   host.appendChild(canvas)
-
-  const scene = new Scene()
-  const camera = new PerspectiveCamera(32, 1, 0.1, 200)
   // 環境貼圖（柔光攝影棚）：給釉面、玻璃與玫瑰金反光，整體提亮、不再偏灰
   const pmrem = new PMREMGenerator(renderer)
   const studio = new RoomEnvironment()
   const environment = pmrem.fromScene(studio, 0.04).texture
   studio.traverse((node) => node.geometry?.dispose?.())
   pmrem.dispose()
+  function onContextLost(event) {
+    event.preventDefault()
+    onFail()
+  }
+  canvas.addEventListener('webglcontextlost', onContextLost)
+  return {
+    renderer,
+    canvas,
+    environment,
+    dispose() {
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      environment.dispose()
+      renderer.dispose()
+      renderer.forceContextLoss()
+      canvas.remove()
+    },
+  }
+}
+
+// 建立一天的場景（沿用舞台）；回傳 { goTo, zoomIn, zoomOut, resetView, dispose }
+function createMiniature(stage, host, stations, { start, reduced, onLabel, onArrive, onTap, onDrag }) {
+  const { renderer, canvas, environment } = stage
+  canvas.style.touchAction = 'pan-y'
+  const scene = new Scene()
+  const camera = new PerspectiveCamera(32, 1, 0.1, 200)
   scene.environment = environment
   scene.environmentIntensity = 0.45
   // 半球光（粉白天空、玫瑰地面反光）＋暖白主光（投影）＋粉紫邊緣光（從鏡頭對面打亮輪廓）
@@ -600,15 +622,10 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
       drag = null
     }
   }
-  function onContextLost(event) {
-    event.preventDefault()
-    onFail()
-  }
   canvas.addEventListener('pointerdown', onPointerDown)
   canvas.addEventListener('pointermove', onPointerMove)
   canvas.addEventListener('pointerup', onPointerUp)
   canvas.addEventListener('pointercancel', onPointerCancel)
-  canvas.addEventListener('webglcontextlost', onContextLost)
   // React 的 onWheel 是被動監聽，preventDefault 無效，改用非被動的原生監聽
   canvas.addEventListener('wheel', onWheel, { passive: false })
 
@@ -648,13 +665,10 @@ function createMiniature(host, stations, { start, reduced, onLabel, onArrive, on
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)
       canvas.removeEventListener('pointercancel', onPointerCancel)
-      canvas.removeEventListener('webglcontextlost', onContextLost)
       canvas.removeEventListener('wheel', onWheel)
+      key.dispose()
+      rim.dispose()
       kit.dispose()
-      environment.dispose()
-      renderer.dispose()
-      renderer.forceContextLoss()
-      canvas.remove()
     },
   }
 }
@@ -687,12 +701,15 @@ function StationChips({ stations, current, onActive, scrollRef }) {
   )
 }
 
-export default function MiniatureGuide({ stations, activeId, onActive }) {
+// resetKey（行程頁傳入天數）改變時，躍進佇列回到第 0 站；畫布沿用不重建
+export default function MiniatureGuide({ stations, activeId, onActive, resetKey }) {
   const hostRef = useRef(null)
   const chipsRef = useRef(null)
   const sceneRef = useRef(null)
   const currentRef = useRef(0)
-  const latest = useRef({ stations, onActive })
+  const resetRef = useRef(resetKey)
+  const latest = useRef({ stations, onActive, resetKey })
+  const [stage, setStage] = useState(null)
   const [label, setLabel] = useState(null) // { index, phase: 'moving' | 'stop' | 'final' }
   const [failed, setFailed] = useState(false)
   const [dragged, setDragged] = useState(false)
@@ -702,8 +719,24 @@ export default function MiniatureGuide({ stations, activeId, onActive }) {
   const target = found < 0 ? 0 : found
 
   useEffect(() => {
-    latest.current = { stations, onActive }
+    latest.current = { stations, onActive, resetKey }
   })
+
+  // 舞台：每次掛載只建立一次
+  useEffect(() => {
+    const host = hostRef.current
+    if (failed || !host) return
+    const created = createStage(host, () => setFailed(true))
+    if (!created) {
+      setFailed(true)
+      return
+    }
+    setStage(created)
+    return () => {
+      created.dispose()
+      setStage(null)
+    }
+  }, [failed])
 
   // 開發時在 console 列出每站命中的層級與模型，方便確認設定表
   useEffect(() => {
@@ -718,10 +751,15 @@ export default function MiniatureGuide({ stations, activeId, onActive }) {
 
   useEffect(() => {
     const host = hostRef.current
-    if (failed || !host || latest.current.stations.length === 0) return
+    if (failed || !stage || !host || latest.current.stations.length === 0) return
+    // 換了天數：從新的一天的起點開始
+    if (resetRef.current !== latest.current.resetKey) {
+      resetRef.current = latest.current.resetKey
+      currentRef.current = 0
+    }
     const count = latest.current.stations.length
     const start = Math.min(currentRef.current, count - 1)
-    const scene = createMiniature(host, latest.current.stations, {
+    const scene = createMiniature(stage, host, latest.current.stations, {
       start,
       reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
       onLabel: (index, phase) => setLabel({ index, phase }),
@@ -731,22 +769,17 @@ export default function MiniatureGuide({ stations, activeId, onActive }) {
         if (station) latest.current.onActive(station.id)
       },
       onDrag: () => setDragged(true),
-      onFail: () => setFailed(true),
     })
-    if (!scene) {
-      setFailed(true)
-      return
-    }
     sceneRef.current = scene
     return () => {
       scene.dispose()
       sceneRef.current = null
     }
-  }, [key, failed])
+  }, [key, failed, stage])
 
   useEffect(() => {
     sceneRef.current?.goTo(target)
-  }, [target, key, failed])
+  }, [target, key, failed, stage])
 
   // 站點列只捲動自己，讓目前的站保持在畫面中
   const shownIndex = failed ? target : (label?.index ?? target)

@@ -68,6 +68,7 @@ import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
 import FoodExplorer from './FoodExplorer.jsx'
+import MiniatureEmpty from './MiniatureEmpty.jsx'
 import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
 import { isPlaceholderStop } from '../lib/requests.js'
 import {
@@ -1412,7 +1413,6 @@ export default function ItineraryPlanner({ goal }) {
   const [notice, setNotice] = useState(null)
   const [selected, setSelected] = useState(1)
   const [mapOpen, setMapOpen] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(false)
   const [activeId, setActiveId] = useState(null)
   const [optimizing, setOptimizing] = useState(false)
   const optimizingRef = useRef(false)
@@ -1809,6 +1809,20 @@ export default function ItineraryPlanner({ goal }) {
               onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
             />
 
+            {/* 3D 微縮導覽框：常駐在天數列上方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D） */}
+            {places.length > 0 ? (
+              <Suspense fallback={<div className="h-72 animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC] sm:h-96" />}>
+                <MiniatureGuide stations={guideStations} activeId={activeId} onActive={setActiveId} resetKey={day} />
+              </Suspense>
+            ) : (
+              <MiniatureEmpty
+                code={goal.countryCode || countryOfAirport(outFlight?.to) || ''}
+                day={dayCount > 0 ? day : null}
+                city={dayCount > 0 ? cityOfDay(items, day) : ''}
+                hasDays={dayCount > 0}
+              />
+            )}
+
             <DayTabs items={items} dayCount={dayCount} selected={day} onSelect={setSelected} onAdd={addDay} canAdd={items.length < MAX_STOPS} />
 
             {notice && (
@@ -1882,15 +1896,6 @@ export default function ItineraryPlanner({ goal }) {
                     </button>
                     <button
                       type="button"
-                      aria-expanded={guideOpen}
-                      className="btn btn-secondary min-h-10 px-3 text-sm"
-                      disabled={guideStations.length === 0}
-                      onClick={() => setGuideOpen((value) => !value)}
-                    >
-                      🧸 {guideOpen ? '收合導覽' : '微縮導覽'}
-                    </button>
-                    <button
-                      type="button"
                       className="btn min-h-10 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50"
                       disabled={optimizing || ai.locked || places.length < 2}
                       onClick={optimize}
@@ -1945,14 +1950,6 @@ export default function ItineraryPlanner({ goal }) {
                         />
                       </Suspense>
                     )}
-                  </div>
-                )}
-
-                {guideOpen && guideStations.length > 0 && (
-                  <div className="animate-tab-in">
-                    <Suspense fallback={<div className="h-72 animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC] sm:h-96" />}>
-                      <MiniatureGuide key={day} stations={guideStations} activeId={activeId} onActive={setActiveId} />
-                    </Suspense>
                   </div>
                 )}
 
