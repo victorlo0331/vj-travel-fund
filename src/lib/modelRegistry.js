@@ -57,8 +57,14 @@ const AT_TRANSIT = /站|機場|机场/
 const AT_STATION = /站|機場|机场|置物櫃|置物柜|寄存櫃|寄存柜|locker/i
 const AT_HOTEL = /(?:飯店|酒店|旅館|民宿|住宿).*(?:寄放|入住|退房)|辦理入住|办理入住|寄放行李/
 const atHotel = (station) => (station.kind === 'luggage' || AT_HOTEL.test(station.name ?? '')) && !AT_STATION.test(station.name ?? '')
+// 名稱本身就是飯店（「宜必思尚品上海浦東機場飯店」）：不論卡片分類是交通、寄放行李或景點，地點都是飯店；
+// 名稱裡的「機場」「站」只是飯店的位置，不可因此畫成機場或車站。置物櫃與美食卡片除外
+const HOTEL_NAME = /飯店|酒店|旅館|旅店|民宿|賓館|宾馆|客棧|客栈|hotel|hostel|\binn\b/i
+const LOCKER = /置物櫃|置物柜|寄存櫃|寄存柜|locker/i
+const isHotelPlace = (station) => station.kind !== 'food' && HOTEL_NAME.test(station.name ?? '') && !LOCKER.test(station.name ?? '')
 
 export function categoryOf(station) {
+  if (station.kind !== 'airport' && isHotelPlace(station)) return 'cat_hotel'
   if (station.kind !== 'stay' && station.kind !== 'airport' && atHotel(station)) return 'cat_hotel'
   if (station.kind === 'luggage' && AT_TRANSIT.test(station.name ?? '')) return 'cat_transit'
   if (KIND_CATEGORY[station.kind]) return KIND_CATEGORY[station.kind]
@@ -72,6 +78,7 @@ export function categoryOf(station) {
 
 // 名稱命中的地標；多個命中時取關鍵字最長的
 function landmarkOf(station) {
+  if (station.kind !== 'airport' && isHotelPlace(station)) return null // 飯店名稱裡的地名（例如「浦東機場飯店」）不算地標
   const name = normalize(station.name)
   let best = null
   let length = 0
