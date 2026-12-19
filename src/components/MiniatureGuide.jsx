@@ -140,7 +140,8 @@ function createStage(host, onFail) {
   canvas.style.display = 'block'
   canvas.style.width = '100%'
   canvas.style.height = '100%'
-  canvas.style.touchAction = 'pan-y'
+  // 手指在 3D 框內的操作全部交給微縮導覽：旋轉、調俯角與縮放時整頁不會被拉動
+  canvas.style.touchAction = 'none'
   host.appendChild(canvas)
   // 環境貼圖（柔光攝影棚）：給釉面、玻璃與玫瑰金反光，整體提亮、不再偏灰
   const pmrem = new PMREMGenerator(renderer)
@@ -170,7 +171,6 @@ function createStage(host, onFail) {
 // 建立一天的場景（沿用舞台）；回傳 { goTo, zoomIn, zoomOut, resetView, dispose }
 function createMiniature(stage, host, stations, { start, reduced, onLabel, onArrive, onTap, onDrag }) {
   const { renderer, canvas, environment } = stage
-  canvas.style.touchAction = 'pan-y'
   const scene = new Scene()
   const camera = new PerspectiveCamera(32, 1, 0.1, 200)
   scene.environment = environment
@@ -463,10 +463,8 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
 
   // ---------- 縮放（按鈕、滾輪、雙指） ----------
   let zoomTask = null
-  // 預設比例時上下滑動交給頁面捲動；放大或縮小後手指操作全部交給 3D（否則雙指與拖曳會被瀏覽器搶走）
   function setZoom(value) {
     zoom = clampZoom(value)
-    canvas.style.touchAction = Math.abs(zoom - 1) < 0.001 ? 'pan-y' : 'none'
     kick()
   }
   function animateZoom(to, duration = 400) {
@@ -564,7 +562,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     azimuth += turn
     velocity = 0
     drag.velocity = (drag.velocity ?? 0) * 0.5 + turn * 0.5
-    // 上下拖曳調整俯角：滑鼠與手指都可以（手指在預設比例時，上下起手會交給頁面捲動，左右拖起來之後就能一起上下調）
+    // 上下拖曳調整俯角：滑鼠與手指都可以
     elevation = Math.min(Math.max(elevation + dy * (drag.mouse ? 0.005 : 0.007), 0.25), 1.05)
     kick()
   }
@@ -600,8 +598,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   function onPointerCancel(event) {
     touches.delete(event.pointerId)
     if (pinch && touches.size === 0) pinch = null
-    // 手指改成上下捲動頁面時瀏覽器會取消指標
-    if (drag && event.pointerId === drag.id) {
+      if (drag && event.pointerId === drag.id) {
       if (drag.moved) scheduleReturn()
       drag = null
     }
@@ -612,6 +609,11 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   canvas.addEventListener('pointercancel', onPointerCancel)
   // React 的 onWheel 是被動監聽，preventDefault 無效，改用非被動的原生監聽
   canvas.addEventListener('wheel', onWheel, { passive: false })
+  // iPhone 保險：就算 touch-action 沒生效，也擋下框內的觸控捲動，旋轉時整頁不會跟著動
+  function onTouchMove(event) {
+    if (event.cancelable) event.preventDefault()
+  }
+  canvas.addEventListener('touchmove', onTouchMove, { passive: false })
 
   // ---------- 尺寸與可見度 ----------
   const resize = new ResizeObserver(() => {
@@ -650,6 +652,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
       canvas.removeEventListener('pointerup', onPointerUp)
       canvas.removeEventListener('pointercancel', onPointerCancel)
       canvas.removeEventListener('wheel', onWheel)
+      canvas.removeEventListener('touchmove', onTouchMove)
       key.dispose()
       rim.dispose()
       kit.dispose()
@@ -782,7 +785,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
       {failed ? (
         <p className="px-4 pb-1 pt-5 text-center text-xs text-ink-soft">這台裝置無法顯示 3D 微縮場景，改用站點列表 🧸</p>
       ) : (
-        <div ref={hostRef} data-no-swipe className="h-72 w-full touch-pan-y select-none sm:h-96" />
+        <div ref={hostRef} data-no-swipe className="h-72 w-full touch-none select-none sm:h-96" />
       )}
 
       {!failed && station && (
