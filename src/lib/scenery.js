@@ -10,7 +10,7 @@ import { SWATCHES, bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
 
 // ---------- 版面（純計算，不建立 three 物件） ----------
 
-export const STATION_CLEAR = 1.9 // 站點中心這個半徑內不放裝飾：微縮場景底座 2.3 × 2.3 的四角（1.63）與放大後的光圈（1.75）都在裡面
+export const STATION_CLEAR = 1.9 // 站點中心這個半徑內不放裝飾：微縮場景底座 2.3 × 2.3 的四角（1.63）與放大後的光圈（外緣 1.84）都在裡面
 const TRAIL_CLEAR = 1.84 // 虛線小徑只是地上的線，可以比樹再靠近站點一點
 const EDGE = 0.32 // 離底板邊緣（含倒角）
 const CORNER = 1.2 // 底板圓角，與 MiniatureGuide 的 roundedRect 一致

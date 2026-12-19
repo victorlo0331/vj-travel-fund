@@ -336,7 +336,7 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
   // 自帶方形底座的微縮場景光圈放大一點，繞在底座外圍
-  const ringScale = (index) => (slots[index].model.userData.ownBase ? 1.24 : 1)
+  const ringScale = (index) => (slots[index].model.userData.ownBase ? 1.3 : 1)
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   ring.scale.setScalar(ringScale(start))
