@@ -698,9 +698,8 @@ function trainCar(T, x, nose = 0) {
   T.fine(box(0.5, 0.012, 0.12), 'roofDeep', [x, 0.155, 0])
   if (nose) T.add(rbox(0.12, 0.1, 0.14, 0.05), 'pinkSoft', [x + nose * 0.27, 0.075, 0])
 }
-function trainStation(b) {
-  const L = plinth(b, '車站')
-  L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
+// 古典站房：中央拱形玻璃大廳＋兩翼＋鐘樓
+function classicHouse(L) {
   // 站房：中央拱形玻璃大廳＋兩翼＋鐘樓
   const [hx, hz] = [-0.3, -0.74]
   L.add(rbox(0.72, 0.46, 0.5, 0.03), 'wall', [hx, 0.23, hz])
@@ -727,6 +726,34 @@ function trainStation(b) {
     windowRow(L, { y: 0.2, count: 2, span: w - 0.1, center: wx, face: hz + 0.235, w: 0.07, h: 0.14 })
     for (const sx of [-1, 1]) L.fine(box(0.03, 0.36, 0.03), 'dusty', [wx + sx * (w / 2 - 0.01), 0.18, hz + 0.23])
   }
+}
+
+// 現代站房（和古典款輪流使用，相連的兩座車站長得不一樣）：弧形長屋頂的玻璃大廳、入口雨庇、左側圓形鐘塔
+function modernHouse(L) {
+  const [hx, hz] = [0.2, -0.74]
+  L.add(rbox(1.36, 0.3, 0.5, 0.03), 'cream', [hx, 0.15, hz])
+  L.fine(box(1.24, 0.22, 0.012), 'skyGlass', [hx, 0.13, hz + 0.255])
+  for (let i = 0; i <= 6; i += 1) L.fine(box(0.014, 0.22, 0.016), 'white', [hx - 0.6 + i * 0.2, 0.13, hz + 0.26])
+  L.fine(box(1.3, 0.03, 0.02), 'dusty', [hx, 0.26, hz + 0.26])
+  // 弧形長屋頂（沿 x 軸）與屋頂天窗帶
+  L.add(vault(0.27, 1.46), 'pink', [hx, 0.3, hz], [0, 0, 0], [1, 0.55, 1])
+  L.fine(vault(0.1, 1.4), 'skyGlass', [hx, 0.31 + 0.27 * 0.55 - 0.06, hz], [0, 0, 0], [1, 0.6, 1])
+  // 入口雨庇（往月台斜出，和古典款同高）
+  L.add(rbox(0.56, 0.026, 0.16, 0.01), 'white', [hx, 0.26, hz + 0.33], [0.2, 0, 0])
+  // 左側圓形鐘塔：粉色塔身、白色鐘面、圓錐尖頂
+  const [tx, tz] = [-0.78, -0.72]
+  L.add(cyl(0.12, 0.13, 0.78, 20), 'dusty', [tx, 0.39, tz])
+  L.fine(cyl(0.135, 0.135, 0.03, 20), 'cream', [tx, 0.62, tz])
+  L.fine(cyl(0.075, 0.075, 0.012, 18), 'white', [tx, 0.7, tz + 0.123], [Math.PI / 2, 0, 0])
+  L.fine(box(0.006, 0.05, 0.004), 'roofDeep', [tx, 0.71, tz + 0.132])
+  L.add(cone(0.15, 0.24, 16), 'roof', [tx, 0.9, tz])
+  L.fine(cyl(0.006, 0.012, 0.12, 6), 'gold', [tx, 1.07, tz])
+}
+
+function trainStation(b, house = classicHouse) {
+  const L = plinth(b, '車站')
+  L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
+  house(L)
   // 月台（第一月台在站房前、第二月台為島式）＋雨棚
   L.add(rbox(1.8, 0.05, 0.3, 0.02), 'creamDeep', [0.12, 0.025, -0.25])
   canopy(L, [0.12, -0.25], 1.65, 0.3)
@@ -1253,6 +1280,7 @@ export const DIORAMAS = {
   cat_hotel: hotel,
   cat_park: amusementPark,
   cat_transit: trainStation,
+  cat_transit_modern: (b) => trainStation(b, modernHouse),
   cat_food: cafe,
   shantang,
   xiyuan,
