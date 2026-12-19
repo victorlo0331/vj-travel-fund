@@ -1,7 +1,7 @@
 // 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，兩座車站之間拉開約一個微縮場景的距離（RAIL_GAP），
-// 用鐵路把兩座車站的兩條股道接起來：出站高架 → 下坡到草原平地 → 上坡回高架進站（坡道位置依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
+// 用鐵路把兩座車站的兩條股道接起來：出站高架 → 緩坡下到草原平地 → 緩坡回高架進站，沿途彎來彎去（坡道與彎道依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
 // 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿鐵路（上下坡）開到下一站月台停好
-import { BoxGeometry, CatmullRomCurve3, CubicBezierCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ball, cone, cyl, rbox } from './modelParts.js'
 import { PLINTH_TOP } from './dioramas.js'
@@ -26,30 +26,53 @@ export function railPairs(keys) {
   return pairs
 }
 
-// 這段鐵路的高低起伏（純計算）：出站高架 → 下坡到草原平地 → 上坡回高架進站；種子相同就一樣
+// 這段鐵路的高低起伏與彎道（純計算）：出站高架 → 緩坡下到草原平地 → 緩坡回高架進站，水平方向隨機彎來彎去；種子相同就一樣
 export function railProfile(seed) {
   const random = randomOf(seed)
   const between = (low, high) => low + (high - low) * random()
-  const ramp = 0.14
-  const down = between(0.12, 0.22) // 開始下坡
-  const up = between(0.64, 0.74) // 開始上坡
+  const ramp = 0.3 // 坡道佔整段的比例（長而緩）
+  const down = between(0.04, 0.1) // 開始下坡
+  const up = between(0.56, 0.64) // 開始上坡
   const heightAt = (u) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((u - down) / ramp) + smooth((u - up) / ramp))
-  return { heightAt, flat: [down + ramp, up], seed }
+  // 彎道：兩個柔和的轉折（大弧線或 S 形），像真的鐵路繞過地形，但不急轉彎
+  const side = random() < 0.5 ? -1 : 1
+  const turn = random() < 0.55 ? -1 : 1 // -1：S 形，1：同一側的大弧線
+  const sway = [
+    { at: between(0.28, 0.36), off: side * between(0.4, 0.7) },
+    { at: between(0.64, 0.72), off: side * turn * between(0.3, 0.6) },
+  ]
+  return { heightAt, flat: [down + ramp, up], sway, seed }
 }
 
-// 兩站之間一條股道的曲線：水平方向是 S 形，高度依 profile 起伏
-function bridgeOf(a, b, track, profile) {
-  const exit = new Vector3(a.x + TRACK_END, RAIL_Y, a.z + track)
-  const entry = new Vector3(b.x - TRACK_END, RAIL_Y, b.z + track)
-  const reach = Math.max(entry.x - exit.x, 0.3) * 0.5 + Math.abs(b.z - a.z) * 0.25
-  const flat = new CubicBezierCurve3(exit, exit.clone().add(new Vector3(reach, 0, 0)), entry.clone().add(new Vector3(-reach, 0, 0)), entry)
-  const points = flat.getSpacedPoints(96).map((point, i, all) => point.setY(profile.heightAt(i / (all.length - 1))))
+// 兩站之間的鐵路中心線（兩條股道中間）：從出發站股道末端直直出站，彎過幾個轉折，再直直進站
+function centerOf(a, b, profile) {
+  const mid = TRACKS[1] / 2
+  const exit = new Vector3(a.x + TRACK_END, 0, a.z + mid)
+  const entry = new Vector3(b.x - TRACK_END, 0, b.z + mid)
+  const lead = 0.4
+  const at = (f, off) => {
+    const x = exit.x + lead + (entry.x - exit.x - 2 * lead) * f
+    return new Vector3(x, 0, exit.z + (entry.z - exit.z) * smooth(f) + off)
+  }
+  const points = [exit, exit.clone().add(new Vector3(lead, 0, 0)), ...profile.sway.map(({ at: f, off }) => at(f, off)), entry.clone().add(new Vector3(-lead, 0, 0)), entry]
+  return new CatmullRomCurve3(points, false, 'centripetal')
+}
+
+// 一條股道：中心線往左右平移（兩條股道永遠平行），高度依 profile 起伏
+function bridgeOf(center, track, profile) {
+  const offset = track - TRACKS[1] / 2
+  const count = 140
+  const points = center.getSpacedPoints(count).map((point, i) => {
+    const tangent = center.getTangentAt(i / count)
+    const normal = new Vector3(-tangent.z, 0, tangent.x).normalize()
+    return point.clone().add(normal.multiplyScalar(offset)).setY(profile.heightAt(i / count))
+  })
   return new CatmullRomCurve3(points, false, 'centripetal')
 }
 
 // 一段完整路線：出發站整條股道 → 兩站之間的鐵路 → 抵達站整條股道（列車停在兩端的月台中間）
-function routeOf(a, b, track, profile) {
-  const bridge = bridgeOf(a, b, track, profile)
+function routeOf(a, b, track, profile, center) {
+  const bridge = bridgeOf(center, track, profile)
   const path = new CurvePath()
   path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z + track), bridge.points[0].clone()))
   path.add(bridge)
@@ -61,7 +84,8 @@ function routeOf(a, b, track, profile) {
 export function railPlans(points, pairs, ids) {
   return pairs.map((index) => {
     const profile = railProfile(seedOf(`${ids[index]}|${ids[index + 1]}|rail`))
-    const tracks = TRACKS.map((track) => routeOf(points[index], points[index + 1], track, profile))
+    const center = centerOf(points[index], points[index + 1], profile)
+    const tracks = TRACKS.map((track) => routeOf(points[index], points[index + 1], track, profile, center))
     const samples = tracks.flatMap(({ bridge }) => bridge.getSpacedPoints(40).map(({ x, z }) => ({ x, z })))
     return { index, profile, tracks, samples }
   })
