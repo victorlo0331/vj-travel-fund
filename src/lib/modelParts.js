@@ -62,6 +62,7 @@ export const SWATCHES = {
   copper: ['#DCA595', 'metal'],
   skyGlass: ['#EBCBD0', 'glass'],
   brick: ['#C98676', 'matte'],
+  tarmac: ['#B7A9A8', 'matte'], // 機場跑道
 }
 
 const OUTLINE_COLOR = '#C47F95'

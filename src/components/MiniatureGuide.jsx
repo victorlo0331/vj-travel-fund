@@ -30,7 +30,7 @@ import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from 
 import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
-import { PLAY_MS, applyMotion } from '../lib/motions.js'
+import { applyMotion, motionMs } from '../lib/motions.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -283,6 +283,8 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     holder.userData.index = index
     const entry = resolveModel(station)
     const model = buildPlaceholder(shared, entry.placeholder)
+    // 機場的飛機：入境的起點機場播降落，其他機場站（回程）播起飛
+    for (const { node, motion } of model.userData.motions ?? []) if (motion.type === 'plane') node.userData.leg = station.kind === 'airport' ? 'arrive' : 'depart'
     holder.add(model)
     // 微縮場景自帶厚底座：收起站點的圓形底座，模型直接放在底板上
     if (model.userData.ownBase) {
@@ -398,13 +400,14 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     animate(280, (p) => holder.scale.setScalar(1 + Math.sin(Math.PI * p) * 0.08))
   }
 
-  // 生動小動畫：摩天輪轉、列車進出站、飛機起降、車子開、小人散步（motions.js）；播完回到原姿勢
+  // 生動小動畫：摩天輪轉、列車進出站、飛機起降、車子開、小人散步（motions.js）；播完回到原姿勢（起飛的飛機播完就離開了）
   function play(index) {
     const slot = slots[index]
     const motions = slot?.model.userData.motions
     if (reduced || !motions?.length || slot.playing) return
-    const run = (p) => motions.forEach(({ node, motion }) => applyMotion(node, motion, p))
-    slot.playing = animate(PLAY_MS, run, () => {
+    const longest = Math.max(...motions.map(({ motion }) => motionMs(motion)))
+    const run = (p) => motions.forEach(({ node, motion }) => applyMotion(node, motion, Math.min((p * longest) / motionMs(motion), 1)))
+    slot.playing = animate(longest, run, () => {
       run(1)
       slot.playing = null
     })

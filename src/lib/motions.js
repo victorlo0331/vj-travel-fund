@@ -4,7 +4,8 @@
 // - orbit：跟著 spin 一起繞圓心公轉、自己不轉（摩天輪座艙保持直立）
 // - track：沿著封閉曲線跑 laps 圈（雲霄飛車）
 // - train：開出月台、縮小消失，再從另一側滑進來停好（列車進站離站）
-// - flight：滑行起飛、遠去，再從後方降落回原位（飛機）
+// - plane：依關鍵影格移動的機場飛機。node.userData.leg 由微縮導覽依站點決定：
+//   入境的起點機場為 'arrive'（從跑道降落、滑回停機位），回程的機場站為 'depart'（滑出停機位、起飛離開）
 // - drive：沿著道路往前開，開到盡頭縮小、從另一頭出現（車、公車）
 // - walk：來回散步並上下輕晃（小人）
 // - bob：上下彈跳（噴水池的水花）
@@ -14,6 +15,26 @@ const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10) // 頭尾速度都�
 const easeIn = (t) => t * t
 const easeOut = (t) => 1 - (1 - t) * (1 - t)
 const clamp = (t) => Math.min(Math.max(t, 0), 1)
+const EASES = { linear: (t) => t, in: easeInQuad, out: easeOutQuad, inout: (t) => t * t * (3 - 2 * t) }
+function easeInQuad(t) {
+  return t * t
+}
+function easeOutQuad(t) {
+  return 1 - (1 - t) * (1 - t)
+}
+
+// 關鍵影格：[{ t, at: [x, y, z], yaw, pitch, scale, ease }]，ease 決定「前一格到這一格」的速度曲線
+function keyframe(keys, p) {
+  let index = 1
+  while (index < keys.length - 1 && keys[index].t < p) index += 1
+  const a = keys[index - 1]
+  const b = keys[index]
+  const u = (EASES[b.ease] ?? EASES.inout)(clamp((p - a.t) / (b.t - a.t || 1)))
+  const mix = (from, to) => from + (to - from) * u
+  return { at: a.at.map((value, i) => mix(value, b.at[i])), yaw: mix(a.yaw, b.yaw), pitch: mix(a.pitch, b.pitch), scale: mix(a.scale, b.scale) }
+}
+
+export const motionMs = (motion) => motion.ms ?? PLAY_MS
 const TAU = Math.PI * 2
 
 // 在 [min, max] 之間循環，回傳位移與邊緣縮放（接近盡頭時縮小，看不出瞬移）
@@ -66,35 +87,6 @@ export function applyMotion(node, motion, p) {
       node.scale.setScalar(Math.max(scale, 0.001))
       break
     }
-    case 'flight': {
-      // 0～0.45 滑行後拉起、遠去；0.55～1 從後方高處降落滑回原位
-      const [dx, dz] = motion.dir
-      let offset = 0
-      let lift = 0
-      let pitch = 0
-      let scale = 1
-      if (p < 0.45) {
-        const t = p / 0.45
-        offset = easeIn(t) * motion.distance
-        const air = clamp((t - 0.35) / 0.65)
-        lift = easeIn(air) * motion.height
-        pitch = Math.min(air * 2, 1) * 0.35
-        scale = 1 - clamp((t - 0.65) / 0.35)
-      } else if (p < 0.55) scale = 0
-      else {
-        const t = (p - 0.55) / 0.45
-        offset = -(1 - easeOut(t)) * motion.distance
-        const air = 1 - clamp(t / 0.7)
-        lift = easeIn(air) * motion.height
-        pitch = -Math.min(air * 2, 1) * 0.15
-        scale = clamp(t / 0.35)
-      }
-      node.position.set(px + dx * offset, py + lift, pz + dz * offset)
-      // 機頭沿著前進方向抬起：繞「前進方向的水平垂直軸」轉
-      node.rotation.set(-dz * pitch, 0, dx * pitch)
-      node.scale.setScalar(Math.max(scale, 0.001))
-      break
-    }
     case 'drive': {
       const [dx, dz] = motion.dir
       const { offset, scale } = loop(smoother(p), motion.laps ?? 1, motion.min, motion.max)
@@ -107,6 +99,14 @@ export function applyMotion(node, motion, p) {
       const offset = Math.sin(TAU * motion.laps * p) * motion.amp
       const hop = Math.abs(Math.sin(TAU * motion.steps * p)) * 0.012
       node.position.set(px + dx * offset, py + hop, pz + dz * offset)
+      break
+    }
+    case 'plane': {
+      const frame = keyframe(node.userData.leg === 'arrive' ? motion.arrive : motion.depart, p)
+      node.position.set(px + frame.at[0], py + frame.at[1], pz + frame.at[2])
+      node.rotation.order = 'YXZ'
+      node.rotation.set(-frame.pitch, frame.yaw, 0) // 機頭原本朝 +z：繞自己的 x 軸抬頭，再轉向
+      node.scale.setScalar(Math.max(frame.scale, 0.001))
       break
     }
     case 'bob': {
