@@ -61,6 +61,9 @@ import {
   TIMING_REASONS,
   analyzeTiming,
   applySchedule,
+  MAX_TRIP_IMAGES,
+  imagePartOf,
+  importTripImages,
   importTripLink,
   optimizeDay,
   planSchedule,
@@ -1235,6 +1238,26 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   const generating = useRef(false)
   const tripLink = tripLinkOf(text)
 
+  // 上傳行程截圖：AI 看圖整理每天的景點與住宿，接在輸入框後面，確認後再按 AI 一鍵排程
+  async function readShots(files) {
+    const list = [...(files ?? [])].filter((file) => file.type.startsWith('image/')).slice(0, MAX_TRIP_IMAGES)
+    if (!list.length || ai.locked || generating.current) return
+    generating.current = true
+    setBusy('shots')
+    setImported(null)
+    try {
+      const images = await Promise.all(list.map((file) => imagePartOf(file)))
+      const result = await importTripImages(images)
+      setImported({ ...result, from: '截圖' })
+      if (result.ok) setText((current) => [current.trim(), result.text].filter(Boolean).join('\n\n'))
+    } catch {
+      setImported({ ok: false, reason: 'unavailable', reasonText: '這張圖片沒辦法讀取，請換成手機截圖（PNG 或 JPG）再試一次 📸' })
+    } finally {
+      generating.current = false
+      setBusy(false)
+    }
+  }
+
   // 貼上 Trip.com 行程連結：先讀取頁面、把每天的地點換進輸入框，確認後再按 AI 一鍵排程（不連續送兩個請求）
   async function readTrip() {
     if (ai.locked || generating.current || !tripLink) return
@@ -1243,7 +1266,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
     setImported(null)
     try {
       const result = await importTripLink(tripLink)
-      setImported(result)
+      setImported({ ...result, from: 'Trip.com' })
       if (result.ok) setText((current) => current.replace(TRIP_LINK, result.text).trim())
     } finally {
       generating.current = false
@@ -1313,17 +1336,35 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
       />
       {imported?.ok && (
         <p role="status" className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed font-medium text-rose-deeper">
-          ✅ 已從 Trip.com 帶入 {imported.days.length} 天、{imported.places} 個地點，確認輸入框的內容後按「AI 一鍵排程」
+          ✅ 已從{imported.from}帶入 {imported.days.length} 天、{imported.places} 個地點，確認輸入框的內容後按「AI 一鍵排程」
         </p>
       )}
       {imported && !imported.ok && <ReasonBox result={imported} />}
+      <label
+        className={`flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-dashed border-blush-300 bg-white/70 px-3 text-sm font-medium text-rose-deeper transition-colors hover:bg-white ${
+          busy || ai.locked ? 'pointer-events-none opacity-50' : ''
+        }`}
+      >
+        📸 上傳 Trip.com 行程截圖（最多 {MAX_TRIP_IMAGES} 張）
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          className="sr-only"
+          disabled={busy || ai.locked}
+          onChange={(event) => {
+            readShots(event.target.files)
+            event.target.value = ''
+          }}
+        />
+      </label>
       {tripLink ? (
         <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked} onClick={readTrip}>
-          {busy ? '正在讀取 Trip.com 行程，約需 10～20 秒…' : aiWaitLabel(ai, '稍後再讀取') || '🔗 讀取 Trip.com 行程'}
+          {busy === 'shots' ? '📸 AI 正在看截圖整理行程…' : busy ? '正在讀取 Trip.com 行程，約需 10～20 秒…' : aiWaitLabel(ai, '稍後再讀取') || '🔗 讀取 Trip.com 行程'}
         </button>
       ) : (
         <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
-          {busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
+          {busy === 'shots' ? '📸 AI 正在看截圖整理行程…' : busy ? 'AI 正在排行程，約需 10～20 秒…' : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
         </button>
       )}
 
