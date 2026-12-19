@@ -32,7 +32,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
-import { RAIL_GAP, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans } from '../lib/railway.js'
+import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans } from '../lib/railway.js'
 import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
@@ -220,7 +220,11 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 相鄰兩座車站之間有鐵路：兩站多拉開約一個微縮場景的距離，像真的坐了一段城際列車
   const entries = stations.map(resolveModel)
   const pairs = railPairs(entries.map(({ key }) => key))
-  const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])))
+  const points = layoutStations(
+    stations.length,
+    Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])),
+    Object.fromEntries(pairs.map((index) => [index + 1, RAIL_SHIFT])),
+  )
   // 鐵路「高架 → 草原平地 → 高架」的上下坡位置依兩站的 id 產生（同一個行程的同一天每次都一樣）
   const plans = railPlans(points, pairs, stations.map(({ id }) => id))
 
