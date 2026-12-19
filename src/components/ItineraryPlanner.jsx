@@ -64,11 +64,8 @@ import {
   MAX_TRIP_IMAGES,
   imagePartOf,
   importTripImages,
-  importTripLink,
   optimizeDay,
   planSchedule,
-  TRIP_LINK,
-  tripLinkOf,
 } from '../lib/aiPlanner.js'
 import { changeItems, removeItem, saveStopPoint, setMapEngine, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
@@ -1233,10 +1230,9 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
   const [synced, setSynced] = useState(null)
-  const [imported, setImported] = useState(null) // Trip.com 連結讀取結果
-  const hasInput = text.replace(TRIP_LINK, '').trim() || items.some(isPlanItem)
+  const [imported, setImported] = useState(null) // 截圖讀取結果
+  const hasInput = text.trim() || items.some(isPlanItem)
   const generating = useRef(false)
-  const tripLink = tripLinkOf(text)
 
   // 上傳行程截圖：AI 看圖整理每天的景點與住宿，接在輸入框後面，確認後再按 AI 一鍵排程
   async function readShots(files) {
@@ -1249,25 +1245,9 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
       const images = await Promise.all(list.map((file) => imagePartOf(file)))
       const result = await importTripImages(images)
       setImported({ ...result, from: '截圖' })
-      if (result.ok) setText((current) => [current.replace(TRIP_LINK, '').trim(), result.text].filter(Boolean).join('\n\n'))
+      if (result.ok) setText((current) => [current.trim(), result.text].filter(Boolean).join('\n\n'))
     } catch {
       setImported({ ok: false, reason: 'unavailable', reasonText: '這張圖片沒辦法讀取，請換成手機截圖（PNG 或 JPG）再試一次 📸' })
-    } finally {
-      generating.current = false
-      setBusy(false)
-    }
-  }
-
-  // 貼上 Trip.com 行程連結：先讀取頁面、把每天的地點換進輸入框，確認後再按 AI 一鍵排程（不連續送兩個請求）
-  async function readTrip() {
-    if (ai.locked || generating.current || !tripLink) return
-    generating.current = true
-    setBusy('link')
-    setImported(null)
-    try {
-      const result = await importTripLink(tripLink)
-      setImported({ ...result, from: 'Trip.com' })
-      if (result.ok) setText((current) => current.replace(TRIP_LINK, result.text).trim())
     } finally {
       generating.current = false
       setBusy(false)
@@ -1281,7 +1261,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
     setPlan(null)
     setSynced(null)
     try {
-      const result = await planSchedule({ text: text.replace(TRIP_LINK, '').trim(), items }, { goal, engine })
+      const result = await planSchedule({ text, items }, { goal, engine })
       setPlan(result)
       // 文字裡有航班：立刻同步到上方的「航班與入境資訊」，Day 1 與最後一天的時間跟著更新
       if (result.flights && (await onFlights(result.flights))) setSynced(result.flights)
@@ -1318,7 +1298,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
             ✨ AI 智慧排程
           </h3>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-            貼上去回程訂票文字或 Trip.com 行程連結，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
+            貼上去回程訂票文字或上傳 Trip.com 行程截圖，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
           </p>
         </div>
         {scheduled && !plan && (
@@ -1331,8 +1311,8 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
         className="field min-h-36 w-full resize-y text-sm leading-relaxed"
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder={'例如：五天四夜，想去武康大樓、東方明珠，第二天去蘇州拙政園，不想太早起。\n\n也可以直接貼上去回程訂票文字（航班會自動帶入 ✈️），或貼上 Trip.com 行程分享連結 🔗'}
-        aria-label="貼上訂票文字、Trip.com 行程連結，或用口語描述行程需求"
+        placeholder={'例如：五天四夜，想去武康大樓、東方明珠，第二天去蘇州拙政園，不想太早起。\n\n也可以直接貼上去回程訂票文字（航班會自動帶入 ✈️），或用下方按鈕上傳 Trip.com 行程截圖 📸'}
+        aria-label="貼上訂票文字，或用口語描述行程需求"
       />
       {imported?.ok && (
         <p role="status" className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed font-medium text-rose-deeper">
@@ -1358,19 +1338,12 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
           }}
         />
       </label>
-      {tripLink && (
-        <button type="button" className="btn btn-secondary min-h-11 w-full" disabled={busy || ai.locked} onClick={readTrip}>
-          {busy === 'link' ? '正在讀取 Trip.com 行程，約需 10～20 秒…' : aiWaitLabel(ai, '稍後再讀取') || '🔗 讀取 Trip.com 行程'}
-        </button>
-      )}
       <button type="button" className="btn btn-primary min-h-11 w-full" disabled={busy || ai.locked || !hasInput} onClick={run}>
         {busy === 'shots'
           ? '📸 AI 正在看截圖整理行程…'
-          : busy === 'link'
-            ? '正在讀取 Trip.com 行程…'
-            : busy
-              ? 'AI 正在排行程，約需 10～20 秒…'
-              : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
+          : busy
+            ? 'AI 正在排行程，約需 10～20 秒…'
+            : aiWaitLabel(ai, '用距離排初稿') || '✨ AI 一鍵排程'}
       </button>
 
       {plan && (
