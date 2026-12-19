@@ -45,6 +45,7 @@ import {
   removeDay,
   reorderDay,
   routeUrl,
+  startStayOf,
   stayOfDay,
   withDays,
   TIMING_KINDS,
@@ -1501,6 +1502,9 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const cities = goal.cities ?? []
   const places = useMemo(() => placesOfDay(items, day), [items, day])
   const { stay } = stayOfDay(items, day)
+  // 早上的出發點：前一晚的住宿（Day 1 為當晚住宿）；晚上回到當晚的住宿（stay）
+  const startStay = startStayOf(items, day)
+  const home = startStay && !startStay.pending ? startStay : null
   const country = countryOf(goal.countryCode)
   const outFlight = flightOf(items, 'out')
   const backFlight = flightOf(items, 'back')
@@ -1546,9 +1550,9 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   )
   // 當天依序經過的點（起點 → 各站 → 終點）的真實道路距離，交通時間依此估算；與地圖共用同一個請求與快取
   const routePoints = useMemo(() => {
-    const start = airportOut ?? (stay && !stay.pending ? stay : null)
+    const start = airportOut ?? home
     return [start, ...shown, airportBack].filter(hasPoint)
-  }, [airportOut, stay, shown, airportBack])
+  }, [airportOut, home, shown, airportBack])
   const routeKey = routePoints.map((point) => `${point.lat},${point.lng}`).join(';')
   const [roads, setRoads] = useState({})
   useEffect(() => {
@@ -1568,8 +1572,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const firstLeg = airportOut && shown[0] ? estimateLeg(airportOut, shown[0], mode, roadKm(airportOut, shown[0])) : null
   const arrival = day === 1 ? arrivalPlan(outFlight, firstLeg?.minutes ?? ARRIVAL_BUFFER.transfer) : null
 
-  // 最後一天往機場的起點（最後一站，沒有時為住宿）與估算車程，算出最晚出發時間
-  const lastStop = shown.at(-1) ?? (stay && !stay.pending ? stay : null)
+  // 最後一天往機場的起點（最後一站，沒有時為早上出發的住宿）與估算車程，算出最晚出發時間
+  const lastStop = shown.at(-1) ?? home
   const toAirport = airportBack && lastStop ? estimateLeg(lastStop, airportBack, mode, roadKm(lastStop, airportBack)) : null
   const departure = lastDay ? departurePlan(backFlight, toAirport?.minutes ?? DEPARTURE_BUFFER.transfer) : null
   // 可能還帶著大件行李的卡片（落地、換飯店、回程日沒有先寄放）
@@ -1773,28 +1777,35 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     saveGems({ ...gems, [day]: (gems[day] ?? []).filter((entry) => entry.name !== gem.name) })
   }
 
-  // 地圖：去程機場（Day 1）→ 住宿 → 各站 → 回程機場（最後一天）
+  // 地圖：去程機場（Day 1）或前一晚住宿 → 各站 → 當晚住宿或回程機場（最後一天）
+  // 住宿標記的 stay：'start' 早上出發（前一晚住宿）、'end' 晚上回去（當晚住宿）、'both' 同一家
   const mapStops = useMemo(() => {
     const point = (stop) => ({ id: stop.id, name: stop.name, at: stop.at, address: stop.address, lat: stop.lat, lng: stop.lng })
     const list = shown.map((place, index) => ({ ...point(place), label: String(index + 1), time: place.time, duration: place.duration })).filter(hasPoint)
+    const morning = !airportOut && home && hasPoint(home) ? home : null
+    const night = stay && hasPoint(stay) ? stay : null
+    const stays =
+      morning && night && morning.id === night.id
+        ? [{ ...point(night), label: '🏨', stay: 'both' }]
+        : [...(morning ? [{ ...point(morning), label: '🏨', stay: 'start' }] : []), ...(night ? [{ ...point(night), label: '🏨', stay: 'end' }] : [])]
     return [
       ...(airportOut && hasPoint(airportOut) ? [{ ...point(airportOut), label: '✈️', air: 'out' }] : []),
-      ...(stay && hasPoint(stay) ? [{ ...point(stay), label: '🏨', stay: true }] : []),
+      ...stays,
       ...list,
       ...(airportBack && hasPoint(airportBack) ? [{ ...point(airportBack), label: '✈️', air: 'back' }] : []),
     ]
-  }, [shown, stay, airportOut, airportBack])
+  }, [shown, stay, home, airportOut, airportBack])
   // 還沒定位的住宿與行程卡片（地圖左上角可重新搜尋、改名稱或填地址）；跟著飯店的寄放行李卡片不算
   const unlocated = useMemo(
     () =>
-      [...(stay && !stay.pending ? [stay] : []), ...places]
+      [...new Set([home, stay && !stay.pending ? stay : null].filter(Boolean)), ...places]
         .filter((item) => !hasPoint(item) && !luggageHome(items, item))
         .map((item) => ({ id: item.id, name: item.name, address: item.address, status: locate[item.id] ?? 'loading' })),
-    [items, places, stay, locate],
+    [items, places, stay, home, locate],
   )
 
-  // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則當晚住宿），行程卡片依序為第 1…N 站
-  const guideOrigin = airportOut ?? stay
+  // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則前一晚的住宿；Day 1 沒有航班時為當晚住宿），行程卡片依序為第 1…N 站
+  const guideOrigin = airportOut ?? startStay
   const guideStations = useMemo(() => stationsOf(guideOrigin, places), [guideOrigin, places])
 
   // 3D 微縮導覽框：常駐在旅程標題下方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D）
@@ -1813,8 +1824,9 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     <MiniatureEmpty code={emptyCode} day={dayCount > 0 ? day : null} city={dayCount > 0 ? cityOfDay(items, day) : ''} hasDays={dayCount > 0} />
   )
 
-  // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從住宿出發
-  const from = (index) => (index === 0 ? (airportOut ?? (stay && !stay.pending ? stay : null)) : shown[index - 1])
+  // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從前一晚的住宿出發（Day 1 為當晚住宿）
+  const from = (index) => (index === 0 ? (airportOut ?? home) : shown[index - 1])
+  const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : home && stay && home.id !== stay.id ? '🏨 從昨晚住宿出發' : '從住宿出發'
   const total = shown.reduce(
     (sum, place, index) => {
       const leg = from(index) && estimateLeg(from(index), place, mode, roadKm(from(index), place))
@@ -2059,7 +2071,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                                 to={shown[index]}
                                 mode={mode}
                                 engine={engine}
-                                label={index === 0 ? (airportOut ? `✈️ 從 ${airportOut.name} 出發` : '從住宿出發') : ''}
+                                label={index === 0 ? startLabel : ''}
                                 roadKm={roadKm(from(index), shown[index])}
                                 transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
                               />

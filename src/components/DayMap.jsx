@@ -7,8 +7,8 @@ import { curve, pathKm, routeLegs } from '../lib/routes.js'
 
 // 當日路線地圖（Leaflet＋Esri 淺灰底圖暖化成奶油色調，免金鑰）。
 // stops：依順序的已定位站點 [{ id, label, name, lat, lng, stay?, air?, at?, address?, time?, duration? }]：
-// 去程機場（air: 'out'）、住宿（stay）、各站、回程機場（air: 'back'）。
-// 路線：起點（Day 1 為抵達機場，其他天為住宿）→ 各站 → 終點（最後一天為回程機場，其他天回住宿）；
+// 去程機場（air: 'out'）、住宿（stay：'start' 前一晚住宿、'end' 當晚住宿、'both' 同一家）、各站、回程機場（air: 'back'）。
+// 路線：起點（Day 1 為抵達機場或當晚住宿，其他天為前一晚的住宿）→ 各站 → 終點（最後一天為回程機場，其他天回當晚住宿）；
 // 道路折線來自 OSRM（src/lib/routes.js），住宿往返畫淡色虛線。
 // unlocated：還沒定位的地點 [{ id, name, status }]，可在地圖左上角重新搜尋或修改名稱。
 
@@ -82,7 +82,7 @@ const LegendControl = L.Control.extend({
 
 // 標記上的字：住宿 🏨、機場 ✈️、其他為順序編號（只允許數字，避免 HTML 注入）
 const badgeOf = (stop) => (stop.stay ? '🏨' : stop.air ? '✈️' : String(Number(stop.label) || ''))
-const kindText = (stop) => (stop.stay ? '今晚住宿' : stop.air === 'out' ? '✈️ 抵達機場' : stop.air === 'back' ? '✈️ 回程機場' : '')
+const kindText = (stop) => (stop.stay === 'start' ? '昨晚住宿 · 今早出發' : stop.stay ? '今晚住宿' : stop.air === 'out' ? '✈️ 抵達機場' : stop.air === 'back' ? '✈️ 回程機場' : '')
 
 const pinIcon = (stop, active) =>
   L.divIcon({
@@ -298,11 +298,11 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
   const roadFittedRef = useRef('')
   const [roads, setRoads] = useState(null)
 
-  const stay = stops.find((stop) => stop.stay) ?? null
+  // 住宿的 stay：'start' 前一晚住宿（早上出發）、'end' 當晚住宿（晚上回去）、'both' 同一家
   const places = useMemo(() => stops.filter((stop) => !stop.stay && !stop.air), [stops])
-  const start = stops.find((stop) => stop.air === 'out') ?? stay
-  const finish = stops.find((stop) => stop.air === 'back') ?? stay
-  // 依序經過的點：住宿 → 各站 → 回住宿
+  const start = stops.find((stop) => stop.air === 'out') ?? stops.find((stop) => stop.stay === 'start' || stop.stay === 'both') ?? null
+  const finish = stops.find((stop) => stop.air === 'back') ?? stops.find((stop) => stop.stay === 'end' || stop.stay === 'both') ?? null
+  // 依序經過的點：前一晚住宿 → 各站 → 當晚住宿
   const sequence = useMemo(() => {
     const list = [start, ...places, finish].filter(Boolean)
     // 去掉連續重複的點（例如沒有景點時，住宿 → 住宿）
