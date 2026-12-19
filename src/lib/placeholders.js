@@ -5,41 +5,10 @@
 // - 機場、豫園、東方明珠、陸家嘴、飯店、遊樂園為自帶底座與名牌的微縮場景（dioramas.js）
 import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
 import { DIORAMAS } from './dioramas.js'
-import { awning, bake, ball, builder, capsule, cone, cyl, dome, ring, rbox, tree } from './modelParts.js'
+import { awning, bake, ball, builder, cone, cyl, ring, rbox, tree } from './modelParts.js'
 export { SWATCHES, createKit, puck } from './modelParts.js'
 
 // ---------- 類別通用 ----------
-
-// 餐飲：小店面、條紋遮雨棚、招牌與燈籠、戶外桌椅與陽傘
-function catFood(b) {
-  b.add(rbox(1.3, 0.9, 0.8), 'cream', [-0.2, 0.45, -0.38])
-  b.add(rbox(1.42, 0.12, 0.92, 0.04), 'pinkDeep', [-0.2, 0.96, -0.38])
-  b.add(rbox(0.82, 0.24, 0.06, 0.03), 'rose', [-0.2, 1.14, 0.0])
-  b.add(dome(0.07), 'white', [-0.2, 1.17, 0.04], [Math.PI / 2, 0, 0])
-  b.add(rbox(0.5, 0.42, 0.04, 0.02), 'glass', [-0.45, 0.44, 0.03])
-  b.add(rbox(0.28, 0.52, 0.04, 0.02), 'gold', [0.13, 0.28, 0.03])
-  awning(b, [-0.2, 0.8, 0.2], 1.32)
-  for (const x of [-0.82, 0.42]) {
-    b.add(cyl(0.008, 0.008, 0.12, 4), 'gold', [x, 0.86, 0.12], [0, 0, 0], 1, false)
-    b.add(ball(0.06, 12, 10), 'berry', [x, 0.76, 0.12], [0, 0, 0], [1, 1.25, 1])
-  }
-  // 戶外桌椅與陽傘
-  const [tx, tz] = [0.55, 0.6]
-  b.add(cyl(0.035, 0.07, 0.42, 10), 'creamDeep', [tx, 0.21, tz])
-  b.add(cyl(0.3, 0.3, 0.05, 24), 'white', [tx, 0.44, tz])
-  b.add(dome(0.07), 'pink', [tx - 0.08, 0.53, tz])
-  b.add(cyl(0.018, 0.018, 0.82, 6), 'gold', [tx, 0.86, tz])
-  b.add(cone(0.5, 0.2, 16), 'pinkDeep', [tx, 1.24, tz])
-  for (let i = 0; i < 8; i += 1) {
-    const angle = (i / 8) * Math.PI * 2
-    b.add(ball(0.04, 8, 6), i % 2 ? 'white' : 'pinkDeep', [tx + Math.cos(angle) * 0.48, 1.12, tz + Math.sin(angle) * 0.48])
-  }
-  for (const [cx, cz, ry] of [[tx - 0.4, tz + 0.05, Math.PI / 2], [tx + 0.4, tz - 0.05, -Math.PI / 2]]) {
-    b.add(cyl(0.02, 0.03, 0.24, 8), 'gold', [cx, 0.12, cz])
-    b.add(rbox(0.22, 0.05, 0.22, 0.02), 'pink', [cx, 0.26, cz])
-    b.add(rbox(0.22, 0.24, 0.04, 0.02), 'pink', [cx + (ry > 0 ? -0.1 : 0.1), 0.4, cz], [0, ry, 0])
-  }
-}
 
 // 商圈購物：粉色店面、展示櫥窗、條紋遮陽棚、招牌、購物袋與禮物盒
 function catShop(b) {
@@ -60,23 +29,6 @@ function catShop(b) {
   b.add(rbox(0.26, 0.22, 0.26, 0.03), 'white', [0.92, 0.11, 0.24])
   b.add(rbox(0.27, 0.23, 0.05, 0.01), 'rose', [0.92, 0.11, 0.24])
   b.add(rbox(0.05, 0.23, 0.27, 0.01), 'rose', [0.92, 0.11, 0.24])
-}
-
-// 交通站：圓角月台、雨棚與柱子、時鐘、子彈列車（車窗＋腰帶）、站牌
-function catTransit(b) {
-  b.add(rbox(2.0, 0.16, 0.95), 'stone', [0, 0.08, 0])
-  b.add(rbox(2.02, 0.02, 0.08, 0.01), 'pinkDeep', [0, 0.17, 0.42], [0, 0, 0], 1, false)
-  for (const x of [-0.8, 0, 0.8]) b.add(cyl(0.035, 0.04, 1.06, 10), 'gold', [x, 0.69, -0.32])
-  b.add(rbox(1.96, 0.07, 0.56, 0.03), 'pinkDeep', [0, 1.24, -0.18], [0.12, 0, 0])
-  b.add(cyl(0.11, 0.11, 0.04, 20), 'white', [0, 1.06, -0.3], [Math.PI / 2, 0, 0])
-  // 子彈列車：點一下開出月台、再從另一側進站停好
-  const train = b.rig([0, 0.42, 0.12], { type: 'train', dir: [1, 0], distance: 2.2 })
-  train.add(capsule(0.22, 1.25), 'white', [0, 0, 0], [0, 0, Math.PI / 2])
-  train.add(rbox(1.5, 0.05, 0.45, 0.02), 'pink', [0, -0.08, 0])
-  for (let i = -2; i <= 2; i += 1) train.add(rbox(0.16, 0.12, 0.02, 0.01), 'glass', [i * 0.24, 0.08, 0.21])
-  train.add(rbox(0.08, 0.1, 0.02, 0.01), 'glass', [0.78, 0.06, 0.18], [0, 0.6, 0])
-  b.add(cyl(0.018, 0.018, 0.7, 6), 'gold', [-0.86, 0.5, 0.36])
-  b.add(rbox(0.32, 0.16, 0.04, 0.02), 'rose', [-0.86, 0.86, 0.36])
 }
 
 // 寄放行李：圓角行李箱（直條紋、提把、拉桿、輪子、貼紙、吊牌）
@@ -113,9 +65,7 @@ function catDefault(b) {
 // 地標：airport、airport_pvg、garden、tower、skyline 與 cat_hotel、cat_park 為微縮場景（dioramas.js）；其餘類別為簡易模型
 export const PLACEHOLDERS = {
   ...DIORAMAS,
-  cat_food: catFood,
   cat_shop: catShop,
-  cat_transit: catTransit,
   cat_luggage: catLuggage,
   cat_default: catDefault,
 }
