@@ -40,7 +40,7 @@ function plinth(b, label) {
 // ---------- 小物件 ----------
 function lamp(L, x, z, height = 0.34) {
   L.fine(cyl(0.008, 0.012, height, 6), 'roofDeep', [x, height / 2, z])
-  L.fine(ball(0.022, 8, 6), 'white', [x, height + 0.01, z])
+  L.fine(ball(0.022, 8, 6), 'lamp', [x, height + 0.01, z]) // 燈罩：入夜後亮起
 }
 function bloom(L, [x, z], size = 1, token = 'blossom') {
   L.fine(cyl(0.018 * size, 0.026 * size, 0.2 * size, 6), 'roofDeep', [x, 0.1 * size, z])

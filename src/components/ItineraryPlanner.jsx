@@ -1561,7 +1561,14 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const airportOut = useMemo(
     () =>
       day === 1 && outFlight && outQuery
-        ? { id: outFlight.id, name: airportLabel(outFlight.to, outFlight.toTerminal), at: outQuery, air: 'out', ...airportPoints[outQuery] }
+        ? {
+            id: outFlight.id,
+            name: airportLabel(outFlight.to, outFlight.toTerminal),
+            at: outQuery,
+            air: 'out',
+            time: splitDateTime(outFlight.arrive).time,
+            ...airportPoints[outQuery],
+          }
         : null,
     [day, outFlight, outQuery, airportPoints],
   )

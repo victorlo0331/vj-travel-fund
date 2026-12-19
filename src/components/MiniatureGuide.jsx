@@ -32,6 +32,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
+import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -187,14 +188,15 @@ function createStage(host, onFail) {
 }
 
 // 建立一天的場景（沿用舞台）；回傳 { goTo, zoomIn, zoomOut, resetView, dispose }
-function createMiniature(stage, host, stations, { start, reduced, onLabel, onArrive, onTap, onDrag }) {
+function createMiniature(stage, host, stations, { start, clocks, reduced, onLabel, onArrive, onTap, onDrag }) {
   const { renderer, canvas, environment } = stage
   const scene = new Scene()
   const camera = new PerspectiveCamera(32, 1, 0.1, 200)
   scene.environment = environment
   scene.environmentIntensity = 0.45
   // 半球光（粉白天空、玫瑰地面反光）＋暖白主光（投影）＋粉紫邊緣光（從鏡頭對面打亮輪廓）
-  scene.add(new HemisphereLight('#FFF6FA', '#F4C2D2', 0.6))
+  const hemi = new HemisphereLight('#FFF6FA', '#F4C2D2', 0.6)
+  scene.add(hemi)
   const key = new DirectionalLight('#FFF1E2', 2.3)
   key.castShadow = true
   key.shadow.mapSize.set(1024, 1024)
@@ -332,6 +334,32 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
   const ring = new Mesh(ringGeometry, kit.material('ring'))
   scene.add(ring)
 
+  // ---------- 日夜天色（daylight.js）：依目前站點的時間決定太陽、光色、背景天空與開燈 ----------
+  // 窗戶、玻璃與路燈是共用材質，夜裡加上暖黃自發光（換天時由新場景重新設定）
+  const GLOWS = { window: 1.15, glass: 0.6, glassPink: 0.75, skyGlass: 0.9 }
+  const frameElement = host.parentElement
+  let sun = daylightAt(clocks[start])
+  let clock = clocks[start]
+  function applySky(minutes) {
+    sun = daylightAt(minutes)
+    hemi.color.set(sun.hemiSky)
+    hemi.groundColor.set(sun.hemiGround)
+    hemi.intensity = sun.hemiIntensity
+    key.color.set(sun.key)
+    key.intensity = sun.keyIntensity
+    rim.color.set(sun.rim)
+    rim.intensity = sun.rimIntensity
+    scene.environmentIntensity = sun.env
+    for (const [token, strength] of Object.entries(GLOWS)) {
+      const material = shared.material(token)
+      material.emissive.set('#FFC27F')
+      material.emissiveIntensity = sun.glow * strength
+    }
+    shared.material('lamp').emissiveIntensity = 0.55 + sun.glow * 1.8
+    if (frameElement) frameElement.style.background = `linear-gradient(160deg, ${sun.skyTop} 0%, ${sun.skyBottom} 100%)`
+  }
+  applySky(clock)
+
   // ---------- 鏡頭 ----------
   const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
@@ -356,7 +384,14 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     camera.lookAt(focus)
     // 主光跟著目前站點（陰影範圍集中、解析度夠），邊緣光永遠從鏡頭對面打過來
     keyTarget.position.set(focus.x, 0, focus.z)
-    key.position.set(focus.x + 4.5, 9, focus.z + 5.5)
+    // 太陽：清晨從畫面左邊低低升起、中午在正上方、傍晚落到右邊；永遠稍微偏向鏡頭這一側，模型正面才看得到光
+    const across = Math.PI * sun.sunAcross
+    const lift = (sun.lightElevation * Math.PI) / 180
+    const side = -Math.cos(across)
+    const sx = Math.cos(AZIMUTH) * side + Math.sin(AZIMUTH) * 0.55
+    const sz = -Math.sin(AZIMUTH) * side + Math.cos(AZIMUTH) * 0.55
+    const flat = Math.hypot(sx, sz) || 1
+    key.position.set(focus.x + (sx / flat) * Math.cos(lift) * 11, Math.max(Math.sin(lift) * 11, 0.8), focus.z + (sz / flat) * Math.cos(lift) * 11)
     const behind = focus.clone().sub(camera.position).setY(0).normalize()
     rimTarget.position.copy(keyTarget.position)
     rim.position.set(focus.x + behind.x * 8, 4.5, focus.z + behind.z * 8)
@@ -432,7 +467,11 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
     const to = anchor(target)
     const ringTo = ringAt(target)
     const distance = focus.distanceTo(to)
+    const clockFrom = clock
+    const clockTo = clocks[target]
     if (reduced || distance < 0.01) {
+      clock = clockTo
+      applySky(clock)
       focus.copy(to)
       ring.position.copy(ringTo)
       ring.scale.setScalar(ringScale(target))
@@ -453,6 +492,8 @@ function createMiniature(stage, host, stations, { start, reduced, onLabel, onArr
         const e = easeOut(p)
         focus.lerpVectors(from, to, e)
         ring.position.lerpVectors(ringFrom, ringTo, e)
+        // 天色跟著鏡頭一起過渡到下一站的時間
+        if (clockFrom !== clockTo) applySky((clock = clockFrom + (clockTo - clockFrom) * e))
         ring.scale.setScalar(scaleFrom + (scaleTo - scaleFrom) * e)
         boost = boostFrom * (1 - e) + Math.sin(Math.PI * p) * lift
       },
@@ -725,6 +766,8 @@ function StationChips({ stations, current, onActive, scrollRef }) {
   )
 }
 
+const formatClock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(Math.round(minutes % 60)).padStart(2, '0')}`
+
 // resetKey（行程頁傳入天數）改變時，直接對齊該天的第 0 站；畫布沿用不重建
 export default function MiniatureGuide({ stations, activeId, onActive, resetKey }) {
   const hostRef = useRef(null)
@@ -739,6 +782,9 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
   const [dragged, setDragged] = useState(false)
   const key = stationsKey(stations)
   const models = useMemo(() => stations.map(resolveModel), [key])
+  const clocks = useMemo(() => stationClocks(stations.map(({ time }) => time)), [key])
+  const clocksRef = useRef(clocks)
+  clocksRef.current = clocks
   const found = stations.findIndex(({ id }) => id === activeId)
   const target = found < 0 ? 0 : found
 
@@ -790,6 +836,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
     const frame = requestAnimationFrame(() => {
       scene = createMiniature(stage, host, latest.current.stations, {
         start,
+        clocks: clocksRef.current,
         reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
         onLabel: (index) => setLabel(index),
         onArrive: (index) => (currentRef.current = index),
@@ -841,6 +888,12 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
             </span>
             <span aria-hidden="true">{models[label]?.icon ?? '📍'}</span>
             <span className="truncate font-semibold text-rose-deeper">{station.name}</span>
+            {clocks[label] !== null && (
+              <span className="shrink-0 text-xs text-ink-soft tabular-nums" title={station.time ? '抵達時間' : '依前後行程推算的時間'}>
+                {skyIcon(clocks[label])} {station.time ? '' : '約 '}
+                {formatClock(clocks[label])}
+              </span>
+            )}
           </div>
         </div>
       )}
