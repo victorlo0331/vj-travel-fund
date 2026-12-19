@@ -122,6 +122,10 @@
 
   --shadow-card: 0 1px 2px rgb(150 55 79 / 0.05), 0 10px 30px -14px rgb(150 55 79 / 0.2);
   --shadow-lift: 0 2px 4px rgb(150 55 79 / 0.08), 0 22px 44px -16px rgb(150 55 79 / 0.38);
+  /* 選中狀態的柔和光暈：三層小擴散，最遠約 12px，捲動列只要留 py-4 就不會被裁切 */
+  --shadow-glow: 0 1px 2px rgb(150 55 79 / 0.08), 0 4px 10px -4px rgb(177 70 96 / 0.3), 0 10px 20px -10px rgb(177 70 96 / 0.35);
+  /* 一般膠囊與小卡的淡陰影 */
+  --shadow-soft: 0 1px 2px rgb(150 55 79 / 0.05), 0 4px 12px -6px rgb(150 55 79 / 0.16);
 }
 
 @layer base {

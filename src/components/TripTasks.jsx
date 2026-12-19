@@ -264,7 +264,7 @@ export default function TripTasks({ goals, onGoHome }) {
   }
 
   return (
-    <div className="w-full max-w-full min-w-0 space-y-6 overflow-x-clip">
+    <div className="w-full max-w-full min-w-0 space-y-6">
       <header className="pt-2 text-center">
         <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行</h1>
         <p className="mt-2 text-sm text-ink-soft">排好行程、把行前任務一項一項完成，旅程就在眼前 ✈️</p>
@@ -279,7 +279,7 @@ export default function TripTasks({ goals, onGoHome }) {
         </div>
       ) : (
         <>
-          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
+          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 -my-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] sm:-mx-2 sm:px-2">
             <div className="flex w-max gap-2 sm:w-auto sm:flex-wrap">
               {active.map((item) => {
                 const selected = item.id === goal.id

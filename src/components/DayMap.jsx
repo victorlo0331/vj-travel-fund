@@ -513,7 +513,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       <div
         ref={rowRef}
         data-no-swipe
-        className={`relative flex w-full max-w-full gap-2 overflow-x-auto overscroll-x-contain px-1 pt-0.5 pr-6 pb-1.5 [scrollbar-width:none] ${
+        className={`relative flex w-full max-w-full gap-2 -mx-1 -my-2 overflow-x-auto overscroll-x-contain px-2 py-3 pr-6 [scrollbar-width:none] ${
           dragging ? 'cursor-grabbing select-none' : 'cursor-grab'
         }`}
         aria-label="當日地點"
