@@ -638,11 +638,14 @@ const statusOf = (cause) => cause?.customErrorData?.status ?? Number(String(caus
 
 // search 為 false 時回傳解析好的 JSON；為 true 時以 Google 搜尋連網，回傳 { text, grounding }（grounding 為 groundingMetadata，沒有實際搜尋時為 null）
 // url 為 true 時以 URL context 讀取訊息裡的網址，回傳 { text, urlMeta }（urlMeta 為 urlContextMetadata）
-async function generate(systemInstruction, schema, text, { search = false, url = false } = {}) {
+// images 為 [{ mimeType, data(base64) }]：與文字一起送出（看圖整理行程截圖）
+async function generate(systemInstruction, schema, text, { search = false, url = false, images = [] } = {}) {
   const factory = await loadModel()
   for (let index = modelIndex; ; index += 1) {
     try {
-      const result = await factory(MODELS[index], compact(systemInstruction), search || url ? null : schema, { search, url }).generateContent(compact(text))
+      const result = await factory(MODELS[index], compact(systemInstruction), search || url ? null : schema, { search, url }).generateContent(
+        images.length ? [...images.map((inlineData) => ({ inlineData })), { text: compact(text) }] : compact(text),
+      )
       if (url) return { text: result.response.text(), urlMeta: result.response.candidates?.[0]?.urlContextMetadata ?? null }
       if (!search) return JSON.parse(result.response.text())
       return { text: result.response.text(), grounding: result.response.candidates?.[0]?.groundingMetadata ?? null }
@@ -1459,4 +1462,77 @@ export async function importTripLink(url) {
     const { reason, errorCode } = fallbackOf(cause)
     return { ok: false, reason, errorCode, reasonText: TRIP_REASONS[reason] ?? (FALLBACK_REASONS[reason] ?? '').replace(/，?先用距離幫你排好初稿 🧭/, '，請稍後再試 🙏') }
   }
+}
+
+// ---- 📸 行程截圖：AI 看圖整理每天的景點與住宿（不受網站防機器人限制） ----
+export const MAX_TRIP_IMAGES = 6
+const TRIP_IMAGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    days: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          day: { type: 'integer' },
+          city: { type: 'string' },
+          stay: { type: 'string' },
+          spots: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['day', 'spots'],
+      },
+    },
+  },
+  required: ['days'],
+}
+const TRIP_IMAGE_PROMPT = `你是行程資料擷取器。使用者上傳的是旅遊行程（例如 Trip.com 行程規劃）的手機截圖，可能有好幾張、彼此接續。
+只整理截圖上實際看得到的文字：每天的天數、城市、當晚住宿與依序造訪的地點名稱（保留原文，繁簡皆可）。
+嚴格禁止自行補充、推薦或編造任何地點、飯店、城市、天數或順序；看不清楚的就不要寫。交通方式、時間、票價、評分、廣告與按鈕文字不要列入。
+截圖重複出現的同一天請合併、不要重複列出地點。截圖裡沒有行程時回傳空的 days。`
+
+export const TRIP_IMAGE_REASONS = {
+  empty: '截圖裡沒有找到每天的行程，請截到有「第 1 天、景點名稱」的畫面再試一次 📸',
+  parse: 'AI 回傳的格式不完整，沒辦法整理成行程，請再試一次 🙏',
+}
+
+// images：[{ mimeType, data }]；回傳 { ok: true, title, days, text, places } 或 { ok: false, reason, reasonText, errorCode }
+export async function importTripImages(images) {
+  try {
+    const data = await guarded(() =>
+      generate(TRIP_IMAGE_PROMPT, TRIP_IMAGE_SCHEMA, `請整理這 ${images.length} 張行程截圖。`, { images: images.slice(0, MAX_TRIP_IMAGES) }),
+    )
+    let count = 0
+    const days = (Array.isArray(data?.days) ? data.days : [])
+      .map((day) => ({
+        city: clip(day?.city, 20),
+        stay: clip(day?.stay, 60),
+        spots: (Array.isArray(day?.spots) ? day.spots : [])
+          .map((spot) => clip(spot, 60))
+          .filter(Boolean)
+          .filter(() => (count += 1) <= MAX_TRIP_PLACES),
+      }))
+      .filter((day) => day.spots.length || day.stay)
+      .map((day, index) => ({ ...day, day: index + 1 }))
+    if (days.length === 0) throw blocked('empty', 'no-itinerary')
+    const trip = { title: clip(data?.title, 60), days }
+    const places = days.reduce((sum, day) => sum + day.spots.length, 0)
+    return { ok: true, ...trip, places, text: tripText(trip) }
+  } catch (cause) {
+    const { reason, errorCode } = fallbackOf(cause)
+    return { ok: false, reason, errorCode, reasonText: TRIP_IMAGE_REASONS[reason] ?? (FALLBACK_REASONS[reason] ?? '').replace(/，?先用距離幫你排好初稿 🧭/, '，請稍後再試 🙏') }
+  }
+}
+
+// 把使用者選的圖片縮到長邊 1600px、轉成 JPEG base64，減少送出的資料量
+export async function imagePartOf(file, max = 1600) {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close?.()
+  const url = canvas.toDataURL('image/jpeg', 0.85)
+  return { mimeType: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) }
 }
