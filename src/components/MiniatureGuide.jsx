@@ -32,6 +32,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
+import { RIDE_MS, buildRailway, buildRideTrain, railPairs } from '../lib/railway.js'
 import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
@@ -328,6 +329,15 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     return slot
   })
 
+  // 相鄰兩座車站之間的高架鐵軌，以及在兩站之間行駛的小火車（railway.js）
+  const pairs = railPairs(stations.map((station, index) => (slots[index].model.userData.ownBase ? resolveModel(station).key : '')))
+  const railway = buildRailway(kit, points, pairs)
+  const rideTrain = buildRideTrain(kit)
+  scene.add(railway.group, rideTrain.group)
+  // 車站場景裡停在第一股道的那列火車（行駛中先藏起來，到站後再出現）
+  const parkedTrain = (index) =>
+    slots[index].model.userData.motions?.find(({ motion, node }) => motion.type === 'train' && node.userData.pivot[2] === 0)?.node
+
   // 目前站點的玫瑰金光圈
   const ringGeometry = kit.own(new TorusGeometry(1.36, 0.055, 10, 64))
   ringGeometry.rotateX(Math.PI / 2)
@@ -455,13 +465,24 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     })
   }
 
+  // 小火車行駛結束（到站或被下一次點擊打斷）：收起行駛中的列車，兩站的列車回到月台
+  let endRide = null
   function goTo(target) {
     if (target < 0 || target >= slots.length) return
     // 取消還沒完成的舊轉場，從「現在畫面上的位置」接著走，連點不會卡住或倒退
     if (moveTask) tasks.delete(moveTask)
     moveTask = null
+    endRide?.()
+    // 相鄰兩座車站之間有鐵軌：坐小火車過去（列車從出發站月台開出、沿鐵軌開到下一站停好，鏡頭跟著走）
+    const origin = current
+    const pair = target === origin + 1 ? origin : target === origin - 1 ? target : -1
+    const route = !reduced && railway.routes.get(pair)
     // 點下去的當下，選中狀態與站名徽章就對應目標站
     current = target
+    if (route) {
+      ride(route, origin, target)
+      return
+    }
     onArrive(target)
     onLabel(target)
     const to = anchor(target)
@@ -502,6 +523,49 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
         boost = 0
         bounce(target)
         play(target)
+      },
+    )
+  }
+
+  function ride(route, origin, target) {
+    onArrive(target)
+    onLabel(target)
+    const reverse = target < origin
+    const hidden = [parkedTrain(origin), parkedTrain(target)].filter(Boolean)
+    hidden.forEach((node) => (node.visible = false))
+    rideTrain.group.visible = true
+    rideTrain.place(route, 0, reverse)
+    endRide = () => {
+      endRide = null
+      rideTrain.group.visible = false
+      hidden.forEach((node) => (node.visible = true))
+    }
+    const from = focus.clone()
+    const to = anchor(target)
+    const ringFrom = ring.position.clone()
+    const ringTo = ringAt(target)
+    const scaleFrom = ring.scale.x
+    const scaleTo = ringScale(target)
+    const boostFrom = boost
+    const clockFrom = clock
+    const clockTo = clocks[target]
+    moveTask = animate(
+      RIDE_MS,
+      (p) => {
+        // 慢慢起步、中途加速、進站前減速停好；鏡頭與光圈跟著列車走
+        const e = (1 - Math.cos(Math.PI * p)) / 2
+        rideTrain.place(route, e, reverse)
+        focus.lerpVectors(from, to, e)
+        ring.position.lerpVectors(ringFrom, ringTo, e)
+        ring.scale.setScalar(scaleFrom + (scaleTo - scaleFrom) * e)
+        if (clockFrom !== clockTo) applySky((clock = clockFrom + (clockTo - clockFrom) * e))
+        boost = boostFrom * (1 - e) + Math.sin(Math.PI * p) * 1.2
+      },
+      () => {
+        moveTask = null
+        boost = 0
+        endRide?.()
+        bounce(target)
       },
     )
   }
