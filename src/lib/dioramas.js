@@ -728,8 +728,8 @@ function trainStation(b) {
     for (const sx of [-1, 1]) L.fine(box(0.03, 0.36, 0.03), 'dusty', [wx + sx * (w / 2 - 0.01), 0.18, hz + 0.23])
   }
   // 月台（第一月台在站房前、第二月台為島式）＋雨棚
-  L.add(rbox(1.5, 0.05, 0.3, 0.02), 'creamDeep', [0.28, 0.025, -0.25])
-  canopy(L, [0.28, -0.25], 1.4, 0.3)
+  L.add(rbox(1.8, 0.05, 0.3, 0.02), 'creamDeep', [0.12, 0.025, -0.25])
+  canopy(L, [0.12, -0.25], 1.65, 0.3)
   rails(L, 0.0)
   L.add(rbox(1.7, 0.05, 0.28, 0.02), 'creamDeep', [0.12, 0.025, 0.3])
   for (const side of [-1, 1]) L.fine(box(1.7, 0.004, 0.015), 'gold', [0.12, 0.052, 0.3 + side * 0.13])
@@ -741,13 +741,13 @@ function trainStation(b) {
     L.fine(cyl(0.006, 0.006, 0.16, 4), 'roofDeep', [px, 0.13, pz])
     L.fine(box(0.12, 0.05, 0.01), 'white', [px, 0.22, pz])
   }
-  // 第一月台的列車（三節）：點一下開出再進站
-  const train = L.rig([0.2, 0, 0.0], { type: 'train', dir: [1, 0], distance: 2.4 })
+  // 第一月台的列車（三節）：停在月台正中間，點一下開出再進站、停回原位
+  const train = L.rig([0.12, 0, 0.0], { type: 'train', dir: [1, 0], distance: 2.4 })
   trainCar(train, -0.52, -1)
   trainCar(train, 0, 0)
   trainCar(train, 0.52, 1)
-  // 第二股道停一列短車
-  const parked = L.rig([-0.45, 0, 0.6], { type: 'train', dir: [-1, 0], distance: 2.0 })
+  // 第二股道停一列短車（對齊島式月台中間）
+  const parked = L.rig([0.12, 0, 0.6], { type: 'train', dir: [-1, 0], distance: 2.0 })
   trainCar(parked, -0.26, -1)
   trainCar(parked, 0.26, 1)
   // 前方步道與綠地
@@ -756,7 +756,7 @@ function trainStation(b) {
     L.add(puck(0.13, 0.04, 0.015), 'grass', [tx, 0.02, tz])
     bloom(L, [tx, tz], 0.8)
   }
-  for (const [lx, lz] of [[-0.45, 0.85], [0.35, 0.85], [-1.0, 0.0]]) lamp(L, lx, lz, 0.3)
+  for (const [lx, lz] of [[-0.45, 0.85], [0.35, 0.85]]) lamp(L, lx, lz, 0.3)
   for (const sx of [-0.15, 0.6]) L.fine(rbox(0.16, 0.025, 0.05, 0.01), 'roof', [sx, 0.06, 0.96])
   car(L, [-0.95, -0.25], Math.PI / 2, 'white')
   for (let i = 0; i < 4; i += 1) shrub(L, [-1.0 + i * 0.12, -0.42], 1.1)
