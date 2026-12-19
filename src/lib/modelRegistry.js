@@ -19,6 +19,7 @@ export const modelRegistry = {
     { key: 'oriental_pearl', label: '東方明珠', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
     { key: 'yuyuan', label: '豫園', match: ['豫園', '城隍廟', 'Yu Garden', 'Yuyuan'], placeholder: 'garden' },
     { key: 'lujiazui', label: '陸家嘴', match: ['陸家嘴', '上海中心', '環球金融中心', '金茂', 'Lujiazui'], placeholder: 'skyline' },
+    { key: 'wukang', label: '武康大樓', match: ['武康大樓', '武康大楼', '諾曼底公寓', 'Wukang'], placeholder: 'wukang' },
     { key: 'airport_pvg', label: '浦東機場', icon: '✈️', match: ['浦東機場', '浦東國際機場', 'PVG', 'Pudong'], kinds: ['airport', 'transport'], placeholder: 'airport_pvg' },
     { key: 'airport', label: '機場', icon: '✈️', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
   ],

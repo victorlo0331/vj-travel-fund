@@ -61,6 +61,7 @@ export const SWATCHES = {
   blossom: ['#EFA9B6', 'matte'],
   copper: ['#DCA595', 'metal'],
   skyGlass: ['#EBCBD0', 'glass'],
+  brick: ['#C98676', 'matte'],
 }
 
 const OUTLINE_COLOR = '#C47F95'

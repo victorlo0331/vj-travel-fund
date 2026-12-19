@@ -504,6 +504,110 @@ function amusementPark(b) {
   people(L, [[-0.4, 0.62], [-0.3, 0.45], [0.1, 0.3], [0.3, 0.2], [0.7, 0.3], [-0.6, 0.72], [0.25, 0.75]])
 }
 
+// ---------- 武康大樓 ----------
+// 楔形（熨斗形）平面：圓弧船頭朝左前方，長立面朝前、短立面在右、斜立面在後
+// 整棟轉 WUKANG_TURN，讓船頭在鏡頭左前方、長立面面向鏡頭（和參考圖同一個角度）
+const WUKANG_NOSE = { x: -0.66, z: 0.03, r: 0.14 }
+const WUKANG_TURN = 0.7
+const turn = ([x, z]) => [x * Math.cos(WUKANG_TURN) + z * Math.sin(WUKANG_TURN), -x * Math.sin(WUKANG_TURN) + z * Math.cos(WUKANG_TURN)]
+function wukangOutline(inset = 0) {
+  const { x, z, r } = WUKANG_NOSE
+  const points = [[x, z + r - inset], [0.74 - inset, 0.2 - inset], [0.74 - inset, -0.46 + inset], [x, z - r + inset]]
+  for (let i = 1; i < 12; i += 1) {
+    const angle = Math.PI / 2 + (i / 12) * Math.PI // 從後方繞過左邊到前方
+    points.push([x + Math.cos(angle) * (r - inset), z - Math.sin(angle) * (r - inset)])
+  }
+  return points.map(turn)
+}
+// 平面多邊形（x, z）往上擠出高度 h
+function prism(points, h) {
+  const shape = new Shape()
+  points.forEach(([x, z], index) => (index ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
+  shape.closePath()
+  return new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 4 }).rotateX(-Math.PI / 2)
+}
+// 沿著平面外框每一段放窗戶（法線朝外，outward 為往外推的距離）
+function alongOutline(points, step, place) {
+  points.forEach(([x1, z1], index) => {
+    const [x2, z2] = points[(index + 1) % points.length]
+    const length = Math.hypot(x2 - x1, z2 - z1)
+    const count = Math.max(1, Math.floor(length / step))
+    if (length < step * 0.6) return
+    const angle = -Math.atan2(z2 - z1, x2 - x1)
+    const [nx, nz] = [-(z2 - z1) / length, (x2 - x1) / length] // 外框的外側法線
+    for (let i = 0; i < count; i += 1) {
+      const t = (i + 0.5) / count
+      place([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t], angle, [nx, nz])
+    }
+  })
+}
+function wukang(b) {
+  const L = plinth(b, '武康大樓')
+  L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
+  // 人行道（大樓下方與右後方）
+  const [sx, sz] = turn([0.04, -0.13])
+  L.add(rbox(1.72, 0.04, 0.92, 0.04), 'stone', [sx, 0.02, sz], [0, WUKANG_TURN, 0])
+  dashes(L, 0.62, -1.0, 1.0)
+  dashes(L, -0.82, -1.0, 1.0)
+  for (let i = 0; i < 6; i += 1) {
+    L.fine(box(0.035, 0.004, 0.18), 'white', [-0.2 + i * 0.07, 0.014, 0.42])
+    L.fine(box(0.18, 0.004, 0.035), 'white', [-0.92, 0.014, 0.0 + i * 0.07])
+  }
+  const outline = wukangOutline()
+  const base = 0.04
+  const GROUND = 0.26
+  const FLOOR = 0.19
+  const FLOORS = 6
+  // 一樓騎樓：奶油色石材＋拱門
+  L.add(prism(outline, GROUND), 'wall', [0, base, 0])
+  alongOutline(outline, 0.17, ([x, z], angle, [nx, nz]) => {
+    L.fine(vault(0.055, 0.02), 'window', [x + nx * 0.004, base + 0.13, z + nz * 0.004], [0, angle, 0], [1, 1.5, 1])
+    L.fine(box(0.11, 0.12, 0.02), 'window', [x + nx * 0.004, base + 0.07, z + nz * 0.004], [0, angle, 0])
+  })
+  // 二樓陽台帶
+  L.add(prism(wukangOutline(-0.035), 0.035), 'white', [0, base + GROUND, 0])
+  // 磚牆主體
+  const top = base + GROUND + 0.035 + FLOOR * FLOORS
+  L.add(prism(outline, FLOOR * FLOORS), 'brick', [0, base + GROUND + 0.035, 0])
+  for (let floor = 0; floor < FLOORS; floor += 1) {
+    const y = base + GROUND + 0.035 + floor * FLOOR + FLOOR * 0.5
+    alongOutline(outline, 0.115, ([x, z], angle, [nx, nz]) => {
+      L.fine(box(0.05, 0.085, 0.012), 'wall', [x + nx * 0.006, y, z + nz * 0.006], [0, angle, 0])
+      L.fine(box(0.034, 0.068, 0.014), 'window', [x + nx * 0.008, y, z + nz * 0.008], [0, angle, 0])
+      if (floor % 2 === 1) L.fine(box(0.07, 0.012, 0.035), 'white', [x + nx * 0.02, y - 0.055, z + nz * 0.02], [0, angle, 0])
+    })
+  }
+  // 中段與頂部的奶油色腰帶、頂樓陽台
+  L.fine(prism(wukangOutline(-0.012), 0.02), 'white', [0, base + GROUND + 0.035 + FLOOR * 3, 0])
+  L.add(prism(wukangOutline(-0.03), 0.04), 'white', [0, top, 0])
+  for (let i = 0; i < 3; i += 1) L.fine(prism(wukangOutline(-0.03 + 0.002 * i), 0.006), 'roofDeep', [0, top + 0.07 + i * 0.002, 0])
+  // 斜屋頂（磚紅）＋老虎窗＋煙囪＋屋頂小屋
+  const roofOutline = wukangOutline(0.03)
+  L.add(prism(roofOutline, 0.08), 'roof', [0, top + 0.04, 0])
+  L.add(prism(wukangOutline(0.08), 0.06), 'roof', [0, top + 0.12, 0])
+  L.add(prism(wukangOutline(0.14), 0.02), 'stone', [0, top + 0.18, 0])
+  alongOutline(roofOutline, 0.2, ([x, z], angle, [nx, nz]) => {
+    L.add(box(0.06, 0.06, 0.05), 'wall', [x - nx * 0.01, top + 0.12, z - nz * 0.01], [0, angle, 0])
+    L.fine(box(0.032, 0.038, 0.012), 'window', [x + nx * 0.016, top + 0.115, z + nz * 0.016], [0, angle, 0])
+    L.fine(cone(0.05, 0.04, 4).rotateY(Math.PI / 4), 'roof', [x - nx * 0.01, top + 0.17, z - nz * 0.01], [0, angle, 0], [1, 1, 0.7])
+  })
+  for (const point of [[0.6, 0.0], [0.2, 0.02], [-0.2, -0.04], [0.62, -0.3]]) {
+    const [cx, cz] = turn(point)
+    L.add(rbox(0.06, 0.12, 0.05, 0.01), 'brick', [cx, top + 0.24, cz], [0, WUKANG_TURN, 0])
+  }
+  const [hx, hz] = turn([0.35, -0.12])
+  L.add(rbox(0.22, 0.12, 0.16, 0.02), 'wall', [hx, top + 0.26, hz], [0, WUKANG_TURN, 0])
+  // 行道樹、車、公車、路燈與行人
+  for (const [tx, tz] of [[0.55, 0.82], [0.82, 0.8], [-0.9, -0.55], [-0.95, -0.25], [0.95, 0.35]]) bloom(L, [tx, tz], 0.85)
+  for (const [lx, lz] of [[-0.85, 0.4], [0.15, 0.45], [0.92, -0.62], [-0.3, -0.62]]) lamp(L, lx, lz, 0.32)
+  car(L, [0.3, 0.6], 0, 'pinkSoft')
+  car(L, [-0.15, 0.68], 0, 'white')
+  car(L, [-0.75, -0.75], Math.PI / 2, 'cream')
+  bus(L, [-0.8, 0.2], Math.PI / 2)
+  car(L, [0.55, -0.85], 0, 'pinkSoft')
+  people(L, [[-0.4, 0.3], [0.0, 0.28], [0.35, 0.3], [0.62, 0.3], [-0.72, 0.15], [0.85, -0.2], [-0.5, -0.4]])
+}
+
 // 自帶底座的微縮場景（placeholders.js 的 PLACEHOLDERS 會合併這份清單）
 export const DIORAMAS = {
   airport: airportScene('機場'),
@@ -513,4 +617,5 @@ export const DIORAMAS = {
   skyline,
   cat_hotel: hotel,
   cat_park: amusementPark,
+  wukang,
 }
