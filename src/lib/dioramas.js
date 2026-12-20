@@ -2,7 +2,7 @@
 // 造型參考使用者提供的微縮插畫：飯店、豫園、陸家嘴、浦東機場、東方明珠、遊樂園、火車站、咖啡餐廳、七里山塘、西園寺、寒山寺
 // - 只用 three 內建幾何組成，依材質合併（bake）後每個模型只有十幾個網格
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
-// - 底座 2.3 × 2.3（plinth 可做大再以 fit 縮回）、頂面在 y = PLINTH_TOP；占地不超過站距（SPACING 2.9）
+// - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
 import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TubeGeometry, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
 
@@ -73,10 +73,12 @@ function shifted(L, dx, dz) {
   }
 }
 
-// 圓角厚底座＋名牌（名牌的字由 buildPlaceholder 以貼圖畫上）
-// size 大於 2.3 時：底座做大、厚度與名牌等比加厚，整個模型再縮回 2.3（b.fit），場景內的東西相對變小、空間變大
-function plinth(b, label, size = SIZE) {
-  const k = size / SIZE
+// 圓角厚底座＋名牌（名牌的字由 buildPlaceholder 以貼圖畫上），底座一律是正方形（使用者指定）
+// 比例一致（使用者指定）：所有場景以武康大樓的建物大小為一比一，場景內的建築依 scale 等比放大（b.fit），
+// 放大後需要的空間直接把底座拓寬：畫面上的底座邊長 = size × scale。底座厚度、名牌與頂面高度一律除以 scale，
+// 放大後在畫面上和武康大樓的底座一樣厚
+function plinth(b, label, size = SIZE, scale = 1) {
+  const k = 1 / scale
   b.add(rbox(size, 0.13 * k, size, 0.12 * k), 'cream', [0, 0.065 * k, 0])
   b.add(rbox(size - 0.03 * k, 0.05 * k, size - 0.03 * k, 0.04 * k), 'dusty', [0, 0.15 * k, 0], [0, 0, 0], 1, false)
   b.add(rbox(size - 0.07 * k, 0.07 * k, size - 0.07 * k, 0.05 * k), 'boardTop', [0, 0.2 * k, 0])
@@ -84,7 +86,8 @@ function plinth(b, label, size = SIZE) {
   b.add(rbox(plate.width + 0.06 * k, plate.height + 0.05 * k, 0.05 * k, 0.03 * k), 'cream', [plate.position[0], plate.position[1], size / 2 + 0.005 * k])
   b.plate = plate
   b.ownBase = true
-  b.fit = 1 / k
+  b.fit = scale
+  b.size = size * scale // 畫面上的底座邊長（微縮導覽依此排站距、光圈與風景留白）
   return lifted(b, PLINTH_TOP * k)
 }
 
@@ -195,7 +198,7 @@ function hall(L, [x, z], w, d, h, rotY = 0, roofScale = 1.28) {
 function hotel(b) {
   // 底座 3.0（使用者指定：住宿、旅館、機場一律 3.0）；主體建築置中（使用者指定），門前廣場、噴水池與斑馬線都對齊建築中軸，
   // 馬路只在最前方橫過整個底座，左右兩側的行道樹、長椅與公車亭對稱
-  const L = plinth(b, '住宿飯店', 3.0)
+  const L = plinth(b, '住宿飯店', 3.0, 1)
   L.fine(box(2.86, 0.01, 2.86), 'stone', [0, 0.005, 0])
   const RZ = 1.14 // 前方馬路中線（z 0.98～1.30）
   L.fine(box(2.86, 0.012, 0.32), 'road', [0, 0.006, RZ])
@@ -288,7 +291,7 @@ function hotel(b) {
 
 // ---------- 豫園 ----------
 function yuGarden(b) {
-  const L = plinth(b, '豫園')
+  const L = plinth(b, '豫園', SIZE, 1.25)
   L.fine(box(2.16, 0.012, 2.16), 'grass', [0, 0.006, 0])
   // 圍牆（白牆＋深玫瑰瓦頂），正面留月洞門
   const wall = (x1, z1, x2, z2) => {
@@ -523,7 +526,7 @@ function runwayNumber(L, text, [cx, cz], dir, h = 0.12, w = 0.055, t = 0.014) {
 function airportScene(label) {
   return (b) => {
     // 底座 3.0（使用者指定：住宿、旅館、機場一律 3.0），外圈多出草地、機庫、油槽與停車場
-    const L = plinth(b, label, 3.0)
+    const L = plinth(b, label, 3.0, 2)
     L.fine(box(2.86, 0.01, 2.86), 'grass', [0, 0.005, 0])
     // 配置（使用者畫的草圖）：停機坪（飛機整架停在上面）→ 平行滑行道 → 草地與斜向快速出口 → 最外側的跑道
     const TW = 0.82 // 平行滑行道中線（停機坪到 z 0.76）
@@ -792,7 +795,7 @@ function pearl(b) {
 
 // ---------- 遊樂園 ----------
 function amusementPark(b) {
-  const L = plinth(b, '遊樂園')
+  const L = plinth(b, '遊樂園', SIZE, 1.1)
   L.fine(box(2.16, 0.012, 2.16), 'grass', [0, 0.006, 0])
   // 步道
   for (const [x, z, w, d, angle] of [[-0.35, 0.62, 0.22, 0.9, 0.6], [0.2, 0.25, 1.1, 0.2, -0.2], [0.55, 0.65, 0.2, 0.6, 0]]) L.add(rbox(w, 0.02, d, 0.02), 'stone', [x, 0.015, z], [0, angle, 0])
@@ -1439,7 +1442,7 @@ function incense(L, [x, z]) {
 }
 
 function shantang(b) {
-  const L = plinth(b, '七里山塘')
+  const L = plinth(b, '七里山塘', SIZE, 1.4)
   // 河道沿 x 方向橫過中間（z -0.22 ～ 0.36），左前方是開闊的水面與碼頭，拱橋連接兩岸
   L.fine(box(2.16, 0.008, 2.16), 'water', [0, 0.004, 0])
   const bank = (x, z, w, d) => {
@@ -1490,7 +1493,7 @@ function shantang(b) {
 }
 
 function xiyuan(b) {
-  const L = plinth(b, '西園寺')
+  const L = plinth(b, '西園寺', SIZE, 1.7)
   L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
   // 黃牆圍出的庭院
   tiledWall(L, -1.0, -1.0, 0.4, -1.0, 0.16, 'ochre')
@@ -1553,7 +1556,7 @@ function pagoda(L, [x, z], levels = 5, base = 0.34) {
   for (let i = 0; i < 3; i += 1) L.fine(ring(0.026 - i * 0.005, 0.006), 'gold', [x, y + 0.06 + i * 0.05, z], [Math.PI / 2, 0, 0])
 }
 function hanshan(b) {
-  const L = plinth(b, '寒山寺')
+  const L = plinth(b, '寒山寺', SIZE, 1.4)
   L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
   // 左前方的河與拱橋（楓橋意象）、草坡
   L.add(rbox(0.62, 0.016, 1.3, 0.1), 'water', [-0.72, 0.008, 0.42])
@@ -1772,7 +1775,7 @@ function boulder(L, [x, z], r, y = 0, snow = false, token = 'stone') {
 }
 
 function japaneseHotel(b) {
-  const L = plinth(b, '日式旅館', 3.0)
+  const L = plinth(b, '日式旅館', 3.0, 1.4)
   // 雪地：整片白雪（底座 3.0，外圈雪松林、石燈籠、竹籬與雪人）；主屋置中（使用者指定），石階、木橋與踏石都對齊主屋中軸
   L.add(rbox(2.88, 0.03, 2.88, 0.015), 'snow', [0, 0.015, 0])
   const G = 0.03
@@ -2051,7 +2054,7 @@ function curvedPath(L, points, width, { widthAt = () => width, skip = () => fals
 }
 function chineseHotel(b) {
   // 底座放大到 2.8（整個場景再縮回一般站點大小），庭院、水池和石橋才排得開
-  const L = plinth(b, '中式旅館', 3.0)
+  const L = plinth(b, '中式旅館', 3.0, 1.5)
   const W = 1.38 // 粉牆位置（貼著底座邊緣，圍住整個場景）
   L.fine(box(2.86, 0.012, 2.86), 'stone', [0, 0.006, 0])
   // 三層白石台基：每層邊緣都有白石欄杆，正中央大台階＋雕龍御路，兩側另有小台階
@@ -2265,7 +2268,7 @@ const roseBush = tagged('prop', function roseBush(L, [x, z], size = 1, y = 0) {
 })
 
 function europeanHotel(b) {
-  const L = plinth(b, '歐式旅館', 3.0)
+  const L = plinth(b, '歐式旅館', 3.0, 1.25)
   // 使用者指定：城堡、花園、噴水池、石橋都以主建築中軸（x = 0）左右對稱；運河只在正前方橫過，兩側不繞
   L.fine(box(2.86, 0.012, 2.86), 'willow', [0, 0.006, 0])
   // 前庭石板廣場與十字鋪面
@@ -2536,7 +2539,7 @@ const KIDNEY = [[-0.32, -0.02], [-0.25, -0.14], [-0.08, -0.15], [0.05, -0.07], [
 
 function americanHotel(b) {
   // 底座放大到 3.0（整個場景再縮回一般站點大小），四周多出空間補上紅岩、沙漠植物與車輪印，最前面留給公路
-  const L = plinth(b, '美式旅館', 3.0)
+  const L = plinth(b, '美式旅館', 3.0, 1.4)
   L.fine(box(2.86, 0.012, 2.56), 'sand', [0, 0.006, -0.15])
   // 前方公路：沿 x 橫過整個底座，白色路肩線、中央虛線，兩個方向各一台會開的車
   const RZ = 1.28

@@ -22,25 +22,27 @@ export const stationsKey = (stations) => stations.map(({ id, name, kind, time, h
 export const SPACING = 2.9
 // gaps：某站與下一站之間額外拉開的距離（相連車站之間的鐵路，railway.js 的 RAIL_GAP）
 // shifts：某站前後方向額外的位移（鐵路的抵達站往後挪，不和出發站排成一直線）
-export function layoutStations(count, gaps = {}, shifts = {}) {
+// sizes：每站在畫面上的底座邊長（武康大樓 2.3；依比例放大的場景底座更大），相鄰兩站至少隔開兩個半邊長再加一點空地
+export const STATION_GAP = 0.6
+export function layoutStations(count, gaps = {}, shifts = {}, sizes = []) {
   let x = 0
+  const sizeOf = (index) => sizes[index] ?? 2.3
   const points = Array.from({ length: count }, (_, index) => {
-    if (index) x += SPACING + (gaps[index - 1] ?? 0)
-    return { x, z: Math.sin(index * 1.15) * 1.5 + (shifts[index] ?? 0) }
+    if (index) x += Math.max(SPACING, (sizeOf(index - 1) + sizeOf(index)) / 2 + STATION_GAP) + (gaps[index - 1] ?? 0)
+    return { x, z: Math.sin(index * 1.15) * 1.5 + (shifts[index] ?? 0), size: sizeOf(index) }
   })
   const midX = x / 2
-  return points.map((point) => ({ x: point.x - midX, z: point.z }))
+  return points.map((point) => ({ ...point, x: point.x - midX }))
 }
 
-// 依站點位置算出底板範圍（含邊界）
+// 依站點位置算出底板範圍（含邊界）；大的場景（point.size）邊界跟著放寬
 export function boardBounds(points, margin = 2.2) {
-  const xs = points.map(({ x }) => x)
-  const zs = points.map(({ z }) => z)
+  const pad = (point) => Math.max(margin, (point.size ?? 2.3) / 2 + 1.05)
   return {
-    minX: Math.min(...xs) - margin,
-    maxX: Math.max(...xs) + margin,
-    minZ: Math.min(-1.6, ...zs) - margin,
-    maxZ: Math.max(1.6, ...zs) + margin,
+    minX: Math.min(...points.map((point) => point.x - pad(point))),
+    maxX: Math.max(...points.map((point) => point.x + pad(point))),
+    minZ: Math.min(-1.6 - margin, ...points.map((point) => point.z - pad(point))),
+    maxZ: Math.max(1.6 + margin, ...points.map((point) => point.z + pad(point))),
   }
 }
 

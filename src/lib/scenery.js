@@ -51,7 +51,9 @@ export function boardDistance(bounds, x, z) {
   return CORNER - (Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0))
 }
 // 點到最近站點保留區的距離（保留區外為正）
-const stationDistance = (points, x, z) => Math.min(...points.map((point) => Math.hypot(x - point.x, z - point.z))) - STATION_CLEAR
+// 站點的大小倍率：底座比武康大樓（2.3）大的場景，留白、小徑與浮雲的距離都等比放大（point.size 為畫面上的底座邊長）
+const grow = (point) => Math.max(1, (point.size ?? 2.3) / 2.3)
+const stationDistance = (points, x, z) => Math.min(...points.map((point) => Math.hypot(x - point.x, z - point.z) - STATION_CLEAR * grow(point)))
 
 // 底板邊緣（含圓角）在 x 處的 z：side −1 為後緣、1 為前緣
 function edgeZ(bounds, x, side) {
@@ -72,8 +74,9 @@ function trailsOf(points, bounds, random) {
       let inner = null
       for (const point of points) {
         const dx = Math.abs(x - point.x)
-        if (dx >= TRAIL_CLEAR) continue
-        const edge = point.z + side * Math.sqrt(TRAIL_CLEAR * TRAIL_CLEAR - dx * dx)
+        const clear = TRAIL_CLEAR * grow(point)
+        if (dx >= clear) continue
+        const edge = point.z + side * Math.sqrt(clear * clear - dx * dx)
         if (inner === null || (edge - inner) * side > 0) inner = edge
       }
       if (inner === null) inner = points.reduce((best, point) => (Math.abs(point.x - x) < Math.abs(best.x - x) ? point : best)).z
@@ -237,26 +240,26 @@ function propsOf(clear, bounds, mounds, near, random) {
 function cloudsOf(points, bounds, random) {
   const clouds = []
   const add = (x, y, z, size, spin) => {
-    if (points.some((point) => Math.hypot(point.x - x, point.z - z) < CLOUD_CLEAR)) return false
+    if (points.some((point) => Math.hypot(point.x - x, point.z - z) < CLOUD_CLEAR * grow(point))) return false
     if (clouds.some((cloud) => Math.hypot(cloud.x - x, cloud.z - z) < 1.8)) return false
     clouds.push({ x, y, z, size, spin })
     return true
   }
   points.forEach((point, index) => {
     const side = index % 2 ? 1 : -1
-    const reach = between(random, 1.25, 1.7)
-    const back = between(random, 2.7, 3.2)
+    const reach = between(random, 1.25, 1.7) * grow(point)
+    const back = between(random, 2.7, 3.2) * grow(point)
     const [y, size, spin] = [between(random, 1.15, 1.55), between(random, 0.8, 1.0), between(random, -0.35, 0.35)]
     // 碰到隔壁站就換另一側，再不行就往後退一點
     for (const [dx, dz] of [[side, 0], [-side, 0], [side, 0.8], [-side, 0.8]]) if (add(point.x + dx * reach, y, point.z - back - dz, size, spin)) break
   })
   points.forEach((point, index) => {
     if (index % 2) return
-    add(point.x - between(random, 0.8, 1.3), between(random, 1.4, 1.8), Math.max(point.z + 3.1, bounds.maxZ - 0.2), between(random, 0.75, 0.95), between(random, -0.35, 0.35))
+    add(point.x - between(random, 0.8, 1.3), between(random, 1.4, 1.8), Math.max(point.z + 3.1 * grow(point), bounds.maxZ - 0.2), between(random, 0.75, 0.95), between(random, -0.35, 0.35))
   })
   for (const side of [-1, 1]) {
     const end = side < 0 ? points[0] : points[points.length - 1]
-    add(end.x + side * between(random, 2.9, 3.3), between(random, 1.4, 1.8), end.z + between(random, -0.6, 0.6), between(random, 0.75, 0.9), Math.PI / 2 + between(random, -0.3, 0.3))
+    add(end.x + side * between(random, 2.9, 3.3) * grow(end), between(random, 1.4, 1.8), end.z + between(random, -0.6, 0.6), between(random, 0.75, 0.9), Math.PI / 2 + between(random, -0.3, 0.3))
   }
   return clouds
 }

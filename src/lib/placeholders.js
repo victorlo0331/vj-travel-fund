@@ -96,6 +96,15 @@ function plateOf(kit, { text, width, height, position }) {
   }
 }
 
+// 沒有自帶底座的模型放在站點的圓形底座上（直徑 2.5）
+export const PAD_SIZE = 2.5
+// 模型在畫面上的占地邊長：排站點時先問（同一種只烘焙一次，之後建立模型時直接沿用）
+export function footprintOf(kit, type) {
+  const key = PLACEHOLDERS[type] ? type : 'cat_default'
+  if (!kit.baked.has(key)) buildPlaceholder(kit, key)
+  return kit.baked.get(key).size
+}
+
 // 建立一個占位模型（同一種只烘焙一次，之後共用幾何）
 const FLAT_GROUND = new Set(['tarmac', 'grass'])
 export function buildPlaceholder(kit, type) {
@@ -104,9 +113,9 @@ export function buildPlaceholder(kit, type) {
     const b = builder()
     PLACEHOLDERS[key](b)
     const rigs = b.rigs.map(({ pivot, motion, parts }) => ({ pivot, motion, ...bake(kit, parts) }))
-    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1 })
+    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1, size: b.size ?? PAD_SIZE })
   }
-  const { meshes, outline, rigs, plate, ownBase, fit } = kit.baked.get(key)
+  const { meshes, outline, rigs, plate, ownBase, fit, size } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
     for (const { geometry, material, token } of list) {
@@ -137,7 +146,8 @@ export function buildPlaceholder(kit, type) {
     label.position.set(...plate.position)
     group.add(label)
   }
-  group.scale.setScalar(fit) // 放大底座的場景縮回一般站點大小
+  group.scale.setScalar(fit) // 場景依武康大樓的比例等比放大（plinth 的 scale）
+  group.userData.size = size // 畫面上的占地邊長（微縮導覽依此排站距、光圈與風景留白）
   group.userData.ownBase = ownBase // 自帶底座：場景不再畫站點的圓形底座
   return group
 }
