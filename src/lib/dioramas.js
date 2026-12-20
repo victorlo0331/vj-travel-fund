@@ -13,7 +13,8 @@ const box = (w, h, d) => new BoxGeometry(w, h, d)
 const cap = (r, w = 18, h = 8) => new SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI / 2) // 上半球（圓頂）
 
 // 穿模檢查用的標記（scripts/check-clipping.mjs）：小物件函式以 tagged() 包起來，裡面加的零件都記下種類與編號
-// 種類：prop（路燈、樹、盆栽等固定小物件）、vehicle（車、公車、船）、person（小人）；沒有標記的是建築與地面
+// 種類：prop（路燈、樹、盆栽等固定小物件）、building（獨立的一棟樓）、bridge（天橋、高架）、vehicle（車、公車、船）、person（小人）；
+// 沒有標記的是建築主體與地面。prop／building／bridge 不可插進任何其他零件（比自己底部高不到一點的地面除外）
 let TAG = null
 let TAG_SERIAL = 0
 const tagged = (kind, fn) => (...args) => {
@@ -335,24 +336,27 @@ function twistedTower(height, bottom, top, turn) {
   return geometry
 }
 // 方形高樓：樓身＋每層橫向窗帶＋屋頂設備
-function tower(L, [x, z], w, d, h, token = 'dusty', band = 'window') {
+const tower = tagged('building', function tower(L, [x, z], w, d, h, token = 'dusty', band = 'window') {
   L.add(rbox(w, h, d, 0.02), token, [x, h / 2, z])
   for (let y = 0.12; y < h - 0.05; y += 0.1) L.fine(box(w + 0.006, 0.035, d + 0.006), band, [x, y, z])
   L.add(rbox(w * 0.7, 0.06, d * 0.7, 0.015), 'wall', [x, h + 0.03, z])
-}
+})
 function skyline(b) {
   const L = plinth(b, '陸家嘴')
   L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
   // 綠地街廓
   // 後方是一整片綠地（三大地標在上面），前方是左右兩塊；馬路：中間橫向一條（z -0.1～0.25）、前方直向一條（x -0.2～0.24）
   for (const [gx, gz, gw, gd] of [[0, -0.55, 2.0, 0.9], [-0.6, 0.6, 0.8, 0.7], [0.62, 0.62, 0.76, 0.7]]) L.add(rbox(gw, 0.03, gd, 0.03), 'grass', [gx, 0.02, gz])
-  // 圓環天橋與車道線
-  L.add(ring(0.36, 0.05), 'road', [0.0, 0.11, 0.08], [Math.PI / 2, 0, 0], [1, 1, 0.4])
-  L.fine(ring(0.36, 0.008), 'white', [0.0, 0.135, 0.08], [Math.PI / 2, 0, 0])
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (i / 6) * Math.PI * 2
-    L.fine(cyl(0.015, 0.015, 0.1, 6), 'wall', [Math.cos(angle) * 0.36, 0.05, 0.08 + Math.sin(angle) * 0.36])
-  }
+  // 圓環天橋與車道線：天橋只蓋在十字路口上方（半徑 0.2，不碰到後方綠地的大樓），橋面高 0.15，車子從底下開過不擦到
+  const RING = { r: 0.2, y: 0.15, z: 0.08 }
+  withTag({ kind: 'bridge' }, () => {
+    L.add(ring(RING.r, 0.05), 'road', [0.0, RING.y, RING.z], [Math.PI / 2, 0, 0], [1, 1, 0.4])
+    L.fine(ring(RING.r, 0.008), 'white', [0.0, RING.y + 0.025, RING.z], [Math.PI / 2, 0, 0])
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (i / 6) * Math.PI * 2
+      L.fine(cyl(0.015, 0.015, RING.y - 0.02, 6), 'wall', [Math.cos(angle) * RING.r, (RING.y - 0.02) / 2, RING.z + Math.sin(angle) * RING.r])
+    }
+  })
   dashes(L, 0.08, -1.0, -0.45)
   dashes(L, 0.08, 0.45, 1.0)
   dashes(L, 0.02, 0.5, 1.0, false)
@@ -367,7 +371,7 @@ function skyline(b) {
   }
   L.add(cone(0.05, 0.36, 8), 'gold', [jx, 1.97, jz])
   // 其他高樓
-  for (const [x, z, w, d, h, token] of [[-0.62, -0.62, 0.26, 0.26, 1.15, 'wall'], [-0.42, -0.82, 0.2, 0.2, 0.85, 'dusty'], [-0.75, -0.25, 0.22, 0.22, 0.75, 'dusty'], [0.82, -0.3, 0.24, 0.24, 1.3, 'dusty'], [0.75, -0.75, 0.2, 0.2, 0.8, 'wall'], [0.25, -0.26, 0.2, 0.2, 0.9, 'wall'], [0.72, 0.42, 0.26, 0.24, 1.0, 'dusty'], [0.45, 0.68, 0.22, 0.2, 0.55, 'wall'], [-0.8, 0.35, 0.22, 0.22, 0.6, 'wall']]) tower(L, [x, z], w, d, h, token)
+  for (const [x, z, w, d, h, token] of [[-0.62, -0.62, 0.26, 0.26, 1.15, 'wall'], [-0.36, -0.86, 0.2, 0.2, 0.85, 'dusty'], [-0.75, -0.25, 0.22, 0.22, 0.75, 'dusty'], [0.82, -0.3, 0.24, 0.24, 1.3, 'dusty'], [0.84, -0.84, 0.2, 0.2, 0.8, 'wall'], [0.25, -0.26, 0.2, 0.2, 0.9, 'wall'], [0.72, 0.42, 0.26, 0.24, 1.0, 'dusty'], [0.45, 0.68, 0.22, 0.2, 0.55, 'wall'], [-0.8, 0.35, 0.22, 0.22, 0.6, 'wall']]) tower(L, [x, z], w, d, h, token)
   // 前方圓頂老建築
   L.add(rbox(0.42, 0.24, 0.3, 0.03), 'wall', [-0.52, 0.12, 0.66])
   for (let i = 0; i < 5; i += 1) L.fine(cyl(0.012, 0.012, 0.2, 6), 'white', [-0.7 + i * 0.09, 0.11, 0.82])
