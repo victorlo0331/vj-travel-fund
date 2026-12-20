@@ -27,7 +27,7 @@ const FINISHES = {
   glaze: { roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.18 },
   metal: { roughness: 0.3, metalness: 0.7 },
   glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
-  mist: { roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false }, // 溫泉蒸氣：半透明的霧
+  mist: { roughness: 0.9, transparent: true, opacity: 0.4, depthWrite: false }, // 溫泉蒸氣：半透明的霧
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
 
@@ -80,6 +80,7 @@ export const SWATCHES = {
   adobe: ['#F3D9CB', 'matte'], // 土坯牆
   hedge: ['#A3B07C', 'matte'], // 修剪樹籬
   steam: ['#FFFFFF', 'mist'], // 溫泉蒸氣
+  jade: ['#A7C4BA', 'satin'], // 中式樑枋彩畫
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
