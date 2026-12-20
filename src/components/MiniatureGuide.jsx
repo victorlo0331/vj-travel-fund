@@ -325,7 +325,12 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const entry = entries[index]
     const model = buildPlaceholder(shared, placeholderOf(index))
     // 機場的飛機：入境的起點機場播降落，其他機場站（回程）播起飛
-    for (const { node, motion } of model.userData.motions ?? []) if (motion.type === 'plane') node.userData.leg = station.kind === 'airport' ? 'arrive' : 'depart'
+    // 入境的停機位一開始是空的（飛機還在天上），播放時從進場一路滑進停機位，不會先停在那裡再瞬移到天上
+    for (const { node, motion } of model.userData.motions ?? []) {
+      if (motion.type !== 'plane') continue
+      node.userData.leg = station.kind === 'airport' ? 'arrive' : 'depart'
+      if (node.userData.leg === 'arrive') applyMotion(node, motion, 0)
+    }
     holder.add(model)
     // 微縮場景自帶厚底座：收起站點的圓形底座，模型直接放在底板上
     if (model.userData.ownBase) {

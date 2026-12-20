@@ -454,37 +454,49 @@ const QUARTER = Math.PI / 2
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
   const TW_DZ = 0.82 - GATE[1] // 平行滑行道
-  const EXIT_YAW = Math.PI - Math.atan2(0.3, dz - TW_DZ) // 沿「/」出口往跑道時機頭的方向
+  const EXIT = [-0.25, -0.55] // 中間的斜向快速出口「/」：接平行滑行道與接跑道的 x
+  const END = -1.24 - GATE[0] // 左端連絡道（airportScene 的 END_X）
+  const BEND = 0.28 // 平行滑行道接連絡道的大弧度彎道半徑（airportScene 的 BEND）
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
     nose: -1, // 機頭朝 −z
-    ms: 7500,
-    // 起飛：推出停機位（邊退邊轉向左）→ 滑上跑道左端 → 掉頭 → 加速滑跑、拉起、爬升遠去
+    ms: 9000,
+    // 起飛：推出停機位（邊退邊轉向左）→ 沿平行滑行道一路滑到左端 → 順著大弧度彎道與連絡道轉上跑道 → 不停車直接加速滑跑、拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.16, 0, 0, TW_DZ, QUARTER),
-      key(0.22, -0.25, 0, TW_DZ, QUARTER), // 沿平行滑行道往左
-      key(0.265, -0.4, 0, (TW_DZ + dz) / 2, EXIT_YAW), // 機頭順著斜向出口
-      key(0.31, -0.55, 0, dz, QUARTER), // 沿中間的斜向快速出口「/」滑上跑道
-      key(0.4, -0.95, 0, dz, QUARTER),
-      key(0.52, -0.95, 0, dz, -QUARTER),
-      key(0.74, 0.35, 0, dz, -QUARTER, { ease: 'in' }),
-      key(0.84, 0.95, 0.18, dz, -QUARTER, { pitch: 0.32, ease: 'linear' }),
-      key(1, 1.7, 0.85, dz, -QUARTER, { pitch: 0.32, alpha: 0, ease: 'linear' }),
+      key(0.13, 0, 0, TW_DZ, QUARTER),
+      key(0.16, 0, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(1, 1.9, 0.85, dz, -QUARTER, {
+        ease: 'linear',
+        flight: {
+          corners: [[0, TW_DZ], [END, TW_DZ], [END, dz], [1.9, dz]],
+          radius: [BEND, 0.1],
+          // 起步 → 等速滑行 → 轉上跑道時放慢一點（不停）→ 一路加速到起飛
+          speed: [[0, 0], [0.06, 0.4], [0.5, 0.4], [0.6, 0.28], [0.9, 1.6], [1, 1.6]],
+          lift: [
+            { d: 0, y: 0, pitch: 0, alpha: 1 },
+            { d: -1.45, y: 0, pitch: 0, alpha: 1 },
+            { d: -1.2, y: 0.03, pitch: 0.3, alpha: 1, ease: 'in' }, // 抬頭離地
+            { d: -0.4, y: 0.45, pitch: 0.32, alpha: 1, ease: 'linear' },
+            { d: -1e-6, y: 0.85, pitch: 0.32, alpha: 0, ease: 'linear' },
+          ],
+        },
+      }),
     ],
-    // 降落：從左上方進場 → 著陸減速 → 轉向航廈 → 機頭朝前滑進停機位、慢慢停好
-    arrive: [
-      key(0, -2.0, 0.85, dz, -QUARTER, { pitch: -0.08, alpha: 0 }),
-      key(0.14, -1.45, 0.42, dz, -QUARTER, { pitch: -0.08, ease: 'linear' }),
-      key(0.3, -0.85, 0, dz, -QUARTER, { pitch: 0.06, ease: 'linear' }),
-      key(0.48, -0.55, 0, dz, -QUARTER, { ease: 'out' }),
-      key(0.57, -0.4, 0, (dz + TW_DZ) / 2, EXIT_YAW - Math.PI), // 從中間的斜向快速出口「/」離開跑道
-      key(0.65, -0.25, 0, TW_DZ, -QUARTER),
-      key(0.74, 0, 0, TW_DZ, 0),
-      key(0.86, 0, 0, 0.06, 0),
-      key(1, 0, 0, 0, 0),
-    ],
+    // 降落：從左上方等速進場 → 拉平著陸 → 邊減速邊從斜向快速出口「/」離開跑道 → 沿平行滑行道 → 轉向航廈滑進停機位慢慢停好
+    arrive: {
+      corners: [[-2.0, dz], [EXIT[1], dz], [EXIT[0], TW_DZ], [0, TW_DZ], [0, 0]],
+      radius: [0.12, 0.1, 0.12],
+      speed: [[0, 1], [0.3, 1], [0.55, 0.25], [0.86, 0.25], [1, 0]],
+      lift: [
+        { d: 0, y: 0.85, pitch: -0.08, alpha: 0 },
+        { d: 0.3, y: 0.628, pitch: -0.08, alpha: 1, ease: 'linear' },
+        { d: 0.85, y: 0.222, pitch: -0.05, alpha: 1, ease: 'linear' },
+        { d: 1.15, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' }, // 拉平著陸
+        { d: 1.4, y: 0, pitch: 0, alpha: 1 },
+      ],
+    },
   }
 })()
 
