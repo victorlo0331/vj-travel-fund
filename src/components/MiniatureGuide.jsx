@@ -902,7 +902,7 @@ function StationChips({ stations, current, onActive, scrollRef }) {
               active ? 'border-rose-deep bg-rose-deep text-white' : 'border-white/80 bg-white/80 text-ink-soft hover:bg-white'
             }`}
           >
-            <span className="font-semibold">{station.index === 0 && station.origin ? '起' : station.index}</span>
+            <span className="font-semibold">{station.index === 0 && station.origin ? '起' : station.end ? '終' : station.index}</span>
             <span className="max-w-24 truncate">{station.name}</span>
           </button>
         )
@@ -1031,7 +1031,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-4">
           <div key={label} className="miniature-label flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-sm shadow-card">
             <span className="shrink-0 rounded-full bg-rose-deep px-1.5 text-[11px] font-semibold text-white">
-              {label === 0 && station.origin ? '起點' : `第 ${label} 站`}
+              {label === 0 && station.origin ? '起點' : station.end ? '今晚住宿' : `第 ${label} 站`}
             </span>
             <span aria-hidden="true">{models[label]?.icon ?? '📍'}</span>
             <span className="truncate font-semibold text-rose-deeper">{station.name}</span>
