@@ -347,14 +347,15 @@ function skyline(b) {
   // 綠地街廓
   // 後方是一整片綠地（三大地標在上面），前方是左右兩塊；馬路：中間橫向一條（z -0.1～0.25）、前方直向一條（x -0.2～0.24）
   for (const [gx, gz, gw, gd] of [[0, -0.55, 2.0, 0.9], [-0.6, 0.6, 0.8, 0.7], [0.62, 0.62, 0.76, 0.7]]) L.add(rbox(gw, 0.03, gd, 0.03), 'grass', [gx, 0.02, gz])
-  // 圓環天橋與車道線：天橋只蓋在十字路口上方（半徑 0.2，不碰到後方綠地的大樓），橋面高 0.15，車子從底下開過不擦到
-  const RING = { r: 0.2, y: 0.15, z: 0.08 }
+  // 圓環天橋與車道線：天橋跨過整個十字路口（橫向馬路 z -0.1～0.25、直向馬路 x -0.2～0.24），
+  // 四根柱子只立在路口四個角的綠地上（斜 45° 方向），車道裡沒有柱子；橋面高 0.15，車子從底下開過不擦到
+  const RING = { x: 0.02, z: 0.075, r: 0.34, y: 0.15 }
   withTag({ kind: 'bridge' }, () => {
-    L.add(ring(RING.r, 0.05), 'road', [0.0, RING.y, RING.z], [Math.PI / 2, 0, 0], [1, 1, 0.4])
-    L.fine(ring(RING.r, 0.008), 'white', [0.0, RING.y + 0.025, RING.z], [Math.PI / 2, 0, 0])
-    for (let i = 0; i < 6; i += 1) {
-      const angle = (i / 6) * Math.PI * 2
-      L.fine(cyl(0.015, 0.015, RING.y - 0.02, 6), 'wall', [Math.cos(angle) * RING.r, (RING.y - 0.02) / 2, RING.z + Math.sin(angle) * RING.r])
+    L.add(ring(RING.r, 0.05), 'road', [RING.x, RING.y, RING.z], [Math.PI / 2, 0, 0], [1, 1, 0.4])
+    L.fine(ring(RING.r, 0.008), 'white', [RING.x, RING.y + 0.025, RING.z], [Math.PI / 2, 0, 0])
+    for (let i = 0; i < 4; i += 1) {
+      const angle = Math.PI / 4 + (i * Math.PI) / 2
+      L.fine(cyl(0.015, 0.015, RING.y - 0.02, 6), 'wall', [RING.x + Math.cos(angle) * RING.r, (RING.y - 0.02) / 2, RING.z + Math.sin(angle) * RING.r])
     }
   })
   dashes(L, 0.08, -1.0, -0.45)
@@ -363,15 +364,15 @@ function skyline(b) {
   // 三大地標
   L.add(twistedTower(2.6, 0.24, 0.11, 1.3), 'skyGlass', [0.52, 0.03, -0.52])
   L.add(cone(0.11, 0.14, 9), 'roof', [0.52, 2.7, -0.52])
-  L.add(bottleOpener(2.25, 0.4, 0.22, 0.26), 'dusty', [0.02, 0.03, -0.66], [0, 0.35, 0])
-  const [jx, jz] = [-0.08, -0.34]
+  L.add(bottleOpener(2.25, 0.4, 0.22, 0.26), 'dusty', [0.02, 0.03, -0.83], [0, 0.35, 0])
+  const [jx, jz] = [-0.08, -0.48]
   for (let i = 0; i < 9; i += 1) {
     const w = 0.3 - i * 0.024
     L.add(rbox(w, 0.2, w, 0.03), i % 2 ? 'dusty' : 'wall', [jx, 0.13 + i * 0.19, jz])
   }
   L.add(cone(0.05, 0.36, 8), 'gold', [jx, 1.97, jz])
   // 其他高樓
-  for (const [x, z, w, d, h, token] of [[-0.62, -0.62, 0.26, 0.26, 1.15, 'wall'], [-0.36, -0.86, 0.2, 0.2, 0.85, 'dusty'], [-0.75, -0.25, 0.22, 0.22, 0.75, 'dusty'], [0.82, -0.3, 0.24, 0.24, 1.3, 'dusty'], [0.84, -0.84, 0.2, 0.2, 0.8, 'wall'], [0.25, -0.26, 0.2, 0.2, 0.9, 'wall'], [0.72, 0.42, 0.26, 0.24, 1.0, 'dusty'], [0.45, 0.68, 0.22, 0.2, 0.55, 'wall'], [-0.8, 0.35, 0.22, 0.22, 0.6, 'wall']]) tower(L, [x, z], w, d, h, token)
+  for (const [x, z, w, d, h, token] of [[-0.62, -0.62, 0.26, 0.26, 1.15, 'wall'], [-0.36, -0.86, 0.2, 0.2, 0.85, 'dusty'], [-0.75, -0.25, 0.22, 0.22, 0.75, 'dusty'], [0.82, -0.3, 0.24, 0.24, 1.3, 'dusty'], [0.84, -0.84, 0.2, 0.2, 0.8, 'wall'], [0.72, 0.42, 0.26, 0.24, 1.0, 'dusty'], [0.45, 0.68, 0.22, 0.2, 0.55, 'wall'], [-0.8, 0.35, 0.22, 0.22, 0.6, 'wall']]) tower(L, [x, z], w, d, h, token)
   // 前方圓頂老建築
   L.add(rbox(0.42, 0.24, 0.3, 0.03), 'wall', [-0.52, 0.12, 0.66])
   for (let i = 0; i < 5; i += 1) L.fine(cyl(0.012, 0.012, 0.2, 6), 'white', [-0.7 + i * 0.09, 0.11, 0.82])
@@ -380,11 +381,11 @@ function skyline(b) {
   // 行道樹與公車
   // 行道樹都種在綠地邊上、不伸進馬路；公車停在直向馬路的左側車道
   for (let i = 0; i < 3; i += 1) shrub(L, [-0.55 + i * 0.12, -0.2], 1.1)
-  for (let i = 0; i < 2; i += 1) shrub(L, [0.32 + i * 0.12, 0.35], 1.1)
+  for (let i = 0; i < 2; i += 1) shrub(L, [0.38 + i * 0.12, 0.36], 1.1)
   for (const [tx, tz] of [[-0.9, 0.85], [0.92, 0.9]]) bloom(L, [tx, tz], 0.7, 'green')
   bus(L, [-0.09, 0.75], -Math.PI / 2)
   car(L, [-0.2, -0.01], 0, 'white', [-0.75, 1.15])
-  car(L, [0.13, 0.62], Math.PI / 2, 'pinkSoft', [-0.3, 0.12]) // 開到天橋柱子前就停
+  car(L, [0.13, 0.62], Math.PI / 2, 'pinkSoft', [-0.3, 0.55])
   people(L, [[-0.35, 0.4, 0.035], [-0.8, 0.6, 0.035], [0.85, 0.6, 0.035]])
 }
 
