@@ -1726,7 +1726,8 @@ function moonGate(L, [x, z], length, h, r) {
 
 // 石磚步道：沿平滑曲線鋪成一整條連續的路面（灰色勾縫底板＋錯縫排列的白／奶油色石磚，磚的長邊順著路的方向）
 // widthAt(t) 可讓岔路在接口處像喇叭口一樣慢慢張開；skip(x, z) 為真的位置不鋪磚（岔路與主路重疊的地方只留主路的磚）
-function curvedPath(L, points, width, { widthAt = () => width, skip = () => false } = {}) {
+// base／depth：底板色票與厚度；bricks 為 false 時只鋪一整片路面（例如美式旅館的柏油小路）
+function curvedPath(L, points, width, { widthAt = () => width, skip = () => false, base = 'stone', depth = 0.012, bricks = true } = {}) {
   const curve = new CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)), false, 'centripetal')
   const length = curve.getLength()
   const frame = (u) => {
@@ -1746,7 +1747,8 @@ function curvedPath(L, points, width, { widthAt = () => width, skip = () => fals
   }
   const shape = new Shape()
   ;[...left, ...right.reverse()].forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
-  L.fine(new ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false }).rotateX(-Math.PI / 2), 'stone', [0, 0, 0])
+  L.fine(new ExtrudeGeometry(shape, { depth, bevelEnabled: false }).rotateX(-Math.PI / 2), base, [0, 0, 0])
+  if (!bricks) return { curve, length, frame }
   // 石磚：每一排沿著曲線走，長度依弧長計算
   const bl = 0.07
   const gap = 0.006
@@ -2168,8 +2170,18 @@ const barrelCactus = tagged('prop', function barrelCactus(L, [x, z], size = 1) {
 })
 
 function americanHotel(b) {
-  const L = plinth(b, '美式旅館')
-  L.fine(box(2.16, 0.012, 2.16), 'sand', [0, 0.006, 0])
+  // 底座放大到 2.7（整個場景再縮回一般站點大小），最前面留給公路
+  const L = plinth(b, '美式旅館', 2.7)
+  L.fine(box(2.56, 0.012, 2.26), 'sand', [0, 0.006, -0.15])
+  // 前方公路：沿 x 橫過整個底座，白色路肩線、中央虛線，兩個方向各一台會開的車
+  const RZ = 1.13
+  L.fine(box(2.56, 0.012, 0.3), 'road', [0, 0.006, RZ])
+  for (const side of [-1, 1]) L.fine(box(2.5, 0.004, 0.012), 'white', [0, 0.014, RZ + side * 0.12])
+  dashes(L, RZ, -1.1, 1.1, true, 0.22)
+  car(L, [0.5, RZ + 0.06], Math.PI, 'pinkSoft', [-0.9, 1.7])
+  car(L, [-0.4, RZ - 0.06], 0, 'white', [-0.8, 1.6])
+  // 通往接待處門口的小路：從公路彎成一道 S 形曲線，穿過雨棚到門前
+  curvedPath(L, [[-0.58, 0.99], [-0.6, 0.86], [-0.7, 0.72], [-0.66, 0.57], [-0.53, 0.44], [-0.54, 0.27], [-0.62, 0.12]], 0.16, { base: 'road', depth: 0.016, bricks: false, widthAt: (t) => 0.16 * (1 + 0.8 * Math.max(0, 1 - t / 0.15) ** 2) })
   // 沙地紋路：淡色弧形車道與耙紋
   for (let i = 0; i < 14; i += 1) {
     const a = -0.4 + i * 0.09
@@ -2237,11 +2249,11 @@ function americanHotel(b) {
   L.fine(box(0.26, 0.04, 0.028), 'cream', [-0.48, 0.33, 0.43])
   for (let i = 0; i < 5; i += 1) L.fine(box(0.03, 0.025, 0.03), 'rose', [-0.58 + i * 0.05, 0.33, 0.43])
   for (const px of [-0.62, -0.34]) L.add(cyl(0.016, 0.02, 0.25, 8), 'cream', [px, 0.125, 0.4])
-  L.add(rbox(0.05, 0.09, 0.04, 0.01), 'rose', [-0.48, 0.045, 0.4])
-  L.fine(box(0.03, 0.03, 0.042), 'white', [-0.48, 0.07, 0.4])
+  L.add(rbox(0.05, 0.09, 0.04, 0.01), 'rose', [-0.4, 0.045, 0.4]) // 復古加油機（小路旁）
+  L.fine(box(0.03, 0.03, 0.042), 'white', [-0.4, 0.07, 0.4])
   // 老爺車停在雨棚下、皮卡在旁邊
-  retroCar(L, [-0.48, 0.22], 0.0, 'pinkSoft')
-  pickup(L, [-0.78, 0.48], 0.5, 'dusty')
+  retroCar(L, [-0.3, 0.2], 0.0, 'pinkSoft')
+  pickup(L, [-0.88, 0.58], 1.2, 'dusty')
   // 腰果形泳池：池畔石板、扶梯、躺椅與遮陽傘、池中的小人
   const [qx, qz] = [0.3, 0.32]
   L.add(rbox(0.82, 0.02, 0.56, 0.12), 'stone', [qx, 0.01, qz])
@@ -2277,9 +2289,9 @@ function americanHotel(b) {
   L.add(rbox(0.1, 0.03, 0.02, 0.008), 'white', [mx, 0.18, mz])
   // 仙人掌、桶狀仙人掌、龍舌蘭、紅色圓石、行李箱
   for (const [cx, cz, s] of [[-0.95, 0.42, 1.3], [0.95, 0.22, 1.2], [-0.4, 0.95, 0.9], [0.62, 0.95, 1.1], [-0.92, 0.9, 1], [0.1, -0.22, 0.9], [-0.98, -0.62, 1.1]]) cactus(L, [cx, cz], s)
-  for (const [ax, az] of [[-0.95, 0.66], [0.85, 0.66], [-0.3, 0.68], [0.22, 0.95], [-0.68, 0.95], [0.98, 0.98]]) agave(L, [ax, az])
+  for (const [ax, az] of [[-1.05, 0.8], [0.85, 0.66], [-0.3, 0.68], [0.22, 0.95], [-0.68, 0.95], [0.98, 0.98]]) agave(L, [ax, az])
   for (const [bx, bz] of [[-0.55, 0.62], [0.95, 0.45], [-0.2, 0.62]]) barrelCactus(L, [bx, bz])
-  for (const [rx, rz, r] of [[-0.06, 0.95, 0.04], [0.44, 0.95, 0.05], [-0.98, 0.76, 0.035], [0.98, -0.02, 0.04], [-0.82, 0.68, 0.03]]) boulder(L, [rx, rz], r, 0, false, 'rock')
+  for (const [rx, rz, r] of [[-0.06, 0.95, 0.04], [0.44, 0.95, 0.05], [-0.98, 0.76, 0.035], [0.98, -0.02, 0.04], [-1.02, 0.96, 0.03]]) boulder(L, [rx, rz], r, 0, false, 'rock')
   L.fine(rbox(0.035, 0.05, 0.02, 0.006), 'rose', [-0.3, 0.025, 0.42])
   people(L, [[0.05, 0.44, 0.02], [0.34, 0.6, 0.02], [0.2, -0.1], [-0.25, 0.46]])
 }
