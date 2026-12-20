@@ -38,7 +38,7 @@ import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
 
-const AZIMUTH = 0.42 // 預設水平角度（弧度）
+const AZIMUTH = 0 // 預設水平角度（弧度）：0 為正對場景正面（使用者指定）
 const ELEVATION = 0.6 // 預設俯角
 const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
 const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
