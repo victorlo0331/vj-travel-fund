@@ -1724,26 +1724,52 @@ function moonGate(L, [x, z], length, h, r) {
   L.add(rbox(0.11, 0.035, length + 0.04, 0.012), 'roof', [x, h + 0.012, z])
 }
 
-// 石磚步道：灰色勾縫底板＋錯縫排列的白／奶油色石磚（磚的長邊沿步道方向）
-function pavedPath(L, [x1, z1], [x2, z2], width, lift = 0) {
-  const length = Math.hypot(x2 - x1, z2 - z1)
-  const angle = -Math.atan2(z2 - z1, x2 - x1)
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
-  const at = (u, v) => [x1 + (x2 - x1) * (u / length) + v * s, z1 + (z2 - z1) * (u / length) + v * c]
-  L.fine(box(length, 0.012, width), 'stone', [(x1 + x2) / 2, 0.006 + lift, (z1 + z2) / 2], [0, angle, 0])
-  const [bl, bw, gap] = [0.07, width / Math.round(width / 0.04), 0.006]
-  const rows = Math.round(width / bw)
+// 石磚步道：沿平滑曲線鋪成一整條連續的路面（灰色勾縫底板＋錯縫排列的白／奶油色石磚，磚的長邊順著路的方向）
+// widthAt(t) 可讓岔路在接口處像喇叭口一樣慢慢張開；skip(x, z) 為真的位置不鋪磚（岔路與主路重疊的地方只留主路的磚）
+function curvedPath(L, points, width, { widthAt = () => width, skip = () => false } = {}) {
+  const curve = new CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)), false, 'centripetal')
+  const length = curve.getLength()
+  const frame = (u) => {
+    const t = Math.min(Math.max(u / length, 0), 1)
+    const p = curve.getPointAt(t)
+    const d = curve.getTangentAt(t)
+    return { p, d, n: [-d.z, d.x], w: widthAt(t), t }
+  }
+  // 底板：左右兩側取樣連成一整片（不是一段段貼上去）
+  const steps = Math.max(8, Math.ceil(length / 0.02))
+  const left = []
+  const right = []
+  for (let i = 0; i <= steps; i += 1) {
+    const { p, n, w } = frame((i / steps) * length)
+    left.push([p.x + (n[0] * w) / 2, p.z + (n[1] * w) / 2])
+    right.push([p.x - (n[0] * w) / 2, p.z - (n[1] * w) / 2])
+  }
+  const shape = new Shape()
+  ;[...left, ...right.reverse()].forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
+  L.fine(new ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false }).rotateX(-Math.PI / 2), 'stone', [0, 0, 0])
+  // 石磚：每一排沿著曲線走，長度依弧長計算
+  const bl = 0.07
+  const gap = 0.006
+  const maxW = Math.max(...Array.from({ length: 11 }, (_, i) => widthAt(i / 10)))
+  const rows = Math.round(maxW / 0.04)
+  const bw = maxW / rows
+  const along = curve.getPoints(steps)
   for (let r = 0; r < rows; r += 1) {
-    const v = -width / 2 + bw * (r + 0.5)
+    const v = -maxW / 2 + bw * (r + 0.5)
     for (let u = r % 2 ? -bl / 2 : 0; u < length; u += bl) {
       const a = Math.max(u, 0)
       const b = Math.min(u + bl, length)
-      if (b - a < 0.02) continue
-      const [px, pz] = at((a + b) / 2, v)
-      L.fine(box(b - a - gap, 0.006, bw - gap), (r + Math.round(u / bl)) % 3 ? 'white' : 'cream', [px, 0.015 + lift, pz], [0, angle, 0])
+      if (b - a < 0.025) continue
+      const { p, d, n, w } = frame((a + b) / 2)
+      if (Math.abs(v) + bw / 2 > w / 2 + 0.002) continue
+      const x = p.x + n[0] * v
+      const z = p.z + n[1] * v
+      if (skip(x, z)) continue
+      const tone = (r + Math.round(u / bl)) % 3 ? 'white' : 'cream'
+      L.fine(box(b - a - gap, 0.006, bw - gap), tone, [x, 0.015, z], [0, -Math.atan2(d.z, d.x), 0])
     }
   }
+  return { curve, length, frame, near: (x, z, pad = 0) => along.some((q) => Math.hypot(q.x - x, q.z - z) < width / 2 + pad) }
 }
 function chineseHotel(b) {
   // 底座放大到 2.8（整個場景再縮回一般站點大小），庭院、水池和石橋才排得開
@@ -1807,16 +1833,20 @@ function chineseHotel(b) {
   for (const side of [-1, 1]) chineseRoof(L, [gx + side * 0.15, 0.31, gz], 0.17, 0.13, 0.05)
   stoneLion(L, [gx - 0.27, gz - 0.08])
   stoneLion(L, [gx + 0.27, gz - 0.08])
-  // 石磚步道（照使用者畫的路線）：大門 → 中庭分岔 → 大台階；岔路通往石拱橋與六角涼亭
-  const J = [0.3, 0.5]
+  // 石磚步道（照使用者畫的路線）：大門進來以一道 S 形曲線彎到大台階，兩條岔路從主路順勢分出、接口慢慢張開
   const PT = 0.022 // 步道頂面（站在步道上的小人）
-  pavedPath(L, [gx, gz - 0.06], J, 0.24, 0)
-  pavedPath(L, J, [tx, stairZ + 0.01], 0.24, 0.001)
-  pavedPath(L, [0.02, 0.27], [-0.6, 0.2], 0.2, 0.002)
-  pavedPath(L, J, [0.88, 0.6], 0.2, 0.003)
-  L.fine(puck(0.17, 0.014, 0.004), 'stone', [J[0], 0.012, J[1]])
-  L.fine(puck(0.14, 0.012, 0.004), 'white', [J[0], 0.02, J[1]])
-  L.fine(ring(0.1, 0.006), 'creamDeep', [J[0], 0.03, J[1]], [-Math.PI / 2, 0, 0])
+  const main = curvedPath(L, [[gx, gz - 0.06], [0.58, 0.96], [0.42, 0.72], [0.12, 0.54], [-0.06, 0.3], [tx, stairZ + 0.01]], 0.24)
+  const flare = (t) => 0.2 * (1 + 0.9 * Math.max(0, 1 - t / 0.3) ** 2)
+  const onMain = (x, z) => main.near(x, z, -0.01)
+  curvedPath(L, [[0.0, 0.42], [-0.22, 0.31], [-0.42, 0.24], [-0.6, 0.21]], 0.2, { widthAt: flare, skip: onMain })
+  curvedPath(L, [[0.46, 0.76], [0.64, 0.7], [0.78, 0.63], [0.88, 0.6]], 0.2, { widthAt: flare, skip: onMain })
+  // 步道兩旁的宮燈（沿著曲線，離路邊一點距離）與走在步道上的遊客
+  const beside = (u, side, off = 0.2) => {
+    const { p, n } = main.frame(u * main.length)
+    return [p.x + n[0] * off * side, p.z + n[1] * off * side]
+  }
+  for (const [u, side] of [[0.12, -1], [0.4, 1], [0.62, -1]]) palaceLamp(L, beside(u, side))
+  const walkers = [0.1, 0.32, 0.62].map((u) => [...beside(u, 1, 0.04), PT])
   // 右前方庭院：六角涼亭（坐凳欄杆、寶頂）與踏石
   const [hx, hz] = [1.0, 0.64]
   L.add(cyl(0.14, 0.14, 0.04, 6), 'white', [hx, 0.02, hz])
@@ -1857,9 +1887,6 @@ function chineseHotel(b) {
   for (let i = 0; i < 4; i += 1) L.fine(ball(0.035, 8, 6), i % 2 ? 'blossom' : 'green', [0.1 + i * 0.1, 0.03, W - 0.1], [0, 0, 0], [1.2, 0.8, 1])
   for (let i = 0; i < 5; i += 1) L.fine(ball(0.035, 8, 6), i % 2 ? 'green' : 'blossom', [W - 0.1, 0.03, 1.12 - i * 0.12], [0, 0, 0], [1, 0.8, 1.2])
   // 宮燈、盆景台、花樹、垂柳
-  palaceLamp(L, [0.66, 0.98])
-  palaceLamp(L, [-0.02, 0.5])
-  palaceLamp(L, [0.12, 1.0])
   bonsai(L, [1.12, 1.12], 'green', 0.05)
   bonsai(L, [1.12, 0.96], 'blossom', 0.05)
   bonsai(L, [-0.42, -0.06], 'blossom', 0.05)
@@ -1873,8 +1900,8 @@ function chineseHotel(b) {
   willow(L, [-0.15, 0.92], 0.7)
   willow(L, [0.45, -1.2], 0.8)
   // 遊客：拉著行李走進大門、在步道與庭院
-  people(L, [[0.47, 0.98, PT], [0.52, 0.86, PT], [0.16, 0.36, PT], [0.32, 0.14], [-0.3, 0.24, PT]])
-  L.fine(rbox(0.025, 0.035, 0.015, 0.005), 'rose', [0.51, PT + 0.018, 1.0])
+  people(L, [...walkers, [0.32, 0.14], [-0.3, 0.27, PT]])
+  L.fine(rbox(0.025, 0.035, 0.015, 0.005), 'rose', [walkers[0][0], PT + 0.018, walkers[0][1] + 0.035])
 }
 
 // ---------- 歐式旅館：尖塔城堡飯店、中央鐘樓、門前噴水池、幾何花園、運河與石橋 ----------
