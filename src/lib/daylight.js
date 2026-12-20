@@ -30,6 +30,21 @@ export function stationClocks(times) {
   return clocks
 }
 
+// 依真實時間挑站：回傳時鐘不晚於 minutes 的最後一站（還沒到第一站的時間時是起點 0）
+export function stationAtClock(clocks, minutes) {
+  let index = 0
+  clocks.forEach((clock, at) => {
+    if (clock !== null && clock <= minutes) index = at
+  })
+  return index
+}
+
+// 現在幾點（分鐘）與今天的日期（YYYY-MM-DD），用這台裝置的時區
+export function nowClock(date = new Date()) {
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return { minutes: date.getHours() * 60 + date.getMinutes(), date: day }
+}
+
 // 關鍵時刻（小時）：light 為主光仰角（度，夜裡是月光），sky 為背景上下兩色，glow 為開燈程度（0～1）
 const NIGHT = {
   light: 38,
