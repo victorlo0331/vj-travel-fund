@@ -30,6 +30,7 @@ import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from 
 import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, footprintOf, puck } from '../lib/placeholders.js'
+import { RIPPLE_TIME } from '../lib/modelParts.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
 import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans, railRoute } from '../lib/railway.js'
@@ -41,6 +42,9 @@ import './miniature.css'
 const AZIMUTH = 0 // 預設水平角度（弧度）：0 為正對場景正面（使用者指定）
 const ELEVATION = 0.6 // 預設俯角
 const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
+const AMBIENT_FRAME_MS = 33 // 只有一直動的小動畫時約 30fps
+const PLANE_HOLD = 2500 // 飛機降落後在停機位停多久再起飛
+const PLANE_GAP = 2000 // 起飛後隔多久下一架降落
 const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
 const FOCUS_HEIGHT = 0.9
 // 鏡頭一律以車站（底座 2.3）為準（使用者指定）：每個場景底座前緣到鏡頭的距離與高度都和車站相同
@@ -333,6 +337,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     for (const { node, motion } of model.userData.motions ?? []) {
       if (motion.type !== 'plane') continue
       node.userData.leg = station.kind === 'airport' ? 'arrive' : 'depart'
+      // 入境機場從降落開始，回程機場從飛機停在停機位開始
+      node.userData.cycleAt = node.userData.leg === 'arrive' ? 0 : motionMs(motion) + PLANE_HOLD
       if (node.userData.leg === 'arrive') applyMotion(node, motion, 0)
     }
     holder.add(model)
@@ -484,8 +490,47 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     kick()
     return task
   }
+  // 一直動的小動畫：每個模型的動作各自依自己的長度循環（motions.js 的 applyMotion，loop 模式等速），
+  // 飛機輪流降落 → 停好 → 起飛 → 空檔；有鐵軌相連的車站不播車站自己的列車（由小火車代替）
+  const ambientOn = !reduced && slots.some(({ model }) => model.userData.motions?.length)
+  let lastRender = 0
+  function ambient(now) {
+    RIPPLE_TIME.value = (now / 1000) % 10000
+    slots.forEach(({ model }, index) => {
+      for (const { node, motion } of model.userData.motions ?? []) {
+        if (motion.type === 'train') {
+          if (linked.has(index)) continue
+          // 列車開出、進站後在月台停一下再出發
+          const ms = motionMs(motion)
+          applyMotion(node, motion, Math.min((now % (ms * 1.6)) / ms, 1), true)
+        } else if (motion.type === 'plane') planeCycle(node, motion, now)
+        else applyMotion(node, motion, (now % motionMs(motion)) / motionMs(motion), true)
+      }
+    })
+  }
+  // 飛機一輪：降落（ms）→ 停在停機位 PLANE_HOLD → 起飛（ms）→ 空中空檔 PLANE_GAP
+  function planeCycle(node, motion, now) {
+    const ms = motionMs(motion)
+    const cycle = 2 * ms + PLANE_HOLD + PLANE_GAP
+    const t = (now + node.userData.cycleAt) % cycle
+    if (t < ms) {
+      node.userData.leg = 'arrive'
+      applyMotion(node, motion, t / ms)
+    } else if (t < ms + PLANE_HOLD) {
+      node.userData.leg = 'arrive'
+      applyMotion(node, motion, 1)
+    } else if (t < 2 * ms + PLANE_HOLD) {
+      node.userData.leg = 'depart'
+      applyMotion(node, motion, (t - ms - PLANE_HOLD) / ms)
+    } else {
+      node.userData.leg = 'depart'
+      applyMotion(node, motion, 1)
+    }
+  }
   function frame(now) {
     frameId = 0
+    const live = ambientOn && visible && !document.hidden
+    if (live) ambient(now)
     for (const task of [...tasks]) {
       const progress = Math.min(Math.max((now - task.start) / task.duration, 0), 1)
       task.step(progress)
@@ -500,8 +545,13 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       if (Math.abs(velocity) < 0.0005) velocity = 0
     }
     placeCamera()
-    if (visible) renderer.render(scene, camera)
-    if (tasks.size || velocity) kick()
+    // 只有一直動的小動畫時降到約 30fps，省電；轉場、拖曳時照常每幀繪製
+    const busy = tasks.size || velocity
+    if (visible && (busy || !live || now - lastRender >= AMBIENT_FRAME_MS)) {
+      renderer.render(scene, camera)
+      lastRender = now
+    }
+    if (busy || live) kick()
   }
 
   // ---------- 直接轉場（單段平滑移動到目標站，不經過中間站） ----------
@@ -511,19 +561,6 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   function bounce(index) {
     const { holder } = slots[index]
     animate(280, (p) => holder.scale.setScalar(1 + Math.sin(Math.PI * p) * 0.08))
-  }
-
-  // 生動小動畫：摩天輪轉、列車進出站、飛機起降、車子開、小人散步（motions.js）；播完回到原姿勢（起飛的飛機播完就離開了）
-  function play(index) {
-    const slot = slots[index]
-    const motions = slot?.model.userData.motions
-    if (reduced || !motions?.length || slot.playing || linked.has(index)) return
-    const longest = Math.max(...motions.map(({ motion }) => motionMs(motion)))
-    const run = (p) => motions.forEach(({ node, motion }) => applyMotion(node, motion, Math.min((p * longest) / motionMs(motion), 1)))
-    slot.playing = animate(longest, run, () => {
-      run(1)
-      slot.playing = null
-    })
   }
 
   // 小火車行駛結束（到站或被下一次點擊打斷）：收起行駛中的列車，兩站的列車回到月台
@@ -583,7 +620,6 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
         moveTask = null
         boost = 0
         bounce(target)
-        play(target)
       },
     )
   }
@@ -789,9 +825,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       const hit = raycaster.intersectObjects(slots.map(({ holder }) => holder), true)[0]
       let node = hit?.object
       while (node && node.userData.index === undefined) node = node.parent
-      // 點目前這一站：播放模型的小動畫；點其他站：跳過去（到站後也會播放）
+      // 點目前這一站：輕輕彈一下（小動畫本來就一直在動）；點其他站：跳過去
       if (node) {
-        if (node.userData.index === current) play(current)
+        if (node.userData.index === current) bounce(current)
         else onTap(node.userData.index)
       }
       return
@@ -838,6 +874,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     if (visible) kick()
   })
   seen.observe(host)
+  // 切回分頁時接著動（切走時瀏覽器本來就會暫停 requestAnimationFrame）
+  const onVisibility = () => document.hidden || kick()
+  document.addEventListener('visibilitychange', onVisibility)
 
   onLabel(start)
   kick()
@@ -853,6 +892,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       timers.forEach(clearTimeout)
       resize.disconnect()
       seen.disconnect()
+      document.removeEventListener('visibilitychange', onVisibility)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)
