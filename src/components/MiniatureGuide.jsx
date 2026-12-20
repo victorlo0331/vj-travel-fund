@@ -887,7 +887,8 @@ function StationChips({ stations, current, onActive, scrollRef }) {
 const formatClock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(Math.round(minutes % 60)).padStart(2, '0')}`
 
 // resetKey（行程頁傳入天數）改變時，直接對齊該天的第 0 站；畫布沿用不重建
-export default function MiniatureGuide({ stations, activeId, onActive, resetKey }) {
+// follow：是否跟隨現在時間自動選站；now：現在幾點（分鐘）；onFollow：按「🕒 回到現在」恢復跟隨
+export default function MiniatureGuide({ stations, activeId, onActive, resetKey, follow = false, now = null, onFollow }) {
   const hostRef = useRef(null)
   const chipsRef = useRef(null)
   const sceneRef = useRef(null)
@@ -1013,6 +1014,20 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey 
               </span>
             )}
           </div>
+        </div>
+      )}
+
+      {onFollow && now !== null && (
+        <div className={`${failed ? 'flex justify-center pb-1' : 'absolute left-3 top-14'}`}>
+          {follow ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/75 px-2 py-0.5 text-[11px] text-ink-soft tabular-nums shadow-soft" title="依現在時間自動切換站點">
+              🕒 跟隨現在 {formatClock(now)}
+            </span>
+          ) : (
+            <button type="button" onClick={onFollow} className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-rose-deep shadow-soft transition active:scale-95">
+              🕒 回到現在 {formatClock(now)}
+            </button>
+          )}
         </div>
       )}
 

@@ -1,8 +1,9 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
 import { stationsOf } from '../lib/miniature.js'
+import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
   DEFAULT_MODE,
@@ -1780,6 +1781,28 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     saveGuideView(key)
   }
   const [activeId, setActiveId] = useState(null)
+  // 跟隨現在時間（只在旅程日期內）：預設開啟，旅程中的今天自動切到那一天、依真實時間選站；
+  // 手動點站點、地圖標記或行程卡片時暫停跟隨，按「🕒 回到現在」再恢復；旅程日期以外維持原本的預設
+  const [follow, setFollow] = useState(true)
+  const [now, setNow] = useState(() => nowClock())
+  useEffect(() => {
+    const tick = () => setNow((previous) => {
+      const next = nowClock()
+      return next.minutes === previous.minutes && next.date === previous.date ? previous : next
+    })
+    const timer = setInterval(tick, 30000)
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('focus', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('focus', tick)
+    }
+  }, [])
+  const pickStation = useCallback((id) => {
+    setFollow(false)
+    setActiveId(id)
+  }, [])
   const [optimizing, setOptimizing] = useState(false)
   const optimizingRef = useRef(false)
   const [analyzing, setAnalyzing] = useState(false)
@@ -2128,6 +2151,22 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則前一晚的住宿；Day 1 沒有航班時為當晚住宿），行程卡片依序為第 1…N 站
   const guideOrigin = airportOut ?? startStay
   const guideStations = useMemo(() => stationsOf(guideOrigin, places), [guideOrigin, places])
+  const guideClocks = useMemo(() => stationClocks(guideStations.map(({ time }) => time)), [guideStations])
+  // 旅程中的今天：跟隨時自動切到那一天（只在日期改變或剛讀到行程時切，之後手動換天數不會被拉回來）
+  const todayDay = useMemo(() => {
+    for (let d = 1; d <= dayCount; d += 1) if (tripDateOf(items, d, goal.departureDate) === now.date) return d
+    return 0
+  }, [items, dayCount, goal.departureDate, now.date])
+  useEffect(() => {
+    if (follow && todayDay) setSelected(todayDay)
+  }, [todayDay, Boolean(data)])
+  // 依現在時間選站：只在旅程當天（看的也是今天這一天）才跟隨，選時鐘不晚於現在的最後一站；
+  // 旅程日期以外、或看的是其他天時維持原本的預設（從起點開始）
+  const live = todayDay > 0 && day === todayDay
+  const followId = live && guideStations.length ? guideStations[stationAtClock(guideClocks, now.minutes)]?.id : null
+  useEffect(() => {
+    if (follow && followId) setActiveId(followId)
+  }, [follow, followId])
 
   // 3D 微縮導覽框：常駐在旅程標題下方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D）
   // 高度固定（含邊框），讀取中、有行程、未規劃三種畫面切換時下面的頁籤不會跳動
@@ -2139,7 +2178,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     <div role="status" aria-label="微縮導覽讀取中" className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />
   ) : places.length > 0 ? (
     <Suspense fallback={<div className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />}>
-      <MiniatureGuide stations={guideStations} activeId={activeId} onActive={setActiveId} resetKey={`${goal.id}|${day}`} />
+      <MiniatureGuide stations={guideStations} activeId={activeId} onActive={pickStation} resetKey={`${goal.id}|${day}`} follow={follow} now={live ? now.minutes : null} onFollow={() => setFollow(true)} />
     </Suspense>
   ) : (
     <MiniatureEmpty code={emptyCode} day={dayCount > 0 ? day : null} city={dayCount > 0 ? cityOfDay(items, day) : ''} hasDays={dayCount > 0} />
@@ -2153,7 +2192,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
         <DayMap
           stops={mapStops}
           activeId={activeId}
-          onActive={setActiveId}
+          onActive={pickStation}
           engine={engine}
           mode={mode}
           unlocated={unlocated}
@@ -2475,7 +2514,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                               />
                             )
                           }
-                          onSelect={setActiveId}
+                          onSelect={pickStation}
                           onMove={(step) => move(index, step)}
                           onMoveDay={(target) => run((latest) => moveToDay(latest, place.id, target), '沒有移動成功。')}
                           onUpdate={(changes) => update(place.id, changes)}
