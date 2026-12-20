@@ -75,17 +75,46 @@ export function landmarkOf(name) {
   return bare.length >= 2 && hasHan(bare) ? bare : ''
 }
 
-// 逐層放寬的地址查詢字串（已去重）：exact 為完整清洗與城市＋路名＋門牌，loose 為城市＋路名；road 為路名
+// 沒有路名的鄉下地址：「上海浦东新区六灶镇七星村157号」→ 區＋鎮＋村（OpenStreetMap 在鄉下幾乎沒有門牌，只能查到村或鎮）
+const VILLAGE = new RegExp(
+  `([${HAN}]{1,6}?(?:新区|新區|区|區|县|縣))?([${HAN}]{1,6}?(?:镇|鎮|乡|鄉|街道))([${HAN}]{1,8}?(?:新村|社区|社區|村))?`,
+)
+export function villageOf(cleaned, city) {
+  let text = String(cleaned ?? '').replace(/\s/g, '')
+  text = text.replace(new RegExp(`^[${HAN}]{2,3}(?:省|自治区|自治區)`), '')
+  if (city) text = text.replace(new RegExp(`^${city}市?`), '')
+  else text = text.replace(new RegExp(`^[${HAN}]{2,3}市`), '')
+  const match = text.match(VILLAGE)
+  if (!match) return null
+  const [, district = '', town, village = ''] = match
+  return { district, town, village }
+}
+const coreWord = (text) => String(text ?? '').replace(/(?:新村|社区|社區|街道|村|镇|鎮|乡|鄉)$/, '')
+
+// 逐層放寬的地址查詢字串（已去重）：exact 為完整清洗、城市＋路名＋門牌與「區＋鎮＋村」，loose 為城市＋路名；road 為路名。
+// town 為只查到鄉鎮的約略位置（最後才查，結果要標示 approx），expect 給 Photon 檢查結果用
 export function addressQueries(address, { city, simplify = false } = {}) {
-  if (!address) return { exact: [], loose: [], road: '' }
+  if (!address) return { exact: [], loose: [], road: '', villages: [], towns: [] }
   const convert = (text) => (simplify ? toSimplified(text) : text)
   const cleaned = cleanAddress(address, { simplify })
   const { city: found, road, number } = partsOf(cleaned, city && convert(city))
   const cityText = found ? `${found}${simplify ? '市' : ''}` : ''
   const exact = [cleaned, road && number && `${cityText}${road}${number}`]
   const loose = [road && `${cityText}${road}`]
-  return { exact: [...new Set(exact.filter(Boolean))], loose: [...new Set(loose.filter(Boolean))], road }
+  const place = road ? null : villageOf(cleaned, found)
+  const unique = (list) => [...new Set(list.filter(Boolean))]
+  const villages = place?.village
+    ? unique([`${cityText}${place.district}${place.town}${place.village}`, `${place.district}${place.town}${place.village}`, `${place.town}${place.village}`]).map((text) => ({
+        text,
+        expect: coreWord(place.village),
+      }))
+    : []
+  const towns = place ? unique([`${cityText}${place.district}${place.town}`, `${place.district}${place.town}`]).map((text) => ({ text, expect: coreWord(place.town) })) : []
+  return { exact: unique(exact), loose: unique(loose), road, villages, towns }
 }
+
+// Google 地圖與高德的短網址（maps.app.goo.gl、surl.amap.com）裡沒有座標，純前端也展不開
+export const isShortMapLink = (text) => /(?:maps\.app\.goo\.gl|goo\.gl\/maps|surl\.amap\.com)/i.test(String(text ?? ''))
 
 // ---- 經緯度與地圖分享網址 ----
 

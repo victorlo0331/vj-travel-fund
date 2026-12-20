@@ -74,7 +74,7 @@ function cleanItem(item) {
     ...(item.kind !== 'stay' && typeof item.stayId === 'string' && item.stayId && { stayId: item.stayId }),
     ...(transit && { transit }),
     ...(timing && { timing }),
-    ...(Number.isFinite(item.lat) && Number.isFinite(item.lng) && { lat: item.lat, lng: item.lng }),
+    ...(Number.isFinite(item.lat) && Number.isFinite(item.lng) && { lat: item.lat, lng: item.lng, ...(item.approx === true && { approx: true }) }),
   }
 }
 
@@ -113,6 +113,8 @@ export function applyChanges(item, changes) {
     delete next.lat
     delete next.lng
   }
+  // 約略位置只跟著自動查到的那組座標：座標被清掉或換成手動的座標時一起移除
+  if (!Number.isFinite(next.lat) || (Number.isFinite(changes.lat) && changes.approx !== true)) delete next.approx
   if (renamed && !changes.timing) delete next.timing
   return next
 }
