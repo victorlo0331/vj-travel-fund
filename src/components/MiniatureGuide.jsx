@@ -44,6 +44,9 @@ const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
 const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
 const FOCUS_HEIGHT = 0.9
 const FRONT_SHIFT = 0.15 // 大場景的焦點往前挪：每多 1 單位底座往鏡頭方向挪 0.15
+// 機場（使用者指定）：焦點再往鏡頭這側多挪一點、鏡頭再拉近一點，一點開就看清楚航廈與停機坪
+const AIRPORT_FRONT = 0.55
+const AIRPORT_NEAR = 0.82
 // 縮放：鏡頭距離為預設的 0.55～1.6 倍（數字越小越近），按鈕每次 1.8 倍
 const MIN_ZOOM = 0.55
 const MAX_ZOOM = 1.6
@@ -430,8 +433,10 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
 
   // ---------- 鏡頭 ----------
   // 大場景（底座比武康大樓大）：焦點往鏡頭這側挪一點，整座場景在畫面上移、正面不被下方站點膠囊擋住
+  const isAirport = (index) => !!slots[index].model.userData.motions?.some(({ motion }) => motion.type === 'plane')
+  const nearOf = (index) => (isAirport(index) ? AIRPORT_NEAR : 1)
   const anchor = (index) => {
-    const forward = FRONT_SHIFT * Math.max(0, sizes[index] - 2.3)
+    const forward = FRONT_SHIFT * Math.max(0, sizes[index] - 2.3) + (isAirport(index) ? AIRPORT_FRONT : 0)
     return new Vector3(points[index].x + forward * Math.sin(AZIMUTH), FOCUS_HEIGHT * Math.max(1, sizes[index] / 2.3) ** 0.5, points[index].z + forward * Math.cos(AZIMUTH))
   }
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
@@ -439,7 +444,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 底座比武康大樓大的場景，光圈跟著底座等比放大
   const ringScale = (index) => (slots[index].model.userData.ownBase ? (1.3 * sizes[index]) / 2.3 : 1)
   // 鏡頭距離跟著目前光圈的大小（大場景只退遠一點點，建築正面看得清楚）；轉場時光圈插值，鏡頭距離也跟著平順變化
-  const reach = () => Math.max(1, ring.scale.x / 1.3) ** 0.3
+  let near = nearOf(start) // 依場景微調的鏡頭距離倍率，轉場時跟著插值
+  const reach = () => Math.max(1, ring.scale.x / 1.3) ** 0.3 * near
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   ring.scale.setScalar(ringScale(start))
@@ -561,6 +567,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       focus.copy(to)
       ring.position.copy(ringTo)
       ring.scale.setScalar(ringScale(target))
+      near = nearOf(target)
       boost = 0
       kick()
       return
@@ -569,6 +576,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const ringFrom = ring.position.clone()
     const scaleFrom = ring.scale.x
     const scaleTo = ringScale(target)
+    const nearFrom = near
+    const nearTo = nearOf(target)
     const boostFrom = boost
     // 鏡頭與焦點綁在一起（鏡頭位置由焦點＋角度＋距離算出），焦點插值時鏡頭同步移動
     const lift = Math.min(distance * 0.12, 1.4)
@@ -581,6 +590,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
         // 天色跟著鏡頭一起過渡到下一站的時間
         if (clockFrom !== clockTo) applySky((clock = clockFrom + (clockTo - clockFrom) * e))
         ring.scale.setScalar(scaleFrom + (scaleTo - scaleFrom) * e)
+        near = nearFrom + (nearTo - nearFrom) * e
         boost = boostFrom * (1 - e) + Math.sin(Math.PI * p) * lift
       },
       () => {
@@ -615,6 +625,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const ringTo = ringAt(target)
     const scaleFrom = ring.scale.x
     const scaleTo = ringScale(target)
+    const nearFrom = near
+    const nearTo = nearOf(target)
     const boostFrom = boost
     const clockFrom = clock
     const clockTo = clocks[target]
@@ -627,6 +639,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
         focus.lerpVectors(from, to, e)
         ring.position.lerpVectors(ringFrom, ringTo, e)
         ring.scale.setScalar(scaleFrom + (scaleTo - scaleFrom) * e)
+        near = nearFrom + (nearTo - nearFrom) * e
         if (clockFrom !== clockTo) applySky((clock = clockFrom + (clockTo - clockFrom) * e))
         boost = boostFrom * (1 - e) + Math.sin(Math.PI * p) * 1.2
       },
