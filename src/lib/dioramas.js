@@ -52,11 +52,11 @@ function shrub(L, [x, z], size = 1, token = 'green') {
   L.fine(ball(0.06 * size, 10, 8), token, [x, 0.045 * size, z], [0, 0, 0], [1, 0.75, 1])
 }
 const PEOPLE = ['roofDeep', 'pinkDeep', 'window', 'rose']
-// 小人：點一下時來回散步（方向與步調依序錯開）
+// 小人：點一下時來回散步（方向與步調依序錯開）；第三個值為站立高度（站在廣場上時）
 function people(L, spots) {
-  spots.forEach(([x, z], index) => {
+  spots.forEach(([x, z, y = 0], index) => {
     const along = index % 2 ? [0, 1] : [1, 0]
-    const P = L.rig([x, 0, z], { type: 'walk', dir: index % 3 ? along : along.map((v) => -v), amp: 0.06 + (index % 3) * 0.015, laps: 1 + (index % 2), steps: 14 + (index % 3) * 2 })
+    const P = L.rig([x, y, z], { type: 'walk', dir: index % 3 ? along : along.map((v) => -v), amp: 0.06 + (index % 3) * 0.015, laps: 1 + (index % 2), steps: 14 + (index % 3) * 2 })
     P.fine(capsule(0.012, 0.03), PEOPLE[index % PEOPLE.length], [0, 0.03, 0])
     P.fine(ball(0.012, 8, 6), 'cream', [0, 0.068, 0])
   })
@@ -131,7 +131,8 @@ function hotel(b) {
   L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
   dashes(L, 0.93, -0.9, 0.9)
   dashes(L, 0.93, -0.9, 0.9, false)
-  L.add(rbox(1.62, 0.045, 1.38, 0.04), 'stone', [-0.06, 0.03, -0.24])
+  // 人行廣場往前延伸成門前廣場（噴水池、行人都在廣場上），道路只留右側與前方，車輛不會碰到
+  L.add(rbox(1.8, 0.045, 1.72, 0.04), 'stone', [-0.15, 0.03, -0.07])
   // 斑馬線
   for (let i = 0; i < 5; i += 1) L.fine(box(0.035, 0.004, 0.16), 'white', [-0.75 + i * 0.07, 0.014, 0.93])
   const base = 0.05
@@ -178,18 +179,20 @@ function hotel(b) {
   for (let i = 0; i < 4; i += 1) L.fine(box(0.34, 0.012, 0.02), 'white', [-0.45, top + 0.22, -0.66 + i * 0.1])
   L.fine(box(0.34, 0.02, 0.44), 'water', [0.44, top + 0.05, -0.36])
   for (const [px, pz] of [[-0.62, -0.05], [-0.28, 0.12], [0.3, 0.12], [0.62, 0.1], [0.62, -0.68]]) L.fine(ball(0.05, 10, 8), 'green', [px, top + 0.07, pz])
-  // 門前圓環噴水池
-  L.add(puck(0.27, 0.035, 0.015), 'grass', [0, 0.01, 0.66])
-  L.add(puck(0.15, 0.05, 0.02), 'stone', [0, 0.03, 0.66])
-  L.fine(puck(0.12, 0.02, 0.01), 'water', [0, 0.07, 0.66])
-  L.fine(cyl(0.02, 0.03, 0.12, 8), 'white', [0, 0.12, 0.66])
-  L.fine(cyl(0.06, 0.04, 0.02, 12), 'white', [0, 0.18, 0.66])
-  L.rig([0, 0.21, 0.66], { type: 'bob', times: 8, height: 0.05 }).fine(ball(0.025, 8, 6), 'water', [0, 0, 0])
-  for (const [lx, lz] of [[-0.85, 0.35], [0.85, 0.35], [-0.85, -0.85], [0.85, -0.85], [-0.4, 0.75], [0.4, 0.75]]) lamp(L, lx, lz)
-  for (const [tx, tz] of [[-0.92, 0.05], [0.92, -0.2], [-0.92, -0.5]]) bloom(L, [tx, tz], 0.9)
-  car(L, [-0.55, 0.85], 0, 'pinkSoft', [-0.4, 1.45])
-  bus(L, [0.86, 0.62], Math.PI / 2, [-0.2, 1.35])
-  people(L, [[-0.25, 0.48], [0.22, 0.5], [0.3, 0.8], [-0.62, 0.42], [0.55, 0.42]])
+  // 門前廣場上的圓形噴水池（在雨棚與前方道路之間，不佔車道）
+  const fz = 0.62
+  L.add(puck(0.16, 0.035, 0.015), 'grass', [0, 0.05, fz])
+  L.add(puck(0.11, 0.045, 0.018), 'stone', [0, 0.07, fz])
+  L.fine(puck(0.085, 0.02, 0.01), 'water', [0, 0.1, fz])
+  L.fine(cyl(0.016, 0.024, 0.1, 8), 'white', [0, 0.14, fz])
+  L.fine(cyl(0.05, 0.034, 0.02, 12), 'white', [0, 0.19, fz])
+  L.rig([0, 0.22, fz], { type: 'bob', times: 8, height: 0.05 }).fine(ball(0.022, 8, 6), 'water', [0, 0, 0])
+  // 路燈、樹都在廣場邊緣；右側公車道（x≈0.86）與前方車道（z≈0.85）保持淨空
+  for (const [lx, lz] of [[-0.95, 0.35], [0.7, 0.35], [-0.95, -0.85], [0.7, -0.85], [-0.4, 0.74], [0.4, 0.74]]) lamp(L, lx, lz)
+  for (const [tx, tz] of [[-0.95, 0.05], [-0.92, 0.62], [-0.95, -0.5]]) bloom(L, [tx, tz], 0.8)
+  car(L, [-0.55, 0.86], 0, 'pinkSoft', [-0.4, 1.45])
+  bus(L, [0.88, 0.62], Math.PI / 2, [-0.2, 1.35])
+  people(L, [[-0.3, 0.56, 0.05], [0.3, 0.58, 0.05], [0.56, 0.66, 0.05], [-0.6, 0.6, 0.05], [0.6, 0.5, 0.05]])
 }
 
 // ---------- 豫園 ----------
