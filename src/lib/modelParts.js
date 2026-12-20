@@ -81,6 +81,10 @@ export const SWATCHES = {
   hedge: ['#A3B07C', 'matte'], // 修剪樹籬
   steam: ['#FFFFFF', 'mist'], // 溫泉蒸氣
   jade: ['#A7C4BA', 'satin'], // 中式樑枋彩畫
+  // 寒山寺山門（使用者指定的色號）：霧面粉彩屋頂、奶油白圍牆、粉玫瑰圓柱
+  templeRoof: ['#E8B4B8', 'matte'],
+  templeWall: ['#F5EFEA', 'matte'],
+  pillar: ['#C97B84', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
