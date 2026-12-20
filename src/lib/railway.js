@@ -124,12 +124,28 @@ function freightOf(a, b, main, profile, backZ) {
 }
 
 // 每段相連車站的鐵路（純計算，不建立網格）：主線、接第二股道的高架支線、下到地面的支線，以及給風景避開用的取樣點
-export function railPlans(points, pairs, ids) {
+// 同一組兩座車站（依站名）的鐵路：種子用兩站名稱排序後的組合，flip 為「這段是回程」（站名順序與排序相反），
+// 回程時整段鐵路以兩站中線左右鏡像，去程與回程看起來是同一條鐵路、車站互換位置
+export function railRoute(fromName, toName) {
+  const a = String(fromName ?? '').trim().toLowerCase()
+  const b = String(toName ?? '').trim().toLowerCase()
+  const flip = a > b
+  return { key: flip ? `${b}|${a}` : `${a}|${b}`, flip }
+}
+
+// 鏡像：x → sum − x（長度不變，曲線已算好的弧長快取照樣有效）
+const mirrorX = (curve, sum) => curve.points.forEach((point) => (point.x = sum - point.x))
+
+// routes：與 pairs 對應的 { key, flip }（railRoute）
+export function railPlans(points, pairs, routes) {
   const backZ = boardBounds(points).minZ // 底板後緣
-  return pairs.map((index) => {
-    const a = points[index]
-    const b = points[index + 1]
-    const profile = railProfile(seedOf(`${ids[index]}|${ids[index + 1]}|rail`))
+  return pairs.map((index, n) => {
+    const { key, flip } = routes[n]
+    const sum = points[index].x + points[index + 1].x
+    // 回程：先以「去程」的方向算（兩站左右互換），最後整段鏡像回來
+    const a = flip ? { x: points[index].x, z: points[index + 1].z } : points[index]
+    const b = flip ? { x: points[index + 1].x, z: points[index].z } : points[index + 1]
+    const profile = railProfile(seedOf(`${key}|rail`))
     const main = mainOf(a, b, profile)
     const mainLine = sampled(main.xAt, main.zAt, () => RAIL_Y)
     // 高架支線：從分岔點起慢慢往前方（靠鏡頭）偏出去，最後平行接進抵達站的第二股道
@@ -142,17 +158,22 @@ export function railPlans(points, pairs, ids) {
       40,
     )
     const freight = freightOf(a, b, main, profile, backZ)
+    if (flip) [mainLine, branch, freight.curve].forEach((curve) => mirrorX(curve, sum))
+    // 列車路線一律從前面那站開往後面那站（回程鏡像後主線方向相反，倒過來接）
+    const ride = flip ? new CatmullRomCurve3(mainLine.points.slice().reverse(), false, 'centripetal') : mainLine
+    const start = points[index]
+    const end = points[index + 1]
     const path = new CurvePath()
-    path.add(new LineCurve3(new Vector3(a.x - TRACK_END, RAIL_Y, a.z), mainLine.points[0].clone()))
-    path.add(mainLine)
-    path.add(new LineCurve3(mainLine.points[mainLine.points.length - 1].clone(), new Vector3(b.x + TRACK_END, RAIL_Y, b.z)))
+    path.add(new LineCurve3(new Vector3(start.x - TRACK_END, RAIL_Y, start.z), ride.points[0].clone()))
+    path.add(ride)
+    path.add(new LineCurve3(ride.points[ride.points.length - 1].clone(), new Vector3(end.x + TRACK_END, RAIL_Y, end.z)))
     const lines = [
       { curve: mainLine, elevated: true },
       { curve: branch, elevated: true },
       { curve: freight.curve, elevated: false },
     ]
     const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
-    return { index, profile, path, lines, freight: freight.curve, ground: freight.ground, samples }
+    return { index, flip, profile, path, lines, freight: freight.curve, ground: freight.ground, samples }
   })
 }
 

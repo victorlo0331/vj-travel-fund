@@ -32,7 +32,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
-import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans } from '../lib/railway.js'
+import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans, railRoute } from '../lib/railway.js'
 import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
@@ -220,13 +220,18 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 相鄰兩座車站之間有鐵路：兩站多拉開約一個微縮場景的距離，像真的坐了一段城際列車
   const entries = stations.map(resolveModel)
   const pairs = railPairs(entries.map(({ key }) => key))
-  const points = layoutStations(
-    stations.length,
-    Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])),
-    Object.fromEntries(pairs.map((index) => [index + 1, RAIL_SHIFT])),
-  )
-  // 鐵路的彎道、分岔與地面支線的位置依兩站的 id 產生（同一個行程的同一天每次都一樣）
-  const plans = railPlans(points, pairs, stations.map(({ id }) => id))
+  // 同兩站來回（例如 Day 2 上海站→蘇州站、Day 3 蘇州站→上海站）：鐵路依站名產生，回程整段左右鏡像、車站造型跟著站名走，看起來是同一條鐵路
+  const routes = pairs.map((index) => railRoute(stations[index].name, stations[index + 1].name))
+  const flipped = new Set(pairs.filter((_, n) => routes[n].flip))
+  const shifts = {}
+  // 往後方挪的一律是同一座車站：去程挪抵達站，回程挪出發站
+  pairs.forEach((index) => {
+    const at = flipped.has(index) ? index : index + 1
+    shifts[at] = (shifts[at] ?? 0) + RAIL_SHIFT
+  })
+  const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])), shifts)
+  // 鐵路的彎道、分岔與地面支線的位置依兩站的站名產生（同兩站每次都一樣）
+  const plans = railPlans(points, pairs, routes)
 
   // 底板：奶油色頂面、粉色厚邊的圓角厚板
   const bounds = boardBounds(points)
@@ -297,6 +302,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     if (!transit(index)) return placeholder
     let run = 0
     while (transit(index - run - 1)) run += 1
+    // 只有兩座車站相連、而且是回程：造型跟著站名走（去程的古典款車站回程仍是古典款），所以出發站現代款、抵達站古典款
+    const first = index - run
+    if (!transit(first + 2) && transit(first + 1) && flipped.has(first)) return run === 0 ? 'cat_transit_modern' : placeholder
     if (run === 0) return placeholder
     return !transit(index + 1) || run % 2 ? 'cat_transit_modern' : placeholder
   }
