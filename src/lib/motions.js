@@ -17,7 +17,8 @@ const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10) // 頭尾速度都�
 const easeIn = (t) => t * t
 const easeOut = (t) => 1 - (1 - t) * (1 - t)
 const clamp = (t) => Math.min(Math.max(t, 0), 1)
-const EASES = { linear: (t) => t, in: easeInQuad, out: easeOutQuad, inout: (t) => t * t * (3 - 2 * t) }
+// flare：起始斜率和直線一樣、結尾速度為 0（飛機落地前拉平，接在等速下降後面不會有折角）
+const EASES = { linear: (t) => t, in: easeInQuad, out: easeOutQuad, inout: (t) => t * t * (3 - 2 * t), flare: (t) => t + t * t - t * t * t }
 function easeInQuad(t) {
   return t * t
 }
@@ -25,15 +26,114 @@ function easeOutQuad(t) {
   return 1 - (1 - t) * (1 - t)
 }
 
-// 關鍵影格：[{ t, at: [x, y, z], yaw, pitch, alpha, ease }]（alpha 為不透明度），ease 決定「前一格到這一格」的速度曲線
-function keyframe(keys, p) {
+// 平滑路線（xz 平面）：折線的每個轉角以圓弧（二次貝茲）修圓，依弧長取樣，機頭方向跟著切線，不會原地急轉
+const routes = new WeakMap()
+function routeOf(corners, radius) {
+  const cached = routes.get(corners)
+  if (cached) return cached
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]]
+  const len = (v) => Math.hypot(v[0], v[1])
+  const points = [corners[0]]
+  for (let i = 1; i < corners.length - 1; i += 1) {
+    const [a, b, c] = [corners[i - 1], corners[i], corners[i + 1]]
+    const ab = sub(b, a)
+    const bc = sub(c, b)
+    const u = [ab[0] / len(ab), ab[1] / len(ab)]
+    const v = [bc[0] / len(bc), bc[1] / len(bc)]
+    const theta = Math.acos(Math.min(Math.max(u[0] * v[0] + u[1] * v[1], -1), 1))
+    const r = Array.isArray(radius) ? radius[i - 1] : radius
+    const cut = Math.min(r * Math.tan(theta / 2), len(ab), len(bc)) // 轉角之間要留夠長度，由呼叫端保證
+    const p0 = [b[0] - u[0] * cut, b[1] - u[1] * cut]
+    const p2 = [b[0] + v[0] * cut, b[1] + v[1] * cut]
+    for (let k = 0; k <= 16; k += 1) {
+      const t = k / 16
+      const w = [(1 - t) * (1 - t), 2 * t * (1 - t), t * t]
+      points.push([w[0] * p0[0] + w[1] * b[0] + w[2] * p2[0], w[0] * p0[1] + w[1] * b[1] + w[2] * p2[1]])
+    }
+  }
+  points.push(corners[corners.length - 1])
+  const dist = [0]
+  for (let i = 1; i < points.length; i += 1) dist.push(dist[i - 1] + len(sub(points[i], points[i - 1])))
+  const route = { points, dist, length: dist[dist.length - 1] }
+  routes.set(corners, route)
+  return route
+}
+function pointOn(route, d) {
+  const { points, dist, length } = route
+  const at = Math.min(Math.max(d, 0), length)
+  let i = 1
+  while (i < dist.length - 1 && dist[i] < at) i += 1
+  const span = dist[i] - dist[i - 1] || 1
+  const u = (at - dist[i - 1]) / span
+  return [points[i - 1][0] + (points[i][0] - points[i - 1][0]) * u, points[i - 1][1] + (points[i][1] - points[i - 1][1]) * u]
+}
+// 沿路線 d 處的位置與機頭方向（yaw：0 機頭朝 −z、−π/2 朝 +x），方向取前後一小段的連線，轉彎時連續變化
+function travel(route, d) {
+  const [x, z] = pointOn(route, d)
+  const h = 0.03
+  const ahead = pointOn(route, Math.min(d + h, route.length))
+  const behind = pointOn(route, Math.max(d - h, 0))
+  return { x, z, yaw: Math.atan2(-(ahead[0] - behind[0]), -(ahead[1] - behind[1])) }
+}
+
+// 速度曲線 [[t, v]]（分段線性）積分成走過的比例 0～1：速度連續，不會在中途急停
+function distanceShare(speed, p) {
+  let total = 0
+  let done = 0
+  for (let i = 1; i < speed.length; i += 1) {
+    const [t0, v0] = speed[i - 1]
+    const [t1, v1] = speed[i]
+    total += ((v0 + v1) / 2) * (t1 - t0)
+    if (p > t0) {
+      const t = Math.min(p, t1)
+      const vt = v0 + ((v1 - v0) * (t - t0)) / (t1 - t0 || 1)
+      done += ((v0 + vt) / 2) * (t - t0)
+    }
+  }
+  return total ? done / total : p
+}
+
+// 依 key 的位置（t 或 d）分段內插 y、pitch、alpha，ease 決定「前一格到這一格」的曲線
+function between(keys, field, value) {
   let index = 1
-  while (index < keys.length - 1 && keys[index].t < p) index += 1
+  while (index < keys.length - 1 && keys[index][field] < value) index += 1
   const a = keys[index - 1]
   const b = keys[index]
-  const u = (EASES[b.ease] ?? EASES.inout)(clamp((p - a.t) / (b.t - a.t || 1)))
+  const u = (EASES[b.ease] ?? EASES.inout)(clamp((value - a[field]) / (b[field] - a[field] || 1)))
+  return { a, b, u }
+}
+
+// 整段航線（降落）：{ corners, radius, speed, lift: [{ d, y, pitch, alpha, ease }] }
+// 位置沿平滑路線走、速度依 speed 連續變化，高度、俯仰與透明度依走過的距離（d）內插，一氣呵成
+function flight(spec, p) {
+  const route = routeOf(spec.corners, spec.radius)
+  const d = distanceShare(spec.speed, p) * route.length
+  const { x, z, yaw } = travel(route, d)
+  // lift 的 d 為負數時從路線終點往回算（起飛：最後一段爬升的距離）
+  const lift = (spec.resolved ??= spec.lift.map((key) => ({ ...key, d: key.d < 0 ? route.length + key.d : key.d })))
+  const { a, b, u } = between(lift, 'd', d)
+  const mix = (key) => a[key] + (b[key] - a[key]) * u
+  return { at: [x, mix('y'), z], yaw, pitch: mix('pitch'), alpha: mix('alpha') }
+}
+
+// 關鍵影格：[{ t, at: [x, y, z], yaw, pitch, alpha, ease, via? }]（alpha 為不透明度），ease 決定「前一格到這一格」的速度曲線
+// flight：前一格到這一格整段照 flight() 的航線走
+// via：前一格到這一格沿著經過這些轉角的平滑路線走（轉角修圓），機頭跟著切線
+function keyframe(keys, p) {
+  if (!Array.isArray(keys)) return flight(keys, p)
+  const { a, b, u } = between(keys, 't', p)
+  if (b.flight) return flight(b.flight, u) // 這一段整段走平滑航線（ease 用 linear，速度由航線的 speed 決定）
   const mix = (from, to) => from + (to - from) * u
-  return { at: a.at.map((value, i) => mix(value, b.at[i])), yaw: mix(a.yaw, b.yaw), pitch: mix(a.pitch, b.pitch), alpha: mix(a.alpha, b.alpha) }
+  const frame = { at: a.at.map((value, i) => mix(value, b.at[i])), yaw: mix(a.yaw, b.yaw), pitch: mix(a.pitch, b.pitch), alpha: mix(a.alpha, b.alpha) }
+  if (b.via) {
+    const corners = (b.corners ??= [[a.at[0], a.at[2]], ...b.via, [b.at[0], b.at[2]]])
+    const route = routeOf(corners, b.radius ?? 0.1)
+    const { x, z, yaw } = travel(route, u * route.length)
+    frame.at[0] = x
+    frame.at[2] = z
+    frame.yaw = yaw
+  }
+  return frame
 }
 
 // 整個 rig 的不透明度：描邊在半透明時隱藏（背面外擴描邊透明後會露出一圈色塊），太透明時不投影
@@ -134,7 +234,19 @@ export function applyMotion(node, motion, p) {
       break
     }
     case 'plane': {
-      const frame = keyframe(node.userData.leg === 'arrive' ? motion.arrive : motion.depart, p)
+      // 重播時先接住上一次播完的樣子：降落過的飛機先在停機位淡出、起飛走了的飛機先在停機位淡入，不會憑空瞬移
+      const data = node.userData
+      const leg = data.leg === 'arrive' ? 'arrive' : 'depart'
+      const keys = motion[leg]
+      if (p < (data.lastP ?? Infinity)) data.preroll = data.ended === leg
+      data.lastP = p
+      const PRE = 0.08
+      let frame
+      if (data.preroll && p < PRE) {
+        frame = keyframe(keys, leg === 'arrive' ? 1 : 0)
+        frame.alpha = leg === 'arrive' ? 1 - p / PRE : p / PRE
+      } else frame = keyframe(keys, data.preroll ? (p - PRE) / (1 - PRE) : p)
+      if (p >= 1) data.ended = leg
       node.position.set(px + frame.at[0], py + frame.at[1], pz + frame.at[2])
       node.rotation.order = 'YXZ'
       node.rotation.set(-frame.pitch * (motion.nose ?? 1), frame.yaw, 0) // 機頭朝 ±z（nose）：繞自己的 x 軸抬頭，再轉向
