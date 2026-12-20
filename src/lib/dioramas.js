@@ -616,12 +616,12 @@ function airportScene(label) {
       runwayNumber(L, '27', [1.0, RUNWAY_Z], -1)
       for (const end of [-1, 1]) L.fine(box(0.016, 0.004, 0.19), 'white', [end * 1.13, 0.021, RUNWAY_Z])
       // 黃色滑行中線（跑道上不畫）：平行滑行道為直線，轉進連絡道與快速出口的地方畫成平順的圓弧
-      const ochrePath = (points) => {
+      const ochrePath = (points, onRunway = false) => {
         for (let i = 1; i < points.length; i += 1) {
           const [x1, z1] = points[i - 1]
           const [x2, z2] = points[i]
           const mz = (z1 + z2) / 2
-          if (mz > RUNWAY_Z - HALF_RUNWAY - 0.01) continue
+          if (!onRunway && mz > RUNWAY_Z - HALF_RUNWAY - 0.01) continue
           const length = Math.hypot(x2 - x1, z2 - z1)
           L.fine(box(length + 0.004, 0.004, 0.014), 'ochre', [(x1 + x2) / 2, 0.02, mz], [0, Math.atan2(-(z2 - z1), x2 - x1), 0])
         }
@@ -633,18 +633,21 @@ function airportScene(label) {
         [1.2, RUNWAY_Z],
       ])
       ochrePath([[-1.2, RUNWAY_Z], bendAt(-1, QUARTER, BEND)])
+      // 快速出口的黃線（使用者畫的）：上端從平行滑行道左右兩邊各彎一條進出口（Y 字分岔），
+      // 下端以圓弧順著出口方向併進跑道中心線（外側出口在跑道編號前收住）
       const TURN = 0.16
+      const LEAD = 0.14
+      const bez = (p0, p1, p2, n = 12) => Array.from({ length: n + 1 }, (_, i) => {
+        const t = i / n
+        const k = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2]
+        return [k[0] * p0[0] + k[1] * p1[0] + k[2] * p2[0], k[0] * p0[1] + k[1] * p1[1] + k[2] * p2[1]]
+      })
       for (const { a, b, e } of branches) {
-        // 從飛機開過來的那一側轉進去：快速出口往哪邊斜就從反方向來，連絡道從內側來
-        const from = -(Math.sign(e[0]) || Math.sign(a[0]))
-        const s = [a[0] + from * TURN, a[1]]
         const m = [a[0] + e[0] * TURN, a[1] + e[1] * TURN]
-        const curve = Array.from({ length: 11 }, (_, i) => {
-          const t = i / 10
-          const k = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2]
-          return [k[0] * s[0] + k[1] * a[0] + k[2] * m[0], k[0] * s[1] + k[1] * a[1] + k[2] * m[1]]
-        })
-        ochrePath([...curve, b])
+        for (const from of [-1, 1]) ochrePath(bez([a[0] + from * TURN, a[1]], a, m))
+        const q = [b[0] - e[0] * LEAD, b[1] - e[1] * LEAD]
+        const end = Math.sign(e[0]) * Math.min(Math.abs(b[0]) + LEAD, 0.9)
+        ochrePath([m, ...bez(q, b, [end, b[1]])], true)
       }
       for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.02, 0.51])
       for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
@@ -662,9 +665,16 @@ function airportScene(label) {
       L.fine(box(0.6, 0.02, 0.02), 'roof', [x, 0.31, -0.02])
     }
     // 空橋
-    for (const x of [-0.6, 0, 0.6]) {
-      L.add(rbox(0.07, 0.07, 0.36, 0.02), 'wall', [x + 0.12, 0.2, 0.15], [0, -0.35, 0])
-      L.fine(cyl(0.012, 0.012, 0.16, 6), 'roofDeep', [x + 0.18, 0.08, 0.3])
+    // 登機門空橋（使用者畫的）：從航廈垂直伸出的走廊 → 圓形旋轉台（下有支柱）→ 轉向左邊、接到機頭後方機門的艙口
+    for (const px of [-0.5, GATE[0], 0.7]) {
+      const bx = px + 0.15
+      L.add(rbox(0.065, 0.06, 0.36, 0.015), 'wall', [bx, 0.16, 0.12])
+      for (let k = 0; k < 4; k += 1) L.fine(box(0.067, 0.03, 0.006), 'skyGlass', [bx, 0.165, -0.01 + k * 0.08])
+      L.add(cyl(0.048, 0.048, 0.075, 16), 'cream', [bx, 0.155, 0.33])
+      L.fine(cyl(0.05, 0.05, 0.012, 16), 'roofDeep', [bx, 0.198, 0.33])
+      L.fine(cyl(0.012, 0.016, 0.115, 8), 'roofDeep', [bx, 0.0575, 0.33])
+      L.add(rbox(0.07, 0.055, 0.06, 0.015), 'wall', [bx - 0.075, 0.14, 0.36])
+      L.fine(box(0.012, 0.045, 0.05), 'roofDeep', [bx - 0.112, 0.14, 0.36])
     }
     // 塔台
     // 飛機機頭朝航廈停靠空橋
@@ -680,7 +690,7 @@ function airportScene(label) {
     L.fine(cyl(0.008, 0.012, 0.2, 6), 'gold', [tx, 1.45, tz])
     // 地勤車與路燈
     for (const [cx, cz, token] of [[-0.9, 0.15, 'white'], [-0.68, 0.15, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.92, 0.5, 'pinkSoft']]) car(L, [cx, cz], 0, token)
-    for (const [lx, lz] of [[-0.95, -0.05], [0.95, 0.0], [-0.3, 0.3], [0.38, 0.32]]) lamp(L, lx, lz, 0.3)
+    for (const [lx, lz] of [[-0.95, -0.05], [0.95, 0.0], [-0.22, 0.3], [0.42, 0.3]]) lamp(L, lx, lz, 0.3)
     for (let i = 0; i < 6; i += 1) shrub(L, [-0.9 + i * 0.3, -0.92], 1.1) // 右後角是塔台，不放樹叢
     // 跑道兩端延伸段的邊燈
     for (const x of [-1.3, -1.18, 1.18, 1.3]) for (const side of [-1, 1]) L.fine(ball(0.01, 6, 4), 'lamp', [x, 0.03, RUNWAY_Z + side * 0.1])
