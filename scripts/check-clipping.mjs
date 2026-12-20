@@ -2,7 +2,7 @@
 // 逐一組裝 placeholders.js 的每個模型（含 dioramas.js 的微縮場景），用每個零件的方向包圍盒（OBB）互相比對：
 // 1. 會動的小人與車船（walk／drive）沿整段移動路徑取樣，不可碰到建築、立體地面（抬高的廣場、草地、水池）、固定小物件與其他小人車船
 // 2. 停著的車（標記 vehicle、沒有動作）同上，只檢查原地
-// 3. 固定小物件（路燈、樹、盆栽，標記 prop）不可插進建築或其他小物件；比小物件底部高不到 PROP_GROUND 的地面不算
+// 3. 固定小物件（路燈、樹、盆栽，標記 prop）、獨立大樓（building）與天橋高架（bridge）不可插進建築或彼此；比自己底部高不到 PROP_GROUND 的地面不算
 // 列車、飛機、摩天輪、雲霄飛車等有自己軌道的動作不檢查，只當作障礙物（停在原位的姿勢）
 // 零件標記與規則說明見 dioramas.js 的 tagged()；有意的接觸（例如人坐在椅子上）以 ALLOW 列出例外
 import { Box3, DoubleSide, Matrix4, Ray, Vector3 } from 'three'
@@ -17,6 +17,7 @@ const SLIM = 0.85 // 細篩：小人車船、小物件以自己的中心縮成 8
 const STEP = 0.02 // 路徑取樣間距
 const PROP_GROUND = 0.09 // 小物件只忽略頂面比自己底部高不到這個值的地面（樹幹種在草地上）
 const ALLOW = {} // { 模型 key: [說明, ...] }，目前沒有例外
+const SOLID = new Set(['prop', 'building', 'bridge']) // 各自獨立的物件：不可插進建築、地面以上的任何零件或彼此
 const MARKINGS = new Set(['lane', 'zebra', 'runway']) // 路面標線（dioramas.js 的 dashes／zebra／跑道頭標線）
 const LANE_NEAR = 0.12 // 斑馬線的中心線和同方向車道線的距離上限
 
@@ -145,13 +146,13 @@ function check(key) {
     }
   })
   // 固定小物件
-  const props = obstacles.filter((o) => o.tag?.kind === 'prop')
+  const props = obstacles.filter((o) => SOLID.has(o.tag?.kind))
   const reported = new Set()
   for (const prop of props) {
     for (const other of obstacles) {
       if (other.tag && other.tag.id === prop.tag.id) continue
       if (other.top <= prop.bottom + PROP_GROUND && !other.tag) continue
-      if (other.tag?.kind === 'prop' && other.tag.id < prop.tag.id) continue
+      if (SOLID.has(other.tag?.kind) && other.tag.id < prop.tag.id) continue
       const pair = `${prop.tag.id}|${other.label}`
       if (reported.has(pair)) continue
       if (hit(prop, other)) {
