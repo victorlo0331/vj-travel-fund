@@ -537,7 +537,8 @@ function airportScene(label) {
     // 停機坪：同一塊路面，前緣接平行滑行道，四角圓弧，和滑行道相接的兩個內角也填成圓弧
     // 兩端的平行滑行道以大半徑圓弧（使用者畫的黃金曲線）一路彎進跑道，取代直角轉角
     const BEND = 0.28 // 彎道中線半徑
-    const BEND_X = 1.2 - BEND // 平行滑行道直線段到這裡開始彎
+    const END_X = 1.24 // 兩端連絡道中線：置中在跑道盡頭兩排白色邊燈（x 1.18 與 1.3）中間（使用者指定）
+    const BEND_X = END_X - BEND // 平行滑行道直線段到這裡開始彎
     const APRON = { x: 1.08, back: -1.08 }
     // 停機坪：後方兩角圓弧，前緣伸進滑行道底下（兩側沿著彎道內收），和滑行道接成一片
     const apron = [[APRON.x, 0.82], [BEND_X, TW + HALF_TAXI - 0.02], [-BEND_X, TW + HALF_TAXI - 0.02], [-APRON.x, 0.82]]
@@ -560,7 +561,7 @@ function airportScene(label) {
       const outer = Array.from({ length: 17 }, (_, i) => bendAt(side, (i / 16) * QUARTER, BEND + HALF_TAXI))
       const inner = Array.from({ length: 17 }, (_, i) => bendAt(side, ((16 - i) / 16) * QUARTER, BEND - HALF_TAXI))
       pave([...outer, ...inner])
-      strip(side * 1.2, TW + BEND, side * 1.2, RUNWAY_Z)
+      strip(side * END_X, TW + BEND, side * END_X, RUNWAY_Z)
     }
     // 平行滑行道兩端外側轉角做成圓弧（半徑＝半個路寬）
     const branches = [
@@ -593,7 +594,7 @@ function airportScene(label) {
       const phi = Math.asin((APRON.x - BEND_X) / (BEND + HALF_TAXI))
       fillet(bendAt(side, phi, BEND + HALF_TAXI), [0, -1], [side * Math.cos(phi), Math.sin(phi)], 0.08)
       // 彎道直線段接跑道的兩個內角
-      for (const edge of [-1, 1]) fillet([side * 1.2 + edge * HALF_TAXI, RUNWAY_Z - HALF_RUNWAY], [edge, 0], [0, -1], 0.07)
+      for (const edge of [-1, 1]) fillet([side * END_X + edge * HALF_TAXI, RUNWAY_Z - HALF_RUNWAY], [edge, 0], [0, -1], 0.07)
     }
     for (const { a, e } of branches) {
       const [ex, ez] = e
@@ -630,9 +631,9 @@ function airportScene(label) {
       ochrePath([
         ...Array.from({ length: 17 }, (_, i) => bendAt(-1, ((16 - i) / 16) * QUARTER, BEND)),
         ...Array.from({ length: 17 }, (_, i) => bendAt(1, (i / 16) * QUARTER, BEND)),
-        [1.2, RUNWAY_Z],
       ])
-      ochrePath([[-1.2, RUNWAY_Z], bendAt(-1, QUARTER, BEND)])
+      // 彎道的黃線順著同一個弧度轉直後，一路畫進跑道、停在兩排白燈正中間的跑道中心線上
+      for (const side of [-1, 1]) ochrePath([bendAt(side, QUARTER, BEND), [side * END_X, RUNWAY_Z]], true)
       // 快速出口的黃線（使用者畫的）：上端從平行滑行道左右兩邊各彎一條進出口（Y 字分岔），
       // 下端反彎回跑道中間的方向、以圓弧併進跑道中心線
       const TURN = 0.16
@@ -650,7 +651,7 @@ function airportScene(label) {
         ochrePath([m, ...bez(q, b, [b[0] - Math.sign(e[0]) * LEAD, b[1]], 16)], true)
       }
       for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.02, 0.51])
-      for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
+      for (const x of [-END_X, END_X]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
     })
     // 滑行道藍色邊燈、跑道邊燈
     for (let i = 0; i < 11; i += 1) for (const z of [TW - 0.075]) L.fine(ball(0.009, 6, 4), 'skyGlass', [-1.0 + i * 0.2, 0.02, z])
