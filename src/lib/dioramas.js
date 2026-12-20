@@ -1812,13 +1812,14 @@ function chineseHotel(b) {
   pavilionTower(L, [0.92, -0.9], 0.38, 0.26, 0.08, 0.22, 0.16)
   hall(L, [1.02, -0.18], 0.46, 0.24, 0.22, -Math.PI / 2, 1.2)
   L.fine(box(0.012, 0.012, 0.5), 'jade', [0.87, 0.21, -0.18])
-  // 粉牆：左側中段開月洞門（通往水池），前方右段為牌樓大門，右側前段
+  // 粉牆圍住整個旅館：左側中段開月洞門（通往水池），前方右段為牌樓大門
   tiledWall(L, -W, W, -W, 0.73, 0.16, 'pinkSoft', 'roof')
   moonGate(L, [-W, 0.56], 0.34, 0.27, 0.095)
-  tiledWall(L, -W, 0.39, -W, -0.42, 0.16, 'pinkSoft', 'roof')
+  tiledWall(L, -W, 0.39, -W, -W, 0.16, 'pinkSoft', 'roof')
   tiledWall(L, -W, W, 0.3, W, 0.16, 'pinkSoft', 'roof')
   tiledWall(L, 0.8, W, W, W, 0.16, 'pinkSoft', 'roof')
-  tiledWall(L, W, W, W, 0.3, 0.16, 'pinkSoft', 'roof')
+  tiledWall(L, W, W, W, -W, 0.16, 'pinkSoft', 'roof')
+  tiledWall(L, -W, -W, W, -W, 0.16, 'pinkSoft', 'roof') // 後牆：圍牆繞完整個旅館
   for (let i = 0; i < 8; i += 1) L.fine(box(0.05, 0.05, 0.008), 'white', [-1.12 + i * 0.19, 0.09, W + 0.028]) // 牆上的花窗
   for (let i = 0; i < 4; i += 1) L.fine(box(0.008, 0.05, 0.05), 'white', [-W - 0.028, 0.09, 1.08 - i * 0.48 - (i > 0 ? 0.2 : 0)])
   // 牌樓大門：四柱三間、中間高兩側低、匾額，門前一對石獅
