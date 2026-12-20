@@ -81,6 +81,13 @@ export const SWATCHES = {
   hedge: ['#A3B07C', 'matte'], // 修剪樹籬
   steam: ['#FFFFFF', 'mist'], // 溫泉蒸氣
   jade: ['#A7C4BA', 'satin'], // 中式樑枋彩畫
+  pond: ['#B8C7C4', 'satin'],
+  roofMatte: ['#CF8580', 'matte'], // 寒山寺屋頂：同色霧面，減少屋頂亮帶反光
+  roofDeepMatte: ['#AF6B6C', 'matte'], // 寒山寺水池：柔和低飽和的霧面青灰
+  // 寒山寺山門（使用者指定的色號）：霧面粉彩屋頂、奶油白圍牆、粉玫瑰圓柱
+  templeRoof: ['#E8B4B8', 'matte'],
+  templeWall: ['#F5EFEA', 'matte'],
+  pillar: ['#C97B84', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -94,13 +101,16 @@ const OUTLINE_COLOR = '#C47F95'
 const OUTLINE_WIDTH = 0.016
 
 // 反面外擴描邊：沿法線推出一點點、只畫背面，模型周圍就有一圈細線
-function outlineMaterial() {
-  const material = new MeshBasicMaterial({ color: OUTLINE_COLOR, side: BackSide })
+function outlineMaterial(color = OUTLINE_COLOR, width = OUTLINE_WIDTH) {
+  const material = new MeshBasicMaterial({ color, side: BackSide })
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${OUTLINE_WIDTH.toFixed(3)};`)
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normal * ${width.toFixed(4)};`)
   }
   return material
 }
+// 柔和描邊（寒山寺，使用者指定）：極細、低對比的同色系線條，立體感交給陰影
+const SOFT_OUTLINE_COLOR = '#E7C3C2'
+const SOFT_OUTLINE_WIDTH = 0.0045
 
 export function createKit() {
   const materials = new Map()
@@ -115,10 +125,12 @@ export function createKit() {
     return materials.get(token)
   }
   let outline = null
+  let softOutline = null
   const kept = new Map()
   const kit = {
     material,
     outline: () => (outline ??= own(outlineMaterial())),
+    softOutline: () => (softOutline ??= own(outlineMaterial(SOFT_OUTLINE_COLOR, SOFT_OUTLINE_WIDTH))),
     baked,
     own,
     // 只建立一次、換天時沿用的零件（底板風景的小樹、小石、路燈、浮雲）：make 收到共用 kit，資源跟著舞台一起釋放
