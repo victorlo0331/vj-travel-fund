@@ -535,19 +535,35 @@ function airportScene(label) {
     }
     pave(roundRect(0, RUNWAY_Z, 2.8, HALF_RUNWAY * 2, 0.08))
     // 停機坪：同一塊路面，前緣接平行滑行道，四角圓弧，和滑行道相接的兩個內角也填成圓弧
-    const APRON = { x: 1.08, back: -1.08, front: TW - HALF_TAXI }
-    pave(roundRect(0, (APRON.back + APRON.front + 0.1) / 2, APRON.x * 2, APRON.front + 0.1 - APRON.back, 0.1))
+    // 兩端的平行滑行道以大半徑圓弧（使用者畫的黃金曲線）一路彎進跑道，取代直角轉角
+    const BEND = 0.28 // 彎道中線半徑
+    const BEND_X = 1.2 - BEND // 平行滑行道直線段到這裡開始彎
+    const APRON = { x: 1.08, back: -1.08 }
+    // 停機坪：後方兩角圓弧，前緣伸進滑行道底下（兩側沿著彎道內收），和滑行道接成一片
+    const apron = [[APRON.x, 0.82], [BEND_X, TW + HALF_TAXI - 0.02], [-BEND_X, TW + HALF_TAXI - 0.02], [-APRON.x, 0.82]]
+    for (const [sx, start] of [[-1, 1], [1, 1.5]]) {
+      for (let i = 0; i <= 6; i += 1) {
+        const a = (start + (i / 6) * 0.5) * Math.PI
+        apron.push([sx * (APRON.x - 0.1) + Math.cos(a) * 0.1, APRON.back + 0.1 + Math.sin(a) * 0.1])
+      }
+    }
+    pave(apron)
     // 滑行道：平行滑行道、兩端垂直連絡道、左右對稱各兩條斜向快速出口（左邊靠中間那條「/」是登機門那架飛機起降走的）
     const strip = (x1, z1, x2, z2) => {
       const length = Math.hypot(x2 - x1, z2 - z1)
       L.fine(box(length, PAVE_H, HALF_TAXI * 2), 'tarmac', [(x1 + x2) / 2, PAVE_Y + PAVE_H / 2, (z1 + z2) / 2], [0, Math.atan2(-(z2 - z1), x2 - x1), 0])
     }
-    strip(-1.2, TW, 1.2, TW)
+    strip(-BEND_X, TW, BEND_X, TW)
+    // 彎道：圓環扇形，從平行滑行道（朝 ±x）平順轉成朝跑道（+z）
+    const bendAt = (side, phi, r) => [side * (BEND_X + Math.sin(phi) * r), TW + BEND - Math.cos(phi) * r]
+    for (const side of [-1, 1]) {
+      const outer = Array.from({ length: 17 }, (_, i) => bendAt(side, (i / 16) * QUARTER, BEND + HALF_TAXI))
+      const inner = Array.from({ length: 17 }, (_, i) => bendAt(side, ((16 - i) / 16) * QUARTER, BEND - HALF_TAXI))
+      pave([...outer, ...inner])
+      strip(side * 1.2, TW + BEND, side * 1.2, RUNWAY_Z)
+    }
     // 平行滑行道兩端外側轉角做成圓弧（半徑＝半個路寬）
-    for (const x of [-1.2, 1.2]) L.fine(cyl(HALF_TAXI, HALF_TAXI, PAVE_H, 20), 'tarmac', [x, PAVE_Y + PAVE_H / 2, TW])
     const branches = [
-      [-1.2, -1.2],
-      [1.2, 1.2],
       // 斜向快速出口以中線左右對稱：左邊兩條「/」、右邊兩條「\」
       ...[0.15, 0.55].flatMap((x) => [[-x, -x - 0.3], [x, x + 0.3]]),
     ].map(([x1, x2]) => {
@@ -572,7 +588,13 @@ function airportScene(label) {
       for (let i = 0; i <= 10; i += 1) arc.push([cx + Math.cos(a1 + (sweep * i) / 10) * r, cz + Math.sin(a1 + (sweep * i) / 10) * r])
       pave([[px, pz], ...arc])
     }
-    for (const side of [-1, 1]) fillet([side * APRON.x, APRON.front], [0, -1], [side, 0])
+    for (const side of [-1, 1]) {
+      // 停機坪側邊與彎道外緣的內角
+      const phi = Math.asin((APRON.x - BEND_X) / (BEND + HALF_TAXI))
+      fillet(bendAt(side, phi, BEND + HALF_TAXI), [0, -1], [side * Math.cos(phi), Math.sin(phi)], 0.08)
+      // 彎道直線段接跑道的兩個內角
+      for (const edge of [-1, 1]) fillet([side * 1.2 + edge * HALF_TAXI, RUNWAY_Z - HALF_RUNWAY], [edge, 0], [0, -1], 0.07)
+    }
     for (const { a, e } of branches) {
       const [ex, ez] = e
       for (const side of [-1, 1]) {
@@ -583,8 +605,7 @@ function airportScene(label) {
           return [a[0] + ox + ex * t, z]
         }
         // 接平行滑行道（連絡道的外側是滑行道盡頭的圓角，不填）
-        const outer = Math.abs(a[0]) > 1 && Math.sign(ox) === Math.sign(a[0])
-        if (!outer) fillet(edgeAt(TW + HALF_TAXI), out, [ex, ez])
+        fillet(edgeAt(TW + HALF_TAXI), out, [ex, ez])
         // 接跑道
         fillet(edgeAt(RUNWAY_Z - HALF_RUNWAY), out, [-ex, -ez])
       }
@@ -605,7 +626,13 @@ function airportScene(label) {
           L.fine(box(length + 0.004, 0.004, 0.014), 'ochre', [(x1 + x2) / 2, 0.02, mz], [0, Math.atan2(-(z2 - z1), x2 - x1), 0])
         }
       }
-      ochrePath(Array.from({ length: 25 }, (_, i) => [-1.2 + i * 0.1, TW]))
+      // 平行滑行道中線連同兩端彎道，一條連續的線
+      ochrePath([
+        ...Array.from({ length: 17 }, (_, i) => bendAt(-1, ((16 - i) / 16) * QUARTER, BEND)),
+        ...Array.from({ length: 17 }, (_, i) => bendAt(1, (i / 16) * QUARTER, BEND)),
+        [1.2, RUNWAY_Z],
+      ])
+      ochrePath([[-1.2, RUNWAY_Z], bendAt(-1, QUARTER, BEND)])
       const TURN = 0.16
       for (const { a, b, e } of branches) {
         // 從飛機開過來的那一側轉進去：快速出口往哪邊斜就從反方向來，連絡道從內側來

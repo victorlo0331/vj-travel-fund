@@ -199,7 +199,7 @@ export function bake(kit, parts) {
     byToken.get(token).push(piece)
     if (outline) outlined.push(piece)
   }
-  const meshes = [...byToken].map(([token, list]) => ({ geometry: kit.own(mergeGeometries(list)), material: kit.material(token) }))
+  const meshes = [...byToken].map(([token, list]) => ({ geometry: kit.own(mergeGeometries(list)), material: kit.material(token), token }))
   const outline = outlined.length ? kit.own(mergeGeometries(outlined)) : null
   temporary.forEach((piece) => piece.dispose())
   return { meshes, outline }

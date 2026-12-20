@@ -97,6 +97,7 @@ function plateOf(kit, { text, width, height, position }) {
 }
 
 // 建立一個占位模型（同一種只烘焙一次，之後共用幾何）
+const FLAT_GROUND = new Set(['tarmac', 'grass'])
 export function buildPlaceholder(kit, type) {
   const key = PLACEHOLDERS[type] ? type : 'cat_default'
   if (!kit.baked.has(key)) {
@@ -108,9 +109,10 @@ export function buildPlaceholder(kit, type) {
   const { meshes, outline, rigs, plate, ownBase, fit } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
-    for (const { geometry, material } of list) {
+    for (const { geometry, material, token } of list) {
       const mesh = new Mesh(geometry, material)
-      mesh.castShadow = true
+      // 貼地的路面與草地只接收陰影、不投影：薄薄幾層疊在一起互相投影會出現細條紋（陰影痘痕）
+      mesh.castShadow = !FLAT_GROUND.has(token)
       mesh.receiveShadow = true
       target.add(mesh)
     }
