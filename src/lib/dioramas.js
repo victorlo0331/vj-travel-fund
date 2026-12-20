@@ -12,16 +12,52 @@ export const PLINTH_TOP = 0.235
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const cap = (r, w = 18, h = 8) => new SphereGeometry(r, w, h, 0, Math.PI * 2, 0, Math.PI / 2) // 上半球（圓頂）
 
+// 穿模檢查用的標記（scripts/check-clipping.mjs）：小物件函式以 tagged() 包起來，裡面加的零件都記下種類與編號
+// 種類：prop（路燈、樹、盆栽等固定小物件）、vehicle（車、公車、船）、person（小人）；沒有標記的是建築與地面
+let TAG = null
+let TAG_SERIAL = 0
+const tagged = (kind, fn) => (...args) => {
+  const previous = TAG
+  TAG = { kind, id: (TAG_SERIAL += 1) }
+  try {
+    return fn(...args)
+  } finally {
+    TAG = previous
+  }
+}
+// 帶有額外資料的標記（車道線、斑馬線、跑道頭標線）：withTag({ kind, ... }, () => { ... })
+function withTag(tag, fn) {
+  const previous = TAG
+  TAG = { ...tag, id: (TAG_SERIAL += 1) }
+  try {
+    return fn()
+  } finally {
+    TAG = previous
+  }
+}
+const mark = (list) => {
+  if (TAG && list.length) list[list.length - 1].tag = TAG
+}
+
 // 把組裝器的 y 原點移到底座頂面；fine() 為不加描邊的細小零件
 function lifted(b, dy) {
-  const add = (geometry, token, [x = 0, y = 0, z = 0] = [], rotation, scale, outline) => b.add(geometry, token, [x, y + dy, z], rotation, scale, outline)
+  const add = (geometry, token, [x = 0, y = 0, z = 0] = [], rotation, scale, outline) => {
+    b.add(geometry, token, [x, y + dy, z], rotation, scale, outline)
+    mark(b.parts)
+  }
   return {
     add,
     fine: (geometry, token, position, rotation, scale) => add(geometry, token, position, rotation, scale, false),
-    strut: (from, to, radius, token, outline) => b.strut([from[0], from[1] + dy, from[2]], [to[0], to[1] + dy, to[2]], radius, token, outline),
+    strut: (from, to, radius, token, outline) => {
+      b.strut([from[0], from[1] + dy, from[2]], [to[0], to[1] + dy, to[2]], radius, token, outline)
+      mark(b.parts)
+    },
     // 會動的零件：支點以場景座標表示，子組裝器裡的零件以支點為原點（orbit 的圓心也一起抬高）
-    rig: ([x, y, z], motion) =>
-      lifted(b.rig([x, y + dy, z], motion.center ? { ...motion, center: [motion.center[0], motion.center[1] + dy] } : motion), 0),
+    rig: ([x, y, z], motion) => {
+      const sub = b.rig([x, y + dy, z], motion.center ? { ...motion, center: [motion.center[0], motion.center[1] + dy] } : motion)
+      mark(b.rigs)
+      return lifted(sub, 0)
+    },
   }
 }
 
@@ -38,32 +74,47 @@ function plinth(b, label) {
 }
 
 // ---------- 小物件 ----------
-function lamp(L, x, z, height = 0.34) {
+const lamp = tagged('prop', function lamp(L, x, z, height = 0.34) {
   L.fine(cyl(0.008, 0.012, height, 6), 'roofDeep', [x, height / 2, z])
   L.fine(ball(0.022, 8, 6), 'lamp', [x, height + 0.01, z]) // 燈罩：入夜後亮起
-}
-function bloom(L, [x, z], size = 1, token = 'blossom') {
+})
+const bloom = tagged('prop', function bloom(L, [x, z], size = 1, token = 'blossom') {
   L.fine(cyl(0.018 * size, 0.026 * size, 0.2 * size, 6), 'roofDeep', [x, 0.1 * size, z])
   L.add(ball(0.11 * size, 12, 8), token, [x, 0.25 * size, z])
   L.add(ball(0.08 * size, 10, 8), token, [x + 0.07 * size, 0.2 * size, z + 0.04 * size])
   L.add(ball(0.07 * size, 10, 8), token, [x - 0.06 * size, 0.32 * size, z - 0.02 * size])
-}
-function shrub(L, [x, z], size = 1, token = 'green') {
+})
+const shrub = tagged('prop', function shrub(L, [x, z], size = 1, token = 'green') {
   L.fine(ball(0.06 * size, 10, 8), token, [x, 0.045 * size, z], [0, 0, 0], [1, 0.75, 1])
-}
+})
 const PEOPLE = ['roofDeep', 'pinkDeep', 'window', 'rose']
 // 小人：點一下時來回散步（方向與步調依序錯開）；第三個值為站立高度（站在廣場上時）
-function people(L, spots) {
+const people = tagged('person', function people(L, spots) {
   spots.forEach(([x, z, y = 0], index) => {
     const along = index % 2 ? [0, 1] : [1, 0]
     const P = L.rig([x, y, z], { type: 'walk', dir: index % 3 ? along : along.map((v) => -v), amp: 0.06 + (index % 3) * 0.015, laps: 1 + (index % 2), steps: 14 + (index % 3) * 2 })
     P.fine(capsule(0.012, 0.03), PEOPLE[index % PEOPLE.length], [0, 0.03, 0])
     P.fine(ball(0.012, 8, 6), 'cream', [0, 0.068, 0])
   })
-}
+})
 // 車道虛線（沿 x 或沿 z）
 function dashes(L, fixed, from, to, alongX = true, step = 0.2) {
-  for (let t = from; t <= to + 1e-6; t += step) L.fine(box(alongX ? 0.09 : 0.02, 0.004, alongX ? 0.02 : 0.09), 'white', alongX ? [t, 0.014, fixed] : [fixed, 0.014, t])
+  withTag({ kind: 'lane', alongX, fixed, from, to }, () => {
+    for (let t = from; t <= to + 1e-6; t += step) L.fine(box(alongX ? 0.09 : 0.02, 0.004, alongX ? 0.02 : 0.09), 'white', alongX ? [t, 0.014, fixed] : [fixed, 0.014, t])
+  })
+}
+// 斑馬線：白色條紋與車流方向平行（沿著馬路的方向較長），一條一條排過整個路面寬度，行人沿垂直方向過馬路
+// alongX = 馬路沿 x 方向；width = 路面寬度（條紋排滿這個寬度，兩側各留一點）；length = 條紋長度（斑馬線的寬度）
+// 一律用這個函式畫斑馬線（scripts/check-clipping.mjs 會檢查：沒有用 zebra() 的條紋組視為錯誤，斑馬線方向要和附近的車道線一致）
+function zebra(L, [x, z], alongX, width, length = 0.14) {
+  const count = Math.max(3, Math.floor((width - 0.04) / 0.055))
+  const gap = (width - 0.04) / count
+  withTag({ kind: 'zebra', alongX, at: [x, z], width }, () => {
+    for (let i = 0; i < count; i += 1) {
+      const t = -(width - 0.04) / 2 + gap * (i + 0.5)
+      L.fine(box(alongX ? length : gap * 0.55, 0.004, alongX ? gap * 0.55 : length), 'white', alongX ? [x, 0.015, z + t] : [x + t, 0.015, z])
+    }
+  })
 }
 // 車與公車：drive = [往後最多, 往前最多]（沿車頭方向、相對目前位置）時，點一下會沿著道路開一圈
 const driving = (angle, drive) => (drive ? { type: 'drive', dir: [Math.cos(angle), -Math.sin(angle)], min: drive[0], max: drive[1] } : null)
@@ -71,17 +122,17 @@ function vehicle(L, [x, z], angle, drive) {
   const motion = driving(angle, drive)
   return motion ? [L.rig([x, 0, z], motion), 0, 0] : [L, x, z]
 }
-function car(L, [x, z], angle = 0, token = 'pinkSoft', drive) {
+const car = tagged('vehicle', function car(L, [x, z], angle = 0, token = 'pinkSoft', drive) {
   const [V, vx, vz] = vehicle(L, [x, z], angle, drive)
   V.add(rbox(0.17, 0.05, 0.09, 0.02), token, [vx, 0.04, vz], [0, angle, 0])
   V.fine(rbox(0.09, 0.04, 0.08, 0.015), 'white', [vx, 0.08, vz], [0, angle, 0])
-}
-function bus(L, [x, z], angle = 0, drive) {
+})
+const bus = tagged('vehicle', function bus(L, [x, z], angle = 0, drive) {
   const [V, vx, vz] = vehicle(L, [x, z], angle, drive)
   V.add(rbox(0.36, 0.11, 0.12, 0.03), 'cream', [vx, 0.07, vz], [0, angle, 0])
   V.fine(box(0.34, 0.035, 0.125), 'window', [vx, 0.09, vz], [0, angle, 0])
   V.fine(box(0.365, 0.02, 0.125), 'dusty', [vx, 0.04, vz], [0, angle, 0])
-}
+})
 // 一排窗戶：沿 x 方向（面向 +z，face = 牆面 z）或沿 z 方向（面向 ±x）
 function windowRow(L, { y, count, span, center, face, alongX = true, w = 0.07, h = 0.1, token = 'window' }) {
   for (let i = 0; i < count; i += 1) {
@@ -129,12 +180,11 @@ function hall(L, [x, z], w, d, h, rotY = 0, roofScale = 1.28) {
 function hotel(b) {
   const L = plinth(b, '住宿飯店')
   L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
-  dashes(L, 0.93, -0.9, 0.9)
+  dashes(L, 0.93, -0.38, 0.9)
   dashes(L, 0.93, -0.9, 0.9, false)
   // 人行廣場往前延伸成門前廣場（噴水池、行人都在廣場上），道路只留右側與前方，車輛不會碰到
   L.add(rbox(1.8, 0.045, 1.72, 0.04), 'stone', [-0.15, 0.03, -0.07])
-  // 斑馬線
-  for (let i = 0; i < 5; i += 1) L.fine(box(0.035, 0.004, 0.16), 'white', [-0.75 + i * 0.07, 0.014, 0.93])
+  zebra(L, [-0.6, 0.935], true, 0.28) // 前方馬路（z 0.79～1.08）的斑馬線
   const base = 0.05
   const H = 1.5
   const floors = [0.27, 0.21, 0.21, 0.21, 0.21, 0.21]
@@ -190,7 +240,7 @@ function hotel(b) {
   // 路燈、樹都在廣場邊緣；右側公車道（x≈0.86）與前方車道（z≈0.85）保持淨空
   for (const [lx, lz] of [[-0.95, 0.35], [0.7, 0.35], [-0.95, -0.85], [0.7, -0.85], [-0.4, 0.74], [0.4, 0.74]]) lamp(L, lx, lz)
   for (const [tx, tz] of [[-0.95, 0.05], [-0.92, 0.62], [-0.95, -0.5]]) bloom(L, [tx, tz], 0.8)
-  car(L, [-0.55, 0.86], 0, 'pinkSoft', [-0.4, 1.45])
+  car(L, [-0.2, 0.86], 0, 'pinkSoft', [-0.75, 1.1])
   bus(L, [0.88, 0.62], Math.PI / 2, [-0.2, 1.35])
   people(L, [[-0.3, 0.56, 0.05], [0.3, 0.58, 0.05], [0.56, 0.66, 0.05], [-0.6, 0.6, 0.05], [0.6, 0.5, 0.05]])
 }
@@ -247,9 +297,9 @@ function yuGarden(b) {
     L.add(ball(0.09 * s, 7, 5), 'stone', [rx, 0.07 * s, rz], [0.4, rx * 3, 0.2], [1, 1.4, 0.9])
     L.add(ball(0.06 * s, 7, 5), 'creamDeep', [rx + 0.07 * s, 0.05 * s, rz + 0.04], [0.2, 0, 0.5])
   }
-  for (const [tx, tz, token] of [[-0.86, -0.3, 'blossom'], [0.86, -0.82, 'green'], [-0.62, 0.84, 'blossom'], [0.84, 0.86, 'blossom'], [0.3, -0.86, 'green']]) bloom(L, [tx, tz], 0.85, token)
-  for (const [sx, sz] of [[-0.3, 0.8], [0.0, 0.85], [0.6, 0.3], [-0.85, 0.3]]) shrub(L, [sx, sz])
-  people(L, [[0.27, 0.88], [-0.4, 0.42], [0.4, 0.35]])
+  for (const [tx, tz, token] of [[-0.86, -0.52, 'blossom'], [0.86, -0.82, 'green'], [-0.62, 0.84, 'blossom'], [0.3, -0.86, 'green']]) bloom(L, [tx, tz], 0.85, token)
+  for (const [sx, sz] of [[-0.2, 0.84], [0.0, 0.85], [0.6, 0.3], [-0.6, 0.55], [0.84, 0.9]]) shrub(L, [sx, sz])
+  people(L, [[0.27, 0.88], [-0.2, -0.08], [0.25, -0.06]])
 }
 
 // ---------- 陸家嘴 ----------
@@ -294,7 +344,8 @@ function skyline(b) {
   const L = plinth(b, '陸家嘴')
   L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
   // 綠地街廓
-  for (const [gx, gz, gw, gd] of [[-0.55, -0.55, 0.9, 0.9], [0.55, -0.55, 0.9, 0.9], [-0.6, 0.6, 0.8, 0.7], [0.62, 0.62, 0.76, 0.7]]) L.add(rbox(gw, 0.03, gd, 0.03), 'grass', [gx, 0.02, gz])
+  // 後方是一整片綠地（三大地標在上面），前方是左右兩塊；馬路：中間橫向一條（z -0.1～0.25）、前方直向一條（x -0.2～0.24）
+  for (const [gx, gz, gw, gd] of [[0, -0.55, 2.0, 0.9], [-0.6, 0.6, 0.8, 0.7], [0.62, 0.62, 0.76, 0.7]]) L.add(rbox(gw, 0.03, gd, 0.03), 'grass', [gx, 0.02, gz])
   // 圓環天橋與車道線
   L.add(ring(0.36, 0.05), 'road', [0.0, 0.11, 0.08], [Math.PI / 2, 0, 0], [1, 1, 0.4])
   L.fine(ring(0.36, 0.008), 'white', [0.0, 0.135, 0.08], [Math.PI / 2, 0, 0])
@@ -304,8 +355,7 @@ function skyline(b) {
   }
   dashes(L, 0.08, -1.0, -0.45)
   dashes(L, 0.08, 0.45, 1.0)
-  dashes(L, -0.02, -1.0, -0.4, false)
-  dashes(L, -0.02, 0.5, 1.0, false)
+  dashes(L, 0.02, 0.5, 1.0, false)
   // 三大地標
   L.add(twistedTower(2.6, 0.24, 0.11, 1.3), 'skyGlass', [0.52, 0.03, -0.52])
   L.add(cone(0.11, 0.14, 9), 'roof', [0.52, 2.7, -0.52])
@@ -317,20 +367,21 @@ function skyline(b) {
   }
   L.add(cone(0.05, 0.36, 8), 'gold', [jx, 1.97, jz])
   // 其他高樓
-  for (const [x, z, w, d, h, token] of [[-0.62, -0.62, 0.26, 0.26, 1.15, 'wall'], [-0.42, -0.82, 0.2, 0.2, 0.85, 'dusty'], [-0.75, -0.25, 0.22, 0.22, 0.75, 'dusty'], [0.82, -0.2, 0.24, 0.24, 1.3, 'dusty'], [0.75, -0.75, 0.2, 0.2, 0.8, 'wall'], [0.25, -0.18, 0.2, 0.2, 0.9, 'wall'], [0.72, 0.42, 0.26, 0.24, 1.0, 'dusty'], [0.45, 0.68, 0.22, 0.2, 0.55, 'wall'], [-0.8, 0.35, 0.22, 0.22, 0.6, 'wall']]) tower(L, [x, z], w, d, h, token)
+  for (const [x, z, w, d, h, token] of [[-0.62, -0.62, 0.26, 0.26, 1.15, 'wall'], [-0.42, -0.82, 0.2, 0.2, 0.85, 'dusty'], [-0.75, -0.25, 0.22, 0.22, 0.75, 'dusty'], [0.82, -0.3, 0.24, 0.24, 1.3, 'dusty'], [0.75, -0.75, 0.2, 0.2, 0.8, 'wall'], [0.25, -0.26, 0.2, 0.2, 0.9, 'wall'], [0.72, 0.42, 0.26, 0.24, 1.0, 'dusty'], [0.45, 0.68, 0.22, 0.2, 0.55, 'wall'], [-0.8, 0.35, 0.22, 0.22, 0.6, 'wall']]) tower(L, [x, z], w, d, h, token)
   // 前方圓頂老建築
   L.add(rbox(0.42, 0.24, 0.3, 0.03), 'wall', [-0.52, 0.12, 0.66])
   for (let i = 0; i < 5; i += 1) L.fine(cyl(0.012, 0.012, 0.2, 6), 'white', [-0.7 + i * 0.09, 0.11, 0.82])
   L.add(cyl(0.12, 0.12, 0.08, 16), 'wall', [-0.52, 0.28, 0.66])
   L.add(cap(0.12), 'copper', [-0.52, 0.32, 0.66])
   // 行道樹與公車
-  for (let i = 0; i < 6; i += 1) shrub(L, [-0.95 + i * 0.12, -0.1], 1.1)
-  for (let i = 0; i < 5; i += 1) shrub(L, [0.25 + i * 0.12, 0.26], 1.1)
-  for (const [tx, tz] of [[-0.25, 0.85], [0.1, 0.88], [-0.9, 0.85], [0.92, 0.9]]) bloom(L, [tx, tz], 0.7, 'green')
-  bus(L, [0.18, 0.9])
-  car(L, [-0.2, -0.05], 0, 'white', [-0.75, 1.15])
-  car(L, [0.12, 0.62], Math.PI / 2, 'pinkSoft', [-0.3, 1.55])
-  people(L, [[-0.3, 0.52], [0.3, 0.45], [-0.05, 0.8]])
+  // 行道樹都種在綠地邊上、不伸進馬路；公車停在直向馬路的左側車道
+  for (let i = 0; i < 3; i += 1) shrub(L, [-0.55 + i * 0.12, -0.2], 1.1)
+  for (let i = 0; i < 2; i += 1) shrub(L, [0.32 + i * 0.12, 0.35], 1.1)
+  for (const [tx, tz] of [[-0.9, 0.85], [0.92, 0.9]]) bloom(L, [tx, tz], 0.7, 'green')
+  bus(L, [-0.09, 0.75], -Math.PI / 2)
+  car(L, [-0.2, -0.01], 0, 'white', [-0.75, 1.15])
+  car(L, [0.13, 0.62], Math.PI / 2, 'pinkSoft', [-0.3, 0.12]) // 開到天橋柱子前就停
+  people(L, [[-0.35, 0.4, 0.035], [-0.8, 0.6, 0.035], [0.85, 0.6, 0.035]])
 }
 
 // ---------- 機場 ----------
@@ -393,10 +444,12 @@ function airportScene(label) {
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
     // 停機坪標線
     for (const x of [-0.6, 0, 0.6]) L.fine(box(0.02, 0.004, 0.55), 'white', [x, 0.014, 0.32])
-    // 前方跑道：深色路面、中心虛線、兩端斑馬線與邊燈
+    // 前方跑道：深色路面、中心虛線、兩端跑道頭標線（與跑道同向的白色條紋）與邊燈
     L.add(rbox(2.12, 0.014, 0.26, 0.01), 'tarmac', [0, 0.014, RUNWAY_Z], [0, 0, 0], 1, false)
     dashes(L, RUNWAY_Z, -0.7, 0.7, true, 0.16)
-    for (const end of [-1, 1]) for (let i = 0; i < 5; i += 1) L.fine(box(0.08, 0.004, 0.022), 'white', [end * 0.93, 0.023, RUNWAY_Z - 0.09 + i * 0.045])
+    withTag({ kind: 'runway' }, () => {
+      for (const end of [-1, 1]) for (let i = 0; i < 5; i += 1) L.fine(box(0.08, 0.004, 0.022), 'white', [end * 0.93, 0.023, RUNWAY_Z - 0.09 + i * 0.045])
+    })
     for (let i = 0; i < 9; i += 1) for (const side of [-1, 1]) L.fine(ball(0.012, 6, 4), 'gold', [-0.96 + i * 0.24, 0.024, RUNWAY_Z + side * 0.125])
     // 航廈：基座、玻璃帷幕、三段拱頂與肋條
     L.add(rbox(1.92, 0.3, 0.62, 0.03), 'wall', [0, 0.15, -0.38])
@@ -425,9 +478,9 @@ function airportScene(label) {
     L.add(cap(0.12), 'wall', [tx, 1.25, tz])
     L.fine(cyl(0.008, 0.012, 0.2, 6), 'gold', [tx, 1.45, tz])
     // 地勤車與路燈
-    for (const [cx, cz, token] of [[-0.85, 0.15, 'white'], [-0.72, 0.18, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.92, 0.66, 'pinkSoft']]) car(L, [cx, cz], 0, token)
+    for (const [cx, cz, token] of [[-0.9, 0.15, 'white'], [-0.68, 0.15, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.92, 0.66, 'pinkSoft']]) car(L, [cx, cz], 0, token)
     for (const [lx, lz] of [[-0.95, -0.05], [0.95, 0.0], [-0.3, 0.3], [0.32, 0.32]]) lamp(L, lx, lz, 0.3)
-    for (let i = 0; i < 7; i += 1) shrub(L, [-0.9 + i * 0.3, -0.92], 1.1)
+    for (let i = 0; i < 6; i += 1) shrub(L, [-0.9 + i * 0.3, -0.92], 1.1) // 右後角是塔台，不放樹叢
   }
 }
 
@@ -479,9 +532,10 @@ function pearl(b) {
   L.add(ball(0.09, 14, 10), 'roof', [cx, base + 2.4, cz])
   L.fine(cyl(0.014, 0.04, 0.55, 8), 'gold', [cx, base + 2.75, cz])
   L.fine(ball(0.02, 8, 6), 'roofDeep', [cx, base + 3.03, cz])
-  for (const [tx, tz] of [[-0.75, 0.6], [-0.88, 0.85], [0.85, 0.82], [0.94, -0.2], [-0.94, -0.1]]) bloom(L, [tx, tz], 0.8)
+  for (const [tx, tz] of [[-0.75, 0.6], [-0.88, 0.85], [0.85, 0.82], [0.94, -0.08], [-0.94, -0.1]]) bloom(L, [tx, tz], 0.8)
   for (const [sx, sz] of [[-0.62, 0.84], [0.62, 0.84], [0.5, 0.62]]) shrub(L, [sx, sz])
-  people(L, [[-0.3, 0.7], [0.25, 0.78], [0.0, 0.9], [-0.5, 0.45], [0.42, 0.55], [-0.12, 0.62], [0.12, 0.7]])
+  // 行人：廣場台階外的前方步道，以及塔基周圍最上層的平台（站在平台頂面上，散步範圍不跨過台階）
+  people(L, [[-0.3, 0.92], [0.28, 0.93], [0.0, 0.95], [-0.38, 0.05, 0.105], [0.0, 0.43, 0.105]])
 }
 
 // ---------- 遊樂園 ----------
@@ -570,8 +624,9 @@ function amusementPark(b) {
   L.add(vault(0.2, 0.08), 'roof', [gx, 0.32, gz], [0, 0, 0], [1, 0.6, 1])
   L.add(rbox(0.3, 0.08, 0.03, 0.01), 'cream', [gx, 0.36, gz + 0.05])
   for (const [tx, tz] of [[-0.92, -0.85], [-0.92, 0.68], [0.92, 0.1], [0.9, 0.86], [-0.05, 0.82], [0.0, -0.9]]) bloom(L, [tx, tz], 0.75)
-  for (const [sx, sz] of [[0.2, 0.55], [-0.2, 0.15], [0.85, 0.42]]) shrub(L, [sx, sz])
-  people(L, [[-0.4, 0.62], [-0.3, 0.45], [0.1, 0.3], [0.3, 0.2], [0.7, 0.3], [-0.6, 0.72], [0.25, 0.75]])
+  for (const [sx, sz] of [[0.2, 0.55], [-0.2, 0.0], [0.85, 0.42]]) shrub(L, [sx, sz])
+  // 遊客站在步道上（步道頂面 0.025），散步範圍不離開步道
+  people(L, [[-0.35, 0.62, 0.025], [-0.2, 0.17, 0.025], [0.2, 0.25, 0.025], [-0.46, 0.45, 0.025], [-0.24, 0.79, 0.025], [0.0, 0.21, 0.025]])
 }
 
 // ---------- 武康大樓 ----------
@@ -579,7 +634,13 @@ function amusementPark(b) {
 // 整棟轉 WUKANG_TURN，讓船頭在鏡頭左前方、長立面面向鏡頭（和參考圖同一個角度）
 const WUKANG_NOSE = { x: -0.66, z: 0.03, r: 0.14 }
 const WUKANG_TURN = 0.7
-const turn = ([x, z]) => [x * Math.cos(WUKANG_TURN) + z * Math.sin(WUKANG_TURN), -x * Math.sin(WUKANG_TURN) + z * Math.cos(WUKANG_TURN)]
+// 平面縮小到 WUKANG_SCALE 並往前挪 WUKANG_SHIFT，整棟落在前後兩條馬路之間的人行道街廓裡（不壓到車道）
+const WUKANG_SCALE = 0.82
+const WUKANG_SHIFT = 0.05
+const turn = ([x, z]) => [
+  (x * Math.cos(WUKANG_TURN) + z * Math.sin(WUKANG_TURN)) * WUKANG_SCALE,
+  (-x * Math.sin(WUKANG_TURN) + z * Math.cos(WUKANG_TURN)) * WUKANG_SCALE + WUKANG_SHIFT,
+]
 function wukangOutline(inset = 0) {
   const { x, z, r } = WUKANG_NOSE
   const points = [[x, z + r - inset], [0.74 - inset, 0.2 - inset], [0.74 - inset, -0.46 + inset], [x, z - r + inset]]
@@ -614,15 +675,13 @@ function alongOutline(points, step, place) {
 function wukang(b) {
   const L = plinth(b, '武康大樓')
   L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
-  // 人行道（大樓下方與右後方）
-  const [sx, sz] = turn([0.04, -0.13])
-  L.add(rbox(1.72, 0.04, 0.92, 0.04), 'stone', [sx, 0.02, sz], [0, WUKANG_TURN, 0])
-  dashes(L, 0.62, -1.0, 1.0)
-  dashes(L, -0.82, -1.0, 1.0)
-  for (let i = 0; i < 6; i += 1) {
-    L.fine(box(0.035, 0.004, 0.18), 'white', [-0.2 + i * 0.07, 0.014, 0.42])
-    L.fine(box(0.18, 0.004, 0.035), 'white', [-0.92, 0.014, 0.0 + i * 0.07])
-  }
+  // 街廓：大樓所在的人行道（前方、後方各一條雙向馬路，左側一條直向馬路），大樓與行人、路燈、樹都在人行道上
+  L.add(rbox(1.78, 0.04, 1.29, 0.04), 'stone', [0.15, 0.02, -0.035])
+  dashes(L, 0.78, -0.3, 1.0) // 前方馬路（z 0.61～0.95）
+  dashes(L, -0.85, -0.7, 1.0) // 後方馬路（z -1.0～-0.68）
+  dashes(L, -0.92, -0.5, 0.25, false) // 左側馬路（x -1.08～-0.76）
+  zebra(L, [-0.5, 0.78], true, 0.32) // 前方馬路的斑馬線
+  zebra(L, [-0.92, 0.42], false, 0.3) // 左側馬路的斑馬線
   const outline = wukangOutline()
   const base = 0.04
   const GROUND = 0.26
@@ -667,15 +726,15 @@ function wukang(b) {
   }
   const [hx, hz] = turn([0.35, -0.12])
   L.add(rbox(0.22, 0.12, 0.16, 0.02), 'wall', [hx, top + 0.26, hz], [0, WUKANG_TURN, 0])
-  // 行道樹、車、公車、路燈與行人
-  for (const [tx, tz] of [[0.55, 0.82], [0.82, 0.8], [-0.9, -0.55], [-0.95, -0.25], [0.95, 0.35]]) bloom(L, [tx, tz], 0.85)
-  for (const [lx, lz] of [[-0.85, 0.4], [0.15, 0.45], [0.92, -0.62], [-0.3, -0.62]]) lamp(L, lx, lz, 0.32)
-  car(L, [0.3, 0.6], 0, 'pinkSoft', [-1.2, 0.65])
-  car(L, [-0.15, 0.68], 0, 'white', [-0.75, 1.1])
-  car(L, [-0.75, -0.75], Math.PI / 2, 'cream')
-  bus(L, [-0.8, 0.2], Math.PI / 2)
-  car(L, [0.55, -0.85], 0, 'pinkSoft', [-1.45, 0.4])
-  people(L, [[-0.4, 0.3], [0.0, 0.28], [0.35, 0.3], [0.62, 0.3], [-0.72, 0.15], [0.85, -0.2], [-0.5, -0.4]])
+  // 行道樹、車、公車、路燈與行人（樹、路燈、行人都在人行道上，車只在車道上）
+  for (const [tx, tz] of [[0.62, 0.5], [0.92, 0.5], [-0.62, -0.58], [0.95, -0.2], [0.95, 0.15]]) bloom(L, [tx, tz], 0.85)
+  for (const [lx, lz] of [[-0.66, 0.54], [0.3, 0.55], [0.95, -0.6], [0.0, -0.62]]) lamp(L, lx, lz, 0.32)
+  car(L, [0.3, 0.7], 0, 'pinkSoft', [-1.2, 0.65])
+  car(L, [-0.15, 0.86], Math.PI, 'white', [-1.1, 0.75])
+  car(L, [-0.92, -0.45], Math.PI / 2, 'cream')
+  bus(L, [-0.92, 0.0], Math.PI / 2)
+  car(L, [0.55, -0.77], 0, 'pinkSoft', [-1.45, 0.4])
+  people(L, [[0.08, 0.56, 0.04], [-0.66, 0.36, 0.04], [0.48, 0.52, 0.04], [0.8, 0.3, 0.04], [-0.6, 0.1, 0.04], [0.85, -0.45, 0.04], [-0.4, -0.58, 0.04]])
 }
 
 // ---------- 火車站（類別通用 cat_transit） ----------
@@ -790,7 +849,8 @@ function trainStation(b, house = classicHouse) {
   for (const sx of [-0.15, 0.6]) L.fine(rbox(0.16, 0.025, 0.05, 0.01), 'roof', [sx, 0.06, 0.96])
   car(L, [-0.95, -0.25], Math.PI / 2, 'white')
   for (let i = 0; i < 4; i += 1) shrub(L, [-1.0 + i * 0.12, -0.42], 1.1)
-  people(L, [[-0.2, -0.26], [0.35, -0.22], [0.25, 0.32], [-0.35, 0.3], [0.1, 0.9], [-0.6, 0.95], [0.55, 0.93]])
+  // 旅客站在月台（頂面 0.05）與前方步道（頂面 0.03）上，散步範圍避開雨棚柱子、長椅與站牌
+  people(L, [[-0.43, -0.25, 0.05], [0.22, -0.22, 0.05], [0.27, 0.3, 0.05], [-0.38, 0.36, 0.05], [0.1, 0.9, 0.03], [-0.6, 0.95, 0.03], [-0.32, 0.88, 0.03]])
 }
 
 // ---------- 餐廳（類別通用 cat_food） ----------
@@ -895,10 +955,8 @@ function cafe(b) {
   L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
   dashes(L, 0.9, -0.98, 0.26)
   dashes(L, 0.9, -0.98, 0.26, false)
-  for (let i = 0; i < 5; i += 1) {
-    L.fine(box(0.035, 0.004, 0.2), 'white', [0.36 + i * 0.065, 0.014, 0.9])
-    L.fine(box(0.2, 0.004, 0.035), 'white', [0.9, 0.014, 0.36 + i * 0.065])
-  }
+  zebra(L, [0.49, 0.9], true, 0.36) // 前方馬路（z 0.72～1.08）
+  zebra(L, [0.9, 0.49], false, 0.36) // 右側馬路（x 0.72～1.08）
   L.add(rbox(1.8, 0.045, 1.8, 0.04), 'stone', [-0.18, 0.03, -0.18])
 
   // 主樓（地塊座標）：x −0.98～0.26、z −0.96～−0.2，一樓店面 0～0.44、二樓 0.44～0.8
@@ -1049,21 +1107,21 @@ function waterHouse(L, [x, z], w, d, h, rotY = 0, lanterns = true) {
   }
 }
 // 垂柳：細幹＋淡綠樹冠＋垂下的柳條
-function willow(L, [x, z], size = 1) {
+const willow = tagged('prop', function willow(L, [x, z], size = 1) {
   L.fine(cyl(0.018 * size, 0.03 * size, 0.26 * size, 6), 'roofDeep', [x, 0.13 * size, z], [0.15, 0, 0.1])
   L.add(ball(0.12 * size, 12, 8), 'willow', [x, 0.32 * size, z], [0, 0, 0], [1.2, 0.7, 1.2])
   for (let i = 0; i < 8; i += 1) {
     const a = (i / 8) * Math.PI * 2
     L.fine(cone(0.04 * size, 0.2 * size, 6), 'willow', [x + Math.cos(a) * 0.11 * size, 0.22 * size, z + Math.sin(a) * 0.11 * size], [Math.PI, 0, 0])
   }
-}
+})
 // 烏篷小船：drive = [往後最多, 往前最多] 時，點一下沿河道往船頭方向划過去，划出畫面後從另一頭回來
-function boat(L, [x, z], angle, drive) {
+const boat = tagged('vehicle', function boat(L, [x, z], angle, drive) {
   const B = drive ? L.rig([x, 0, z], { type: 'drive', dir: [Math.cos(angle), -Math.sin(angle)], min: drive[0], max: drive[1] }) : null
   const [V, bx, bz] = B ? [B, 0, 0] : [L, x, z]
   V.add(rbox(0.26, 0.04, 0.09, 0.02), 'wood', [bx, 0.025, bz], [0, angle, 0])
   V.fine(vault(0.04, 0.11), 'roofDeep', [bx, 0.045, bz], [0, angle, 0], [1, 0.8, 1])
-}
+})
 // 石拱橋：側面輪廓（兩端落在 base 高度、中間拱起、下方半圓橋洞）沿寬度擠出，兩側實心欄板、橋面有階梯線
 // rotY = 0 時橋身沿 x 方向（跨越沿 z 流的河）
 function archBridge(L, [x, z], span, width = 0.18, rotY = 0, base = 0) {
@@ -1167,7 +1225,6 @@ function shantang(b) {
     E.fine(cyl(0.03, 0.025, 0.04, 8), 'dusty', [px, 0.02, pz])
     E.fine(ball(0.035, 8, 6), 'blossom', [px, 0.05, pz])
   }
-  bloom(E, [-0.55, -0.62], 0.7)
   for (let i = 0; i < 3; i += 1) L.fine(box(0.14, 0.025, 0.04), 'stone', [0.75, 0.015 + i * 0.025, 0.4 + (2 - i) * 0.04 - 0.08])
   people(E, [[-0.6, -0.42], [-0.15, -0.4], [0.3, -0.42], [0.75, -0.4], [0.35, 0.5], [-0.85, 0.95]])
 }
@@ -1196,7 +1253,6 @@ function xiyuan(b) {
     L.fine(cone(0.04, 0.04, 4), 'white', [sx, 0.12, sz])
   }
   bloom(L, [0.15, -0.2], 0.9, 'green')
-  bloom(L, [-0.95, -0.92], 1.1, 'green')
   bloom(L, [0.95, -0.95], 1.0, 'green')
   // 右側放生池、湖心亭與曲橋、迴廊
   L.add(rbox(0.62, 0.02, 1.2, 0.08), 'water', [0.72, 0.012, 0.32])
@@ -1216,7 +1272,7 @@ function xiyuan(b) {
   willow(L, [0.92, -0.38], 0.9)
   bloom(L, [-0.7, 1.0], 0.55)
   bloom(L, [0.52, 0.9], 0.6)
-  people(L, [[-0.25, -0.15], [0.3, -0.05], [-0.4, 0.2], [0.12, 0.6], [-0.6, 0.66]])
+  people(L, [[-0.25, -0.15], [0.3, -0.05], [-0.4, 0.2]])
 }
 
 // 五層寶塔：每層牆身＋出簷屋頂，往上漸縮，頂端金色塔剎
@@ -1244,7 +1300,7 @@ function hanshan(b) {
   L.add(rbox(0.3, 0.02, 0.6, 0.06), 'grass', [-0.95, 0.012, -0.5])
   archBridge(L, [-0.72, 0.42], 0.66, 0.18)
   for (let x = -1.0; x <= -0.45; x += 0.1) L.fine(box(0.012, 0.05, 0.012), 'white', [x, 0.03, 1.02])
-  boat(L, [-0.72, 0.82], -Math.PI / 2, [-0.92, 0.2])
+  boat(L, [-0.72, 0.82], -Math.PI / 2, [-0.92, 0.08]) // 划到前方欄杆前就淡出
   // 粉牆院落
   tiledWall(L, -0.4, -1.0, 0.25, -1.0)
   tiledWall(L, -0.4, -1.0, -0.4, 0.95)
@@ -1264,13 +1320,12 @@ function hanshan(b) {
   // 香爐、碑、樹與小人
   incense(L, [0.1, 0.38])
   for (const [sx, sz] of [[-0.25, 0.4], [0.82, 0.25]]) L.fine(rbox(0.06, 0.16, 0.03, 0.008), 'white', [sx, 0.08, sz])
-  bloom(L, [-0.22, -0.2], 0.85)
   bloom(L, [0.45, 0.15], 0.8, 'green')
   bloom(L, [0.95, -0.05], 0.8)
   bloom(L, [-0.95, -0.95], 0.75)
   willow(L, [-1.0, 0.05], 0.9)
   for (const [rx, rz] of [[0.95, 0.55], [-0.98, 0.98]]) L.add(ball(0.06, 7, 5), 'stone', [rx, 0.05, rz], [0.3, rx, 0], [1, 1.3, 0.9])
-  people(L, [[0.25, 0.3], [-0.1, 0.45], [0.4, -0.15], [-0.28, 0.6], [-0.72, 0.42]])
+  people(L, [[0.25, 0.3], [-0.1, 0.45], [0.4, -0.15], [-0.28, 0.6], [0.6, 0.45]])
 }
 
 // 自帶底座的微縮場景（placeholders.js 的 PLACEHOLDERS 會合併這份清單）
