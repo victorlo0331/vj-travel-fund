@@ -1411,15 +1411,6 @@ function waterHouse(L, [x, z], w, d, h, rotY = 0, lanterns = true, detail = {}) 
     }
   }
 }
-// 垂柳：細幹＋淡綠樹冠＋垂下的柳條
-const willow = tagged('prop', function willow(L, [x, z], size = 1) {
-  L.fine(cyl(0.018 * size, 0.03 * size, 0.26 * size, 6), 'roofDeep', [x, 0.13 * size, z], [0.15, 0, 0.1])
-  L.add(ball(0.12 * size, 12, 8), 'willow', [x, 0.32 * size, z], [0, 0, 0], [1.2, 0.7, 1.2])
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI * 2
-    L.fine(cone(0.04 * size, 0.2 * size, 6), 'willow', [x + Math.cos(a) * 0.11 * size, 0.22 * size, z + Math.sin(a) * 0.11 * size], [Math.PI, 0, 0])
-  }
-})
 // 烏篷小船：drive = [往後最多, 往前最多] 時，點一下沿河道往船頭方向划過去，划出畫面後從另一頭回來
 // 迷你烏篷船（低面數）：微彎上翹的船身、黛瓦色拱形船篷與竹篾肋、船頭一盞暖黃小燈籠
 // drive = [往後最多, 往前最多] 時，點一下沿河道往船頭方向划過去，划出畫面後從另一頭回來
@@ -1450,7 +1441,7 @@ const boat = tagged('vehicle', function boat(L, [x, z], angle, drive) {
   V.fine(ball(0.011, 8, 6), 'lamp', [px, 0.1, pz], [0, 0, 0], [1, 1.25, 1])
   V.fine(cyl(0.008, 0.008, 0.004, 8), 'rose', [px, 0.114, pz])
 })
-// 七里山塘的柔和柳樹：圓潤的三球樹冠＋幾束細長、自然下垂微微外彎的柳條（陶瓷微縮質感）
+// 柔和柳樹（七里山塘、西園寺、中式與歐式旅館共用）：圓潤的三球樹冠＋幾束細長、自然下垂微微外彎的柳條（陶瓷微縮質感）
 const softWillow = tagged('prop', function softWillow(L, [x, z], size = 1) {
   const s = size
   L.fine(cyl(0.017 * s, 0.028 * s, 0.26 * s, 7), 'roofDeep', [x, 0.13 * s, z], [0.12, 0, 0.08])
@@ -1670,7 +1661,7 @@ function xiyuan(b) {
   for (const [x0, x1] of [[-1.02, 0.02], [0.22, 0.3]]) for (const side of [-1, 1]) L.fine(box(x1 - x0, 0.03, 0.014), 'white', [(x0 + x1) / 2, 0.02, 0.82 + side * 0.105])
   archBridge(L, [0.12, 0.82], 0.4, 0.16, Math.PI / 2, 0, 0.104, 0.1)
   for (const [rx, rz] of [[0.95, 0.9], [0.42, 0.98], [-0.95, 1.0]]) L.add(ball(0.06, 7, 5), 'stone', [rx, 0.05, rz], [0.3, rx, 0], [1, 1.3, 0.9])
-  willow(L, [0.92, -0.38], 0.9)
+  softWillow(L, [0.92, -0.38], 0.9)
   bloom(L, [-0.7, 1.0], 0.55)
   bloom(L, [0.52, 0.9], 0.6)
   people(L, [[-0.25, -0.15], [0.3, -0.05], [-0.4, 0.2]])
@@ -2682,9 +2673,9 @@ function chineseHotel(b) {
   bloom(L, [-1.12, -0.72], 0.85)
   bloom(L, [1.15, -1.22], 0.75)
   bloom(L, [-0.98, -1.14], 0.8)
-  willow(L, [0.6, 0.24], 0.85)
-  willow(L, [-0.15, 0.92], 0.7)
-  willow(L, [0.45, -1.2], 0.8)
+  softWillow(L, [0.6, 0.24], 0.85)
+  softWillow(L, [-0.15, 0.92], 0.7)
+  softWillow(L, [0.45, -1.2], 0.8)
   // 遊客：拉著行李走進大門、在步道與庭院
   people(L, [...walkers, [0.32, 0.14], [-0.3, 0.27, PT]])
   L.fine(rbox(0.025, 0.035, 0.015, 0.005), 'rose', [walkers[0][0], PT + 0.018, walkers[0][1] + 0.035])
@@ -2852,7 +2843,7 @@ function europeanHotel(b) {
     for (const [lx, lz] of [[0.22, 0.48], [0.32, -0.22]]) lamp(L, side * lx, lz)
     bench(L, [side * 0.3, 0.12], side < 0 ? Math.PI / 2 : -Math.PI / 2, P)
     for (const [tx, tz] of [[0.27, -0.27], [0.78, 0.56], [0.34, 0.56]]) topiary(L, [side * tx, tz], 1, P)
-    willow(L, [side * 0.98, 0.98], 0.78)
+    softWillow(L, [side * 0.98, 0.98], 0.78)
     bloom(L, [side * 0.98, -0.16], 0.85)
     bloom(L, [side * 0.98, 0.18], 0.7)
   }
