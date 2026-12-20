@@ -632,23 +632,31 @@ function airportScene(label) {
         ...Array.from({ length: 17 }, (_, i) => bendAt(-1, ((16 - i) / 16) * QUARTER, BEND)),
         ...Array.from({ length: 17 }, (_, i) => bendAt(1, (i / 16) * QUARTER, BEND)),
       ])
-      // 彎道的黃線順著同一個弧度轉直後，一路畫進跑道、停在兩排白燈正中間的跑道中心線上
-      for (const side of [-1, 1]) ochrePath([bendAt(side, QUARTER, BEND), [side * END_X, RUNWAY_Z]], true)
-      // 快速出口的黃線（使用者畫的）：上端從平行滑行道左右兩邊各彎一條進出口（Y 字分岔），
-      // 下端反彎回跑道中間的方向、以圓弧併進跑道中心線
-      const TURN = 0.16
-      const LEAD = 0.14
       const bez = (p0, p1, p2, n = 12) => Array.from({ length: n + 1 }, (_, i) => {
         const t = i / n
         const k = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2]
         return [k[0] * p0[0] + k[1] * p1[0] + k[2] * p2[0], k[0] * p0[1] + k[1] * p1[1] + k[2] * p2[1]]
       })
+      // 兩端彎道的黃線順著同一弧度轉直進跑道，在兩排白燈中間分成人字形：左右各一條圓弧併進跑道中心線（使用者指定，兩個方向都能轉；內側在跑道頭橫線前收住）
+      for (const side of [-1, 1]) {
+        const b = [side * END_X, RUNWAY_Z]
+        const q = [b[0], RUNWAY_Z - 0.1]
+        ochrePath([bendAt(side, QUARTER, BEND), q])
+        for (const dir of [-1, 1]) ochrePath(bez(q, b, [b[0] + dir * 0.1, b[1]], 16), true)
+      }
+      // 快速出口的黃線（使用者畫的）：上端從平行滑行道左右兩邊各彎一條進出口（Y 字分岔），
+      // 下端接跑道處是人字形
+      const TURN = 0.16
+      const LEAD = 0.14
       for (const { a, b, e } of branches) {
         const m = [a[0] + e[0] * TURN, a[1] + e[1] * TURN]
         for (const from of [-1, 1]) ochrePath(bez([a[0] + from * TURN, a[1]], a, m))
         const q = [b[0] - e[0] * LEAD, b[1] - e[1] * LEAD]
-        // 使用者畫的「<」與「)」：到跑道時反彎回跑道中間的方向，併進中心線
-        ochrePath([m, ...bez(q, b, [b[0] - Math.sign(e[0]) * LEAD, b[1]], 16)], true)
+        // 接跑道處是人字形（使用者指定）：反彎回跑道中間（左「<」右「)」）與順著出口方向各一條圓弧併進中心線；
+        // 順向那條在跑道編號前收住
+        ochrePath([m, q])
+        ochrePath(bez(q, b, [b[0] - Math.sign(e[0]) * LEAD, b[1]], 16), true)
+        ochrePath(bez(q, b, [Math.sign(e[0]) * Math.min(Math.abs(b[0]) + LEAD, 0.9), b[1]], 16), true)
       }
       for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.02, 0.51])
       for (const x of [-END_X, END_X]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
