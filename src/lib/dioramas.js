@@ -2163,13 +2163,15 @@ function europeanHotel(b) {
   }
   // 運河：只在正前方橫過整個底座，兩岸白石欄杆；石橋在中軸上，從廣場正中央跨到前方草坪
   const C = [0.58, 0.82]
-  L.add(rbox(2.86, 0.012, C[1] - C[0], 0.01), 'pool', [0, 0.006, (C[0] + C[1]) / 2])
+  // 水面比草地高一點（同高會和草地互相閃爍、在手機上看不見），兩岸各一條石砌河岸
+  L.add(rbox(2.86, 0.022, C[1] - C[0], 0.01), 'pool', [0, 0.011, (C[0] + C[1]) / 2])
+  for (const z of [C[0], C[1]]) L.fine(box(2.86, 0.026, 0.014), 'stone', [0, 0.013, z])
   for (const side of [-1, 1]) {
     for (const z of [C[0] - 0.015, C[1] + 0.015]) balustrade(L, [side * 0.12, z], [side * 1.4, z], 0.012, 0.045)
-    for (const [lx, lz] of [[0.82, 0.68], [0.62, 0.74], [1.1, 0.72]]) L.fine(new CylinderGeometry(0.022, 0.022, 0.004, 10), 'hedge', [side * lx, 0.015, lz])
+    for (const [lx, lz] of [[0.82, 0.68], [0.62, 0.74], [1.1, 0.72]]) L.fine(new CylinderGeometry(0.022, 0.022, 0.004, 10), 'hedge', [side * lx, 0.024, lz])
     L.add(rbox(0.04, 0.09, 0.04, 0.008), 'white', [side * 0.12, 0.045, 0.46])
     L.fine(ball(0.018, 8, 6), 'white', [side * 0.12, 0.1, 0.46])
-    swan(L, [side * 0.46, 0.012, 0.7], side < 0 ? 0.3 : Math.PI - 0.3)
+    swan(L, [side * 0.46, 0.022, 0.7], side < 0 ? 0.3 : Math.PI - 0.3)
   }
   archBridge(L, [0, 0.7], 0.46, 0.2, Math.PI / 2, 0.025, 0.08)
   // 前方草坪：左右對稱的修剪樹籬與玫瑰，中間留出石橋往前的通道
