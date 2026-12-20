@@ -1724,6 +1724,27 @@ function moonGate(L, [x, z], length, h, r) {
   L.add(rbox(0.11, 0.035, length + 0.04, 0.012), 'roof', [x, h + 0.012, z])
 }
 
+// 石磚步道：灰色勾縫底板＋錯縫排列的白／奶油色石磚（磚的長邊沿步道方向）
+function pavedPath(L, [x1, z1], [x2, z2], width, lift = 0) {
+  const length = Math.hypot(x2 - x1, z2 - z1)
+  const angle = -Math.atan2(z2 - z1, x2 - x1)
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  const at = (u, v) => [x1 + (x2 - x1) * (u / length) + v * s, z1 + (z2 - z1) * (u / length) + v * c]
+  L.fine(box(length, 0.012, width), 'stone', [(x1 + x2) / 2, 0.006 + lift, (z1 + z2) / 2], [0, angle, 0])
+  const [bl, bw, gap] = [0.07, width / Math.round(width / 0.04), 0.006]
+  const rows = Math.round(width / bw)
+  for (let r = 0; r < rows; r += 1) {
+    const v = -width / 2 + bw * (r + 0.5)
+    for (let u = r % 2 ? -bl / 2 : 0; u < length; u += bl) {
+      const a = Math.max(u, 0)
+      const b = Math.min(u + bl, length)
+      if (b - a < 0.02) continue
+      const [px, pz] = at((a + b) / 2, v)
+      L.fine(box(b - a - gap, 0.006, bw - gap), (r + Math.round(u / bl)) % 3 ? 'white' : 'cream', [px, 0.015 + lift, pz], [0, angle, 0])
+    }
+  }
+}
 function chineseHotel(b) {
   // 底座放大到 2.8（整個場景再縮回一般站點大小），庭院、水池和石橋才排得開
   const L = plinth(b, '中式旅館', 2.8)
@@ -1786,9 +1807,16 @@ function chineseHotel(b) {
   for (const side of [-1, 1]) chineseRoof(L, [gx + side * 0.15, 0.31, gz], 0.17, 0.13, 0.05)
   stoneLion(L, [gx - 0.27, gz - 0.08])
   stoneLion(L, [gx + 0.27, gz - 0.08])
-  // 石板步道：大門 → 大台階，另一條從步道分出去接石拱橋
-  for (let i = 0; i < 11; i += 1) L.fine(box(0.2, 0.004, 0.08), 'white', [0.5 - i * 0.052, 0.014, 1.1 - i * 0.096], [0, 0.5, 0])
-  for (let i = 0; i < 4; i += 1) L.fine(puck(0.035, 0.012, 0.004), 'creamDeep', [-0.08 - i * 0.12, 0.012, 0.22 - i * 0.004])
+  // 石磚步道（照使用者畫的路線）：大門 → 中庭分岔 → 大台階；岔路通往石拱橋與六角涼亭
+  const J = [0.3, 0.5]
+  const PT = 0.022 // 步道頂面（站在步道上的小人）
+  pavedPath(L, [gx, gz - 0.06], J, 0.24, 0)
+  pavedPath(L, J, [tx, stairZ + 0.01], 0.24, 0.001)
+  pavedPath(L, [0.02, 0.27], [-0.6, 0.2], 0.2, 0.002)
+  pavedPath(L, J, [0.88, 0.6], 0.2, 0.003)
+  L.fine(puck(0.17, 0.014, 0.004), 'stone', [J[0], 0.012, J[1]])
+  L.fine(puck(0.14, 0.012, 0.004), 'white', [J[0], 0.02, J[1]])
+  L.fine(ring(0.1, 0.006), 'creamDeep', [J[0], 0.03, J[1]], [-Math.PI / 2, 0, 0])
   // 右前方庭院：六角涼亭（坐凳欄杆、寶頂）與踏石
   const [hx, hz] = [1.0, 0.64]
   L.add(cyl(0.14, 0.14, 0.04, 6), 'white', [hx, 0.02, hz])
@@ -1800,7 +1828,6 @@ function chineseHotel(b) {
   L.fine(cyl(0.115, 0.115, 0.02, 6), 'jade', [hx, 0.23, hz])
   L.add(cone(0.18, 0.13, 6), 'roof', [hx, 0.3, hz])
   L.fine(ball(0.015, 6, 4), 'gold', [hx, 0.38, hz])
-  for (const [sx, sz] of [[0.84, 0.5], [0.76, 0.42], [0.66, 0.36]]) L.fine(puck(0.03, 0.012, 0.004), 'creamDeep', [sx, 0.012, sz])
   // 錦鯉池（左前方，月洞門內）：石砌池岸、錦鯉、荷葉與荷花；白石拱橋沿 z 跨過池子窄邊，兩端落在岸上
   const [px, pz] = [-0.6, 0.68]
   L.add(puck(0.42, 0.035, 0.015), 'stone', [px, 0.004, pz], [0, 0, 0], [1.15, 1, 0.8])
@@ -1830,7 +1857,7 @@ function chineseHotel(b) {
   for (let i = 0; i < 4; i += 1) L.fine(ball(0.035, 8, 6), i % 2 ? 'blossom' : 'green', [0.1 + i * 0.1, 0.03, W - 0.1], [0, 0, 0], [1.2, 0.8, 1])
   for (let i = 0; i < 5; i += 1) L.fine(ball(0.035, 8, 6), i % 2 ? 'green' : 'blossom', [W - 0.1, 0.03, 1.12 - i * 0.12], [0, 0, 0], [1, 0.8, 1.2])
   // 宮燈、盆景台、花樹、垂柳
-  palaceLamp(L, [0.36, 0.62])
+  palaceLamp(L, [0.66, 0.98])
   palaceLamp(L, [-0.02, 0.5])
   palaceLamp(L, [0.12, 1.0])
   bonsai(L, [1.12, 1.12], 'green', 0.05)
@@ -1846,8 +1873,8 @@ function chineseHotel(b) {
   willow(L, [-0.15, 0.92], 0.7)
   willow(L, [0.45, -1.2], 0.8)
   // 遊客：拉著行李走進大門、在步道與庭院
-  people(L, [[0.44, 1.02], [0.6, 0.96], [0.18, 0.28], [0.32, 0.14], [-0.2, 0.36]])
-  L.fine(rbox(0.025, 0.035, 0.015, 0.005), 'rose', [0.48, 0.02, 1.04])
+  people(L, [[0.47, 0.98, PT], [0.52, 0.86, PT], [0.16, 0.36, PT], [0.32, 0.14], [-0.3, 0.24, PT]])
+  L.fine(rbox(0.025, 0.035, 0.015, 0.005), 'rose', [0.51, PT + 0.018, 1.0])
 }
 
 // ---------- 歐式旅館：尖塔城堡飯店、中央鐘樓、門前噴水池、幾何花園、運河與石橋 ----------
