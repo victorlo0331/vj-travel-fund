@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import './dayMap.css'
 import { TRAVEL_MODES, dayRouteUrl, estimateLeg, formatDuration, isSamePlace, navigateUrl } from '../lib/itinerary.js'
 import { curve, pathKm, routeLegs } from '../lib/routes.js'
+import { isShortMapLink, parseCoords } from '../lib/address.js'
 
 // 當日路線地圖（Leaflet＋Esri 淺灰底圖暖化成奶油色調，免金鑰）。
 // stops：依順序的已定位站點 [{ id, label, name, lat, lng, stay?, air?, at?, address?, time?, duration? }]：
@@ -151,6 +152,7 @@ const shortMinutes = (minutes) => (minutes < 60 ? `${minutes}分` : `${Math.floo
 function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [shortLink, setShortLink] = useState(false)
   const missing = items.filter((item) => item.status !== 'loading').length
   return (
     <div className={`absolute top-2 left-2 z-[1001] ${open ? 'right-2' : 'max-w-[calc(100%-7.5rem)]'}`}>
@@ -172,7 +174,12 @@ function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
                   onSubmit={(event) => {
                     event.preventDefault()
                     const value = event.currentTarget.elements.value.value.trim()
+                    if (editing.field === 'address' && isShortMapLink(value) && !parseCoords(value)) {
+                      setShortLink(true)
+                      return
+                    }
                     if (value) (editing.field === 'address' ? onAddress : onRename)(item.id, value)
+                    setShortLink(false)
                     setEditing(null)
                   }}
                 >
@@ -193,8 +200,11 @@ function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
                   </div>
                   {editing.field === 'address' && (
                     <p className="text-[11px] leading-snug text-ink-soft">
-                      例如：上海市徐匯區淮海中路1850號。還是找不到時，可以直接貼經緯度（31.2365, 121.4128）或 Google／高德地圖的分享網址，100% 精準 🎯
+                      例如：上海市徐匯區淮海中路1850號。鄉下的村莊地址常常查不到：在 Google 地圖長按那個位置，複製上方的座標（31.2365, 121.4128）貼上最準 🎯 高德地圖的分享網址也可以。
                     </p>
+                  )}
+                  {editing.field === 'address' && shortLink && (
+                    <p className="text-[11px] leading-snug text-expense">這種短網址裡沒有座標，請改貼 Google 地圖長按複製的座標。</p>
                   )}
                 </form>
               ) : (
@@ -208,7 +218,10 @@ function UnlocatedBadge({ items, onRetry, onRename, onAddress }) {
                     <button
                       type="button"
                       className="rounded-full bg-linear-to-r from-rose-deep to-blush-300 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-white"
-                      onClick={() => setEditing({ id: item.id, field: 'address' })}
+                      onClick={() => {
+                        setShortLink(false)
+                        setEditing({ id: item.id, field: 'address' })
+                      }}
                     >
                       📮 輸入詳細地址定位
                     </button>

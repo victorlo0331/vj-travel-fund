@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { parseCoords } from '../lib/address.js'
+import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
 import { stationsOf } from '../lib/miniature.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
@@ -646,6 +646,7 @@ function StayCard({ items, day, engine, onRun, onUpdate }) {
                 {stay.name}
               </a>
               {stay.address && <p className="mt-0.5 text-[11px] break-words text-ink-soft">📮 {stay.address}</p>}
+              {stay.approx && <ApproxNote />}
             </>
           )}
           {!carried && !stay.pending && (
@@ -754,12 +755,19 @@ function TransitNote({ total, mode, engine, countryCode }) {
   )
 }
 
+// 只查到鄉鎮中心的約略位置（地址沒有路名、OpenStreetMap 查不到門牌）：提醒可以貼精準座標
+function ApproxNote() {
+  return <p className="mt-1 text-[11px] leading-snug text-amber-deep">📍 約略位置（只定位到鄉鎮），交通時間僅供參考；點 ✏️ 貼上 Google 地圖長按複製的座標就會精準</p>
+}
+
 // 時間軸的虛線（交通段與行程卡片共用，對齊編號圓點的中心）
 const RAIL = 'absolute top-0 bottom-0 left-[20px] border-l-2 border-dotted border-blush-300'
 
 // 交通連接條：一行顯示交通方式、時間、距離與外部路線；AI 的參考路線另起一行，班距、支付與車資收在展開裡
-function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null }) {
+function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null, fix = [], waiting = false, onFix }) {
   const estimate = estimateLeg(from, to, mode, roadKm)
+  const [fixing, setFixing] = useState(false)
+  const canFix = !estimate && fix.length > 0 && onFix
   if (estimate?.same)
     return (
       <div className="relative py-1.5 pl-10">
@@ -781,8 +789,17 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null }) {
             {estimate.walk ? '步行' : ''}
             {formatMinutes(estimate.minutes)} · {formatKm(estimate.km)}
           </span>
+        ) : canFix ? (
+          <button
+            type="button"
+            aria-expanded={fixing}
+            className="text-left text-[11px] font-medium text-amber-deep underline decoration-dotted underline-offset-2"
+            onClick={() => setFixing((value) => !value)}
+          >
+            📍 {fix.map((item) => item.name).join('、')} 還沒定位，點此填地址或座標
+          </button>
         ) : (
-          <span>定位完成後估算時間</span>
+          <span>{waiting ? '選好店家後估算時間' : '定位完成後估算時間'}</span>
         )}
         {estimate?.tip && !estimate.walk && <span className="text-[11px]">· {estimate.tip}</span>}
         <a
@@ -807,10 +824,57 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null }) {
           <p className="px-1 text-[10px] text-ink-soft/80">🤖 AI 參考資訊，實際路線、班次與車資請以{MAP_ENGINES[engine].label}即時查詢為準</p>
         </details>
       )}
+      {canFix && fixing && <LocateFixer items={fix} onFix={onFix} onDone={() => setFixing(false)} />}
       {extra}
     </div>
   )
 }
+
+// 交通段上的手動定位：直接填地址、貼經緯度或地圖網址（住宿與寄放行李卡片會一起更新）
+function LocateFixer({ items, onFix, onDone }) {
+  const [error, setError] = useState('')
+  return (
+    <div className="mt-1.5 space-y-2 rounded-2xl bg-white/90 p-2.5 text-xs shadow-card ring-1 ring-blush-100">
+      {items.map((item) => (
+        <form
+          key={item.id}
+          className="space-y-1"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const value = event.currentTarget.elements.value.value.trim()
+            if (!value) return
+            if (isShortMapLink(value) && !parseCoords(value)) {
+              setError('這種短網址裡沒有座標，請改在 Google 地圖長按位置、複製上方的座標（例如 31.0868, 121.7543）貼上')
+              return
+            }
+            setError('')
+            onFix(item.id, value)
+            onDone()
+          }}
+        >
+          <p className="font-medium break-words text-ink">📮 {item.name}</p>
+          <div className="flex min-w-0 gap-1.5">
+            <input
+              name="value"
+              className="field min-h-9 w-full min-w-0 flex-1 text-xs"
+              defaultValue={item.address ?? ''}
+              maxLength={500}
+              placeholder="地址、經緯度或高德地圖網址"
+              aria-label={`${item.name} 的詳細地址或經緯度`}
+            />
+            <button type="submit" className="btn btn-primary min-h-9 shrink-0 px-3 text-xs">
+              定位
+            </button>
+          </div>
+        </form>
+      ))}
+      {error && <p className="text-[11px] leading-snug text-expense">{error}</p>}
+      <p className="text-[11px] leading-snug text-ink-soft">{LOCATE_TIP}</p>
+    </div>
+  )
+}
+
+const LOCATE_TIP = '鄉下的村莊地址常常查不到：在 Google 地圖長按那個位置，複製上方出現的座標貼上最準 🎯'
 
 // 跨城市卻沒有出發車站（例如從上海的飯店直接連到「蘇州站」）：提醒補上出發城市的車站，只列真實的主要車站，不寫車次
 function StationPrompt({ city, onAdd }) {
@@ -1133,6 +1197,7 @@ function PlaceCard({
             ) : (
               place.address && <p className="mt-1 text-[11px] break-words text-ink-soft">📍 {place.address}</p>
             )}
+            {located.approx && <ApproxNote />}
             {place.bestTimeTip && (
               <p className="mt-1.5 inline-flex max-w-full items-start gap-1 rounded-2xl bg-linear-to-r from-amber-soft to-blush-50 px-2.5 py-1 text-[11px] leading-relaxed font-medium text-amber-deep">
                 <span aria-hidden="true">⏰</span>
@@ -2055,7 +2120,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const unlocated = useMemo(
     () =>
       [...new Set([home, stay && !stay.pending ? stay : null].filter(Boolean)), ...places]
-        .filter((item) => !hasPoint(item) && !luggageHome(items, item))
+        .filter((item) => !hasPoint(item) && !luggageHome(items, item) && !isPlaceholderStop(item))
         .map((item) => ({ id: item.id, name: item.name, address: item.address, status: locate[item.id] ?? 'loading' })),
     [items, places, stay, home, locate],
   )
@@ -2097,16 +2162,29 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
             if (item) retry(item)
           }}
           onRename={(id, name) => update(id, { name: name.slice(0, MAX_STOP_NAME) }).catch(() => {})}
-          onAddress={(id, value) => {
-            // 貼上經緯度或地圖網址時直接定位（同名住宿與寄放行李卡片一起更新），否則存成地址重新查詢
-            const point = parseCoords(value)
-            return point
-              ? run((latest) => locateItems(latest, id, point), '位置沒有儲存成功，請再試一次。')
-              : update(id, { address: value.slice(0, MAX_ADDRESS) }).catch(() => {})
-          }}
+          onAddress={fixAddress}
         />
       </Suspense>
     )
+
+  // 貼上經緯度或地圖網址時直接定位（同名住宿與寄放行李卡片一起更新），否則存成地址重新查詢
+  function fixAddress(id, value) {
+    const point = parseCoords(value)
+    if (!point && isShortMapLink(value)) return Promise.resolve(false)
+    return point
+      ? run((latest) => locateItems(latest, id, point), '位置沒有儲存成功，請再試一次。')
+      : update(id, { address: value.slice(0, MAX_ADDRESS) }).catch(() => {})
+  }
+  // 交通段兩端還沒定位、可以手動修正的項目：寄放行李卡片改成修正它跟著的飯店；機場與待選店家不算
+  const fixOf = (point) => {
+    if (!point || point.air || hasPoint(point)) return null
+    const item = items.find((entry) => entry.id === point.id)
+    if (!item || isPlaceholderStop(item)) return null
+    const target = luggageHome(items, item) ?? item
+    return target.pending ? null : target
+  }
+  const legFix = (a, b) => [...new Map([a, b].map(fixOf).filter(Boolean).map((item) => [item.id, item])).values()]
+  const waitingShop = (a, b) => [a, b].some((point) => point && !hasPoint(point) && isPlaceholderStop(point))
 
   // 每張卡片的交通起點：前一站；Day 1 有去程航班時第一站從抵達機場出發，否則從前一晚的住宿出發（Day 1 為當晚住宿）
   const from = (index) => (index === 0 ? (airportOut ?? home) : shown[index - 1])
@@ -2117,7 +2195,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     const place = shown[index]
     const city = cityOfPoint(start)
     if (!start || place.kind === 'transport' && start.kind === 'transport') return null
-    const km = estimateLeg(start, place, mode, roadKm(start, place))?.km ?? 0
+    const km = estimateLeg(start, place, mode, roadKm(start, place))?.km ?? null
     if (!needsDepartureStation(city, place, km)) return null
     return <StationPrompt city={city} onAdd={(name) => run((latest) => withStationBefore(latest, place.id, name, city), '車站沒有加入成功，請再試一次。')} />
   }
@@ -2391,6 +2469,9 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                                 roadKm={roadKm(from(index), shown[index])}
                                 transit={mode === 'transit' && place.transit?.from === from(index).id ? place.transit : null}
                                 extra={stationPrompt(index)}
+                                fix={legFix(from(index), shown[index])}
+                                waiting={waitingShop(from(index), shown[index])}
+                                onFix={fixAddress}
                               />
                             )
                           }
@@ -2410,7 +2491,19 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                 {/* 時間軸結尾：晚上回到今晚住宿（回程搭飛機的最後一天改由下方的出發前往機場卡片收尾） */}
                 {!(lastDay && backFlight) && (
                   <div>
-                    {endFrom && <Leg from={endFrom} to={endStay} mode={mode} engine={engine} label="🏨 回飯店" roadKm={roadKm(endFrom, endStay)} />}
+                    {endFrom && (
+                      <Leg
+                        from={endFrom}
+                        to={endStay}
+                        mode={mode}
+                        engine={engine}
+                        label="🏨 回飯店"
+                        roadKm={roadKm(endFrom, endStay)}
+                        fix={legFix(endFrom, endStay)}
+                        waiting={waitingShop(endFrom, endStay)}
+                        onFix={fixAddress}
+                      />
+                    )}
                     <HotelStop
                       stay={stay}
                       role="end"

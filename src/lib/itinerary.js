@@ -230,8 +230,10 @@ export function stationsOfCity(city) {
   return CITY_STATIONS[SIMPLE_CITY[key] ?? key] ?? []
 }
 export const CROSS_CITY_KM = 30
+// km 為 null（兩端還沒都定位、算不出距離）時，只要城市不同就提示；有距離時才用 30 公里排除同一都會區的不同寫法
 export function needsDepartureStation(fromCity, place, km) {
-  return Boolean(fromCity && place?.city && !sameCity(fromCity, place.city) && km > CROSS_CITY_KM)
+  if (!fromCity || !place?.city || sameCity(fromCity, place.city)) return false
+  return km == null || km > CROSS_CITY_KM
 }
 // 在某張卡片前面插入出發車站（交通卡片，城市為出發城市）
 export function withStationBefore(items, beforeId, name, city) {
@@ -248,21 +250,26 @@ export function locateItems(items, id, point) {
   const target = items.find((item) => item.id === id)
   if (!target) return items
   return items.map((item) =>
-    item.id === id || (isPlanItem(item) && !item.pending && !hasPoint(item) && item.name === target.name) ? { ...item, lat: point.lat, lng: point.lng } : item,
+    item.id === id || (isPlanItem(item) && !item.pending && !hasPoint(item) && item.name === target.name) ? withPoint(item, point) : item,
   )
+}
+// 寫入經緯度；approx 代表只查到鄉鎮中心的約略位置，手動貼上的座標會清掉它
+function withPoint(item, point) {
+  const { approx, ...rest } = item
+  return { ...rest, lat: point.lat, lng: point.lng, ...(point.approx && { approx: true }) }
 }
 
 // 畫面、地圖與導航用的位置：繼承飯店時帶入飯店的經緯度、地址與名稱（at）
 export function resolvePlace(items, place) {
   const home = luggageHome(items, place)
   if (!home) return place
-  const { lat, lng, address, ...rest } = place
+  const { lat, lng, address, approx, ...rest } = place
   return {
     ...rest,
     at: home.name,
     ...(home.city && { city: home.city }),
     ...(home.address && { address: home.address }),
-    ...(hasPoint(home) && { lat: home.lat, lng: home.lng }),
+    ...(hasPoint(home) && { lat: home.lat, lng: home.lng, ...(home.approx && { approx: true }) }),
   }
 }
 

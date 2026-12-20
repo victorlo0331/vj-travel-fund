@@ -3,13 +3,14 @@ import { stripTerminal } from './itinerary.js'
 
 // 地點定位：用 OpenStreetMap 的 Nominatim（中文地址另以 Photon 備援）把地址或地點名稱換成經緯度（WGS84）。
 // 服務要求每秒最多一次請求，所以排隊依序查詢；結果記在 localStorage，同一個地點不重複查。
-// v2：查詢方式升級（繁轉簡、樓層剝離、逐層放寬），舊版「找不到」的紀錄不再沿用
-const CACHE_KEY = 'vj_geocode_cache_v2'
+// v3：沒有路名的鄉鎮村地址改為逐層查詢（村 → 鎮），舊版「找不到」的紀錄不再沿用
+const CACHE_KEY = 'vj_geocode_cache_v3'
 const PHOTON = 'https://photon.komoot.io/api/'
 const ENDPOINT = 'https://nominatim.openstreetmap.org/search'
 
 try {
   localStorage.removeItem('vj_geocode_cache')
+  localStorage.removeItem('vj_geocode_cache_v2')
 } catch {
   // 無法存取 localStorage 時略過
 }
@@ -94,18 +95,28 @@ export function queriesOf(place) {
   const china = place.countryCode === 'CN'
   const han = /[\u3400-\u9fff]/.test(`${place.address ?? ''}${place.name ?? ''}`)
   const variants = (text) => (china ? [toSimplified(text), text] : [text])
-  const { exact, loose, road } = addressQueries(place.address, { city: place.city, simplify: china })
+  const { exact, loose, road, villages, towns } = addressQueries(place.address, { city: place.city, simplify: china })
   const bare = stripTerminal(place.name)
-  const names = [place.name, ...(bare && bare !== place.name ? [bare] : [])].flatMap((name) =>
+  // 名稱開頭的城市也去掉再查一次：「上海Nous麓眠设计师民宿」→「Nous麓眠设计师民宿, 上海」
+  const town = place.city && String(place.city).replace(/[市縣县]$/, '')
+  const unprefixed = (name) => {
+    for (const prefix of town ? [town, toSimplified(town)] : []) if (name?.startsWith(prefix) && name.length > prefix.length + 1) return name.slice(prefix.length).replace(/^市/, '')
+    return ''
+  }
+  const bases = [place.name, ...(bare && bare !== place.name ? [bare] : [])]
+  const names = [...new Set([...bases, ...bases.map(unprefixed).filter(Boolean)])].flatMap((name) =>
     [place.city ? `${name}, ${place.city}` : null, name].filter(Boolean).flatMap(variants),
   )
   const landmark = landmarkOf(place.name)
   const list = [
-    ...exact.map((text) => ({ text, expect: road })),
+    ...exact.map((text) => ({ text, expect: road || villages[0]?.expect || towns[0]?.expect || '' })),
+    ...villages,
     ...(place.address && !china ? [{ text: place.address, expect: road }] : []),
     ...names.map((text) => ({ text, expect: coreOf(text, place.city) })),
     ...(landmark ? variants(landmark).map((text) => ({ text, expect: coreOf(text, place.city) })) : []),
     ...loose.map((text) => ({ text, expect: road })),
+    // 最後才退到鄉鎮中心：只是約略位置，結果標示 approx
+    ...towns.map((query) => ({ ...query, approx: true })),
   ]
   const seen = new Set()
   return { queries: list.filter(({ text }) => text && !seen.has(text) && seen.add(text)), photon: china || han }
@@ -122,7 +133,7 @@ export function geocode(place) {
   const job = queue.then(async () => {
     const { queries, photon: usePhoton } = queriesOf(place)
     let failure = null
-    for (const { text, expect } of queries) {
+    for (const { text, expect, approx } of queries) {
       // Nominatim 出錯（例如暫時限流）時仍改問 Photon
       const point =
         (await nominatim(text, place.countryCode).catch((cause) => {
@@ -130,8 +141,9 @@ export function geocode(place) {
           return null
         })) ?? (usePhoton ? await photon(text, place.countryCode, expect) : null)
       if (point) {
-        writeCache(key, point)
-        return point
+        const found = approx ? { ...point, approx: true } : point
+        writeCache(key, found)
+        return found
       }
     }
     if (failure) throw failure
