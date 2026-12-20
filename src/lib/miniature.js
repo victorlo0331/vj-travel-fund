@@ -7,15 +7,16 @@ export const transitionMs = (distance) => Math.round(Math.min(TRANSITION_MAX_MS,
 
 // 第 0 站為起點（Day 1 有去程航班時是抵達機場，否則是前一晚的住宿），行程卡片依序為第 1…N 站；
 // time 為抵達時間（HH:MM，起點機場為落地時間），微縮導覽依此決定天色
-export function stationsOf(origin, places) {
+// hotelStyleOf(item)：飯店模型的地區風格（hotelStyles.js），住宿與在飯店寄放行李的卡片用所屬住宿的設定
+export function stationsOf(origin, places, hotelStyleOf = () => undefined) {
   const list = []
-  if (origin) list.push({ id: origin.id, name: origin.name, kind: origin.air ? 'airport' : 'stay', origin: true, time: origin.time })
-  for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time })
+  if (origin) list.push({ id: origin.id, name: origin.name, kind: origin.air ? 'airport' : 'stay', origin: true, time: origin.time, hotelStyle: hotelStyleOf(origin) })
+  for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time, hotelStyle: hotelStyleOf(place) })
   return list.map((station, index) => ({ ...station, index }))
 }
 
 // 站點內容的指紋：名稱、分類、時間或順序改了才重建場景
-export const stationsKey = (stations) => stations.map(({ id, name, kind, time }) => `${id}|${name}|${kind}|${time ?? ''}`).join('\n')
+export const stationsKey = (stations) => stations.map(({ id, name, kind, time, hotelStyle }) => `${id}|${name}|${kind}|${time ?? ''}|${hotelStyle ?? ''}`).join('\n')
 
 // 微縮底板上的位置：等距 S 形小路（像玩具棋盤），整體置中；回傳 [{ x, z }]
 export const SPACING = 2.9

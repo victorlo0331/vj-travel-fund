@@ -27,6 +27,7 @@ const FINISHES = {
   glaze: { roughness: 0.34, clearcoat: 0.8, clearcoatRoughness: 0.18 },
   metal: { roughness: 0.3, metalness: 0.7 },
   glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
+  mist: { roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false }, // 溫泉蒸氣：半透明的霧
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
 
@@ -68,6 +69,17 @@ export const SWATCHES = {
   wood: ['#B98C7C', 'matte'],
   ochre: ['#EBCB98', 'matte'], // 廟宇黃牆
   willow: ['#BCC491', 'matte'],
+  // 地區旅館（dioramas.js 的中式／歐式／美式／日式旅館）
+  snow: ['#FFFFFF', 'matte'], // 積雪
+  thatch: ['#D69A93', 'matte'], // 合掌造茅草屋頂
+  pine: ['#9FAE86', 'matte'], // 松樹
+  pool: ['#CFE6E3', 'glass'], // 泳池、溫泉、溪流（淡湖水綠）
+  sand: ['#EED5C0', 'matte'], // 沙漠地面
+  rock: ['#D69482', 'matte'], // 紅岩
+  rockDeep: ['#BF7A6B', 'matte'],
+  adobe: ['#F3D9CB', 'matte'], // 土坯牆
+  hedge: ['#A3B07C', 'matte'], // 修剪樹籬
+  steam: ['#FFFFFF', 'mist'], // 溫泉蒸氣
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],

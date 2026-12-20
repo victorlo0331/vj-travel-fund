@@ -10,6 +10,7 @@
 // 離開與進入畫面一律用透明度漸變（fade），不縮放：第一次變透明時才替這個 rig 複製材質，回到不透明就換回共用材質
 // - walk：來回散步並上下輕晃（小人）
 // - bob：上下彈跳（噴水池的水花）
+// - drift：循環上升或落下並淡出淡入（溫泉蒸氣往上飄、雪花往下飄），height 正為上升、負為落下；播完回到原位
 export const PLAY_MS = 6000
 
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10) // 頭尾速度都是 0
@@ -53,7 +54,7 @@ export function fade(node, alpha) {
       entry.clone.transparent = true
       ;(node.userData.owned ??= []).push(entry.clone)
     }
-    entry.clone.opacity = alpha
+    entry.clone.opacity = alpha * (base.opacity ?? 1)
     mesh.material = entry.clone
   }
 }
@@ -142,6 +143,15 @@ export function applyMotion(node, motion, p) {
     }
     case 'bob': {
       node.position.y = py + Math.abs(Math.sin(TAU * motion.times * p)) * motion.height
+      break
+    }
+    case 'drift': {
+      // 每一輪：0～0.85 從原位飄到 height 並在後段淡出，0.85～1 回到原位淡入
+      const u = (p * motion.laps) % 1
+      const travel = u < 0.85 ? u / 0.85 : 0
+      node.position.y = py + travel * motion.height
+      node.scale.setScalar(1 + travel * (motion.grow ?? 0))
+      fade(node, u < 0.85 ? 1 - clamp((travel - 0.55) / 0.45) : (u - 0.85) / 0.15)
       break
     }
   }

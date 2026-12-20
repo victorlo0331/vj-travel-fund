@@ -3,6 +3,7 @@
 // 擴充：類別模型照 key 命名（例如 cat_park.glb）放進 public/models/ 就自動生效；新地標在 landmarks 補一行並放入 {key}.glb
 // 檔案不存在或讀取失敗時一律使用 placeholder（placeholders.js 的 PLACEHOLDERS）
 import { toSimplified } from './address.js'
+import { HOTEL_STYLES } from './hotelStyles.js'
 
 export const MODEL_DIR = `${import.meta.env.BASE_URL}models/`
 
@@ -107,12 +108,19 @@ function entryOf(key) {
   return null
 }
 
+// 住宿的地區風格（hotelStyles.js）：中式／日式／美式／歐式旅館各自一個模型，檔名為 {placeholder}.glb；都市飯店就是 cat_hotel
+function styledHotel(style) {
+  if (!style || style === 'city' || !HOTEL_STYLES[style]) return null
+  const { label, placeholder } = HOTEL_STYLES[style]
+  return { key: placeholder, label, placeholder, layer: 'category' }
+}
+
 // 一個站點要用的模型：{ key, layer: 'id' | 'landmark' | 'category', category, icon, placeholder, url, tune }
 export function resolveModel(station) {
   const category = categoryOf(station)
   const forced = modelRegistry.byId[station.id] && entryOf(modelRegistry.byId[station.id])
   const landmark = !forced && landmarkOf(station)
-  const entry = forced || (landmark && { ...landmark, layer: 'landmark' }) || entryOf(category)
+  const entry = forced || (landmark && { ...landmark, layer: 'landmark' }) || (category === 'cat_hotel' && styledHotel(station.hotelStyle)) || entryOf(category)
   return {
     key: entry.key,
     layer: forced ? 'id' : entry.layer,
@@ -128,5 +136,8 @@ export function resolveModel(station) {
 export function pendingModels() {
   const landmarks = modelRegistry.landmarks.map(({ key, label, file }) => ({ 層級: '地標', key, 名稱: label, 檔案: file ?? `${key}.glb` }))
   const categories = Object.entries(modelRegistry.categories).map(([key, { label }]) => ({ 層級: '類別', key, 名稱: label, 檔案: `${key}.glb` }))
-  return [...landmarks, ...categories].filter(({ 檔案 }) => !AVAILABLE.has(檔案))
+  const hotels = Object.values(HOTEL_STYLES)
+    .filter(({ placeholder }) => placeholder !== 'cat_hotel')
+    .map(({ label, placeholder }) => ({ 層級: '類別', key: placeholder, 名稱: label, 檔案: `${placeholder}.glb` }))
+  return [...landmarks, ...categories, ...hotels].filter(({ 檔案 }) => !AVAILABLE.has(檔案))
 }
