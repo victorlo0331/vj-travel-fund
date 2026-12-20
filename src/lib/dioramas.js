@@ -1538,57 +1538,177 @@ function xiyuan(b) {
   people(L, [[-0.25, -0.15], [0.3, -0.05], [-0.4, 0.2]])
 }
 
-// 五層寶塔：每層牆身＋出簷屋頂，往上漸縮，頂端金色塔剎
-function pagoda(L, [x, z], levels = 5, base = 0.34) {
-  L.add(rbox(base + 0.14, 0.06, base + 0.14, 0.015), 'stone', [x, 0.03, z])
-  let y = 0.06
+// 五層寶塔：每層牆身＋出簷屋頂，往上漸縮，頂端金色塔剎；y0 為塔基所在高度（站在台基上時）
+function pagoda(L, [x, z], levels = 5, base = 0.34, y0 = 0) {
+  L.add(rbox(base + 0.14, 0.06, base + 0.14, 0.015), 'stone', [x, y0 + 0.03, z])
+  let y = y0 + 0.06
   for (let i = 0; i < levels; i += 1) {
     const w = base * (1 - i * 0.12)
     const h = 0.2 - i * 0.012
     L.add(rbox(w, h, w, 0.015), 'wall', [x, y + h / 2, z])
     windowRow(L, { y: y + h * 0.5, count: 2, span: w * 0.7, center: x, face: z + w / 2 + 0.004, w: w * 0.2, h: h * 0.5, token: 'roofDeep' })
     windowRow(L, { y: y + h * 0.5, count: 2, span: w * 0.7, center: z, face: x + w / 2 + 0.004, alongX: false, w: w * 0.2, h: h * 0.5, token: 'roofDeep' })
+    windowRow(L, { y: y + h * 0.5, count: 2, span: w * 0.7, center: z, face: x - w / 2 - 0.004, alongX: false, w: w * 0.2, h: h * 0.5, token: 'roofDeep' })
     L.fine(box(w + 0.05, 0.02, w + 0.05), 'white', [x, y + h * 0.15, z])
-    chineseRoof(L, [x, y + h, z], w * 1.55, w * 1.1, 0.07)
+    // 每層外圍一圈白色欄杆、四角掛小鈴
+    if (i) for (const [ax, az, len, alongX] of [[0, w / 2 + 0.03, w + 0.06, true], [0, -w / 2 - 0.03, w + 0.06, true], [w / 2 + 0.03, 0, w + 0.06, false], [-w / 2 - 0.03, 0, w + 0.06, false]]) {
+      L.fine(box(alongX ? len : 0.01, 0.025, alongX ? 0.01 : len), 'white', [x + ax, y + 0.03, z + az])
+    }
+    chineseRoof(L, [x, y + h, z], w * 1.6, w * 1.6, 0.075)
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) L.fine(ball(0.01, 6, 4), 'gold', [x + sx * w * 0.78, y + h - 0.025, z + sz * w * 0.78])
     y += h + 0.05
   }
   L.fine(cyl(0.01, 0.022, 0.24, 8), 'gold', [x, y + 0.12, z])
   for (let i = 0; i < 3; i += 1) L.fine(ring(0.026 - i * 0.005, 0.006), 'gold', [x, y + 0.06 + i * 0.05, z], [Math.PI / 2, 0, 0])
+  return y + 0.24
 }
+// 雲片松（盆景造型的松樹）：歪斜樹幹＋幾片扁平的鼠尾草綠樹冠
+const cloudPine = tagged('prop', function cloudPine(L, [x, z], size = 1, lean = 1) {
+  L.fine(cyl(0.016 * size, 0.026 * size, 0.26 * size, 6), 'roofDeep', [x, 0.13 * size, z], [0, 0, 0.22 * lean])
+  for (const [dx, dy, dz, r] of [[-0.04, 0.28, 0, 0.09], [0.08, 0.2, 0.03, 0.075], [-0.1, 0.18, -0.02, 0.065], [0.03, 0.34, -0.02, 0.055]]) {
+    L.add(ball(r * size, 10, 7), 'green', [x + dx * size * lean, dy * size, z + dz * size], [0, 0, 0], [1.3, 0.55, 1.1])
+  }
+})
+// 石燈籠（寺院款）：方座、細柱、透光火袋、出簷笠頂與寶珠
+const templeLantern = tagged('prop', function templeLantern(L, [x, z], size = 1) {
+  const s = size
+  L.add(rbox(0.07 * s, 0.025 * s, 0.07 * s, 0.006), 'stone', [x, 0.0125 * s, z])
+  L.fine(cyl(0.015 * s, 0.019 * s, 0.08 * s, 6), 'white', [x, 0.065 * s, z])
+  L.add(rbox(0.055 * s, 0.05 * s, 0.055 * s, 0.006), 'white', [x, 0.13 * s, z])
+  L.fine(box(0.032 * s, 0.028 * s, 0.058 * s), 'lamp', [x, 0.13 * s, z])
+  L.fine(box(0.058 * s, 0.028 * s, 0.032 * s), 'lamp', [x, 0.13 * s, z])
+  L.add(cone(0.06 * s, 0.045 * s, 4).rotateY(Math.PI / 4), 'roof', [x, 0.178 * s, z])
+  L.fine(ball(0.011 * s, 6, 4), 'gold', [x, 0.21 * s, z])
+})
+// 沿 x 方向的粉牆，中間挖出圓形月洞門（白色門框、瓦頂）
+function moonWallX(L, [x, z], length, h, r) {
+  const shape = new Shape()
+  shape.moveTo(-length / 2, 0)
+  shape.lineTo(length / 2, 0)
+  shape.lineTo(length / 2, h)
+  shape.lineTo(-length / 2, h)
+  shape.closePath()
+  const hole = new Shape()
+  hole.absarc(0, r + 0.012, r, 0, Math.PI * 2, true)
+  shape.holes.push(hole)
+  L.add(new ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -0.025), 'wall', [x, 0, z])
+  for (const side of [-1, 1]) L.add(ring(r, 0.01), 'white', [x, r + 0.012, z + side * 0.027])
+  L.add(rbox(length + 0.03, 0.03, 0.1, 0.01), 'roof', [x, h + 0.012, z])
+}
+// 迴廊：靠牆一排朱柱、木地板與長長的雙坡瓦頂（沿 z），side 為朝庭院那一側（+1 朝 +x）
+function corridor(L, x, z1, z2, side, h = 0.15) {
+  const len = Math.abs(z2 - z1)
+  const zc = (z1 + z2) / 2
+  L.add(rbox(0.2, 0.025, len, 0.008), 'stone', [x, 0.0125, zc])
+  const count = Math.max(2, Math.round(len / 0.1))
+  for (let i = 0; i <= count; i += 1) L.fine(cyl(0.009, 0.01, h, 6), 'rose', [x + side * 0.08, 0.025 + h / 2, z1 + ((z2 - z1) / count) * i])
+  L.fine(box(0.012, 0.02, len), 'jade', [x + side * 0.08, h, zc])
+  L.add(box(0.2, 0.02, len + 0.04), 'roofDeep', [x, h + 0.025, zc])
+  gable(L, [x, h + 0.035, zc], len + 0.06, 0.28, 0.08, Math.PI / 2, 'roof')
+}
+// 寒山寺（參考使用者提供的前、後、左、右、俯視五張微縮插畫）：四面粉牆圍成方形院落
+// 前牆正中為山門（台階、朱柱、大屋頂），兩旁月洞門與花窗，牆外兩角是種著松樹與石頭的小花圃、山門前一對石燈籠；
+// 院內中軸：石板步道 → 銅香爐 → 白石台基上的五層普明寶塔；寶塔前方左右各一座折線形水池（白石欄杆、蓮葉與踏石）；
+// 後方左右兩座重簷大殿，兩側為重簷配殿與靠牆迴廊；右後方小溪上有白石拱橋，左後方為宮燈與假山
 function hanshan(b) {
   const L = plinth(b, '寒山寺', SIZE, 1.4)
+  const WX = 0.98 // 兩側圍牆
+  const WB = -0.98 // 後牆
+  const WF = 0.62 // 前牆
   L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
-  // 左前方的河與拱橋（楓橋意象）、草坡
-  L.add(rbox(0.62, 0.016, 1.3, 0.1), 'water', [-0.72, 0.008, 0.42])
-  L.add(rbox(0.3, 0.02, 0.6, 0.06), 'grass', [-0.95, 0.012, -0.5])
-  archBridge(L, [-0.72, 0.42], 0.66, 0.18, 0, 0, 0.66 * 0.26, 0.31)
-  for (let x = -1.0; x <= -0.45; x += 0.1) L.fine(box(0.012, 0.05, 0.012), 'white', [x, 0.03, 1.02])
-  boat(L, [-0.72, 0.82], -Math.PI / 2, [-0.92, 0.08]) // 划到前方欄杆前就淡出
-  // 粉牆院落
-  tiledWall(L, -0.4, -1.0, 0.25, -1.0)
-  tiledWall(L, -0.4, -1.0, -0.4, 0.95)
-  tiledWall(L, -0.4, 0.95, 0.6, 0.95)
-  // 大雄寶殿（重簷）與後方鐘樓（八角亭）
-  doubleHall(L, [-0.05, -0.6], 0.56, 0.38, 0.26)
-  L.add(cyl(0.12, 0.12, 0.22, 8), 'wall', [-0.62, 0.14, -0.86])
-  chineseRoof(L, [-0.62, 0.25, -0.86], 0.34, 0.34, 0.13)
-  L.add(cyl(0.07, 0.07, 0.1, 8), 'wall', [-0.62, 0.36, -0.86])
-  chineseRoof(L, [-0.62, 0.41, -0.86], 0.22, 0.22, 0.1)
-  // 中間殿、前方山門
-  hall(L, [-0.05, 0.05], 0.46, 0.26, 0.2, 0, 1.2)
-  for (const ox of [-0.12, 0.02]) L.fine(cyl(0.04, 0.04, 0.012, 14), 'roofDeep', [ox, 0.1, 0.185], [Math.PI / 2, 0, 0])
-  hall(L, [0.3, 0.72], 0.5, 0.26, 0.2, 0, 1.2)
-  // 普明寶塔（右後方）
-  pagoda(L, [0.66, -0.6])
-  // 香爐、碑、樹與小人
-  incense(L, [0.1, 0.38])
-  for (const [sx, sz] of [[-0.25, 0.4], [0.82, 0.25]]) L.fine(rbox(0.06, 0.16, 0.03, 0.008), 'white', [sx, 0.08, sz])
-  bloom(L, [0.45, 0.15], 0.8, 'green')
-  bloom(L, [0.95, -0.05], 0.8)
-  bloom(L, [-0.95, -0.95], 0.75)
-  willow(L, [-1.0, 0.05], 0.9)
-  for (const [rx, rz] of [[0.95, 0.55], [-0.98, 0.98]]) L.add(ball(0.06, 7, 5), 'stone', [rx, 0.05, rz], [0.3, rx, 0], [1, 1.3, 0.9])
-  people(L, [[0.25, 0.3], [-0.1, 0.45], [0.4, -0.15], [-0.28, 0.6], [0.6, 0.45]])
+  L.fine(box(1.9, 0.004, 1.56), 'creamDeep', [0, 0.014, -0.18]) // 院內鋪面
+  L.fine(box(0.22, 0.004, 0.86), 'white', [0, 0.018, 0.17]) // 中軸石板步道
+  for (let i = 0; i < 8; i += 1) L.fine(box(0.2, 0.002, 0.004), 'stone', [0, 0.021, -0.22 + i * 0.11])
+  // 圍牆：前牆＝山門兩側各一段牆、月洞門、再一段牆；兩側與後牆
+  for (const sx of [-1, 1]) {
+    tiledWall(L, sx * 0.3, WF, sx * 0.5, WF, 0.18)
+    moonWallX(L, [sx * 0.64, WF], 0.28, 0.18, 0.085)
+    tiledWall(L, sx * 0.78, WF, sx * WX, WF, 0.18)
+    tiledWall(L, sx * WX, WF, sx * WX, WB, 0.18)
+    // 花窗（前牆外側）
+    L.fine(rbox(0.1, 0.06, 0.012, 0.004), 'creamDeep', [sx * 0.4, 0.1, WF + 0.03])
+    L.fine(box(0.07, 0.035, 0.008), 'roof', [sx * 0.4, 0.1, WF + 0.036])
+    L.fine(rbox(0.1, 0.06, 0.012, 0.004), 'creamDeep', [sx * 0.88, 0.1, WF + 0.03])
+    L.fine(box(0.07, 0.035, 0.008), 'roof', [sx * 0.88, 0.1, WF + 0.036])
+  }
+  tiledWall(L, -WX, WB, WX, WB, 0.18)
+  for (const rx of [-0.25, 0.25]) L.fine(ring(0.045, 0.008), 'white', [rx, 0.1, WB + 0.028])
+  // 山門：石台基、前後兩排朱柱、中間格扇門與匾額、大屋頂；門前三級台階
+  L.add(rbox(0.7, 0.04, 0.42, 0.01), 'stone', [0, 0.02, WF])
+  L.add(rbox(0.56, 0.2, 0.16, 0.015), 'wall', [0, 0.14, WF])
+  for (let i = 0; i <= 4; i += 1) for (const dz of [-0.13, 0.13]) L.fine(cyl(0.014, 0.016, 0.2, 6), 'rose', [-0.28 + i * 0.14, 0.14, WF + dz])
+  for (const dx of [-0.14, 0, 0.14]) L.fine(box(0.1, 0.15, 0.01), 'roofDeep', [dx, 0.115, WF + 0.084])
+  L.fine(box(0.62, 0.03, 0.02), 'jade', [0, 0.225, WF + 0.13])
+  L.fine(box(0.16, 0.05, 0.012), 'gold', [0, 0.27, WF + 0.11])
+  chineseRoof(L, [0, 0.24, WF], 0.74, 0.46, 0.19)
+  for (const side of [-1, 1]) L.fine(cone(0.02, 0.06, 6), 'roofDeep', [side * 0.15, 0.44, WF], [0, 0, side * 0.5])
+  for (let i = 0; i < 3; i += 1) L.add(box(0.34, 0.013 * (3 - i), 0.05), 'white', [0, 0.0065 * (3 - i), WF + 0.235 + i * 0.05])
+  // 牆外：山門前一對石燈籠、兩角小花圃（雲片松、櫻花、石頭與矮叢）、月洞門前的小台階
+  for (const sx of [-1, 1]) {
+    templeLantern(L, [sx * 0.26, 0.86])
+    L.add(rbox(0.36, 0.03, 0.3, 0.02), 'grass', [sx * 0.86, 0.015, 0.88])
+    L.add(rbox(0.22, 0.03, 0.2, 0.02), 'grass', [sx * 0.42, 0.015, 0.9])
+    L.add(box(0.2, 0.015, 0.05), 'white', [sx * 0.64, 0.0075, WF + 0.06])
+    shrub(L, [sx * 0.42, 0.9], 0.9, sx > 0 ? 'blossom' : 'green')
+    templeLantern(L, [sx * 0.42 + sx * -0.06, 0.96], 0.7)
+    L.add(ball(0.045, 7, 5), 'stone', [sx * 0.74, 0.04, 0.95], [0.3, sx, 0], [1.3, 0.8, 1])
+    L.add(ball(0.03, 7, 5), 'stone', [sx * 0.98, 0.035, 0.98], [0.2, sx, 0], [1.2, 0.8, 1])
+  }
+  cloudPine(L, [-0.88, 0.86], 0.95, 1)
+  bloom(L, [0.9, 0.84], 0.65)
+  shrub(L, [-0.74, 0.8], 0.8, 'blossom')
+  shrub(L, [0.74, 0.8], 0.8)
+  // 寶塔：白石台基（欄杆、前方大台階）上的五層普明寶塔
+  const [px, pz] = [0, -0.5]
+  L.add(rbox(0.66, 0.07, 0.58, 0.012), 'white', [px, 0.035, pz])
+  L.fine(box(0.664, 0.012, 0.584), 'stone', [px, 0.064, pz])
+  balustrade(L, [px - 0.31, pz + 0.27], [px - 0.12, pz + 0.27], 0.07, 0.045)
+  balustrade(L, [px + 0.12, pz + 0.27], [px + 0.31, pz + 0.27], 0.07, 0.045)
+  for (const sx of [-1, 1]) balustrade(L, [px + sx * 0.31, pz + 0.27], [px + sx * 0.31, pz - 0.27], 0.07, 0.045)
+  for (let i = 0; i < 3; i += 1) L.add(box(0.22, 0.023 * (3 - i), 0.04), 'white', [px, 0.0115 * (3 - i), pz + 0.31 + i * 0.04])
+  pagoda(L, [px, pz], 5, 0.31, 0.07)
+  incense(L, [0, -0.04])
+  // 後方左右兩座重簷大殿、兩側重簷配殿（正面朝庭院）與靠牆迴廊
+  for (const sx of [-1, 1]) {
+    doubleHall(L, [sx * 0.6, -0.7], 0.44, 0.26, 0.2)
+    for (let i = 0; i < 2; i += 1) L.add(box(0.16, 0.025 - i * 0.012, 0.04), 'white', [sx * 0.6, 0.0125 - i * 0.006, -0.47 + i * 0.04])
+    doubleHall(L, [sx * 0.78, 0.04], 0.42, 0.24, 0.19, 'wall', sx < 0 ? Math.PI / 2 : -Math.PI / 2)
+    corridor(L, sx * 0.86, 0.3, 0.56, -sx)
+    corridor(L, sx * 0.86, -0.42, -0.22, -sx)
+  }
+  // 寶塔前方左右各一座折線形水池：白石池岸、淡湖水綠水面、蓮葉與踏石，靠寶塔那一邊有欄杆
+  for (const sx of [-1, 1]) {
+    const pond = (x, z, w, d, a = 0) => {
+      L.add(rbox(w, 0.03, d, 0.012), 'white', [x, 0.015, z], [0, a, 0])
+      L.fine(rbox(w - 0.03, 0.008, d - 0.03, 0.006), 'pool', [x, 0.028, z], [0, a, 0])
+    }
+    pond(sx * 0.33, -0.1, 0.3, 0.13)
+    pond(sx * 0.22, 0.05, 0.22, 0.11, sx * -0.8)
+    balustrade(L, [sx * 0.19, -0.165], [sx * 0.47, -0.165], 0.03, 0.035)
+    for (const [lx, lz] of [[0.28, -0.1], [0.38, -0.08], [0.2, 0.06]]) L.fine(new CylinderGeometry(0.022, 0.022, 0.005, 10), 'green', [sx * lx, 0.035, lz])
+    L.fine(ball(0.01, 6, 4), 'blossom', [sx * 0.38, 0.042, -0.08])
+    for (const [lx, lz] of [[0.44, -0.12], [0.25, 0.03]]) L.fine(new CylinderGeometry(0.018, 0.018, 0.01, 8), 'stone', [sx * lx, 0.036, lz])
+  }
+  // 中庭一對石燈籠、盆景台、雲片松與櫻花
+  for (const sx of [-1, 1]) {
+    templeLantern(L, [sx * 0.2, 0.34])
+    bonsai(L, [sx * 0.55, 0.46], sx < 0 ? 'green' : 'blossom', 0.04)
+  }
+  cloudPine(L, [-0.42, 0.3], 0.8, -1)
+  cloudPine(L, [0.47, 0.22], 0.75, 1)
+  bloom(L, [0.42, 0.52], 0.55)
+  // 右後方：小溪與白石拱橋（橋身與水流垂直、兩端落在岸上）
+  L.add(rbox(0.36, 0.02, 0.12, 0.03), 'pool', [0.58, 0.01, -0.33])
+  archBridge(L, [0.58, -0.33], 0.26, 0.09, Math.PI / 2, 0, 0.06, 0.06)
+  shrub(L, [0.44, -0.24], 0.6, 'blossom')
+  // 左後方：宮燈、假山與小盆栽
+  palaceLamp(L, [-0.48, -0.3])
+  for (const [rx, rz, sc] of [[-0.62, -0.33, 1], [-0.7, -0.27, 0.7]]) {
+    L.add(ball(0.05 * sc, 7, 5), 'stone', [rx, 0.06 * sc, rz], [0.4, rx * 3, 0.2], [1, 1.6, 0.9])
+  }
+  bonsai(L, [-0.4, -0.4], 'green')
+  const PT = 0.02 // 院內鋪面頂面（站在鋪面上的小人）
+  people(L, [[0, 0.3, PT], [-0.38, 0.5, PT], [-0.48, 0.06, PT], [0.6, 0.86], [0.36, 0.33, PT]])
 }
 
 // ---------- 地區旅館（依住宿所在國家切換，hotelStyles.js）：造型參考使用者提供的四張微縮插畫 ----------
