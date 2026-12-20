@@ -71,7 +71,7 @@ export const PLACEHOLDERS = {
 }
 
 // 微縮場景的名牌：把文字畫成貼圖貼在底座前方的名牌上（同一個名稱只畫一次）
-function plateOf(kit, { text, width, height, position }) {
+function plateOf(kit, { text, width, height, position, strong = false }) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = Math.round((512 * height) / width)
@@ -79,6 +79,24 @@ function plateOf(kit, { text, width, height, position }) {
   context.fillStyle = '#FFF3E6'
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.fillStyle = '#9E5F68'
+  if (strong) {
+    // 微凹陷的雙層邊框：外圈霧玫瑰細框、內圈上緣與左緣較深（像壓進去的字框），字改成深玫瑰紅
+    const [w, h] = [canvas.width, canvas.height]
+    const edge = Math.round(h * 0.07)
+    context.strokeStyle = '#C98E98'
+    context.lineWidth = edge
+    context.strokeRect(edge / 2, edge / 2, w - edge, h - edge)
+    const inner = edge * 2.2
+    const shade = context.createLinearGradient(0, inner, 0, inner + h * 0.22)
+    shade.addColorStop(0, 'rgba(158, 95, 104, 0.28)')
+    shade.addColorStop(1, 'rgba(158, 95, 104, 0)')
+    context.fillStyle = shade
+    context.fillRect(inner, inner, w - inner * 2, h * 0.22)
+    context.strokeStyle = 'rgba(158, 95, 104, 0.45)'
+    context.lineWidth = Math.max(2, edge * 0.35)
+    context.strokeRect(inner, inner, w - inner * 2, h - inner * 2)
+    context.fillStyle = '#7A3346'
+  }
   context.textAlign = 'center'
   context.textBaseline = 'middle'
   let size = canvas.height * 0.62
@@ -106,7 +124,7 @@ export function footprintOf(kit, type) {
 }
 
 // 建立一個占位模型（同一種只烘焙一次，之後共用幾何）
-const FLAT_GROUND = new Set(['tarmac', 'grass'])
+const FLAT_GROUND = new Set(['tarmac', 'grass', 'shade'])
 export function buildPlaceholder(kit, type) {
   const key = PLACEHOLDERS[type] ? type : 'cat_default'
   if (!kit.baked.has(key)) {
