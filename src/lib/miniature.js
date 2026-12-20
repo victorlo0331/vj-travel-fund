@@ -5,13 +5,19 @@ export const TRANSITION_MIN_MS = 450
 export const TRANSITION_MAX_MS = 700
 export const transitionMs = (distance) => Math.round(Math.min(TRANSITION_MAX_MS, TRANSITION_MIN_MS + distance * 40))
 
-// 第 0 站為起點（Day 1 有去程航班時是抵達機場，否則是前一晚的住宿），行程卡片依序為第 1…N 站；
+// 第 0 站為起點（Day 1 有去程航班時是抵達機場，否則是前一晚的住宿），行程卡片依序為第 1…N 站，
+// 最後一站為晚上回到的當晚住宿（end，`end: true`；回程搭飛機的最後一天沒有）；
 // time 為抵達時間（HH:MM，起點機場為落地時間），微縮導覽依此決定天色
 // hotelStyleOf(item)：飯店模型的地區風格（hotelStyles.js），住宿與在飯店寄放行李的卡片用所屬住宿的設定
-export function stationsOf(origin, places, hotelStyleOf = () => undefined) {
+export function stationsOf(origin, places, hotelStyleOf = () => undefined, end = null) {
   const list = []
   if (origin) list.push({ id: origin.id, name: origin.name, kind: origin.air ? 'airport' : 'stay', origin: true, time: origin.time, hotelStyle: hotelStyleOf(origin) })
   for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time, hotelStyle: hotelStyleOf(place) })
+  // 續住時起點與終點是同一家：終點另給 id，站點膠囊與選中狀態才分得開
+  if (end && places.length) {
+    const id = list.some((station) => station.id === end.id) ? `${end.id}#end` : end.id
+    list.push({ id, name: end.name, kind: 'stay', end: true, time: end.time, hotelStyle: hotelStyleOf(end) })
+  }
   return list.map((station, index) => ({ ...station, index }))
 }
 

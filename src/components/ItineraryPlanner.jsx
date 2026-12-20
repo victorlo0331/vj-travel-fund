@@ -2172,12 +2172,14 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     [items, places, stay, home, locate],
   )
 
-  // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則前一晚的住宿；Day 1 沒有航班時為當晚住宿），行程卡片依序為第 1…N 站
+  // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則前一晚的住宿；Day 1 沒有航班時為當晚住宿），行程卡片依序為第 1…N 站，
+  // 最後是晚上回到的當晚住宿（與時間軸結尾一致，含待確認的住宿；回程搭飛機的最後一天沒有）
   const guideOrigin = airportOut ?? startStay
+  const guideEnd = !(lastDay && backFlight) ? stay : null
   // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換回都市飯店（hotelStyles.js）
   const guideStations = useMemo(
-    () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(item?.kind === 'stay' ? item : luggageHome(items, item), hotelCountry)),
-    [guideOrigin, places, items, hotelCountry],
+    () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(item?.kind === 'stay' ? item : luggageHome(items, item), hotelCountry), guideEnd),
+    [guideOrigin, guideEnd, places, items, hotelCountry],
   )
   const guideClocks = useMemo(() => stationClocks(guideStations.map(({ time }) => time)), [guideStations])
   // 旅程中的今天：跟隨時自動切到那一天（只在日期改變或剛讀到行程時切，之後手動換天數不會被拉回來）
