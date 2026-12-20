@@ -634,7 +634,7 @@ function airportScene(label) {
       ])
       ochrePath([[-1.2, RUNWAY_Z], bendAt(-1, QUARTER, BEND)])
       // 快速出口的黃線（使用者畫的）：上端從平行滑行道左右兩邊各彎一條進出口（Y 字分岔），
-      // 下端以圓弧順著出口方向併進跑道中心線（外側出口在跑道編號前收住）
+      // 下端反彎回跑道中間的方向、以圓弧併進跑道中心線
       const TURN = 0.16
       const LEAD = 0.14
       const bez = (p0, p1, p2, n = 12) => Array.from({ length: n + 1 }, (_, i) => {
@@ -646,8 +646,8 @@ function airportScene(label) {
         const m = [a[0] + e[0] * TURN, a[1] + e[1] * TURN]
         for (const from of [-1, 1]) ochrePath(bez([a[0] + from * TURN, a[1]], a, m))
         const q = [b[0] - e[0] * LEAD, b[1] - e[1] * LEAD]
-        const end = Math.sign(e[0]) * Math.min(Math.abs(b[0]) + LEAD, 0.9)
-        ochrePath([m, ...bez(q, b, [end, b[1]])], true)
+        // 使用者畫的「<」與「)」：到跑道時反彎回跑道中間的方向，併進中心線
+        ochrePath([m, ...bez(q, b, [b[0] - Math.sign(e[0]) * LEAD, b[1]], 16)], true)
       }
       for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.02, 0.51])
       for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
