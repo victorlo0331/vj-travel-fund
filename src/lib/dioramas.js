@@ -515,7 +515,6 @@ function airportScene(label) {
     L.fine(box(2.86, 0.01, 2.86), 'grass', [0, 0.005, 0])
     // 配置（使用者畫的草圖）：停機坪（飛機整架停在上面）→ 平行滑行道 → 草地與斜向快速出口 → 最外側的跑道
     const TW = 0.82 // 平行滑行道中線（停機坪到 z 0.76）
-    L.fine(box(2.16, 0.012, 1.84), 'road', [0, 0.006, -0.16])
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
     // 跑道與滑行道是同一塊路面（使用者指定一體成形）：同一高度、同一材質，接口與轉角一律以圓弧修圓
     const PAVE_Y = 0.006
@@ -535,6 +534,9 @@ function airportScene(label) {
       return points
     }
     pave(roundRect(0, RUNWAY_Z, 2.8, HALF_RUNWAY * 2, 0.08))
+    // 停機坪：同一塊路面，前緣接平行滑行道，四角圓弧，和滑行道相接的兩個內角也填成圓弧
+    const APRON = { x: 1.08, back: -1.08, front: TW - HALF_TAXI }
+    pave(roundRect(0, (APRON.back + APRON.front + 0.1) / 2, APRON.x * 2, APRON.front + 0.1 - APRON.back, 0.1))
     // 滑行道：平行滑行道、兩端垂直連絡道、左右對稱各兩條斜向快速出口（左邊靠中間那條「/」是登機門那架飛機起降走的）
     const strip = (x1, z1, x2, z2) => {
       const length = Math.hypot(x2 - x1, z2 - z1)
@@ -570,6 +572,7 @@ function airportScene(label) {
       for (let i = 0; i <= 10; i += 1) arc.push([cx + Math.cos(a1 + (sweep * i) / 10) * r, cz + Math.sin(a1 + (sweep * i) / 10) * r])
       pave([[px, pz], ...arc])
     }
+    for (const side of [-1, 1]) fillet([side * APRON.x, APRON.front], [0, -1], [side, 0])
     for (const { a, e } of branches) {
       const [ex, ez] = e
       for (const side of [-1, 1]) {
@@ -616,7 +619,7 @@ function airportScene(label) {
         })
         ochrePath([...curve, b])
       }
-      for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.014, 0.51])
+      for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.02, 0.51])
       for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
     })
     // 滑行道藍色邊燈、跑道邊燈
