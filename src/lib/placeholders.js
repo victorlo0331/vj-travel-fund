@@ -113,9 +113,9 @@ export function buildPlaceholder(kit, type) {
     const b = builder()
     PLACEHOLDERS[key](b)
     const rigs = b.rigs.map(({ pivot, motion, parts }) => ({ pivot, motion, ...bake(kit, parts) }))
-    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1, size: b.size ?? PAD_SIZE })
+    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1, size: b.size ?? PAD_SIZE, soft: b.outline === 'soft' })
   }
-  const { meshes, outline, rigs, plate, ownBase, fit, size } = kit.baked.get(key)
+  const { meshes, outline, rigs, plate, ownBase, fit, size, soft } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
     for (const { geometry, material, token } of list) {
@@ -126,7 +126,7 @@ export function buildPlaceholder(kit, type) {
       target.add(mesh)
     }
     if (line) {
-      const edge = new Mesh(line, kit.outline())
+      const edge = new Mesh(line, soft ? kit.softOutline() : kit.outline())
       edge.userData.outline = true
       target.add(edge)
     }
