@@ -463,7 +463,8 @@ const PLANE_TRIP = (() => {
     depart: [
       key(0, 0, 0, 0, 0),
       key(0.16, 0, 0, TW_DZ, QUARTER),
-      key(0.27, -0.3, 0, dz, QUARTER), // 沿斜向快速出口「/」滑上跑道
+      key(0.22, -0.25, 0, TW_DZ, QUARTER), // 沿平行滑行道往左
+      key(0.31, -0.55, 0, dz, QUARTER), // 沿中間的斜向快速出口「/」滑上跑道
       key(0.4, -0.95, 0, dz, QUARTER),
       key(0.52, -0.95, 0, dz, -QUARTER),
       key(0.74, 0.35, 0, dz, -QUARTER, { ease: 'in' }),
@@ -475,9 +476,10 @@ const PLANE_TRIP = (() => {
       key(0, -2.0, 0.85, dz, -QUARTER, { pitch: -0.08, alpha: 0 }),
       key(0.14, -1.45, 0.42, dz, -QUARTER, { pitch: -0.08, ease: 'linear' }),
       key(0.3, -0.85, 0, dz, -QUARTER, { pitch: 0.06, ease: 'linear' }),
-      key(0.48, -0.36, 0, dz, -QUARTER, { ease: 'out' }),
-      key(0.6, -0.15, 0, (dz + TW_DZ) / 2, -QUARTER / 2), // 從斜向快速出口「/」離開跑道
-      key(0.7, 0, 0, TW_DZ, 0),
+      key(0.48, -0.55, 0, dz, -QUARTER, { ease: 'out' }),
+      key(0.57, -0.4, 0, (dz + TW_DZ) / 2, -QUARTER / 2), // 從中間的斜向快速出口「/」離開跑道
+      key(0.65, -0.25, 0, TW_DZ, -QUARTER),
+      key(0.74, 0, 0, TW_DZ, 0),
       key(0.86, 0, 0, 0.06, 0),
       key(1, 0, 0, 0, 0),
     ],
@@ -515,7 +517,7 @@ function airportScene(label) {
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
     // 前方跑道：深色路面、中心虛線、兩端跑道頭橫線與跑道編號（09／27，像真的跑道一樣用數字，不畫成斑馬線）
     L.add(rbox(2.8, 0.014, 0.22, 0.01), 'tarmac', [0, 0.014, RUNWAY_Z], [0, 0, 0], 1, false)
-    // 滑行道路面：平行滑行道、兩端垂直連絡道、左右各兩條斜向快速出口（左邊第二條「/」是登機門那架飛機起降走的）
+    // 滑行道路面：平行滑行道、兩端垂直連絡道、左右對稱各兩條斜向快速出口（左邊靠中間那條「/」是登機門那架飛機起降走的）
     const taxi = (x1, z1, x2, z2, w = 0.12) => {
       const length = Math.hypot(x2 - x1, z2 - z1)
       const angle = Math.atan2(-(z2 - z1), x2 - x1)
@@ -526,10 +528,8 @@ function airportScene(label) {
       taxi(-1.2, TW, 1.2, TW),
       taxi(-1.2, TW, -1.2, RUNWAY_Z),
       taxi(1.2, TW, 1.2, RUNWAY_Z),
-      taxi(-0.3, TW, -0.6, RUNWAY_Z), // 「/」
-      taxi(GATE[0], TW, GATE[0] - 0.3, RUNWAY_Z), // 「/」
-      taxi(0.45, TW, 0.75, RUNWAY_Z), // 「\」
-      taxi(0.85, TW, 1.15 - 0.12, RUNWAY_Z), // 「\」
+      // 斜向快速出口以中線左右對稱：左邊兩條「/」、右邊兩條「\」
+      ...[0.15, 0.55].flatMap((x) => [taxi(-x, TW, -x - 0.3, RUNWAY_Z), taxi(x, TW, x + 0.3, RUNWAY_Z)]),
     ]
     withTag({ kind: 'runway' }, () => {
       for (let x = -0.72; x <= 0.73; x += 0.16) L.fine(box(0.09, 0.004, 0.016), 'white', [x, 0.023, RUNWAY_Z]) // 跑道中心線（畫在跑道路面上）
