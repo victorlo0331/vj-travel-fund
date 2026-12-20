@@ -1781,8 +1781,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     saveGuideView(key)
   }
   const [activeId, setActiveId] = useState(null)
-  // 跟隨現在時間：預設開啟，依真實時間自動選這天對應的站（旅程中的今天會自動切到那一天）；
-  // 手動點站點、地圖標記或行程卡片時暫停跟隨，按「🕒 回到現在」再恢復
+  // 跟隨現在時間（只在旅程日期內）：預設開啟，旅程中的今天自動切到那一天、依真實時間選站；
+  // 手動點站點、地圖標記或行程卡片時暫停跟隨，按「🕒 回到現在」再恢復；旅程日期以外維持原本的預設
   const [follow, setFollow] = useState(true)
   const [now, setNow] = useState(() => nowClock())
   useEffect(() => {
@@ -2160,8 +2160,10 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   useEffect(() => {
     if (follow && todayDay) setSelected(todayDay)
   }, [todayDay, Boolean(data)])
-  // 依現在時間選站：時鐘不晚於現在的最後一站
-  const followId = guideStations.length ? guideStations[stationAtClock(guideClocks, now.minutes)]?.id : null
+  // 依現在時間選站：只在旅程當天（看的也是今天這一天）才跟隨，選時鐘不晚於現在的最後一站；
+  // 旅程日期以外、或看的是其他天時維持原本的預設（從起點開始）
+  const live = todayDay > 0 && day === todayDay
+  const followId = live && guideStations.length ? guideStations[stationAtClock(guideClocks, now.minutes)]?.id : null
   useEffect(() => {
     if (follow && followId) setActiveId(followId)
   }, [follow, followId])
@@ -2176,7 +2178,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     <div role="status" aria-label="微縮導覽讀取中" className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />
   ) : places.length > 0 ? (
     <Suspense fallback={<div className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />}>
-      <MiniatureGuide stations={guideStations} activeId={activeId} onActive={pickStation} resetKey={`${goal.id}|${day}`} follow={follow} now={now.minutes} onFollow={() => setFollow(true)} />
+      <MiniatureGuide stations={guideStations} activeId={activeId} onActive={pickStation} resetKey={`${goal.id}|${day}`} follow={follow} now={live ? now.minutes : null} onFollow={() => setFollow(true)} />
     </Suspense>
   ) : (
     <MiniatureEmpty code={emptyCode} day={dayCount > 0 ? day : null} city={dayCount > 0 ? cityOfDay(items, day) : ''} hasDays={dayCount > 0} />
