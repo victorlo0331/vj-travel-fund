@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
 import { stationsOf } from '../lib/miniature.js'
+import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
@@ -501,7 +502,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
 }
 
 // ---- 住宿卡片 ----
-function StayCard({ items, day, engine, onRun, onUpdate }) {
+function StayCard({ items, day, engine, onRun, onUpdate, country }) {
   const { stay, carried } = stayOfDay(items, day)
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
@@ -650,6 +651,7 @@ function StayCard({ items, day, engine, onRun, onUpdate }) {
               {stay.approx && <ApproxNote />}
             </>
           )}
+          {!stay.pending && <HotelStylePicker stay={stay} country={country} onUpdate={onUpdate} />}
           {!carried && !stay.pending && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center rounded-full bg-white/90 ring-1 ring-gold-light/60">
@@ -707,6 +709,27 @@ function StayCard({ items, day, engine, onRun, onUpdate }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// 住宿的微縮模型款式：依住宿所在國家只列出當地風格與都市飯店兩種（例如在中國只能選中式旅館或都市飯店），
+// 沒有當地風格的國家只有都市飯店；續住的天數改的是同一筆住宿
+function HotelStylePicker({ stay, country, onUpdate }) {
+  const choices = hotelStylesFor(country)
+  const value = hotelStyleOf(stay, country)
+  if (choices.length < 2)
+    return <p className="mt-1.5 text-[11px] text-ink-soft">🧸 微縮模型：{HOTEL_STYLES.city.icon} {HOTEL_STYLES.city.label}（這個地區只有這一款）</p>
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-medium text-ink-soft">🧸 微縮模型</span>
+      <Segmented
+        label="住宿的微縮模型款式"
+        name={`hotel-style-${stay.id}`}
+        options={choices.map((key) => ({ key, text: `${HOTEL_STYLES[key].icon} ${HOTEL_STYLES[key].label}` }))}
+        value={value}
+        onChange={(key) => onUpdate(stay.id, { hotelStyle: key === choices[0] ? undefined : key }).catch(() => {})}
+      />
     </div>
   )
 }
@@ -1842,6 +1865,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const startStay = startStayOf(items, day)
   const home = startStay && !startStay.pending ? startStay : null
   const outFlight = flightOf(items, 'out')
+  const hotelCountry = goal.countryCode || countryOfAirport(outFlight?.to) || ''
   const backFlight = flightOf(items, 'back')
   const lastDay = dayCount > 0 && day === dayCount
   // 寄放行李卡片繼承飯店位置後的樣子（畫面、交通與地圖用；編輯仍用原本的項目）
@@ -2150,7 +2174,11 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
   // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則前一晚的住宿；Day 1 沒有航班時為當晚住宿），行程卡片依序為第 1…N 站
   const guideOrigin = airportOut ?? startStay
-  const guideStations = useMemo(() => stationsOf(guideOrigin, places), [guideOrigin, places])
+  // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換回都市飯店（hotelStyles.js）
+  const guideStations = useMemo(
+    () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(item?.kind === 'stay' ? item : luggageHome(items, item), hotelCountry)),
+    [guideOrigin, places, items, hotelCountry],
+  )
   const guideClocks = useMemo(() => stationClocks(guideStations.map(({ time }) => time)), [guideStations])
   // 旅程中的今天：跟隨時自動切到那一天（只在日期改變或剛讀到行程時切，之後手動換天數不會被拉回來）
   const todayDay = useMemo(() => {
@@ -2171,7 +2199,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 3D 微縮導覽框：常駐在旅程標題下方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D）
   // 高度固定（含邊框），讀取中、有行程、未規劃三種畫面切換時下面的頁籤不會跳動
   const guideHeight = 'h-[calc(18rem+2px)] sm:h-[calc(24rem+2px)]'
-  const emptyCode = goal.countryCode || countryOfAirport(outFlight?.to) || ''
+  const emptyCode = hotelCountry
   const guide = failed ? (
     <MiniatureEmpty code={emptyCode} day={null} city="" hasDays={false} />
   ) : !data ? (
@@ -2441,7 +2469,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                       </div>
                       {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
 
-                      <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} />
+                      <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} country={hotelCountry} />
                       <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
                     </div>
                   )}

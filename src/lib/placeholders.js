@@ -103,9 +103,9 @@ export function buildPlaceholder(kit, type) {
     const b = builder()
     PLACEHOLDERS[key](b)
     const rigs = b.rigs.map(({ pivot, motion, parts }) => ({ pivot, motion, ...bake(kit, parts) }))
-    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase) })
+    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1 })
   }
-  const { meshes, outline, rigs, plate, ownBase } = kit.baked.get(key)
+  const { meshes, outline, rigs, plate, ownBase, fit } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
     for (const { geometry, material } of list) {
@@ -135,6 +135,7 @@ export function buildPlaceholder(kit, type) {
     label.position.set(...plate.position)
     group.add(label)
   }
+  group.scale.setScalar(fit) // 放大底座的場景縮回一般站點大小
   group.userData.ownBase = ownBase // 自帶底座：場景不再畫站點的圓形底座
   return group
 }

@@ -2,6 +2,7 @@ import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
 import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, cleanTiming, locateItems } from '../lib/itinerary.js'
+import { HOTEL_STYLES } from '../lib/hotelStyles.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
 // 修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
@@ -65,6 +66,7 @@ function cleanItem(item) {
     ...(dayNumber(item.day) && { day: item.day }),
     ...(item.kind === 'stay' && Number.isInteger(item.nights) && item.nights > 1 && { nights: item.nights }),
     ...(item.kind === 'stay' && item.pending && { pending: true }),
+    ...(item.kind === 'stay' && HOTEL_STYLES[item.hotelStyle] && { hotelStyle: item.hotelStyle }),
     ...(item.time && { time: item.time }),
     ...(Number.isInteger(item.duration) && item.duration > 0 && { duration: item.duration }),
     ...(item.bestTimeTip && { bestTimeTip: item.bestTimeTip }),
