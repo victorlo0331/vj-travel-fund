@@ -43,6 +43,7 @@ const ELEVATION = 0.6 // 預設俯角
 const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
 const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
 const FOCUS_HEIGHT = 0.9
+const FRONT_SHIFT = 0.15 // 大場景的焦點往前挪：每多 1 單位底座往鏡頭方向挪 0.15
 // 縮放：鏡頭距離為預設的 0.55～1.6 倍（數字越小越近），按鈕每次 1.8 倍
 const MIN_ZOOM = 0.55
 const MAX_ZOOM = 1.6
@@ -428,13 +429,17 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   applySky(clock)
 
   // ---------- 鏡頭 ----------
-  const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT * Math.max(1, sizes[index] / 2.3) ** 0.5, points[index].z)
+  // 大場景（底座比武康大樓大）：焦點往鏡頭這側挪一點，整座場景在畫面上移、正面不被下方站點膠囊擋住
+  const anchor = (index) => {
+    const forward = FRONT_SHIFT * Math.max(0, sizes[index] - 2.3)
+    return new Vector3(points[index].x + forward * Math.sin(AZIMUTH), FOCUS_HEIGHT * Math.max(1, sizes[index] / 2.3) ** 0.5, points[index].z + forward * Math.cos(AZIMUTH))
+  }
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
   // 自帶方形底座的微縮場景光圈放大一點，繞在底座外圍
   // 底座比武康大樓大的場景，光圈跟著底座等比放大
   const ringScale = (index) => (slots[index].model.userData.ownBase ? (1.3 * sizes[index]) / 2.3 : 1)
-  // 鏡頭距離跟著目前光圈的大小（大場景退遠一點，整座底座都看得到）；轉場時光圈插值，鏡頭距離也跟著平順變化
-  const reach = () => Math.max(1, ring.scale.x / 1.3) ** 0.9
+  // 鏡頭距離跟著目前光圈的大小（大場景只退遠一點點，建築正面看得清楚）；轉場時光圈插值，鏡頭距離也跟著平順變化
+  const reach = () => Math.max(1, ring.scale.x / 1.3) ** 0.3
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   ring.scale.setScalar(ringScale(start))
