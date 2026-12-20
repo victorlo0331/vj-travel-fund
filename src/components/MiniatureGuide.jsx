@@ -29,7 +29,7 @@ import {
 import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from '../lib/miniature.js'
 import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { PLACEHOLDERS, buildPlaceholder, createKit, puck } from '../lib/placeholders.js'
+import { PLACEHOLDERS, buildPlaceholder, createKit, footprintOf, puck } from '../lib/placeholders.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
 import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans, railRoute } from '../lib/railway.js'
@@ -201,7 +201,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const key = new DirectionalLight('#FFF1E2', 2.3)
   key.castShadow = true
   key.shadow.mapSize.set(1024, 1024)
-  Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 30 })
+  Object.assign(key.shadow.camera, { left: -6.5, right: 6.5, top: 6.5, bottom: -6.5, near: 0.5, far: 34 })
   key.shadow.camera.updateProjectionMatrix()
   key.shadow.bias = -0.0004
   key.shadow.normalBias = 0.025
@@ -229,7 +229,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const at = flipped.has(index) ? index : index + 1
     shifts[at] = (shifts[at] ?? 0) + RAIL_SHIFT
   })
-  const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])), shifts)
+  // 每站畫面上的底座邊長：場景依武康大樓的比例放大後底座跟著變大，站距、底板、光圈與風景留白都依此調整
+  const sizes = entries.map(({ placeholder }) => footprintOf(shared, placeholder))
+  const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])), shifts, sizes)
   // 鐵路的彎道、分岔與地面支線的位置依兩站的站名產生（同兩站每次都一樣）
   const plans = railPlans(points, pairs, routes)
 
@@ -338,7 +340,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       inlay.visible = false
       holder.position.y = 0
       shadow.position.y = 0.005
-      shadow.scale.setScalar(1.35)
+      shadow.scale.setScalar((1.35 * model.userData.size) / 2.3)
     }
     scene.add(pad, inlay, shadow, holder)
     const slot = { holder, model }
@@ -426,10 +428,13 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   applySky(clock)
 
   // ---------- 鏡頭 ----------
-  const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT, points[index].z)
+  const anchor = (index) => new Vector3(points[index].x, FOCUS_HEIGHT * Math.max(1, sizes[index] / 2.3) ** 0.5, points[index].z)
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
   // 自帶方形底座的微縮場景光圈放大一點，繞在底座外圍
-  const ringScale = (index) => (slots[index].model.userData.ownBase ? 1.3 : 1)
+  // 底座比武康大樓大的場景，光圈跟著底座等比放大
+  const ringScale = (index) => (slots[index].model.userData.ownBase ? (1.3 * sizes[index]) / 2.3 : 1)
+  // 鏡頭距離跟著目前光圈的大小（大場景退遠一點，整座底座都看得到）；轉場時光圈插值，鏡頭距離也跟著平順變化
+  const reach = () => Math.max(1, ring.scale.x / 1.3) ** 0.9
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   ring.scale.setScalar(ringScale(start))
@@ -440,7 +445,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   let zoom = 1 // 使用者的縮放（換站時保留，⟲ 才重設）
 
   function placeCamera() {
-    const r = radius * zoom + boost
+    const r = radius * zoom * reach() + boost
     camera.position.set(
       focus.x + r * Math.cos(elevation) * Math.sin(azimuth),
       focus.y + r * Math.sin(elevation),
