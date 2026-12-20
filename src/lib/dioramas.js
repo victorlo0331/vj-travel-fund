@@ -1374,22 +1374,31 @@ const boat = tagged('vehicle', function boat(L, [x, z], angle, drive) {
   V.add(rbox(0.26, 0.04, 0.09, 0.02), 'wood', [bx, 0.025, bz], [0, angle, 0])
   V.fine(vault(0.04, 0.11), 'roofDeep', [bx, 0.045, bz], [0, angle, 0], [1, 0.8, 1])
 })
-// 石拱橋：側面輪廓（兩端落在 base 高度、中間拱起、下方半圓橋洞）沿寬度擠出，兩側實心欄板、橋面有階梯線
+// 石拱橋：側面輪廓（兩端落在 base 高度、中間拱起）沿寬度擠出，兩側實心欄板、橋面有階梯線
+// 橋洞（使用者指定：橋不可把河切斷）：從水面底下（y = 0）起拱的橢圓大橋洞，半寬 clear 等於河面（水池）的一半寬，
+// 兩端橋台只落在岸上，河水從整個橋洞底下穿過去；拱頂高度自動取「每一處都留得住橋面厚度」的最大值
 // rotY = 0 時橋身沿 x 方向（跨越沿 z 流的河）
-function archBridge(L, [x, z], span, width = 0.18, rotY = 0, base = 0, rise = span * 0.26) {
+function archBridge(L, [x, z], span, width = 0.18, rotY = 0, base = 0, rise = span * 0.26, clear = span * 0.31) {
   const half = span / 2
   const h0 = base + 0.02
-  const hole = Math.min(span * 0.28, h0 + rise - 0.08)
   const c = Math.cos(rotY)
   const s = Math.sin(rotY)
   const at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c]
+  const opening = Math.min(clear, half - 0.03)
+  const deck = (lx) => h0 + rise * (1 - (lx / half) ** 2) // 橋面高度（二次貝茲曲線，x 等速）
+  const THICK = 0.022 // 橋洞頂到橋面最少留的厚度
+  let arch = deck(0) - THICK
+  for (let i = 1; i < 40; i += 1) {
+    const lx = (i / 40) * opening
+    arch = Math.min(arch, (deck(lx) - THICK) / Math.sqrt(1 - (lx / opening) ** 2))
+  }
   const body = new Shape()
   body.moveTo(-half, 0)
   body.lineTo(-half, h0)
   body.quadraticCurveTo(0, h0 + 2 * rise, half, h0)
   body.lineTo(half, 0)
-  body.lineTo(hole, 0)
-  body.absarc(0, 0, hole, 0, Math.PI, false)
+  body.lineTo(opening, 0)
+  body.absellipse(0, 0, opening, arch, 0, Math.PI, false)
   body.lineTo(-half, 0)
   L.add(new ExtrudeGeometry(body, { depth: width, bevelEnabled: false }).translate(0, 0, -width / 2), 'stone', [x, 0, z], [0, rotY, 0])
   const rail = new Shape()
@@ -1463,7 +1472,7 @@ function shantang(b) {
     E.fine(box(x1 - x0, 0.012, 0.016), 'white', [(x0 + x1) / 2, 0.05, -0.25])
   }
   // 拱橋：跨越河道
-  archBridge(L, [-0.14, 0.07], 0.76, 0.2, Math.PI / 2, 0.08)
+  archBridge(L, [-0.14, 0.07], 0.76, 0.2, Math.PI / 2, 0.08, 0.76 * 0.26, 0.29)
   // 小船、荷葉
   boat(L, [0.45, 0.02], 0, [-1.55, 0.6])
   boat(L, [-0.62, 0.18], Math.PI, [-1.65, 0.42])
@@ -1518,7 +1527,7 @@ function xiyuan(b) {
   for (const [zx, zz, a] of [[0.6, 0.5, 0.6], [0.78, 0.68, -0.6]]) L.add(rbox(0.24, 0.025, 0.07, 0.008), 'white', [zx, 0.05, zz], [0, a, 0])
   L.add(rbox(1.36, 0.01, 0.2, 0.05), 'water', [-0.36, 0.008, 0.82])
   for (const [x0, x1] of [[-1.02, 0.02], [0.22, 0.3]]) for (const side of [-1, 1]) L.fine(box(x1 - x0, 0.03, 0.014), 'white', [(x0 + x1) / 2, 0.02, 0.82 + side * 0.105])
-  archBridge(L, [0.12, 0.82], 0.4, 0.16, Math.PI / 2)
+  archBridge(L, [0.12, 0.82], 0.4, 0.16, Math.PI / 2, 0, 0.104, 0.1)
   for (const [rx, rz] of [[0.95, 0.9], [0.42, 0.98], [-0.95, 1.0]]) L.add(ball(0.06, 7, 5), 'stone', [rx, 0.05, rz], [0.3, rx, 0], [1, 1.3, 0.9])
   willow(L, [0.92, -0.38], 0.9)
   bloom(L, [-0.7, 1.0], 0.55)
@@ -1549,7 +1558,7 @@ function hanshan(b) {
   // 左前方的河與拱橋（楓橋意象）、草坡
   L.add(rbox(0.62, 0.016, 1.3, 0.1), 'water', [-0.72, 0.008, 0.42])
   L.add(rbox(0.3, 0.02, 0.6, 0.06), 'grass', [-0.95, 0.012, -0.5])
-  archBridge(L, [-0.72, 0.42], 0.66, 0.18)
+  archBridge(L, [-0.72, 0.42], 0.66, 0.18, 0, 0, 0.66 * 0.26, 0.31)
   for (let x = -1.0; x <= -0.45; x += 0.1) L.fine(box(0.012, 0.05, 0.012), 'white', [x, 0.03, 1.02])
   boat(L, [-0.72, 0.82], -Math.PI / 2, [-0.92, 0.08]) // 划到前方欄杆前就淡出
   // 粉牆院落
@@ -2142,7 +2151,7 @@ function chineseHotel(b) {
     L.fine(new CylinderGeometry(0.03, 0.03, 0.005, 10), 'green', [lx, 0.05, lz])
     if (flower) L.fine(ball(0.012, 6, 4), 'blossom', [lx + 0.01, 0.06, lz])
   }
-  archBridge(L, [px, pz], 0.82, 0.13, Math.PI / 2, 0.035, 0.12)
+  archBridge(L, [px, pz], 0.82, 0.13, Math.PI / 2, 0.035, 0.12, 0.3)
   // 池子後方的假山小瀑布
   for (const [rx, rz, s] of [[-1.02, 0.36, 1.1], [-0.92, 0.3, 0.8], [-1.1, 0.46, 0.7]]) {
     L.add(ball(0.07 * s, 7, 5), 'stone', [rx, 0.07 * s, rz], [0.4, rx * 3, 0.2], [1, 1.6, 0.9])
@@ -2324,7 +2333,7 @@ function europeanHotel(b) {
     L.fine(ball(0.018, 8, 6), 'white', [side * 0.12, 0.1, 0.46])
     swan(L, [side * 0.46, 0.022, 0.7], side < 0 ? 0.3 : Math.PI - 0.3)
   }
-  archBridge(L, [0, 0.7], 0.46, 0.2, Math.PI / 2, 0.025, 0.08)
+  archBridge(L, [0, 0.7], 0.46, 0.2, Math.PI / 2, 0.025, 0.08, 0.12)
   // 前方草坪：左右對稱的修剪樹籬與玫瑰，中間留出石橋往前的通道
   for (const side of [-1, 1]) {
     L.add(rbox(0.66, 0.05, 0.06, 0.015), 'hedge', [side * 0.62, 0.025, 0.98])
