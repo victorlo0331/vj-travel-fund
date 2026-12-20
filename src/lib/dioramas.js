@@ -449,11 +449,11 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null) {
 // 停機位那架飛機的航線（相對停機位的位移）。停機時機頭朝航廈（−z），和真實機場一樣機頭進、推出離開
 // 跑道在前方（z = RUNWAY_Z），由左往右起降。yaw：0 機頭朝 −z（航廈）、−π/2 朝 +x、π/2 朝 −x
 const GATE = [0.1, 0.52]
-const RUNWAY_Z = 0.97
+const RUNWAY_Z = 1.25
 const QUARTER = Math.PI / 2
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
-  const TW_DZ = 0.64 - GATE[1] // 上方平行滑行道
+  const TW_DZ = 0.82 - GATE[1] // 平行滑行道
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
@@ -506,17 +506,16 @@ function runwayNumber(L, text, [cx, cz], dir, h = 0.12, w = 0.055, t = 0.014) {
 
 function airportScene(label) {
   return (b) => {
-    // 底座 3.0（使用者指定：住宿、旅館、機場一律 3.0），外圈多出草地、機庫、油槽、停車場與進場燈
+    // 底座 3.0（使用者指定：住宿、旅館、機場一律 3.0），外圈多出草地、機庫、油槽與停車場
     const L = plinth(b, label, 3.0)
     L.fine(box(2.86, 0.01, 2.86), 'grass', [0, 0.005, 0])
-    // 配置（使用者畫的草圖）：停機坪 → 上方平行滑行道 → 草地與斜向快速出口 → 跑道 → 草地 → 下方平行滑行道
-    const TW = 0.64 // 上方平行滑行道中線（停機坪到 z 0.58）
-    const LW = 1.21 // 下方平行滑行道中線
-    L.fine(box(2.16, 0.012, 1.66), 'road', [0, 0.006, -0.25])
+    // 配置（使用者畫的草圖）：停機坪（飛機整架停在上面）→ 平行滑行道 → 草地與斜向快速出口 → 最外側的跑道
+    const TW = 0.82 // 平行滑行道中線（停機坪到 z 0.76）
+    L.fine(box(2.16, 0.012, 1.84), 'road', [0, 0.006, -0.16])
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
     // 前方跑道：深色路面、中心虛線、兩端跑道頭橫線與跑道編號（09／27，像真的跑道一樣用數字，不畫成斑馬線）
     L.add(rbox(2.8, 0.014, 0.22, 0.01), 'tarmac', [0, 0.014, RUNWAY_Z], [0, 0, 0], 1, false)
-    // 滑行道路面：上下兩條平行滑行道、兩端垂直連絡道、中間兩條斜向快速出口（左邊「/」是登機門那架飛機起降走的）
+    // 滑行道路面：平行滑行道、兩端垂直連絡道、左右各兩條斜向快速出口（左邊第二條「/」是登機門那架飛機起降走的）
     const taxi = (x1, z1, x2, z2, w = 0.12) => {
       const length = Math.hypot(x2 - x1, z2 - z1)
       const angle = Math.atan2(-(z2 - z1), x2 - x1)
@@ -525,13 +524,12 @@ function airportScene(label) {
     }
     const lines = [
       taxi(-1.2, TW, 1.2, TW),
-      taxi(-1.25, LW, 1.25, LW, 0.14),
       taxi(-1.2, TW, -1.2, RUNWAY_Z),
       taxi(1.2, TW, 1.2, RUNWAY_Z),
-      taxi(-1.2, RUNWAY_Z, -1.2, LW),
-      taxi(1.2, RUNWAY_Z, 1.2, LW),
+      taxi(-0.3, TW, -0.6, RUNWAY_Z), // 「/」
       taxi(GATE[0], TW, GATE[0] - 0.3, RUNWAY_Z), // 「/」
-      taxi(0.5, TW, 0.8, RUNWAY_Z), // 「\」
+      taxi(0.45, TW, 0.75, RUNWAY_Z), // 「\」
+      taxi(0.85, TW, 1.15 - 0.12, RUNWAY_Z), // 「\」
     ]
     withTag({ kind: 'runway' }, () => {
       for (let x = -0.72; x <= 0.73; x += 0.16) L.fine(box(0.09, 0.004, 0.016), 'white', [x, 0.023, RUNWAY_Z]) // 跑道中心線（畫在跑道路面上）
@@ -550,11 +548,11 @@ function airportScene(label) {
           L.fine(box(step + 0.002, 0.004, 0.014), 'ochre', [x1 + (x2 - x1) * t, 0.02, z], [0, angle, 0])
         }
       }
-      for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.42), 'ochre', [x, 0.014, 0.37])
-      for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14, RUNWAY_Z + 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
+      for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.014, 0.51])
+      for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
     })
     // 滑行道藍色邊燈、跑道邊燈
-    for (let i = 0; i < 11; i += 1) for (const z of [TW - 0.075, LW + 0.085]) L.fine(ball(0.009, 6, 4), 'skyGlass', [-1.0 + i * 0.2, 0.02, z])
+    for (let i = 0; i < 11; i += 1) for (const z of [TW - 0.075]) L.fine(ball(0.009, 6, 4), 'skyGlass', [-1.0 + i * 0.2, 0.02, z])
     for (let i = 0; i < 9; i += 1) for (const side of [-1, 1]) L.fine(ball(0.012, 6, 4), 'gold', [-0.96 + i * 0.24, 0.024, RUNWAY_Z + side * 0.105])
     // 航廈：基座、玻璃帷幕、三段拱頂與肋條
     L.add(rbox(1.92, 0.3, 0.62, 0.03), 'wall', [0, 0.15, -0.38])
@@ -586,9 +584,8 @@ function airportScene(label) {
     for (const [cx, cz, token] of [[-0.9, 0.15, 'white'], [-0.68, 0.15, 'pinkSoft'], [0.32, 0.2, 'white'], [-0.92, 0.5, 'pinkSoft']]) car(L, [cx, cz], 0, token)
     for (const [lx, lz] of [[-0.95, -0.05], [0.95, 0.0], [-0.3, 0.3], [0.38, 0.32]]) lamp(L, lx, lz, 0.3)
     for (let i = 0; i < 6; i += 1) shrub(L, [-0.9 + i * 0.3, -0.92], 1.1) // 右後角是塔台，不放樹叢
-    // 跑道兩端延伸段的邊燈、前方草地上的進場燈
+    // 跑道兩端延伸段的邊燈
     for (const x of [-1.3, -1.18, 1.18, 1.3]) for (const side of [-1, 1]) L.fine(ball(0.01, 6, 4), 'lamp', [x, 0.03, RUNWAY_Z + side * 0.1])
-    for (let i = 0; i < 6; i += 1) L.fine(box(0.03, 0.012, 0.012), 'lamp', [-0.75 + i * 0.3, 0.02, 1.36])
     // 左側機庫（弧形屋頂）與一架停在機庫前的小飛機的位置留給地勤車道
     L.add(rbox(0.26, 0.16, 0.56, 0.02), 'wall', [-1.26, 0.08, -0.1])
     L.add(vault(0.13, 0.56), 'roof', [-1.26, 0.16, -0.1], [0, Math.PI / 2, 0], [1, 0.6, 1])
