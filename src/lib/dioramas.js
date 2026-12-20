@@ -454,6 +454,7 @@ const QUARTER = Math.PI / 2
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
   const TW_DZ = 0.82 - GATE[1] // 平行滑行道
+  const EXIT_YAW = Math.PI - Math.atan2(0.3, dz - TW_DZ) // 沿「/」出口往跑道時機頭的方向
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
@@ -464,6 +465,7 @@ const PLANE_TRIP = (() => {
       key(0, 0, 0, 0, 0),
       key(0.16, 0, 0, TW_DZ, QUARTER),
       key(0.22, -0.25, 0, TW_DZ, QUARTER), // 沿平行滑行道往左
+      key(0.265, -0.4, 0, (TW_DZ + dz) / 2, EXIT_YAW), // 機頭順著斜向出口
       key(0.31, -0.55, 0, dz, QUARTER), // 沿中間的斜向快速出口「/」滑上跑道
       key(0.4, -0.95, 0, dz, QUARTER),
       key(0.52, -0.95, 0, dz, -QUARTER),
@@ -477,7 +479,7 @@ const PLANE_TRIP = (() => {
       key(0.14, -1.45, 0.42, dz, -QUARTER, { pitch: -0.08, ease: 'linear' }),
       key(0.3, -0.85, 0, dz, -QUARTER, { pitch: 0.06, ease: 'linear' }),
       key(0.48, -0.55, 0, dz, -QUARTER, { ease: 'out' }),
-      key(0.57, -0.4, 0, (dz + TW_DZ) / 2, -QUARTER / 2), // 從中間的斜向快速出口「/」離開跑道
+      key(0.57, -0.4, 0, (dz + TW_DZ) / 2, EXIT_YAW - Math.PI), // 從中間的斜向快速出口「/」離開跑道
       key(0.65, -0.25, 0, TW_DZ, -QUARTER),
       key(0.74, 0, 0, TW_DZ, 0),
       key(0.86, 0, 0, 0.06, 0),
@@ -515,38 +517,104 @@ function airportScene(label) {
     const TW = 0.82 // 平行滑行道中線（停機坪到 z 0.76）
     L.fine(box(2.16, 0.012, 1.84), 'road', [0, 0.006, -0.16])
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
-    // 前方跑道：深色路面、中心虛線、兩端跑道頭橫線與跑道編號（09／27，像真的跑道一樣用數字，不畫成斑馬線）
-    L.add(rbox(2.8, 0.014, 0.22, 0.01), 'tarmac', [0, 0.014, RUNWAY_Z], [0, 0, 0], 1, false)
-    // 滑行道路面：平行滑行道、兩端垂直連絡道、左右對稱各兩條斜向快速出口（左邊靠中間那條「/」是登機門那架飛機起降走的）
-    const taxi = (x1, z1, x2, z2, w = 0.12) => {
-      const length = Math.hypot(x2 - x1, z2 - z1)
-      const angle = Math.atan2(-(z2 - z1), x2 - x1)
-      L.fine(box(length + w, 0.012, w), 'tarmac', [(x1 + x2) / 2, 0.012, (z1 + z2) / 2], [0, angle, 0])
-      return { x1, z1, x2, z2, length, angle }
+    // 跑道與滑行道是同一塊路面（使用者指定一體成形）：同一高度、同一材質，接口與轉角一律以圓弧修圓
+    const PAVE_Y = 0.006
+    const PAVE_H = 0.012
+    const pave = (points) => L.fine(prism(points, PAVE_H), 'tarmac', [0, PAVE_Y, 0])
+    const HALF_RUNWAY = 0.11
+    const HALF_TAXI = 0.06
+    // 跑道：圓角長方形（四角圓弧）
+    const roundRect = (cx, cz, w, d, r) => {
+      const points = []
+      for (const [sx, sz, start] of [[1, 1, 0], [-1, 1, 0.5], [-1, -1, 1], [1, -1, 1.5]]) {
+        for (let i = 0; i <= 6; i += 1) {
+          const a = (start + (i / 6) * 0.5) * Math.PI
+          points.push([cx + sx * (w / 2 - r) + Math.cos(a) * r, cz + sz * (d / 2 - r) + Math.sin(a) * r])
+        }
+      }
+      return points
     }
-    const lines = [
-      taxi(-1.2, TW, 1.2, TW),
-      taxi(-1.2, TW, -1.2, RUNWAY_Z),
-      taxi(1.2, TW, 1.2, RUNWAY_Z),
+    pave(roundRect(0, RUNWAY_Z, 2.8, HALF_RUNWAY * 2, 0.08))
+    // 滑行道：平行滑行道、兩端垂直連絡道、左右對稱各兩條斜向快速出口（左邊靠中間那條「/」是登機門那架飛機起降走的）
+    const strip = (x1, z1, x2, z2) => {
+      const length = Math.hypot(x2 - x1, z2 - z1)
+      L.fine(box(length, PAVE_H, HALF_TAXI * 2), 'tarmac', [(x1 + x2) / 2, PAVE_Y + PAVE_H / 2, (z1 + z2) / 2], [0, Math.atan2(-(z2 - z1), x2 - x1), 0])
+    }
+    strip(-1.2, TW, 1.2, TW)
+    // 平行滑行道兩端外側轉角做成圓弧（半徑＝半個路寬）
+    for (const x of [-1.2, 1.2]) L.fine(cyl(HALF_TAXI, HALF_TAXI, PAVE_H, 20), 'tarmac', [x, PAVE_Y + PAVE_H / 2, TW])
+    const branches = [
+      [-1.2, -1.2],
+      [1.2, 1.2],
       // 斜向快速出口以中線左右對稱：左邊兩條「/」、右邊兩條「\」
-      ...[0.15, 0.55].flatMap((x) => [taxi(-x, TW, -x - 0.3, RUNWAY_Z), taxi(x, TW, x + 0.3, RUNWAY_Z)]),
-    ]
+      ...[0.15, 0.55].flatMap((x) => [[-x, -x - 0.3], [x, x + 0.3]]),
+    ].map(([x1, x2]) => {
+      const length = Math.hypot(x2 - x1, RUNWAY_Z - TW)
+      return { a: [x1, TW], b: [x2, RUNWAY_Z], e: [(x2 - x1) / length, (RUNWAY_Z - TW) / length] }
+    })
+    for (const { a, b } of branches) strip(a[0], a[1], b[0], b[1])
+    // 內側轉角的圓弧填角：兩條路緣在 P 相交，u、v 為沿兩條路緣離開轉角的方向
+    const fillet = ([px, pz], [ux, uz], [vx, vz], r = 0.1) => {
+      const theta = Math.acos(Math.min(1, Math.max(-1, ux * vx + uz * vz)))
+      const reach = r / Math.tan(theta / 2)
+      const bl = Math.hypot(ux + vx, uz + vz)
+      const away = r / Math.sin(theta / 2)
+      const [cx, cz] = [px + ((ux + vx) / bl) * away, pz + ((uz + vz) / bl) * away]
+      const t1 = [px + ux * reach, pz + uz * reach]
+      const t2 = [px + vx * reach, pz + vz * reach]
+      const a1 = Math.atan2(t1[1] - cz, t1[0] - cx)
+      let sweep = Math.atan2(t2[1] - cz, t2[0] - cx) - a1
+      while (sweep > Math.PI) sweep -= Math.PI * 2
+      while (sweep < -Math.PI) sweep += Math.PI * 2
+      const arc = []
+      for (let i = 0; i <= 10; i += 1) arc.push([cx + Math.cos(a1 + (sweep * i) / 10) * r, cz + Math.sin(a1 + (sweep * i) / 10) * r])
+      pave([[px, pz], ...arc])
+    }
+    for (const { a, e } of branches) {
+      const [ex, ez] = e
+      for (const side of [-1, 1]) {
+        const [ox, oz] = [-ez * side * HALF_TAXI, ex * side * HALF_TAXI]
+        const out = [Math.sign(ox), 0]
+        const edgeAt = (z) => {
+          const t = (z - a[1] - oz) / ez
+          return [a[0] + ox + ex * t, z]
+        }
+        // 接平行滑行道（連絡道的外側是滑行道盡頭的圓角，不填）
+        const outer = Math.abs(a[0]) > 1 && Math.sign(ox) === Math.sign(a[0])
+        if (!outer) fillet(edgeAt(TW + HALF_TAXI), out, [ex, ez])
+        // 接跑道
+        fillet(edgeAt(RUNWAY_Z - HALF_RUNWAY), out, [-ex, -ez])
+      }
+    }
     withTag({ kind: 'runway' }, () => {
-      for (let x = -0.72; x <= 0.73; x += 0.16) L.fine(box(0.09, 0.004, 0.016), 'white', [x, 0.023, RUNWAY_Z]) // 跑道中心線（畫在跑道路面上）
+      for (let x = -0.72; x <= 0.73; x += 0.16) L.fine(box(0.09, 0.004, 0.016), 'white', [x, 0.021, RUNWAY_Z]) // 跑道中心線（畫在跑道路面上）
       runwayNumber(L, '09', [-1.0, RUNWAY_Z], 1)
       runwayNumber(L, '27', [1.0, RUNWAY_Z], -1)
-      for (const end of [-1, 1]) L.fine(box(0.016, 0.004, 0.19), 'white', [end * 1.13, 0.023, RUNWAY_Z])
-      // 黃色滑行中線（跑道上不畫）、各停機位的導入線、進跑道前的等待線
-      for (const { x1, z1, x2, z2, angle } of lines) {
-        const inner = (z) => z > RUNWAY_Z - 0.12 && z < RUNWAY_Z + 0.12
-        const steps = 24
-        for (let i = 0; i < steps; i += 1) {
-          const t = (i + 0.5) / steps
-          const z = z1 + (z2 - z1) * t
-          if (inner(z)) continue
-          const step = Math.hypot(x2 - x1, z2 - z1) / steps
-          L.fine(box(step + 0.002, 0.004, 0.014), 'ochre', [x1 + (x2 - x1) * t, 0.02, z], [0, angle, 0])
+      for (const end of [-1, 1]) L.fine(box(0.016, 0.004, 0.19), 'white', [end * 1.13, 0.021, RUNWAY_Z])
+      // 黃色滑行中線（跑道上不畫）：平行滑行道為直線，轉進連絡道與快速出口的地方畫成平順的圓弧
+      const ochrePath = (points) => {
+        for (let i = 1; i < points.length; i += 1) {
+          const [x1, z1] = points[i - 1]
+          const [x2, z2] = points[i]
+          const mz = (z1 + z2) / 2
+          if (mz > RUNWAY_Z - HALF_RUNWAY - 0.01) continue
+          const length = Math.hypot(x2 - x1, z2 - z1)
+          L.fine(box(length + 0.004, 0.004, 0.014), 'ochre', [(x1 + x2) / 2, 0.02, mz], [0, Math.atan2(-(z2 - z1), x2 - x1), 0])
         }
+      }
+      ochrePath(Array.from({ length: 25 }, (_, i) => [-1.2 + i * 0.1, TW]))
+      const TURN = 0.16
+      for (const { a, b, e } of branches) {
+        // 從飛機開過來的那一側轉進去：快速出口往哪邊斜就從反方向來，連絡道從內側來
+        const from = -(Math.sign(e[0]) || Math.sign(a[0]))
+        const s = [a[0] + from * TURN, a[1]]
+        const m = [a[0] + e[0] * TURN, a[1] + e[1] * TURN]
+        const curve = Array.from({ length: 11 }, (_, i) => {
+          const t = i / 10
+          const k = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2]
+          return [k[0] * s[0] + k[1] * a[0] + k[2] * m[0], k[0] * s[1] + k[1] * a[1] + k[2] * m[1]]
+        })
+        ochrePath([...curve, b])
       }
       for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.014, 0.51])
       for (const x of [-1.2, 1.2]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
