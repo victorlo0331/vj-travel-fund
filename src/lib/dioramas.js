@@ -3,7 +3,7 @@
 // - 只用 three 內建幾何組成，依材質合併（bake）後每個模型只有十幾個網格
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
 // - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
-import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TubeGeometry, Vector3 } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
 
 const SIZE = 2.3
@@ -49,8 +49,8 @@ function lifted(b, dy) {
   return {
     add,
     fine: (geometry, token, position, rotation, scale) => add(geometry, token, position, rotation, scale, false),
-    strut: (from, to, radius, token, outline) => {
-      b.strut([from[0], from[1] + dy, from[2]], [to[0], to[1] + dy, to[2]], radius, token, outline)
+    strut: (from, to, radius, token, outline, segments) => {
+      b.strut([from[0], from[1] + dy, from[2]], [to[0], to[1] + dy, to[2]], radius, token, outline, segments)
       mark(b.parts)
     },
     // 會動的零件：支點以場景座標表示，子組裝器裡的零件以支點為原點（orbit 的圓心也一起抬高）
@@ -1357,7 +1357,7 @@ function gable(L, [x, y, z], w, d, h, rotY = 0, token = 'tile') {
   }
 }
 // 水鄉民居：白牆、木格窗、黛瓦雙坡屋頂、紅燈籠（rotY = 0 時正面朝 +z）
-function waterHouse(L, [x, z], w, d, h, rotY = 0, lanterns = true) {
+function waterHouse(L, [x, z], w, d, h, rotY = 0, lanterns = true, detail = {}) {
   const c = Math.cos(rotY)
   const s = Math.sin(rotY)
   const at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c]
@@ -1371,9 +1371,44 @@ function waterHouse(L, [x, z], w, d, h, rotY = 0, lanterns = true) {
   const [ex, ez] = at(0, d / 2 + 0.03)
   L.add(rbox(w + 0.06, 0.02, 0.07, 0.008), 'tile', [ex, h * 0.55, ez], [0.35, rotY, 0])
   gable(L, [x, h, z], w + 0.08, d + 0.12, d * 0.42, rotY)
+  // 屋頂收邊：前後簷口一條深色細線、兩端山牆沿屋坡的深色封簷，遠看屋頂與白牆分得開
+  const [rw, rd, rise] = [w + 0.08, d + 0.12, d * 0.42]
+  for (const side of [-1, 1]) {
+    const [tx, tz] = at(0, side * (rd / 2 + 0.002))
+    L.fine(box(rw + 0.01, 0.01, 0.012), 'roofDeep', [tx, h + 0.004, tz], [0, rotY, 0])
+    for (const end of [-1, 1]) {
+      const [ax, az] = at(end * (rw / 2 + 0.004), side * (rd / 2))
+      const [bx, bz] = at(end * (rw / 2 + 0.004), 0)
+      L.strut([ax, h + 0.004, az], [bx, h + rise - 0.004, bz], 0.0055, 'roofDeep', false, 4)
+    }
+  }
   if (lanterns) for (const lx of [-w / 2 + 0.05, w / 2 - 0.05]) {
     const [lx2, lz2] = at(lx, d / 2 + 0.05)
     L.fine(ball(0.022, 8, 6), 'rose', [lx2, h * 0.5, lz2], [0, 0, 0], [1, 1.25, 1])
+  }
+  // 簷下一排小紅燈籠（中間點一顆暖黃小光點）
+  if (detail.string) {
+    const count = detail.string
+    for (let i = 0; i < count; i += 1) {
+      const lx = -w / 2 + 0.11 + ((w - 0.22) / (count - 1)) * i
+      const [qx, qz] = at(lx, d / 2 + 0.05)
+      const [gx, gz] = at(lx, d / 2 + 0.064)
+      L.fine(box(0.003, 0.02, 0.003), 'roofDeep', [qx, h * 0.55 - 0.02, qz])
+      L.fine(ball(0.014, 7, 5), 'rose', [qx, h * 0.55 - 0.042, qz], [0, 0, 0], [1, 1.2, 1])
+      L.fine(ball(0.005, 5, 3), 'lamp', [gx, h * 0.55 - 0.042, gz])
+    }
+  }
+  // 豎向小招牌：從二樓牆角垂直伸出（深玫瑰底、奶油字框）
+  if (detail.sign) {
+    const lx = detail.sign * (w / 2 - 0.03)
+    const [sx, sz] = at(lx, d / 2 + 0.034)
+    const [kx, kz] = at(lx, d / 2 + 0.012)
+    L.fine(box(0.008, 0.008, 0.024), 'wood', [kx, h * 0.92, kz], [0, rotY, 0])
+    L.add(box(0.012, 0.12, 0.05), 'roofDeep', [sx, h * 0.92 - 0.065, sz], [0, rotY, 0])
+    for (const face of [-1, 1]) {
+      const [fx2, fz2] = [sx + face * 0.007 * Math.cos(rotY), sz - face * 0.007 * Math.sin(rotY)]
+      L.fine(box(0.003, 0.094, 0.034), 'cream', [fx2, h * 0.92 - 0.065, fz2], [0, rotY, 0])
+    }
   }
 }
 // 垂柳：細幹＋淡綠樹冠＋垂下的柳條
@@ -1386,11 +1421,54 @@ const willow = tagged('prop', function willow(L, [x, z], size = 1) {
   }
 })
 // 烏篷小船：drive = [往後最多, 往前最多] 時，點一下沿河道往船頭方向划過去，划出畫面後從另一頭回來
+// 迷你烏篷船（低面數）：微彎上翹的船身、黛瓦色拱形船篷與竹篾肋、船頭一盞暖黃小燈籠
+// drive = [往後最多, 往前最多] 時，點一下沿河道往船頭方向划過去，划出畫面後從另一頭回來
+const HULL = (() => {
+  const shape = new Shape()
+  shape.moveTo(-0.135, 0.05)
+  shape.quadraticCurveTo(-0.1, 0.005, 0, 0.004)
+  shape.quadraticCurveTo(0.1, 0.005, 0.135, 0.052)
+  shape.quadraticCurveTo(0.06, 0.036, 0, 0.036)
+  shape.quadraticCurveTo(-0.06, 0.036, -0.135, 0.05)
+  return shape
+})()
 const boat = tagged('vehicle', function boat(L, [x, z], angle, drive) {
   const B = drive ? L.rig([x, 0, z], { type: 'drive', dir: [Math.cos(angle), -Math.sin(angle)], min: drive[0], max: drive[1] }) : null
   const [V, bx, bz] = B ? [B, 0, 0] : [L, x, z]
-  V.add(rbox(0.26, 0.04, 0.09, 0.02), 'wood', [bx, 0.025, bz], [0, angle, 0])
-  V.fine(vault(0.04, 0.11), 'roofDeep', [bx, 0.045, bz], [0, angle, 0], [1, 0.8, 1])
+  const at = (lx) => [bx + Math.cos(angle) * lx, bz - Math.sin(angle) * lx]
+  const hull = new ExtrudeGeometry(HULL, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 1, curveSegments: 5 }).translate(0, 0, -0.035)
+  V.fine(hull, 'wood', [bx, 0.006, bz], [0, angle, 0]) // 尖尖的船頭船尾不加描邊（描邊會在尖端長出刺）
+  V.fine(box(0.2, 0.004, 0.066), 'cream', [bx, 0.04, bz], [0, angle, 0]) // 艙板
+  const [cx, cz] = at(-0.02)
+  V.add(vault(0.036, 0.11), 'tile', [cx, 0.042, cz], [0, angle, 0], [1, 0.95, 1])
+  for (const lx of [-0.074, 0.034]) {
+    const [rx, rz] = at(lx)
+    V.fine(new TorusGeometry(0.037, 0.0035, 4, 10, Math.PI).rotateY(Math.PI / 2), 'wood', [rx, 0.042, rz], [0, angle, 0])
+  }
+  const [px, pz] = at(0.1)
+  V.fine(cyl(0.0025, 0.0025, 0.05, 5), 'roofDeep', [px, 0.072, pz])
+  V.fine(ball(0.011, 8, 6), 'lamp', [px, 0.1, pz], [0, 0, 0], [1, 1.25, 1])
+  V.fine(cyl(0.008, 0.008, 0.004, 8), 'rose', [px, 0.114, pz])
+})
+// 七里山塘的柔和柳樹：圓潤的三球樹冠＋幾束細長、自然下垂微微外彎的柳條（陶瓷微縮質感）
+const softWillow = tagged('prop', function softWillow(L, [x, z], size = 1) {
+  const s = size
+  L.fine(cyl(0.017 * s, 0.028 * s, 0.26 * s, 7), 'roofDeep', [x, 0.13 * s, z], [0.12, 0, 0.08])
+  L.add(ball(0.1 * s, 12, 8), 'willow', [x, 0.33 * s, z], [0, 0, 0], [1.15, 0.75, 1.15])
+  L.add(ball(0.075 * s, 10, 7), 'willow', [x + 0.07 * s, 0.3 * s, z + 0.03 * s], [0, 0, 0], [1.1, 0.8, 1.1])
+  L.add(ball(0.07 * s, 10, 7), 'willow', [x - 0.06 * s, 0.35 * s, z - 0.03 * s], [0, 0, 0], [1.1, 0.8, 1.1])
+  // 柳條：先從樹冠邊緣微微往外、再自然垂下（兩段細線），長短交錯
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2 + 0.3
+    const r = (0.095 + (i % 3) * 0.01) * s
+    const len = (0.08 + ((i * 7) % 4) * 0.025) * s
+    const top = 0.31 * s
+    const from = [x + Math.cos(a) * r * 0.9, top, z + Math.sin(a) * r * 0.9]
+    const bend = [x + Math.cos(a) * r * 1.12, top - 0.04 * s, z + Math.sin(a) * r * 1.12]
+    const to = [x + Math.cos(a) * r * 1.16, top - 0.04 * s - len, z + Math.sin(a) * r * 1.16]
+    L.strut(from, bend, 0.0035 * s, 'willow', false, 4)
+    L.strut(bend, to, 0.0035 * s, 'willow', false, 4)
+  }
 })
 // 石拱橋：側面輪廓（兩端落在 base 高度、中間拱起）沿寬度擠出，兩側實心欄板、橋面有階梯線
 // 橋洞（使用者指定：橋不可把河切斷）：從水面底下（y = 0）起拱的橢圓大橋洞，半寬 clear 等於河面（水池）的一半寬，
@@ -1468,8 +1546,15 @@ function incense(L, [x, z]) {
 
 function shantang(b) {
   const L = plinth(b, '七里山塘', SIZE, 1.4)
+  // 銘牌：深玫瑰字、微凹陷的雙層邊框（plateOf 的 strong），外圍多一圈霧玫瑰框
+  b.plate.strong = true
+  {
+    const k = 1 / 1.4
+    const [px, py] = b.plate.position
+    b.add(rbox(b.plate.width + 0.1 * k, b.plate.height + 0.09 * k, 0.04 * k, 0.025 * k), 'dusty', [px, py, SIZE / 2 + 0.002 * k])
+  }
   // 河道沿 x 方向橫過中間（z -0.22 ～ 0.36），左前方是開闊的水面與碼頭，拱橋連接兩岸
-  L.fine(box(2.16, 0.008, 2.16), 'water', [0, 0.004, 0])
+  L.fine(box(2.16, 0.008, 2.16), 'canal', [0, 0.004, 0])
   const bank = (x, z, w, d) => {
     L.add(rbox(w, 0.08, d, 0.012), 'stone', [x, 0.04, z])
     L.fine(box(w - 0.02, 0.002, d - 0.02), 'path', [x, 0.081, z])
@@ -1480,14 +1565,14 @@ function shantang(b) {
   const E = {
     add: (g, t, [x, y, z], r, sc) => L.add(g, t, [x, y + 0.08, z], r, sc),
     fine: (g, t, [x, y, z], r, sc) => L.fine(g, t, [x, y + 0.08, z], r, sc),
-    strut: L.strut,
+    strut: ([ax, ay, az], [bx, by, bz], ...rest) => L.strut([ax, ay + 0.08, az], [bx, by + 0.08, bz], ...rest),
     rig: ([x, y, z], m) => L.rig([x, y + 0.08, z], m),
   }
   // 後排四棟民居（正面朝河）
-  waterHouse(E, [-0.8, -0.82], 0.42, 0.36, 0.42)
-  waterHouse(E, [-0.32, -0.86], 0.44, 0.36, 0.52)
-  waterHouse(E, [0.16, -0.82], 0.42, 0.36, 0.42)
-  waterHouse(E, [0.7, -0.84], 0.5, 0.34, 0.48)
+  waterHouse(E, [-0.8, -0.82], 0.42, 0.36, 0.42, 0, true, { sign: -1 })
+  waterHouse(E, [-0.32, -0.86], 0.44, 0.36, 0.52, 0, true, { string: 4 })
+  waterHouse(E, [0.16, -0.82], 0.42, 0.36, 0.42, 0, true, { sign: 1 })
+  waterHouse(E, [0.7, -0.84], 0.5, 0.34, 0.48, 0, true, { string: 4 })
   // 右前排兩棟（矮一點、正面朝河）
   waterHouse(E, [0.22, 0.86], 0.4, 0.3, 0.3, Math.PI)
   waterHouse(E, [0.72, 0.86], 0.46, 0.3, 0.36, Math.PI)
@@ -1501,19 +1586,47 @@ function shantang(b) {
   }
   // 拱橋：跨越河道
   archBridge(L, [-0.14, 0.07], 0.76, 0.2, Math.PI / 2, 0.08, 0.76 * 0.26, 0.29)
+  // 水面層次：拱橋正下方一片柔和的深色陰影、河岸與水面交界一圈兩層漸淡的陰影（半透明，不投影）
+  const W = 0.0085
+  L.fine(new CylinderGeometry(0.5, 0.5, 0.001, 24), 'shade', [-0.14, W, 0.07], [0, 0, 0], [0.42, 1, 0.62])
+  L.fine(new CylinderGeometry(0.5, 0.5, 0.001, 24), 'shade', [-0.14, W + 0.0005, 0.07], [0, 0, 0], [0.26, 1, 0.42])
+  for (const [w2, step] of [[0.03, 0.0005], [0.075, 0]]) {
+    L.fine(box(2.16, 0.001, w2), 'shade', [0, W + step, -0.22 + w2 / 2]) // 後方街區前緣
+    L.fine(box(1.16, 0.001, w2), 'shade', [0.5, W + step, 0.36 - w2 / 2]) // 右前方街區後緣
+    L.fine(box(w2, 0.001, 0.72 - w2), 'shade', [-0.08 - w2 / 2, W + step, 0.72 + w2 / 2]) // 右前方街區左緣
+    L.fine(box(0.5, 0.001, w2), 'shade', [-0.82, W + step, 0.82 - w2 / 2]) // 左前方碼頭前緣
+    L.fine(box(w2, 0.001, 0.26 - w2), 'shade', [-0.57 + w2 / 2, W + step, 0.95 + w2 / 2]) // 左前方碼頭右緣
+  }
   // 小船、荷葉
   boat(L, [0.45, 0.02], 0, [-1.55, 0.6])
   boat(L, [-0.62, 0.18], Math.PI, [-1.65, 0.42])
   boat(L, [-0.55, 0.72], -0.4)
   for (const [lx, lz] of [[0.15, 0.25], [-0.35, -0.1], [0.95, 0.0], [-0.9, 0.5]]) L.fine(new CylinderGeometry(0.03, 0.03, 0.006, 10), 'green', [lx, 0.012, lz])
   // 垂柳、花盆、碼頭階梯
-  willow(E, [-0.95, -0.38], 1)
-  willow(E, [0.95, 0.5], 0.85)
+  softWillow(E, [-0.95, -0.38], 1)
+  softWillow(E, [0.95, 0.5], 0.85)
   for (const [px, pz] of [[-0.6, -0.36], [0.4, -0.36], [0.05, 0.5], [-0.7, 0.95]]) {
     E.fine(cyl(0.03, 0.025, 0.04, 8), 'dusty', [px, 0.02, pz])
     E.fine(ball(0.035, 8, 6), 'blossom', [px, 0.05, pz])
   }
   for (let i = 0; i < 3; i += 1) L.fine(box(0.14, 0.025, 0.04), 'stone', [0.75, 0.015 + i * 0.025, 0.4 + (2 - i) * 0.04 - 0.08])
+  // 左前方碼頭：往水面的三階石階與兩根繫船木柱（一條繫繩拉向停靠的烏篷船）
+  for (let i = 0; i < 3; i += 1) L.fine(box(0.14, 0.022 * (3 - i) + 0.008, 0.034), 'stone', [-0.9, (0.022 * (3 - i) + 0.008) / 2, 0.8 - i * 0.034])
+  for (const mx of [-0.64, -0.76]) {
+    E.add(cyl(0.012, 0.014, 0.09, 7), 'wood', [mx, 0.045, 0.85])
+    E.fine(ball(0.014, 8, 6), 'roofDeep', [mx, 0.094, 0.85], [0, 0, 0], [1, 0.6, 1])
+  }
+  L.strut([-0.64, 0.155, 0.85], [-0.62, 0.085, 0.75], 0.0025, 'cream', false, 4)
+  // 底座四角的小石墩與短護欄：銜接繞在底座外的導覽光圈
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const [cx, cz] = [sx * 1.085, sz * 1.085]
+    L.add(cyl(0.02, 0.023, 0.06, 8), 'stone', [cx, 0.03, cz])
+    L.fine(ball(0.016, 8, 6), 'white', [cx, 0.066, cz])
+    L.fine(box(0.16, 0.012, 0.012), 'white', [cx - sx * 0.1, 0.04, cz])
+    L.fine(box(0.012, 0.012, 0.16), 'white', [cx, 0.04, cz - sz * 0.1])
+    L.add(cyl(0.013, 0.015, 0.04, 6), 'stone', [cx - sx * 0.19, 0.02, cz])
+    L.add(cyl(0.013, 0.015, 0.04, 6), 'stone', [cx, 0.02, cz - sz * 0.19])
+  }
   people(E, [[-0.6, -0.42], [-0.15, -0.4], [0.3, -0.42], [0.75, -0.4], [0.35, 0.5], [-0.85, 0.95]])
 }
 

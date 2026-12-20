@@ -28,6 +28,7 @@ const FINISHES = {
   metal: { roughness: 0.3, metalness: 0.7 },
   glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
   mist: { roughness: 0.9, transparent: true, opacity: 0.4, depthWrite: false }, // 溫泉蒸氣：半透明的霧
+  shade: { roughness: 1, transparent: true, opacity: 0.12, depthWrite: false }, // 橋洞與岸邊的柔和陰影（半透明深色遮罩）
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
 
@@ -46,6 +47,8 @@ export const SWATCHES = {
   glass: ['#E6DBFF', 'glass'],
   glassPink: ['#F6CFE0', 'glass'],
   water: ['#EBD3F2', 'glass'],
+  canal: ['#EBD3F2', 'glass'], // 七里山塘河道：同水色，另加極淡的水波（rippleShader）
+  shade: ['#7A4F72', 'shade'],
   leaf: ['#F3A6BF', 'matte'],
   boardTop: ['#FFF1E4', 'matte'],
   boardSide: ['#F6C3D2', 'satin'],
@@ -112,6 +115,21 @@ function outlineMaterial(color = OUTLINE_COLOR, width = OUTLINE_WIDTH) {
 const SOFT_OUTLINE_COLOR = '#E7C3C2'
 const SOFT_OUTLINE_WIDTH = 0.0045
 
+// 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
+function rippleShader(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRipple = position.xz;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;\nfloat ripple() {\n  vec2 p = vRipple;\n  float w = sin(p.x * 34.0 + sin(p.y * 7.0) * 2.2) * sin(p.y * 26.0 + sin(p.x * 5.0) * 1.8);\n  return smoothstep(0.45, 0.95, w);\n}')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ripple() * 0.22);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, ripple());')
+  }
+  material.customProgramCacheKey = () => 'ripple'
+  return material
+}
+
 export function createKit() {
   const materials = new Map()
   const baked = new Map()
@@ -120,7 +138,8 @@ export function createKit() {
   const material = (token) => {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
-      materials.set(token, own(new MeshPhysicalMaterial({ color, ...FINISHES[finish] })))
+      const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
+      materials.set(token, own(token === 'canal' ? rippleShader(made) : made))
     }
     return materials.get(token)
   }
@@ -181,7 +200,7 @@ export function builder() {
     const matrix = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), new Vector3(...s))
     parts.push({ geometry, token, matrix, outline })
   }
-  const strut = (from, to, radius, token, outline = true) => {
+  const strut = (from, to, radius, token, outline = true, segments = 10) => {
     const a = new Vector3(...from)
     const b = new Vector3(...to)
     const direction = b.clone().sub(a)
@@ -191,7 +210,7 @@ export function builder() {
       new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.normalize()),
       new Vector3(1, 1, 1),
     )
-    parts.push({ geometry: cyl(radius, radius, length, 10), token, matrix, outline })
+    parts.push({ geometry: cyl(radius, radius, length, segments), token, matrix, outline })
   }
   return { add, strut, rig, parts, rigs }
 }
