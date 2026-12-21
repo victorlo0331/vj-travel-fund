@@ -60,6 +60,7 @@ export const SWATCHES = {
   roof: ['#CF8580', 'glaze'],
   roofDeep: ['#AF6B6C', 'glaze'],
   window: ['#C59EA3', 'glaze'],
+  cabin: ['#B98E96', 'glaze'], // 飛機客艙窗與擋風玻璃：入夜後比建築窗戶更亮（MiniatureGuide 的 GLOWS）
   road: ['#CDC1BE', 'matte'],
   grass: ['#D3CD9D', 'matte'],
   green: ['#A9B57E', 'matte'],

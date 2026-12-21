@@ -3,7 +3,7 @@
 // - 只用 three 內建幾何組成，依材質合併（bake）後每個模型只有十幾個網格
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
 // - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
-import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
 import { swimPose } from './motions.js'
 
@@ -446,20 +446,99 @@ function skyline(b) {
 
 // ---------- 機場 ----------
 // fly：這架飛機另外做成會動的小群組（airportScene 的 PLANE_TRIP：點一下起飛離開、再點一下降落回來）
+// 造型參考真實窄體客機（使用者指定）：流線機身（圓潤機鼻、往上收的機尾錐）、後掠下單翼＋翼尖小翼、翼下兩具發動機、
+// 後掠垂直尾翼與水平尾翼、駕駛艙擋風玻璃、兩側一排圓形客艙窗（window 材質，入夜後亮起暖黃燈光）、艙門、腰線與起落架
+// 零件先在飛機自己的座標（x 往機頭、y 往上、z 往右翼，單位為 size 1）組好，再整架轉向、縮放放到停機位
+const FUSE_Y = 0.09 // 機身中心高
+const FUSE_R = 0.045
+const FUSE_PROFILE = [[-0.275, 0], [-0.27, 0.007], [-0.24, 0.016], [-0.19, 0.03], [-0.14, 0.04], [-0.1, 0.045], [0.16, 0.045], [0.2, 0.042], [0.225, 0.036], [0.245, 0.027], [0.258, 0.016], [0.264, 0.006], [0.266, 0]]
+const TAIL_START = -0.1 // 機尾錐從這裡開始往上收（下緣斜上去、上緣幾乎水平）
+const tailLift = (lx) => (lx < TAIL_START ? 0.028 * Math.min(1, (TAIL_START - lx) / 0.175) ** 1.4 : 0)
+const fuseRadius = (lx) => {
+  for (let i = 1; i < FUSE_PROFILE.length; i += 1) {
+    const [x1, r1] = FUSE_PROFILE[i - 1]
+    const [x2, r2] = FUSE_PROFILE[i]
+    if (lx <= x2) return r1 + ((r2 - r1) * (lx - x1)) / (x2 - x1)
+  }
+  return 0
+}
+function fuselage() {
+  const geometry = new LatheGeometry(FUSE_PROFILE.map(([lx, r]) => new Vector2(r, lx)), 28).rotateZ(-Math.PI / 2)
+  const position = geometry.attributes.position
+  for (let i = 0; i < position.count; i += 1) position.setY(i, position.getY(i) + FUSE_Y + tailLift(position.getX(i)))
+  position.needsUpdate = true
+  return geometry
+}
+// 平面外框（x, z）擠出成薄板，置中在 y = 0
+const plate = (points, t) => prism(points, t).translate(0, -t / 2, 0)
+// 側面外框（x, y）擠出成薄板（垂直尾翼），置中在 z = 0，邊緣微圓
+function fin(points, t) {
+  const shape = new Shape()
+  points.forEach(([px, py], index) => (index ? shape.lineTo(px, py) : shape.moveTo(px, py)))
+  shape.closePath()
+  return new ExtrudeGeometry(shape, { depth: t, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 2, curveSegments: 4 }).translate(0, 0, -t / 2)
+}
 function plane(L0, [x0, z0], angle, size = 1, fly = null) {
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
   const L = fly ? L0.rig([x0, 0, z0], fly) : L0
   const [x, z] = fly ? [0, 0] : [x0, z0]
-  const at = (lx, ly, lz) => [x + (lx * c + lz * s) * size, ly * size, z + (-lx * s + lz * c) * size]
-  L.add(capsule(0.045, 0.46), 'white', at(0, 0.09, 0), [0, angle, Math.PI / 2], size)
-  for (const side of [-1, 1]) {
-    L.add(rbox(0.09, 0.012, 0.28, 0.005), 'white', at(-0.02, 0.08, side * 0.13), [0, angle - side * 0.45, 0], size)
-    L.add(rbox(0.04, 0.01, 0.1, 0.004), 'white', at(-0.24, 0.12, side * 0.05), [0, angle - side * 0.5, 0], size)
+  // 飛機不加描邊：機身細、機翼與尾翼很薄，描邊會糊成一圈粗粉框，看起來像玩具（使用者要更像真實飛機）
+  const put = (geometry, token) => L.fine(geometry, token, [x, 0, z], [0, angle, 0], size)
+  const fine = (geometry, token) => L.fine(geometry, token, [x, 0, z], [0, angle, 0], size)
+  // 機身與腰線
+  put(fuselage(), 'white')
+  fine(box(0.25, 0.006, FUSE_R * 2 + 0.003).translate(0.035, FUSE_Y - 0.008, 0), 'roof')
+  fine(box(0.22, 0.003, FUSE_R * 2 + 0.002).translate(0.03, FUSE_Y - 0.016, 0), 'pinkDeep')
+  // 駕駛艙擋風玻璃：沿機鼻上緣排成一圈四片，順著機鼻往前下的斜面貼在表面上
+  const COCKPIT_X = 0.236
+  const cockpitR = fuseRadius(COCKPIT_X) - 0.0015
+  for (const theta of [-0.93, -0.31, 0.31, 0.93]) {
+    fine(rbox(0.013, 0.004, 0.0185, 0.0015).rotateZ(-0.65).rotateX(theta).translate(COCKPIT_X, FUSE_Y + cockpitR * Math.cos(theta), cockpitR * Math.sin(theta)), 'cabin')
   }
-  L.add(rbox(0.08, 0.1, 0.012, 0.005), 'roof', at(-0.23, 0.17, 0), [0, angle, -0.3], size)
-  for (const side of [-1, 1]) L.fine(cyl(0.022, 0.022, 0.07, 10), 'dusty', at(0.04, 0.06, side * 0.12), [0, angle, Math.PI / 2], size)
-  L.fine(box(0.3, 0.012, 0.106), 'roof', at(0, 0.09, 0), [0, angle, 0], size)
+  for (const side of [-1, 1]) {
+    // 客艙窗：一排圓窗（機翼上方照樣有），入夜後亮燈
+    for (let lx = -0.085; lx <= 0.165; lx += 0.021) {
+      fine(cyl(0.0058, 0.0058, 0.004, 12).rotateX(Math.PI / 2).translate(lx, FUSE_Y + 0.011, side * 0.0425), 'cabin')
+    }
+    // 前艙門（接空橋）
+    fine(rbox(0.017, 0.032, 0.006, 0.002).translate(0.19, FUSE_Y + 0.001, side * (fuseRadius(0.19) - 0.002)), 'pinkSoft')
+  }
+  // 主翼：後掠下單翼＋上反角＋翼尖小翼（右翼 side 1、左翼 side −1）
+  const WING_Y = FUSE_Y - 0.026
+  for (const side of [-1, 1]) {
+    const tilt = 0.05 // 上反角
+    const wing = plate([[0.08, side * 0.02], [0.078, side * 0.035], [-0.1, side * 0.262], [-0.142, side * 0.262], [-0.075, side * 0.06], [-0.085, side * 0.035], [-0.085, side * 0.02]], 0.011)
+    put(wing.rotateX(-side * tilt).translate(0, WING_Y, 0), 'white')
+    const tipY = WING_Y + 0.262 * Math.sin(tilt)
+    put(fin([[-0.1, 0], [-0.142, 0], [-0.152, 0.038], [-0.136, 0.038]], 0.005).translate(0, tipY, side * 0.262), 'roof')
+    fine(ball(0.005, 8, 6).translate(-0.12, tipY + 0.002, side * 0.268), 'lamp') // 翼尖航行燈
+    // 翼下發動機：吊架＋短胖發動機艙＋玫瑰金進氣唇口＋深色風扇
+    const ez = side * 0.105
+    const ey = WING_Y + 0.105 * Math.sin(tilt) - 0.03
+    fine(rbox(0.05, 0.022, 0.007, 0.003).translate(0.018, ey + 0.02, ez), 'white')
+    put(cyl(0.021, 0.017, 0.085, 18).rotateZ(-Math.PI / 2).translate(0.045, ey, ez), 'white')
+    fine(ring(0.019, 0.0038).rotateY(Math.PI / 2).translate(0.088, ey, ez), 'gold')
+    fine(cyl(0.017, 0.017, 0.004, 16).rotateZ(-Math.PI / 2).translate(0.086, ey, ez), 'roofDeep')
+    fine(cone(0.006, 0.012, 10).rotateZ(-Math.PI / 2).translate(0.09, ey, ez), 'gold') // 風扇鼻錐
+    fine(cyl(0.011, 0.008, 0.02, 12).rotateZ(-Math.PI / 2).translate(-0.006, ey, ez), 'dusty') // 尾噴口
+  }
+  // 機尾（使用者提醒注意機尾）：機身尾錐往上收，後掠垂直尾翼帶背鰭、上緣圓潤，兩側有圓形徽記；水平尾翼後掠、略帶上反角
+  const tailTop = FUSE_Y + FUSE_R + tailLift(-0.2) - 0.012
+  put(fin([[-0.09, FUSE_Y + 0.036], [-0.15, FUSE_Y + 0.052], [-0.215, tailTop + 0.11], [-0.25, tailTop + 0.115], [-0.262, tailTop + 0.1], [-0.268, tailTop - 0.005], [-0.18, FUSE_Y + 0.03]], 0.007), 'roof')
+  for (const side of [-1, 1]) {
+    fine(cyl(0.017, 0.017, 0.003, 18).rotateX(Math.PI / 2).translate(-0.225, tailTop + 0.06, side * 0.0058), 'white')
+    fine(ball(0.008, 12, 8).scale(1, 1, 0.3).translate(-0.225, tailTop + 0.06, side * 0.0072), 'blossom')
+    const stab = plate([[-0.19, side * 0.008], [-0.235, side * 0.1], [-0.262, side * 0.1], [-0.262, side * 0.008]], 0.005)
+    put(stab.rotateX(-side * 0.06).translate(0, FUSE_Y + 0.006 + tailLift(-0.23), 0), 'white')
+  }
+  fine(ball(0.005, 8, 6).translate(-0.258, tailTop + 0.118, 0), 'lamp') // 尾翼頂的閃光燈
+  fine(ball(0.005, 8, 6).translate(-0.02, FUSE_Y + FUSE_R + 0.002, 0), 'lamp') // 機背防撞燈
+  // 起落架：機鼻一組、主翼下兩組（深色輪胎）
+  const gear = (lx, lz, wheels) => {
+    fine(cyl(0.0035, 0.0035, FUSE_Y - FUSE_R + 0.004).translate(lx, (FUSE_Y - FUSE_R + 0.004) / 2 + 0.008, lz), 'gold')
+    for (const dz of wheels) fine(cyl(0.011, 0.011, 0.007, 12).rotateX(Math.PI / 2).translate(lx, 0.011, lz + dz), 'roofDeep')
+  }
+  gear(0.19, 0, [-0.006, 0.006])
+  for (const side of [-1, 1]) gear(-0.03, side * 0.04, [-0.007, 0.007])
 }
 // 停機位那架飛機的航線（相對停機位的位移）。停機時機頭朝航廈（−z），和真實機場一樣機頭進、推出離開
 // 跑道在前方（z = RUNWAY_Z），由左往右起降。yaw：0 機頭朝 −z（航廈）、−π/2 朝 +x、π/2 朝 −x
