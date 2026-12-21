@@ -551,20 +551,23 @@ const PLANE_TRIP = (() => {
   const EXIT = [-0.25, -0.55] // 中間的斜向快速出口「/」：接平行滑行道與接跑道的 x
   const END = -1.24 - GATE[0] // 左端連絡道（airportScene 的 END_X）
   const BEND = 0.28 // 平行滑行道接連絡道的大弧度彎道半徑（airportScene 的 BEND）
+  const PUSH_R = 0.18 // 後推轉彎的半徑：退到平行滑行道時，機尾往右（+x）甩過去
+  const PUSH_X = PUSH_R + 0.05 // 轉完再直直退一小段，機身擺正後才停
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
     nose: -1, // 機頭朝 −z
     ms: 9000,
-    // 起飛：推出停機位（邊退邊轉向左）→ 沿平行滑行道一路滑到左端 → 順著大弧度彎道與連絡道轉上跑道 → 不停車直接加速滑跑、拉起、爬升遠去
+    // 起飛：後推（使用者指定像真實機場：機尾在前慢慢倒退，先直直退出停機位，再沿圓弧把機尾甩向右、機頭轉向左，停在平行滑行道上）
+    // → 沿平行滑行道一路滑到左端 → 順著大弧度彎道與連絡道轉上跑道 → 不停車直接加速滑跑、拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.13, 0, 0, TW_DZ, QUARTER),
-      key(0.16, 0, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(0.17, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
+      key(0.2, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
       key(1, 1.9, 0.85, dz, -QUARTER, {
         ease: 'linear',
         flight: {
-          corners: [[0, TW_DZ], [END, TW_DZ], [END, dz], [1.9, dz]],
+          corners: [[PUSH_X, TW_DZ], [END, TW_DZ], [END, dz], [1.9, dz]],
           radius: [BEND, 0.1],
           // 起步 → 等速滑行 → 轉上跑道時放慢一點（不停）→ 一路加速到起飛
           speed: [[0, 0], [0.06, 0.4], [0.5, 0.4], [0.6, 0.28], [0.9, 1.6], [1, 1.6]],
