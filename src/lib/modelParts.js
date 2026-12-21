@@ -47,7 +47,7 @@ export const SWATCHES = {
   glass: ['#E6DBFF', 'glass'],
   glassPink: ['#F6CFE0', 'glass'],
   water: ['#EBD3F2', 'glass'],
-  canal: ['#EBD3F2', 'glass'], // 七里山塘河道：同水色，另加極淡的水波（rippleShader）
+  canal: ['#EBD3F2', 'glass'], // 七里山塘河道：同水色（水面 water／canal／pool／pond 都加會流動的極淡水波，rippleShader）
   shade: ['#7A4F72', 'shade'],
   leaf: ['#F3A6BF', 'matte'],
   boardTop: ['#FFF1E4', 'matte'],
@@ -116,13 +116,17 @@ const SOFT_OUTLINE_COLOR = '#E7C3C2'
 const SOFT_OUTLINE_WIDTH = 0.0045
 
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
+// 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
+export const RIPPLE_TIME = { value: 0 }
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond'])
 function rippleShader(material) {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRippleTime = RIPPLE_TIME
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRipple = position.xz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;\nfloat ripple() {\n  vec2 p = vRipple;\n  float w = sin(p.x * 34.0 + sin(p.y * 7.0) * 2.2) * sin(p.y * 26.0 + sin(p.x * 5.0) * 1.8);\n  return smoothstep(0.45, 0.95, w);\n}')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;\nuniform float uRippleTime;\nfloat ripple() {\n  vec2 p = vRipple + vec2(uRippleTime * 0.035, uRippleTime * 0.018);\n  float w = sin(p.x * 34.0 + sin(p.y * 7.0 + uRippleTime * 0.9) * 2.2) * sin(p.y * 26.0 + sin(p.x * 5.0 - uRippleTime * 0.7) * 1.8);\n  return smoothstep(0.45, 0.95, w);\n}')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ripple() * 0.22);')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, ripple());')
   }
@@ -139,7 +143,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'canal' ? rippleShader(made) : made))
+      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made) : made))
     }
     return materials.get(token)
   }

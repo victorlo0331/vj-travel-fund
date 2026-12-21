@@ -1,5 +1,6 @@
-// 微縮模型的小動畫：點一下模型（或轉場到這一站）時播放 PLAY_MS，播完一定回到原本的姿勢
-// 每個動作是純函式 applyMotion(node, motion, p)：p 為 0～1 的播放進度，node 為 rig 的群組（位置原點 = 支點）
+// 微縮模型的小動畫：微縮導覽一直循環播放（使用者指定，不用點一下才動），每個動作一輪 motionMs，循環時頭尾接得起來
+// 每個動作是純函式 applyMotion(node, motion, p, loop)：p 為 0～1 的一輪進度，node 為 rig 的群組（位置原點 = 支點）；
+// loop 為 true 時轉動與行駛改成等速（循環時不會每輪停一下）
 // - spin：繞軸旋轉 turns 圈（摩天輪、旋轉木馬），轉的圈數要符合模型的對稱，播完看起來和原本一樣
 // - orbit：跟著 spin 一起繞圓心公轉、自己不轉（摩天輪座艙保持直立）
 // - track：沿著封閉曲線跑 laps 圈（雲霄飛車）
@@ -10,6 +11,7 @@
 // 離開與進入畫面一律用透明度漸變（fade），不縮放：第一次變透明時才替這個 rig 複製材質，回到不透明就換回共用材質
 // - walk：來回散步並上下輕晃（小人）
 // - bob：上下彈跳（噴水池的水花）
+// - swim：沿著橢圓繞圈游（池塘的錦鯉），頭朝前進方向；cx、cz 為橢圓中心（場景座標），rx、rz 為半徑，phase 為起始角度
 // - drift：循環上升或落下並淡出淡入（溫泉蒸氣往上飄、雪花往下飄），height 正為上升、負為落下；播完回到原位
 export const PLAY_MS = 6000
 
@@ -170,7 +172,7 @@ export const motionMs = (motion) => motion.ms ?? PLAY_MS
 const TAU = Math.PI * 2
 
 // 在 [min, max] 之間循環，回傳位移與邊緣的不透明度（接近盡頭時淡出，看不出瞬移）
-function loop(p, laps, min, max) {
+function travelLoop(p, laps, min, max) {
   const span = max - min
   const travel = (((p * laps * span - min) % span) + span) % span
   const offset = travel + min
@@ -178,21 +180,35 @@ function loop(p, laps, min, max) {
   return { offset, alpha: clamp(edge / 0.2) }
 }
 
-export function applyMotion(node, motion, p) {
+// 錦鯉沿橢圓游動：u 為圈數（0～laps），回傳位置與頭的朝向（魚身沿 +x）
+export function swimPose(motion, u) {
+  const angle = motion.phase + TAU * u * (motion.dir ?? 1)
+  const [dx, dz] = [-Math.sin(angle) * motion.rx * (motion.dir ?? 1), Math.cos(angle) * motion.rz * (motion.dir ?? 1)]
+  return { x: motion.cx + Math.cos(angle) * motion.rx, z: motion.cz + Math.sin(angle) * motion.rz, yaw: Math.atan2(-dz, dx) }
+}
+
+export function applyMotion(node, motion, p, loop = false) {
   const [px, py, pz] = node.userData.pivot
+  const ease = loop ? (t) => t : smoother
   switch (motion.type) {
     case 'spin': {
-      node.rotation[motion.axis ?? 'y'] = smoother(p) * TAU * motion.turns * (motion.dir ?? 1)
+      node.rotation[motion.axis ?? 'y'] = ease(p) * TAU * motion.turns * (motion.dir ?? 1)
+      break
+    }
+    case 'swim': {
+      const { x, z, yaw } = swimPose(motion, p * (motion.laps ?? 1))
+      node.position.set(x, py, z)
+      node.rotation.y = yaw
       break
     }
     case 'orbit': {
       const [cx, cy] = motion.center
-      const angle = motion.angle + smoother(p) * TAU * motion.turns * (motion.dir ?? 1)
+      const angle = motion.angle + ease(p) * TAU * motion.turns * (motion.dir ?? 1)
       node.position.set(cx + Math.cos(angle) * motion.radius, cy + Math.sin(angle) * motion.radius, pz)
       break
     }
     case 'track': {
-      const u = (((motion.at + smoother(p) * motion.laps) % 1) + 1) % 1
+      const u = (((motion.at + ease(p) * motion.laps) % 1) + 1) % 1
       const point = motion.curve.getPointAt(u)
       const rest = motion.curve.getPointAt(motion.at)
       node.position.set(px + point.x - rest.x, py + point.y - rest.y, pz + point.z - rest.z)
@@ -221,7 +237,7 @@ export function applyMotion(node, motion, p) {
     }
     case 'drive': {
       const [dx, dz] = motion.dir
-      const { offset, alpha } = loop(smoother(p), motion.laps ?? 1, motion.min, motion.max)
+      const { offset, alpha } = travelLoop(ease(p), motion.laps ?? 1, motion.min, motion.max)
       node.position.set(px + dx * offset, py, pz + dz * offset)
       fade(node, alpha)
       break

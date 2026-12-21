@@ -5,6 +5,7 @@
 // - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
 import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
+import { swimPose } from './motions.js'
 
 const SIZE = 2.3
 export const PLINTH_TOP = 0.235
@@ -2644,10 +2645,17 @@ function chineseHotel(b) {
     if (Math.abs(Math.sin(a)) > 0.8) continue // 橋頭兩端留空
     L.fine(ball(0.025 + (i % 3) * 0.006, 7, 5), i % 2 ? 'stone' : 'creamDeep', [px + Math.cos(a) * 0.46, 0.03, pz + Math.sin(a) * 0.315], [0.3, i, 0], [1.3, 0.8, 1])
   }
-  for (const [kx, kz, a, t] of [[-0.88, 0.6, 0.4, 'rose'], [-0.36, 0.78, -0.8, 'gold'], [-0.34, 0.56, 2.2, 'rose'], [-0.82, 0.82, 1.4, 'white'], [-0.96, 0.72, 2.8, 'gold'], [-0.28, 0.7, 1.1, 'white']]) L.fine(ball(0.018, 8, 6), t, [kx, 0.05, kz], [0, a, 0], [1.8, 0.5, 0.8])
+  // 錦鯉：沿幾圈大小不同的橢圓慢慢游（swim），身體半浸在水面下；荷葉浮在魚的上方
+  for (const [rx, rz, phase, dir, t] of [[0.3, 0.2, 0.3, 1, 'rose'], [0.3, 0.2, 2.4, 1, 'gold'], [0.22, 0.14, 1.2, -1, 'white'], [0.22, 0.14, 4.3, -1, 'rose'], [0.34, 0.23, 3.6, 1, 'white'], [0.34, 0.23, 5.4, 1, 'gold']]) {
+    const motion = { type: 'swim', cx: px, cz: pz, rx, rz, phase, dir, laps: 1, ms: 16000 + rx * 20000 }
+    const { x, z } = swimPose(motion, 0)
+    const F = L.rig([x, 0.046, z], motion)
+    F.fine(ball(0.018, 8, 6), t, [0, 0, 0], [0, 0, 0], [1.8, 0.5, 0.8])
+    F.fine(cone(0.012, 0.02, 4).rotateZ(Math.PI / 2), t, [-0.036, 0, 0], [0, 0, 0], [1, 0.5, 1])
+  }
   for (const [lx, lz, flower] of [[-0.95, 0.62, true], [-0.24, 0.66, false], [-0.74, 0.5, true], [-0.44, 0.88, true], [-0.78, 0.9, false]]) {
-    L.fine(new CylinderGeometry(0.03, 0.03, 0.005, 10), 'green', [lx, 0.05, lz])
-    if (flower) L.fine(ball(0.012, 6, 4), 'blossom', [lx + 0.01, 0.06, lz])
+    L.fine(new CylinderGeometry(0.03, 0.03, 0.005, 10), 'green', [lx, 0.062, lz])
+    if (flower) L.fine(ball(0.012, 6, 4), 'blossom', [lx + 0.01, 0.072, lz])
   }
   archBridge(L, [px, pz], 0.82, 0.13, Math.PI / 2, 0.035, 0.12, 0.3)
   // 池子後方的假山小瀑布

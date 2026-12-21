@@ -10,6 +10,7 @@ import { OBB } from 'three/examples/jsm/math/OBB.js'
 import { MeshBVH } from 'three-mesh-bvh'
 import { PLACEHOLDERS } from '../src/lib/placeholders.js'
 import { builder } from '../src/lib/modelParts.js'
+import { swimPose } from '../src/lib/motions.js'
 
 const SHRINK = 0.006 // 粗篩：每個包圍盒四周先內縮，容許貼齊、相切與些微的圓角誤差
 const LIFT = 0.012 // 細篩：小人車船、小物件先抬高這麼多再比對（腳底陷進薄薄的路面不算）
@@ -105,7 +106,7 @@ function check(key) {
   }
   actors.push(...parked.values())
   b.rigs.forEach((rig, index) => {
-    const moving = rig.motion && (rig.motion.type === 'walk' || rig.motion.type === 'drive')
+    const moving = rig.motion && (rig.motion.type === 'walk' || rig.motion.type === 'drive' || rig.motion.type === 'swim')
     const toWorld = new Matrix4().makeTranslation(...rig.pivot)
     if (moving) {
       actors.push({ parts: rig.parts, motion: rig.motion, pivot: rig.pivot, label: `${rig.tag?.kind ?? rig.motion.type}#rig${index}`, tag: rig.tag })
@@ -119,6 +120,14 @@ function check(key) {
 
   const problems = []
   const sweeps = actors.map((actor) => {
+    // 游動的錦鯉：沿整圈橢圓取樣，含頭的轉向
+    if (actor.motion?.type === 'swim') {
+      return Array.from({ length: 64 }, (_, i) => {
+        const { x, z, yaw } = swimPose(actor.motion, i / 64)
+        const pose = new Matrix4().makeTranslation(x, actor.pivot[1], z).multiply(new Matrix4().makeRotationY(yaw))
+        return { t: i / 64, shapes: actor.parts.map((part) => obbOf(part.geometry, pose.clone().multiply(part.matrix))) }
+      })
+    }
     const [dx, dz] = actor.motion?.dir ?? [0, 0]
     return positionsOf(actor.motion).map((t) => {
       const shift = new Matrix4().makeTranslation(actor.pivot[0] + dx * t, actor.pivot[1], actor.pivot[2] + dz * t)
