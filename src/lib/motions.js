@@ -120,7 +120,7 @@ function flight(spec, p) {
 
 // 關鍵影格：[{ t, at: [x, y, z], yaw, pitch, alpha, ease, via? }]（alpha 為不透明度），ease 決定「前一格到這一格」的速度曲線
 // flight：前一格到這一格整段照 flight() 的航線走
-// via：前一格到這一格沿著經過這些轉角的平滑路線走（轉角修圓），機頭跟著切線
+// via：前一格到這一格沿著經過這些轉角的平滑路線走（轉角修圓），機頭跟著切線；reverse 時機尾在前（後推）
 function keyframe(keys, p) {
   if (!Array.isArray(keys)) return flight(keys, p)
   const { a, b, u } = between(keys, 't', p)
@@ -133,7 +133,7 @@ function keyframe(keys, p) {
     const { x, z, yaw } = travel(route, u * route.length)
     frame.at[0] = x
     frame.at[2] = z
-    frame.yaw = yaw
+    frame.yaw = b.reverse ? yaw + Math.PI : yaw // reverse：倒車（後推），機頭朝行進方向的反方向
   }
   return frame
 }
