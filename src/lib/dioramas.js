@@ -557,13 +557,14 @@ const PLANE_TRIP = (() => {
   return {
     type: 'plane',
     nose: -1, // 機頭朝 −z
-    ms: 9000,
+    ms: 9000, // 降落
+    departMs: 14000, // 起飛：後推約 4 秒（使用者嫌太快，真實後推是慢慢倒退），其餘滑行與起飛約 8.5 秒
     // 起飛：後推（使用者指定像真實機場：機尾在前慢慢倒退，先直直退出停機位，再沿圓弧把機尾甩向右、機頭轉向左，停在平行滑行道上）
     // → 沿平行滑行道一路滑到左端 → 順著大弧度彎道與連絡道轉上跑道 → 不停車直接加速滑跑、拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.17, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
-      key(0.2, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(0.29, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
+      key(0.39, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
       key(1, 1.9, 0.85, dz, -QUARTER, {
         ease: 'linear',
         flight: {

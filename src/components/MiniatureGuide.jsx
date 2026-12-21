@@ -508,10 +508,11 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       }
     })
   }
-  // 飛機一輪：降落（ms）→ 停在停機位 PLANE_HOLD → 起飛（ms）→ 空中空檔 PLANE_GAP
+  // 飛機一輪：降落（ms）→ 停在停機位 PLANE_HOLD → 起飛（departMs，含慢慢的後推）→ 空中空檔 PLANE_GAP
   function planeCycle(node, motion, now) {
     const ms = motionMs(motion)
-    const cycle = 2 * ms + PLANE_HOLD + PLANE_GAP
+    const departMs = motion.departMs ?? ms
+    const cycle = ms + departMs + PLANE_HOLD + PLANE_GAP
     const t = (now + node.userData.cycleAt) % cycle
     if (t < ms) {
       node.userData.leg = 'arrive'
@@ -519,9 +520,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     } else if (t < ms + PLANE_HOLD) {
       node.userData.leg = 'arrive'
       applyMotion(node, motion, 1)
-    } else if (t < 2 * ms + PLANE_HOLD) {
+    } else if (t < ms + departMs + PLANE_HOLD) {
       node.userData.leg = 'depart'
-      applyMotion(node, motion, (t - ms - PLANE_HOLD) / ms)
+      applyMotion(node, motion, (t - ms - PLANE_HOLD) / departMs)
     } else {
       node.userData.leg = 'depart'
       applyMotion(node, motion, 1)
