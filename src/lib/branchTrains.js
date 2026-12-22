@@ -1,104 +1,199 @@
 // 連外支線（railway.js 的 freight）的列車：一班接一班從底板後緣開進車站、在第二股道的月台停一下，再沿支線開走
 // 支線是單線，同一時間只有一列車；一班開出底板，隔 GAP_MS 後下一班（換另一款車頭）才開進來
-// 每列都是「車頭＋客車＋車頭」，兩端車頭朝外，進站與離站都是車頭在前，不必在站內掉頭
-import { BoxGeometry, Group, Mesh } from 'three'
+// 高速與電力列車為「車頭＋兩節客車＋車頭」；蒸汽與柴油列車只有一個車頭（使用者指定）拉兩節客車，
+// 單線沒有地方迴轉，所以停站時車頭淡出、換到另一端再淡入，進站與離站都是車頭在前
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Mesh } from 'three'
 import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
 import { fade } from './motions.js'
 
-const CAR_GAP = 0.52 // 相鄰兩節中心的距離
-const CAR_HALF = 0.26 // 半節車的長度
-const BOGIE = 0.15 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
+const CAR_GAP = 0.465 // 相鄰兩節中心的距離
+const CAR_HALF = 0.23 // 半節車的長度
+const SLOTS = [-1.5, -0.5, 0.5, 1.5] // 四節車離列車中心幾個 CAR_GAP；整列約 1.86，剛好停在月台旁
+const BOGIE = 0.145 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
 const SPEED = 0.95 // 行駛速度（每秒幾單位）
 const BRAKE_MS = 2600 // 進站減速、離站加速各花多久
 const DWELL_MS = 15000 // 停在月台多久（使用者指定至少 15 秒才駛離）
 const GAP_MS = 15000 // 上一班離開底板後，隔多久下一班才從邊界進來（使用者指定至少 15 秒）
+const SWAP = [4500, 6000, 8000, 9500] // 停站幾毫秒時：單車頭列車的車頭開始淡出、完全淡出、在另一端開始淡入、完全出現
+const SMOKE_COLOR = '#B7A6B0' // 灰紫色的煙，奶油色底板上才看得清楚
+const PUFFS = 30 // 蒸汽火車的煙最多幾團
+const PUFF_EVERY = 80 // 每隔幾毫秒冒一團
+const CHIMNEY = [0.202, 0.142] // 煙囪離車頭中心的距離與離軌面的高度
 const EDGE_FADE = 0.55 // 離底板後緣這個距離內逐節淡入淡出
 // 車頭與車廂離軌面不可高過 0.165：支線從主線高架底下穿過，淨高只有約 0.17
 
 const box = (w, h, d) => new BoxGeometry(w, h, d)
-const lying = (r, length, segments = 16) => cyl(r, r, length, segments).rotateZ(Math.PI / 2) // 沿 x 橫躺的圓柱
+const lying = (r, length, segments = 18) => cyl(r, r, length, segments).rotateZ(Math.PI / 2) // 沿 x 橫躺的圓柱
+const HALF_W = 0.047 // 車身半寬；長寬高約 4.7：1：1.3，依真實車輛的比例（長度略縮短，才停得進月台）
+const SIDE = HALF_W * 2 + 0.002 // 貼在車身兩側的窗戶與飾條寬度
+
+// 車身外殼：沿 x 給一串斷面 [x, 半寬, 底, 頂]，以圓角方形斷面連成平滑曲面（車鼻漸漸收窄、收低），兩端封口
+function loft(stations, power = 4, around = 28) {
+  const positions = []
+  const index = []
+  for (const [x, w, low, high] of stations)
+    for (let i = 0; i < around; i += 1) {
+      const angle = (i / around) * Math.PI * 2
+      const round = (v) => Math.sign(v) * Math.abs(v) ** (2 / power)
+      positions.push(x, (low + high) / 2 + (round(Math.sin(angle)) * (high - low)) / 2, round(Math.cos(angle)) * w)
+    }
+  for (let s = 0; s < stations.length - 1; s += 1)
+    for (let i = 0; i < around; i += 1) {
+      const next = (i + 1) % around
+      const [a, b, c, d] = [s * around + i, s * around + next, (s + 1) * around + i, (s + 1) * around + next]
+      index.push(a, c, b, b, c, d)
+    }
+  // 兩端封口各用一圈新的頂點，邊緣才有清楚的稜線
+  for (const end of [0, stations.length - 1]) {
+    const [x, , low, high] = stations[end]
+    const base = positions.length / 3
+    for (let i = 0; i < around; i += 1) positions.push(...positions.slice((end * around + i) * 3, (end * around + i) * 3 + 3))
+    positions.push(x, (low + high) / 2, 0)
+    for (let i = 0; i < around; i += 1) {
+      const pair = [base + i, base + ((i + 1) % around)]
+      index.push(base + around, ...(end ? pair : pair.reverse()))
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setIndex(index)
+  geometry.computeVertexNormals()
+  return geometry
+}
 
 // 車輪：每節左右各一排（原點在軌面、車頭朝 +x）
-function wheels(b, xs, r = 0.02) {
-  for (const x of xs) for (const side of [-1, 1]) b.add(cyl(r, r, 0.014, 12).rotateX(Math.PI / 2), 'roofDeep', [x, r, side * 0.05], [0, 0, 0], 1, false)
+function wheels(b, xs, r = 0.013) {
+  for (const x of xs) for (const side of [-1, 1]) b.add(cyl(r, r, 0.01, 14).rotateX(Math.PI / 2), 'roofDeep', [x, r, side * 0.04])
 }
+// 兩組轉向架：各兩對小車輪＋側架，中間是車底設備箱
+function bogies(b, at = 0.145) {
+  for (const x of [-at, at]) {
+    wheels(b, [x - 0.024, x + 0.024])
+    b.add(box(0.075, 0.01, 0.086), 'tile', [x, 0.019, 0])
+  }
+  b.add(box(0.13, 0.014, 0.07), 'tile', [0, 0.024, 0])
+}
+// 客車：車身、圓弧車頂、一排車窗、兩端車門與腰線
 function coach(b, body, stripe, roof) {
-  const fine = (geometry, token, at) => b.add(geometry, token, at, [0, 0, 0], 1, false)
-  wheels(b, [-0.17, -0.11, 0.11, 0.17])
-  b.add(rbox(0.48, 0.115, 0.15, 0.025), body, [0, 0.085, 0])
-  for (let i = 0; i < 5; i += 1) fine(box(0.06, 0.036, 0.153), 'window', [-0.17 + i * 0.085, 0.102, 0])
-  fine(box(0.48, 0.014, 0.153), stripe, [0, 0.062, 0])
-  fine(box(0.46, 0.012, 0.12), roof, [0, 0.146, 0])
+  bogies(b)
+  b.add(loft([[-0.22, HALF_W, 0.028, 0.112], [0.22, HALF_W, 0.028, 0.112]], 7), body)
+  b.add(loft([[-0.222, HALF_W, 0.094, 0.122], [0.222, HALF_W, 0.094, 0.122]], 2.6), roof)
+  for (let i = 0; i < 7; i += 1) b.add(box(0.034, 0.026, SIDE), 'window', [-0.135 + i * 0.045, 0.084, 0])
+  for (const x of [-0.19, 0.19]) b.add(box(0.022, 0.054, SIDE), roof, [x, 0.068, 0])
+  b.add(box(0.436, 0.008, SIDE), stripe, [0, 0.056, 0])
+  b.add(box(0.03, 0.05, 0.05), 'tile', [0.225, 0.062, 0]) // 車廂間的風擋
 }
 
-// 四款車頭，外形與配色都不同，也和主線的白色圓頭列車不同
+// 四款車頭，外形與配色都不同，也和主線的白色圓頭列車不同；每款都是長 0.44 左右，各部位依真實車輛的比例
 const DESIGNS = [
   {
-    key: 'steam', // 蒸汽火車頭：圓鍋爐、煙囪、駕駛室與排障器
+    key: 'steam',
+    single: true,
+    smoke: true, // 蒸汽火車頭：細長鍋爐、大動輪與連桿、駕駛室，後面拖一節煤水車
     head(b) {
-      const fine = (geometry, token, at, turn = [0, 0, 0]) => b.add(geometry, token, at, turn, 1, false)
-      wheels(b, [-0.15, -0.04, 0.05, 0.14], 0.027)
-      b.add(box(0.46, 0.014, 0.13), 'roofDeep', [0, 0.052, 0])
-      b.add(lying(0.043, 0.28), 'berry', [0.06, 0.1, 0])
-      b.add(lying(0.046, 0.05), 'roofDeep', [0.205, 0.1, 0])
-      for (const x of [-0.02, 0.09]) fine(lying(0.0445, 0.01), 'gold', [x, 0.1, 0])
-      b.add(cyl(0.02, 0.013, 0.035, 12), 'roofDeep', [0.195, 0.147, 0])
-      fine(ball(0.019, 12, 8), 'gold', [0.035, 0.141, 0])
-      fine(ball(0.013, 10, 8), 'lamp', [0.235, 0.112, 0])
-      b.add(cone(0.055, 0.05, 4), 'dusty', [0.225, 0.03, 0], [0, Math.PI / 4, 0])
-      b.add(rbox(0.13, 0.095, 0.14, 0.012), 'berry', [-0.155, 0.1, 0])
-      fine(box(0.07, 0.036, 0.143), 'window', [-0.155, 0.115, 0])
-      b.add(rbox(0.16, 0.014, 0.155, 0.005), 'roofDeep', [-0.155, 0.153, 0])
+      // 動輪（直徑約為車高的四成）、導輪與連桿
+      wheels(b, [0.022, 0.076, 0.13], 0.025)
+      wheels(b, [0.18, 0.207], 0.012)
+      for (const side of [-1, 1]) {
+        b.add(box(0.13, 0.006, 0.004), 'gold', [0.076, 0.022, side * 0.047])
+        b.add(lying(0.012, 0.04, 14), 'berry', [0.192, 0.034, side * 0.041])
+        b.add(box(0.235, 0.004, 0.018), 'roofDeep', [0.1, 0.054, side * 0.037])
+      }
+      b.add(box(0.27, 0.014, 0.05), 'roofDeep', [0.09, 0.04, 0])
+      b.add(lying(0.027, 0.185), 'berry', [0.098, 0.079, 0])
+      for (const x of [0.045, 0.095, 0.145]) b.add(lying(0.0278, 0.005), 'gold', [x, 0.079, 0])
+      b.add(lying(0.029, 0.045), 'roofDeep', [0.2, 0.079, 0])
+      b.add(lying(0.021, 0.006), 'tile', [0.225, 0.079, 0])
+      b.add(cyl(0.012, 0.009, 0.034, 14), 'roofDeep', [0.202, 0.121, 0])
+      b.add(cyl(0.0135, 0.0135, 0.006, 14), 'gold', [0.202, 0.137, 0])
+      b.add(ball(0.013, 14, 10), 'gold', [0.13, 0.106, 0])
+      b.add(ball(0.011, 14, 10), 'berry', [0.075, 0.106, 0])
+      b.add(ball(0.007, 10, 8), 'lamp', [0.226, 0.112, 0])
+      b.add(box(0.008, 0.014, 0.086), 'rose', [0.227, 0.036, 0])
+      b.add(cone(0.034, 0.024, 4), 'roofDeep', [0.226, 0.018, 0], [0, 0, 0], [0.6, 1, 1.2])
+      // 駕駛室：比鍋爐高一點，屋簷微微蓋過鍋爐與煤水車
+      b.add(rbox(0.062, 0.07, 0.09, 0.006), 'berry', [-0.022, 0.083, 0])
+      b.add(box(0.03, 0.026, 0.092), 'window', [-0.022, 0.095, 0])
+      b.add(loft([[-0.066, 0.05, 0.112, 0.126], [0.016, 0.05, 0.112, 0.126]], 2.6), 'roofDeep')
+      // 煤水車
+      wheels(b, [-0.092, -0.128, -0.175, -0.208])
+      b.add(box(0.155, 0.01, 0.08), 'roofDeep', [-0.146, 0.03, 0])
+      b.add(rbox(0.15, 0.056, 0.088, 0.008), 'berry', [-0.146, 0.063, 0])
+      b.add(box(0.146, 0.005, 0.0895), 'gold', [-0.146, 0.076, 0])
+      b.add(ball(1, 16, 10), 'tile', [-0.14, 0.088, 0], [0, 0, 0], [0.062, 0.016, 0.036])
     },
     coach: (b) => coach(b, 'berry', 'gold', 'roofDeep'),
   },
   {
-    key: 'diesel', // 復古柴油車頭：鼠尾草綠、低矮圓鼻與高起的駕駛窗
+    key: 'diesel',
+    single: true, // 復古柴油車頭：流線車身、低一階的圓鼻與後傾的擋風玻璃
     head(b) {
-      const fine = (geometry, token, at, turn = [0, 0, 0]) => b.add(geometry, token, at, turn, 1, false)
-      wheels(b, [-0.17, -0.11, 0.09, 0.15])
-      b.add(rbox(0.36, 0.12, 0.15, 0.025), 'green', [-0.06, 0.09, 0])
-      b.add(rbox(0.17, 0.075, 0.145, 0.034), 'green', [0.165, 0.068, 0])
-      fine(box(0.016, 0.034, 0.12), 'window', [0.119, 0.123, 0], [0, 0, 0.3])
-      for (let i = 0; i < 3; i += 1) fine(lying(0.014, 0.153, 12).rotateY(Math.PI / 2), 'window', [-0.18 + i * 0.075, 0.107, 0])
-      fine(box(0.05, 0.034, 0.153), 'window', [0.07, 0.117, 0])
-      fine(box(0.36, 0.018, 0.153), 'cream', [-0.06, 0.068, 0])
-      fine(ball(0.016, 10, 8), 'lamp', [0.243, 0.08, 0])
-      for (const x of [-0.16, -0.07]) fine(rbox(0.06, 0.012, 0.07, 0.004), 'roofDeep', [x, 0.153, 0])
+      bogies(b)
+      const shell = [
+        [-0.22, 0.047, 0.026, 0.121], [0.1, 0.047, 0.026, 0.121], [0.112, 0.047, 0.026, 0.119], [0.14, 0.0465, 0.026, 0.091],
+        [0.17, 0.0455, 0.026, 0.087], [0.195, 0.042, 0.026, 0.08], [0.212, 0.034, 0.027, 0.069], [0.221, 0.02, 0.03, 0.056],
+      ]
+      b.add(loft(shell, 4.5), 'green')
+      // 奶油色腰帶沿車身包到車鼻
+      b.add(loft(shell.map(([x, w]) => [x + (w < 0.045 ? 0.0015 : 0), w + 0.0016, 0.043, 0.058]), 8), 'cream')
+      // 擋風玻璃分左右兩片，貼著斜面
+      for (const side of [-1, 1]) b.add(box(0.026, 0.004, 0.033), 'window', [0.127, 0.1065, side * 0.0195], [0, 0, -0.786])
+      b.add(box(0.03, 0.022, SIDE), 'window', [0.083, 0.094, 0])
+      for (let i = 0; i < 4; i += 1) b.add(cyl(0.009, 0.009, SIDE, 16).rotateX(Math.PI / 2), 'window', [-0.17 + i * 0.062, 0.09, 0])
+      for (const x of [-0.16, -0.09, -0.02]) b.add(cyl(0.017, 0.017, 0.007, 18), 'roofDeep', [x, 0.123, 0])
+      b.add(ball(0.0085, 12, 8), 'lamp', [0.203, 0.076, 0])
     },
     coach: (b) => coach(b, 'green', 'cream', 'creamDeep'),
   },
   {
-    key: 'bullet', // 高速列車頭：又長又尖的流線車鼻、湖水綠腰線
+    key: 'bullet', // 高速列車頭：車鼻約占車長一半，寬度與高度一起平順收尖
     head(b) {
-      const fine = (geometry, token, at, turn = [0, 0, 0], scale = 1) => b.add(geometry, token, at, turn, scale, false)
-      wheels(b, [-0.17, -0.11, 0.05, 0.11])
-      b.add(rbox(0.27, 0.12, 0.15, 0.03), 'white', [-0.105, 0.088, 0])
-      b.add(ball(1, 24, 16), 'white', [0.005, 0.076, 0], [0, 0, 0], [0.262, 0.066, 0.074])
-      fine(ball(1, 16, 10), 'window', [0.07, 0.105, 0], [0, 0, -0.17], [0.075, 0.032, 0.05])
-      for (let i = 0; i < 3; i += 1) fine(box(0.04, 0.03, 0.153), 'window', [-0.2 + i * 0.065, 0.107, 0])
-      fine(box(0.27, 0.022, 0.153), 'jade', [-0.105, 0.062, 0])
-      fine(ball(1, 24, 10), 'jade', [0.005, 0.058, 0], [0, 0, 0], [0.258, 0.02, 0.0755])
-      fine(box(0.24, 0.01, 0.1), 'jade', [-0.11, 0.149, 0])
+      bogies(b, 0.135)
+      const shell = [
+        [-0.22, 0.047, 0.018, 0.12], [-0.02, 0.047, 0.018, 0.12], [0.03, 0.047, 0.018, 0.118], [0.075, 0.0455, 0.018, 0.109],
+        [0.115, 0.042, 0.018, 0.092], [0.15, 0.036, 0.019, 0.073], [0.182, 0.028, 0.02, 0.057], [0.206, 0.018, 0.022, 0.045], [0.219, 0.007, 0.026, 0.037],
+      ]
+      b.add(loft(shell, 3.4), 'white')
+      b.add(loft(shell.slice(0, 7).map(([x, w]) => [x, w + 0.0014, 0.042, 0.052]), 8), 'jade')
+      b.add(ball(1, 20, 14), 'window', [0.08, 0.099, 0], [0, 0, -0.36], [0.031, 0.0115, 0.026])
+      for (let i = 0; i < 5; i += 1) b.add(box(0.022, 0.018, SIDE), 'window', [-0.165 + i * 0.034, 0.084, 0])
+      b.add(box(0.022, 0.056, SIDE), 'jade', [0.02, 0.07, 0])
+      for (const side of [-1, 1]) b.add(ball(0.005, 8, 6), 'lamp', [0.178, 0.05, side * 0.024])
     },
-    coach: (b) => coach(b, 'white', 'jade', 'jade'),
+    // 客車與車頭同一個斷面、同高的車窗與腰線，整列連成一條流線
+    coach(b) {
+      bogies(b, 0.135)
+      b.add(loft([[-0.225, 0.047, 0.018, 0.12], [0.225, 0.047, 0.018, 0.12]], 3.4), 'white')
+      b.add(box(0.45, 0.01, 0.0968), 'jade', [0, 0.047, 0])
+      for (let i = 0; i < 9; i += 1) b.add(box(0.022, 0.018, SIDE), 'window', [-0.136 + i * 0.034, 0.084, 0])
+      for (const x of [-0.19, 0.19]) b.add(box(0.022, 0.056, SIDE), 'jade', [x, 0.07, 0])
+      b.add(box(0.03, 0.07, 0.07), 'tile', [0.232, 0.066, 0])
+    },
   },
   {
-    key: 'electric', // 電力機車頭：方正的奶油黃車身、兩扇前窗與車頂集電弓
+    key: 'electric', // 電力機車頭：方正車身、微微後傾的駕駛室正面、車頂兩具集電弓
     head(b) {
-      const fine = (geometry, token, at, turn = [0, 0, 0]) => b.add(geometry, token, at, turn, 1, false)
-      wheels(b, [-0.17, -0.1, 0.1, 0.17])
-      b.add(rbox(0.46, 0.1, 0.15, 0.014), 'ochre', [0, 0.078, 0])
-      fine(box(0.462, 0.024, 0.153), 'rose', [0, 0.056, 0])
+      bogies(b)
+      b.add(loft([[-0.212, 0.045, 0.027, 0.1], [-0.196, 0.047, 0.027, 0.112], [0.18, 0.047, 0.027, 0.112], [0.212, 0.0445, 0.027, 0.072], [0.217, 0.043, 0.029, 0.058]], 7), 'ochre')
+      b.add(box(0.4, 0.012, SIDE), 'rose', [-0.004, 0.046, 0])
+      b.add(box(0.36, 0.008, 0.07), 'dusty', [-0.012, 0.114, 0])
+      // 正面兩片擋風玻璃，貼著斜面（斜面由 (0.18, 0.112) 到 (0.212, 0.072)）
       for (const side of [-1, 1]) {
-        fine(box(0.006, 0.034, 0.05), 'window', [0.231, 0.1, side * 0.034])
-        fine(ball(0.01, 8, 6), 'lamp', [0.232, 0.056, side * 0.05])
+        b.add(box(0.03, 0.004, 0.034), 'window', [0.1965, 0.0925, side * 0.0205], [0, 0, -0.896])
+        b.add(ball(0.0055, 10, 8), 'lamp', [0.217, 0.05, side * 0.028])
+        b.add(lying(0.007, 0.012, 12), 'roofDeep', [0.22, 0.033, side * 0.028])
       }
-      for (const x of [-0.12, 0, 0.12]) fine(box(0.07, 0.03, 0.153), 'window', [x, 0.1, 0])
-      fine(box(0.4, 0.01, 0.11), 'roofDeep', [0, 0.131, 0])
-      b.strut([0.06, 0.134, 0], [0.0, 0.155, 0], 0.004, 'roofDeep', false, 6)
-      b.strut([-0.06, 0.134, 0], [0.0, 0.155, 0], 0.004, 'roofDeep', false, 6)
-      fine(box(0.012, 0.006, 0.12), 'gold', [0, 0.158, 0])
+      b.add(box(0.026, 0.024, SIDE), 'window', [0.158, 0.088, 0])
+      for (let i = 0; i < 4; i += 1) b.add(box(0.044, 0.02, SIDE), 'dusty', [-0.115 + i * 0.062, 0.085, 0])
+      // 集電弓：菱形支架撐起橫桿
+      for (const x of [-0.12, 0.09]) {
+        for (const side of [-1, 1])
+          for (const dir of [-1, 1]) {
+            b.strut([x, 0.118, side * 0.022], [x + dir * 0.028, 0.133, side * 0.02], 0.002, 'roofDeep', false, 6)
+            b.strut([x + dir * 0.028, 0.133, side * 0.02], [x, 0.15, side * 0.016], 0.002, 'roofDeep', false, 6)
+          }
+        b.add(box(0.008, 0.004, 0.076), 'gold', [x, 0.151, 0])
+      }
     },
     coach: (b) => coach(b, 'ochre', 'rose', 'dusty'),
   },
@@ -106,10 +201,11 @@ const DESIGNS = [
 
 // 每一種車廂只烘焙一次，放在共用 kit，換天時沿用
 function vehicle(kit, name, make) {
-  const { meshes, outline } = kit.keep(`branch-train|${name}`, (shared) => {
+  const { meshes } = kit.keep(`branch-train|${name}`, (shared) => {
     const b = builder()
     make(b)
-    return bake(shared, b.parts)
+    // 不加描邊：零件細小，描邊會把比例畫胖
+    return bake(shared, b.parts.map((part) => ({ ...part, outline: false })))
   })
   const group = new Group()
   for (const { geometry, material } of meshes) {
@@ -117,31 +213,35 @@ function vehicle(kit, name, make) {
     mesh.castShadow = mesh.receiveShadow = true
     group.add(mesh)
   }
-  if (outline) {
-    const edge = new Mesh(outline, kit.outline())
-    edge.userData.outline = true
-    group.add(edge)
-  }
   return group
 }
 
-function buildTrain(kit, { key, head, coach: middle }) {
+const clamp = (t) => Math.min(Math.max(t, 0), 1)
+const edgeAlpha = (length, d) => clamp((length - d - CAR_HALF) / EDGE_FADE) // 接近底板後緣時的不透明度
+
+function buildTrain(kit, { key, single, smoke, head, coach: middle }) {
   const group = new Group()
   group.visible = false
-  const cars = [-1, 0, 1].map((slot) => {
-    const node = vehicle(kit, slot ? `${key}|head` : `${key}|coach`, slot ? head : middle)
+  const cars = SLOTS.map((slot) => {
+    const node = vehicle(kit, Math.abs(slot) > 1 ? `${key}|head` : `${key}|coach`, Math.abs(slot) > 1 ? head : middle)
     group.add(node)
     return { node, slot }
   })
-  // middle：中間那節離路線起點（車站內側）的弧長；路線終點為底板後緣
-  function place(path, at) {
+  // at：列車中心離路線起點（車站內側）的弧長；路線終點為底板後緣
+  // 單車頭列車：進站時車頭在內側、離站時在外側，停站中間換邊
+  function headAlpha(slot, { phase, ms }) {
+    if (!single || Math.abs(slot) < 1) return 1
+    if (phase !== 'dwell') return (phase === 'in') === slot < 0 ? 1 : 0
+    return slot < 0 ? 1 - clamp((ms - SWAP[0]) / (SWAP[1] - SWAP[0])) : clamp((ms - SWAP[2]) / (SWAP[3] - SWAP[2]))
+  }
+  function place(path, at, state) {
     const length = path.getLength()
     const point = (d) => path.getPointAt(Math.min(Math.max(d / length, 0), 1))
     for (const { node, slot } of cars) {
       const d = at + slot * CAR_GAP
       const front = point(d + BOGIE)
       const back = point(d - BOGIE)
-      const alpha = Math.min(Math.max((length - d - CAR_HALF) / EDGE_FADE, 0), 1)
+      const alpha = edgeAlpha(length, d) * headAlpha(slot, state)
       node.position.copy(front).add(back).multiplyScalar(0.5)
       const [dx, dy, dz] = [front.x - back.x, front.y - back.y, front.z - back.z]
       const flat = Math.hypot(dx, dz)
@@ -154,14 +254,14 @@ function buildTrain(kit, { key, head, coach: middle }) {
       if (node.visible) fade(node, alpha)
     }
   }
-  return { group, place }
+  return { group, place, smoke }
 }
 
 // 離站 ms 毫秒後走了多遠：先等加速、再等速；進站為同一條曲線倒著走
 const departed = (ms) => (SPEED / 1000) * (ms < BRAKE_MS ? (ms * ms) / (2 * BRAKE_MS) : ms - BRAKE_MS / 2)
 
 // 班表（純計算）：t 為場景開始後的毫秒數，從第 0 班停在月台開始；trips 為每條支線從月台到完全離開底板的距離
-// 回傳這時是第幾班（visit）、走哪條支線（route）與離月台多遠（away）
+// 回傳這時是第幾班（visit）、走哪條支線（route）與離月台多遠（away）、階段（phase：in 進站、dwell 停靠、out 離站與空檔）與這個階段過了幾毫秒（ms）
 export function branchTimetable(trips, t) {
   const travel = trips.map((trip) => (trip / SPEED) * 1000 + BRAKE_MS / 2)
   const slot = (ms) => ms * 2 + DWELL_MS + GAP_MS // 一班：進站、停靠、離站、空檔
@@ -176,24 +276,73 @@ export function branchTimetable(trips, t) {
   }
   visit += route
   const ms = travel[route]
-  if (rest < ms) return { visit, route, away: departed(ms - rest) }
-  if (rest < ms + DWELL_MS) return { visit, route, away: 0 }
+  if (rest < ms) return { visit, route, phase: 'in', ms: rest, away: departed(ms - rest) }
+  if (rest < ms + DWELL_MS) return { visit, route, phase: 'dwell', ms: rest - ms, away: 0 }
   // 空檔期間列車已在底板外（每節都淡出），繼續往外走不會出現在畫面上
-  return { visit, route, away: departed(rest - ms - DWELL_MS) }
+  const gone = rest - ms - DWELL_MS
+  return { visit, route, phase: 'out', ms: gone, away: departed(gone) }
 }
 
-// services：[{ path, stop }]，同一座車站的所有連外支線（共用第二股道，輪流發車）
+// 蒸汽火車的煙：每團煙的位置由「冒出來的那一刻煙囪在哪裡」推算，之後往上飄、變大、變淡；停站時不冒
+// 列車在高架底下時不冒煙，煙才不會穿過橋面
+function buildSmoke(kit, services, timetable) {
+  const group = new Group()
+  const geometry = kit.keep('branch-smoke', (shared) => shared.own(ball(1, 12, 8)))
+  const puffs = Array.from({ length: PUFFS }, () => {
+    const material = kit.own(kit.material('steam').clone())
+    material.color.set(SMOKE_COLOR)
+    const puff = new Mesh(geometry, material)
+    puff.visible = false
+    group.add(puff)
+    return puff
+  })
+  const decks = services.map(({ decks: curves }) => curves.flatMap((curve) => curve.getSpacedPoints(60)))
+  function update(t, smoky) {
+    const latest = Math.floor(t / PUFF_EVERY)
+    puffs.forEach((puff, i) => {
+      // 第 n 團固定用第 n % PUFFS 個網格，換下一團時不會跳動
+      const n = latest - ((((latest - i) % PUFFS) + PUFFS) % PUFFS)
+      const born = n * PUFF_EVERY
+      const age = (t - born) / (PUFFS * PUFF_EVERY)
+      puff.visible = false
+      if (born < 0) return
+      const { visit, route, phase, away } = timetable(born)
+      if (phase === 'dwell' || !smoky(visit)) return
+      const { path, stop } = services[route]
+      const length = path.getLength()
+      const forward = phase === 'out' ? 1 : -1
+      const head = stop + away + forward * SLOTS[3] * CAR_GAP
+      const alpha = edgeAlpha(length, head)
+      if (!alpha) return
+      const at = path.getPointAt(clamp((head + forward * CHIMNEY[0]) / length))
+      if (decks[route].some(({ x, y, z }) => y > at.y + 0.08 && Math.hypot(x - at.x, z - at.z) < 0.24)) return
+      const wobble = Math.sin(n * 2.4)
+      puff.visible = true
+      puff.position.set(at.x + wobble * 0.02 * age, at.y + CHIMNEY[1] + 0.012 + age * 0.22, at.z + Math.cos(n * 1.7) * 0.02 * age)
+      puff.scale.setScalar(0.016 + (0.056 + wobble * 0.008) * Math.sqrt(age))
+      puff.material.opacity = 0.6 * alpha * (1 - age) ** 1.3
+    })
+  }
+  return { group, update }
+}
+
+// services：[{ path, stop, decks }]（decks 為上方的高架路線），同一座車站的所有連外支線（共用第二股道，輪流發車）
 export function buildBranchTrains(kit, services) {
   const group = new Group()
   const trains = DESIGNS.map((design) => buildTrain(kit, design))
   group.add(...trains.map((train) => train.group))
   // 最後一節也淡出後才算離開底板
-  const trips = services.map(({ path, stop }) => path.getLength() - stop + CAR_GAP - CAR_HALF)
+  const trips = services.map(({ path, stop }) => path.getLength() - stop - SLOTS[0] * CAR_GAP - CAR_HALF)
+  const timetable = (t) => branchTimetable(trips, t)
+  const smoke = buildSmoke(kit, services, timetable)
+  group.add(smoke.group)
   function show(t) {
-    const { visit, route, away } = branchTimetable(trips, t)
+    const state = timetable(t)
+    const { visit, route, away } = state
     const current = trains[visit % trains.length]
     for (const train of trains) train.group.visible = train === current
-    current.place(services[route].path, services[route].stop + away)
+    current.place(services[route].path, services[route].stop + away, state)
+    smoke.update(t, (at) => trains[at % trains.length].smoke)
   }
   let start = null
   function update(now) {
