@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isCompleted } from '../lib/fund.js'
+import { travelDay } from '../lib/departure.js'
+import { useOffline } from '../lib/offline.js'
 import { mapSearchUrl, taskProgress } from '../lib/tripTasks.js'
 import { deleteTaskCard, reorderTaskCards, reorderTaskItems, subscribeTaskCards, toggleTaskItem } from '../services/tripTasks.js'
 import CountryFlagBadge from './CountryFlagBadge.jsx'
@@ -230,10 +232,11 @@ function DeleteCardModal({ card, onClose }) {
   )
 }
 
-export default function TripTasks({ goals, onGoHome }) {
+// chosenGoalId 是使用者選的旅程（存在 Dashboard，切換分頁後保留），沒選時自動決定
+export default function TripTasks({ goals, spans, chosenGoalId, onChoose, onGoHome }) {
+  const { offline } = useOffline()
   const [cards, setCards] = useState(null)
   const [failed, setFailed] = useState(false)
-  const [chosenGoalId, setChosenGoalId] = useState(null)
   const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete', card? }
   const [error, setError] = useState('')
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務
@@ -249,7 +252,10 @@ export default function TripTasks({ goals, onGoHome }) {
   )
 
   const active = goals.filter((goal) => !isCompleted(goal))
-  const goal = active.find((item) => item.id === chosenGoalId) ?? active[0]
+  // 已出發的旅程仍可查看與調整行程（旅途中也需要），排在進行中的後面，最近出發的在前
+  const trips = [...active, ...goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))]
+  // 沒選過時，優先打開正在旅行的那一趟
+  const goal = trips.find((item) => item.id === chosenGoalId) ?? trips.find((item) => travelDay(spans[item.id])) ?? trips[0]
   const goalCards = cards && goal ? cards.filter((card) => card.goalId === goal.id) : []
   // 編輯中的卡片以最新資料為準；對方刪掉時自動關閉
   const editingCard = modal?.card && goalCards.find((card) => card.id === modal.card.id)
@@ -270,7 +276,7 @@ export default function TripTasks({ goals, onGoHome }) {
         <p className="mt-2 text-sm text-ink-soft">排好行程、把行前任務一項一項完成，旅程就在眼前 ✈️</p>
       </header>
 
-      {active.length === 0 ? (
+      {trips.length === 0 ? (
         <div className="card px-6 py-10 text-center">
           <p className="text-ink-soft">還沒有進行中的旅遊目標，先到主頁新增一個想一起去的地方吧。</p>
           <button type="button" className="btn btn-primary mt-5" onClick={onGoHome}>
@@ -281,7 +287,7 @@ export default function TripTasks({ goals, onGoHome }) {
         <>
           <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 -my-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] sm:-mx-2 sm:px-2">
             <div className="flex w-max gap-2 sm:w-auto sm:flex-wrap">
-              {active.map((item) => {
+              {trips.map((item) => {
                 const selected = item.id === goal.id
                 return (
                   <button
@@ -293,10 +299,15 @@ export default function TripTasks({ goals, onGoHome }) {
                         ? 'border-rose-deep bg-linear-to-r from-blush-200 to-blush-100 text-rose-deeper shadow-card'
                         : 'border-blush-200 bg-white text-ink-soft hover:border-blush-300 hover:text-rose-deep'
                     }`}
-                    onClick={() => setChosenGoalId(item.id)}
+                    onClick={() => onChoose(item.id)}
                   >
                     <CountryFlagBadge code={item.countryCode} size="md" />
                     {item.name}
+                    {travelDay(spans[item.id]) ? (
+                      <span aria-label="旅行中">🧳</span>
+                    ) : (
+                      isCompleted(item) && <span aria-label="已出發">💌</span>
+                    )}
                   </button>
                 )
               })}
@@ -307,7 +318,7 @@ export default function TripTasks({ goals, onGoHome }) {
             <h2 className="min-w-0 text-lg font-bold break-words text-rose-deeper">{goal.name}</h2>
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <CountryFlagBadge code={goal.countryCode} size="lg" />
-              {goal.departureDate && <CountdownTag date={goal.departureDate} />}
+              <CountdownTag goal={goal} span={spans[goal.id]} />
             </span>
           </div>
 
@@ -381,7 +392,7 @@ export default function TripTasks({ goals, onGoHome }) {
                   <p className="card px-6 py-10 text-center text-ink-soft">讀不到旅行任務，請重新整理再試一次。</p>
                 ) : !cards ? (
                   <p role="status" className="py-10 text-center text-ink-soft">
-                    讀取中…
+                    {offline ? '目前離線，這台裝置還沒有存下任務。' : '讀取中…'}
                   </p>
                 ) : goalCards.length === 0 ? (
                   <button

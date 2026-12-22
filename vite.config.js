@@ -19,8 +19,20 @@ const versionFile = {
   },
 }
 
+// 產生 dist/offline.json：離線時需要的程式與樣式，由 sw.js 事先存好。各國行政區界線太大，只在看過時才存。
+const offlineFile = {
+  name: 'offline-file',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const files = Object.values(bundle)
+      .filter((file) => /\.(js|css)$/.test(file.fileName) && !file.facadeModuleId?.includes('/data/admin1/'))
+      .map((file) => file.fileName)
+    this.emitFile({ type: 'asset', fileName: 'offline.json', source: JSON.stringify(files) })
+  },
+}
+
 export default defineConfig({
   base: '/vj-travel-fund/',
   define: { __APP_VERSION__: JSON.stringify(version), __MODEL_FILES__: JSON.stringify(modelFiles) },
-  plugins: [react(), tailwindcss(), versionFile],
+  plugins: [react(), tailwindcss(), versionFile, offlineFile],
 })

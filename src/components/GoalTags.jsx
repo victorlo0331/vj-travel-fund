@@ -1,13 +1,23 @@
-import { countdownLabel } from '../lib/departure.js'
+import { countdownLabel, travelDay } from '../lib/departure.js'
+import { isCompleted } from '../lib/fund.js'
 
-export const CountdownTag = ({ date }) => (
-  <span
-    className="shrink-0 rounded-full border border-blush-200 bg-linear-to-r from-blush-50 to-blush-100 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-rose-deep tabular-nums"
-    title={`預計 ${date.replaceAll('-', '/')} 出發`}
-  >
-    {countdownLabel(date)}
-  </span>
-)
+// 出發倒數、旅行中第幾天或旅程已結束；沒有日期時不顯示
+export function CountdownTag({ goal, span }) {
+  const label = countdownLabel({ departureDate: goal.departureDate, span, completed: isCompleted(goal) })
+  if (!label) return null
+  const traveling = travelDay(span) > 0
+  const date = goal.departureDate || span?.start
+  return (
+    <span
+      className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap tabular-nums ${
+        traveling ? 'border-rose-deep bg-rose-deep text-white' : 'border-blush-200 bg-linear-to-r from-blush-50 to-blush-100 text-rose-deep'
+      }`}
+      title={date && `${date.replaceAll('-', '/')} 出發`}
+    >
+      {label}
+    </span>
+  )
+}
 
 export const NotesButton = ({ goal, onClick }) => (
   <button

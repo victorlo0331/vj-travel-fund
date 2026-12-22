@@ -80,6 +80,7 @@ import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
 import FoodExplorer from './FoodExplorer.jsx'
 import MiniatureEmpty from './MiniatureEmpty.jsx'
+import { useOffline } from '../lib/offline.js'
 import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
 import { isPlaceholderStop } from '../lib/requests.js'
 import {
@@ -1787,12 +1788,17 @@ const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.addr
 
 // guideSlot：旅行頁在旅程標題下方預留的位置，3D 導覽框以 portal 畫在那裡（行程規劃器卡片外面）
 export default function ItineraryPlanner({ goal, guideSlot }) {
+  const { offline } = useOffline()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
   const [locate, setLocate] = useState({}) // { [id]: 'loading' | 'miss' | 'error' }
   const [error, setError] = useState('')
   const [notice, setNotice] = useState(null)
   const [selected, setSelected] = useState(1)
+  // 恢復連線後收掉「目前離線」的提示
+  useEffect(() => {
+    if (!offline) setError('')
+  }, [offline])
   // 旅程標題下方的導覽框顯示 🧸 微縮模型或 🗺️ 路線地圖（記在這台裝置）；地圖第一次切過去才載入，之後兩者都保留不卸載
   // 當日的住宿、城市與刪除這天收在工具列的「🏨」按鈕裡
   const [dayPanel, setDayPanel] = useState(false)
@@ -1957,6 +1963,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 還沒有經緯度的項目依序定位（有詳細地址時優先用地址）；成功後寫回 Firestore，兩人都不用再查一次。
   // 在飯店寄放行李的卡片直接用飯店的位置，不拿「前往飯店寄放行李」去搜尋。
   useEffect(() => {
+    if (offline) return // 離線時查不到也存不了，連上後再查
     for (const stop of items) {
       if (!isPlanItem(stop) || stop.pending || hasPoint(stop) || isPlaceholderStop(stop) || asked.current.has(askKey(stop)) || luggageHome(items, stop)) continue
       asked.current.add(askKey(stop))
@@ -1971,7 +1978,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
           setLocate((current) => ({ ...current, [stop.id]: 'error' }))
         })
     }
-  }, [items, goal.id, goal.countryCode])
+  }, [items, offline, goal.id, goal.countryCode])
 
   function retry(stop) {
     forgetGeocode({ name: stop.name, city: stop.city, address: stop.address, countryCode: goal.countryCode })
@@ -1981,6 +1988,10 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
   // 先套用在畫面上，再用 transaction 以最新內容寫入；失敗時顯示錯誤，回傳的 promise 不會 reject
   function run(transform, fallback) {
+    if (offline) {
+      setError('目前離線，只能查看；連上網路後再修改。')
+      return Promise.resolve(false)
+    }
     setError('')
     setData((current) => (current ? { ...current, items: transform(current.items) } : current))
     return changeItems(goal.id, transform).then(
@@ -2364,7 +2375,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
           <p className="rounded-2xl bg-white/70 px-4 py-6 text-center text-sm text-ink-soft">讀不到行程，請重新整理再試一次。</p>
         ) : !data ? (
           <p role="status" className="py-6 text-center text-sm text-ink-soft">
-            讀取中…
+            {offline ? '目前離線，這趟行程還沒有存在這台裝置。' : '讀取中…'}
           </p>
         ) : (
           <>
