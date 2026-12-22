@@ -47,7 +47,7 @@ export const SWATCHES = {
   glass: ['#E6DBFF', 'glass'],
   glassPink: ['#F6CFE0', 'glass'],
   water: ['#EBD3F2', 'glass'],
-  canal: ['#EBD3F2', 'glass'], // 七里山塘河道：同水色（水面 water／canal／pool／pond／lake 都加會流動的極淡水波，rippleShader）
+  canal: ['#6FA39B', 'glass'], // 七里山塘河道：青綠河水，水波為細長流動的波紋（RIPPLES.canal）
   shade: ['#7A4F72', 'shade'],
   leaf: ['#F3A6BF', 'matte'],
   boardTop: ['#FFF1E4', 'matte'],
@@ -113,6 +113,14 @@ export const SWATCHES = {
   monk: ['#DE9150', 'matte'],
   slate: ['#7E7B86', 'matte'],
   shrine: ['#8C4A4E', 'matte'],
+  // 七里山塘：黛瓦、杉木、竹篷、紅燈籠與陶盆
+  inkTile: ['#716C76', 'matte'],
+  inkRidge: ['#55505A', 'matte'],
+  cedar: ['#946048', 'matte'],
+  cedarDeep: ['#7A4B3B', 'matte'],
+  straw: ['#D9BC8C', 'matte'],
+  lanternRed: ['#E5776C', 'satin'],
+  clay: ['#B9785F', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -141,18 +149,34 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
 const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond', 'lake'])
-function rippleShader(material) {
+// 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
+const RIPPLES = {
+  spots: `float ripple() {
+  vec2 p = vRipple + vec2(uRippleTime * 0.035, uRippleTime * 0.018);
+  float w = sin(p.x * 34.0 + sin(p.y * 7.0 + uRippleTime * 0.9) * 2.2) * sin(p.y * 26.0 + sin(p.x * 5.0 - uRippleTime * 0.7) * 1.8);
+  return smoothstep(0.45, 0.95, w);
+}`,
+  canal: `float ripple() {
+  vec2 p = vRipple + vec2(uRippleTime * 0.03, 0.0);
+  p.y += sin(p.x * 5.0 + uRippleTime * 0.5) * 0.022 + sin(p.x * 13.0 - uRippleTime * 0.7) * 0.007;
+  float a = sin(p.y * 58.0 + sin(p.x * 9.0 + uRippleTime * 0.6) * 1.5);
+  float b = sin(p.y * 37.0 - sin(p.x * 6.0 - uRippleTime * 0.4) * 2.0);
+  float patch_ = 0.5 + 0.5 * sin(p.x * 11.0 + p.y * 9.0) * sin(p.x * 4.3 - p.y * 15.0 + 1.0);
+  return smoothstep(0.82, 1.0, a) * patch_ * 0.55 + smoothstep(0.2, 1.0, b) * 0.22;
+}`,
+}
+function rippleShader(material, pattern) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRippleTime = RIPPLE_TIME
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRipple = position.xz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vRipple;\nuniform float uRippleTime;\nfloat ripple() {\n  vec2 p = vRipple + vec2(uRippleTime * 0.035, uRippleTime * 0.018);\n  float w = sin(p.x * 34.0 + sin(p.y * 7.0 + uRippleTime * 0.9) * 2.2) * sin(p.y * 26.0 + sin(p.x * 5.0 - uRippleTime * 0.7) * 1.8);\n  return smoothstep(0.45, 0.95, w);\n}')
+      .replace('#include <common>', `#include <common>\nvarying vec2 vRipple;\nuniform float uRippleTime;\n${pattern}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), ripple() * 0.22);')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, ripple());')
   }
-  material.customProgramCacheKey = () => 'ripple'
+  material.customProgramCacheKey = () => `ripple-${pattern.length}`
   return material
 }
 
@@ -165,7 +189,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made) : made))
+      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, RIPPLES[token] ?? RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
