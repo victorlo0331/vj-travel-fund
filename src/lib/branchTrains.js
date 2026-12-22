@@ -1,5 +1,5 @@
 // 連外支線（railway.js 的 freight）的列車：一班接一班從底板後緣開進車站、在第二股道的月台停一下，再沿支線開走
-// 支線是單線，同一時間只有一列車；一班開出底板，下一班（換另一款車頭）馬上接著開進來
+// 支線是單線，同一時間只有一列車；一班開出底板，隔 GAP_MS 後下一班（換另一款車頭）才開進來
 // 每列都是「車頭＋客車＋車頭」，兩端車頭朝外，進站與離站都是車頭在前，不必在站內掉頭
 import { BoxGeometry, Group, Mesh } from 'three'
 import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
@@ -10,7 +10,8 @@ const CAR_HALF = 0.26 // 半節車的長度
 const BOGIE = 0.15 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
 const SPEED = 0.95 // 行駛速度（每秒幾單位）
 const BRAKE_MS = 2600 // 進站減速、離站加速各花多久
-const DWELL_MS = 2600 // 停在月台多久
+const DWELL_MS = 15000 // 停在月台多久（使用者指定至少 15 秒才駛離）
+const GAP_MS = 15000 // 上一班離開底板後，隔多久下一班才從邊界進來（使用者指定至少 15 秒）
 const EDGE_FADE = 0.55 // 離底板後緣這個距離內逐節淡入淡出
 // 車頭與車廂離軌面不可高過 0.165：支線從主線高架底下穿過，淨高只有約 0.17
 
@@ -163,19 +164,21 @@ const departed = (ms) => (SPEED / 1000) * (ms < BRAKE_MS ? (ms * ms) / (2 * BRAK
 // 回傳這時是第幾班（visit）、走哪條支線（route）與離月台多遠（away）
 export function branchTimetable(trips, t) {
   const travel = trips.map((trip) => (trip / SPEED) * 1000 + BRAKE_MS / 2)
-  const cycle = travel.reduce((sum, ms) => sum + ms * 2 + DWELL_MS, 0)
+  const slot = (ms) => ms * 2 + DWELL_MS + GAP_MS // 一班：進站、停靠、離站、空檔
+  const cycle = travel.reduce((sum, ms) => sum + slot(ms), 0)
   let rest = t + travel[0]
   let visit = Math.floor(rest / cycle) * trips.length
   rest %= cycle
   let route = 0
-  while (route < trips.length - 1 && rest >= travel[route] * 2 + DWELL_MS) {
-    rest -= travel[route] * 2 + DWELL_MS
+  while (route < trips.length - 1 && rest >= slot(travel[route])) {
+    rest -= slot(travel[route])
     route += 1
   }
   visit += route
   const ms = travel[route]
   if (rest < ms) return { visit, route, away: departed(ms - rest) }
   if (rest < ms + DWELL_MS) return { visit, route, away: 0 }
+  // 空檔期間列車已在底板外（每節都淡出），繼續往外走不會出現在畫面上
   return { visit, route, away: departed(rest - ms - DWELL_MS) }
 }
 
@@ -184,7 +187,7 @@ export function buildBranchTrains(kit, services) {
   const group = new Group()
   const trains = DESIGNS.map((design) => buildTrain(kit, design))
   group.add(...trains.map((train) => train.group))
-  // 最後一節也淡出後才算離開底板，下一班馬上接著淡入
+  // 最後一節也淡出後才算離開底板
   const trips = services.map(({ path, stop }) => path.getLength() - stop + CAR_GAP - CAR_HALF)
   function show(t) {
     const { visit, route, away } = branchTimetable(trips, t)
