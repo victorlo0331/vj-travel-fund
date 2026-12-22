@@ -180,7 +180,7 @@ export function railPlans(points, pairs, routes) {
     outbound.add(new LineCurve3(new Vector3(station.x - out * TRACK_END, RAIL_Y, station.z + TRACKS[1]), freight.curve.points[0].clone()))
     outbound.add(freight.curve)
     outbound.arcLengthDivisions = 600
-    const service = { station: home, path: outbound, stop: TRACK_END + out * PLATFORM_X }
+    const service = { station: home, path: outbound, stop: TRACK_END + out * PLATFORM_X, decks: [mainLine, branch] }
     const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
     return { index, flip, profile, path, lines, freight: freight.curve, ground: freight.ground, service, samples }
   })
