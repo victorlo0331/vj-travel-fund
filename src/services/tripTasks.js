@@ -1,20 +1,31 @@
-import { collection, doc, onSnapshot, orderBy, query, runTransaction, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
+import { requireOnline, saveCopy, withCopy } from '../lib/offline.js'
 
 // tripTaskCards/{id} = { goalId, title, order, items: [{ id, name, address?, owner, note?, done }] }
 // 細項與目標內項一樣存在卡片裡，修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
 const cardsRef = collection(db, 'tripTaskCards')
 
 // 用 transaction 寫入會等伺服器確認，離線時直接失敗
-const commit = (write) => runTransaction(db, async (transaction) => write(transaction))
+const commit = async (write) => {
+  requireOnline()
+  return runTransaction(db, async (transaction) => write(transaction))
+}
+
+const cardsQuery = query(cardsRef, orderBy('order'))
+const toCards = (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data(), items: item.data().items ?? [] }))
 
 export function subscribeTaskCards(onData, onError) {
-  return onSnapshot(
-    query(cardsRef, orderBy('order')),
-    (snapshot) => onData(snapshot.docs.map((item) => ({ id: item.id, ...item.data(), items: item.data().items ?? [] }))),
+  return withCopy(
+    'tasks',
+    (next, fail) => onSnapshot(cardsQuery, { includeMetadataChanges: true }, (snapshot) => next(toCards(snapshot), snapshot.metadata.fromCache), fail),
+    onData,
     onError,
   )
 }
+
+// 先把所有任務卡片存在這台裝置，沒打開過旅行頁也能離線看
+export const storeTaskCards = async () => saveCopy('tasks', toCards(await getDocsFromServer(cardsQuery)))
 
 // 細項只存有填的欄位
 const cleanItem = ({ id, name, address, owner, note, done }) => ({
@@ -73,7 +84,8 @@ export const reorderTaskItems = (cardId, ids) =>
 export const deleteTaskCard = (id) => commit((transaction) => transaction.delete(doc(cardsRef, id)))
 
 // 用 batch 讓畫面立即套用新順序，寫入失敗時 Firestore 會自動還原。
-export function reorderTaskCards(ids) {
+export async function reorderTaskCards(ids) {
+  requireOnline()
   const batch = writeBatch(db)
   ids.forEach((id, order) => batch.update(doc(cardsRef, id), { order }))
   return batch.commit()

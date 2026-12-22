@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useOffline } from './offline.js'
 import { setOfflineOnUnload, setOnline, subscribeUsers } from '../services/users.js'
 
 const HEARTBEAT_MS = 30_000
@@ -14,8 +15,11 @@ export function usePresence(user) {
   const [users, setUsers] = useState({})
   const [now, setNow] = useState(Date.now)
   const leaving = useRef(false)
+  const { offline } = useOffline()
 
   useEffect(() => {
+    // 連不上時不回報，否則每 30 秒就多一筆等著送出的寫入；恢復後會立刻回報
+    if (offline || user.offline) return
     let token
     leaving.current = false
 
@@ -43,7 +47,7 @@ export function usePresence(user) {
       window.removeEventListener('beforeunload', unload)
       window.removeEventListener('pagehide', unload)
     }
-  }, [user])
+  }, [user, offline])
 
   useEffect(() => {
     const unsubscribe = subscribeUsers((next) => {

@@ -1,22 +1,32 @@
-import { collection, doc, onSnapshot, runTransaction } from 'firebase/firestore'
+import { collection, doc, getDocsFromServer, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
 import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, cleanTiming, locateItems } from '../lib/itinerary.js'
 import { HOTEL_STYLES } from '../lib/hotelStyles.js'
+import { clearCopies, requireOnline, saveCopy, withCopy } from '../lib/offline.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
 // 修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
 const itinerariesRef = collection(db, 'tripItineraries')
 
+const copyName = (goalId) => `trip_${goalId}`
+const toPlan = (data = {}) => ({ items: data.items ?? [], mode: data.mode ?? null, engine: data.engine ?? null })
+
 export function subscribeItinerary(goalId, onData, onError) {
-  return onSnapshot(
-    doc(itinerariesRef, goalId),
-    (snapshot) => {
-      const data = snapshot.data() ?? {}
-      onData({ items: data.items ?? [], mode: data.mode ?? null, engine: data.engine ?? null })
-    },
+  return withCopy(
+    copyName(goalId),
+    (next, fail) =>
+      onSnapshot(doc(itinerariesRef, goalId), { includeMetadataChanges: true }, (snapshot) => next(toPlan(snapshot.data()), snapshot.metadata.fromCache), fail),
+    onData,
     onError,
   )
+}
+
+// 先把每趟旅程的行程存在這台裝置，沒打開過的旅程也能離線看；已經不存在的一併清掉
+export async function storeItineraries() {
+  const { docs } = await getDocsFromServer(itinerariesRef)
+  docs.forEach((item) => saveCopy(copyName(item.id), toPlan(item.data())))
+  clearCopies('trip_', docs.map((item) => copyName(item.id)))
 }
 
 const dayNumber = (day) => Number.isInteger(day) && day >= 1 && day <= 99
@@ -80,7 +90,8 @@ function cleanItem(item) {
   }
 }
 
-function change(goalId, update) {
+async function change(goalId, update) {
+  requireOnline()
   const ref = doc(itinerariesRef, goalId)
   return runTransaction(db, async (transaction) => {
     const saved = (await transaction.get(ref)).data() ?? {}

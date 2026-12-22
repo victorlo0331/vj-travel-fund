@@ -1,5 +1,6 @@
 import { collection, deleteField, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
+import { requireOnline, withCopy } from '../lib/offline.js'
 import { isCompleted, mergeSubItems, movedRecord, sumSubItems, tripIdOf } from '../lib/fund.js'
 
 const goalsRef = collection(db, 'goals')
@@ -7,26 +8,34 @@ const transactionsRef = collection(db, 'transactions')
 
 // 用 transaction 寫入會等伺服器確認，離線時直接失敗，
 // 不會先排隊等之後才送出，避免使用者以為沒存到而重複記帳。
-const commit = (write) => runTransaction(db, async (transaction) => write(transaction))
+const commit = async (write) => {
+  requireOnline()
+  return runTransaction(db, async (transaction) => write(transaction))
+}
 
 // 一次寫入多份文件，全部成功或全部不變。
 // batch 在離線時會排隊等連線後才送出，先擋下來以免使用者誤以為沒有執行。
 async function commitBatch(write) {
-  if (!navigator.onLine) throw new Error('目前離線，無法寫入')
+  requireOnline()
   const batch = writeBatch(db)
   write(batch)
   return batch.commit()
 }
 
-// 即時監聽目標與明細，兩者都讀到後才通知；回傳取消監聽的函式。
-export function subscribe(onData, onError) {
+// 即時監聽目標與明細，兩者都讀到後才通知；離線時給上次存下的內容。回傳取消監聽的函式。
+export const subscribe = (onData, onError) => withCopy('fund', listen, onData, onError)
+
+function listen(onData, onError) {
   let goals
   let transactions
-  const emit = () => goals && transactions && onData({ goals, transactions })
+  const cached = { goals: true, transactions: true }
+  const emit = () => goals && transactions && onData({ goals, transactions }, cached.goals || cached.transactions)
 
   const unsubscribeGoals = onSnapshot(
     query(goalsRef, orderBy('order')),
+    { includeMetadataChanges: true },
     (snapshot) => {
+      cached.goals = snapshot.metadata.fromCache
       goals = snapshot.docs.map((item) => {
         const data = item.data({ serverTimestamps: 'estimate' })
         const subItems = data.subItems ?? []
@@ -51,7 +60,9 @@ export function subscribe(onData, onError) {
   )
   const unsubscribeTransactions = onSnapshot(
     query(transactionsRef, orderBy('createdAt', 'desc')),
+    { includeMetadataChanges: true },
     (snapshot) => {
+      cached.transactions = snapshot.metadata.fromCache
       transactions = snapshot.docs.map((item) => {
         const data = item.data({ serverTimestamps: 'estimate' })
         return { id: item.id, ...data, createdAt: data.createdAt.toMillis() }
@@ -221,7 +232,8 @@ export const setSubItemPaid = (goal, itemId, isPaid) =>
 export const deleteGoal = (id) => commit((transaction) => transaction.delete(doc(goalsRef, id)))
 
 // 用 batch 讓畫面立即套用新順序，寫入失敗時 Firestore 會自動還原。
-export function reorderGoals(ids) {
+export async function reorderGoals(ids) {
+  requireOnline()
   const batch = writeBatch(db)
   ids.forEach((id, order) => batch.update(doc(goalsRef, id), { order }))
   return batch.commit()

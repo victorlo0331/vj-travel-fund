@@ -7,10 +7,14 @@ import { formatMoney } from '../lib/format.js'
 import { personalBalances, summarize } from '../lib/fund.js'
 import { milestonesOf } from '../lib/milestones.js'
 import { isAdmin } from '../lib/permissions.js'
+import { useOffline } from '../lib/offline.js'
 import { nextQuip, quipContext } from '../lib/quips.js'
 import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
 import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
 import { isStandalone } from '../lib/useInstallPrompt.js'
+import { useTripSpans } from '../lib/useTripSpans.js'
+import { storeItineraries } from '../services/itinerary.js'
+import { storeTaskCards } from '../services/tripTasks.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
@@ -23,6 +27,7 @@ import InstallAppModal from './InstallAppModal.jsx'
 import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
 import MilestoneBadge from './MilestoneBadge.jsx'
 import MilestonesModal from './MilestonesModal.jsx'
+import OfflineBar from './OfflineBar.jsx'
 import PaydayBanner from './PaydayBanner.jsx'
 import PermissionsModal from './PermissionsModal.jsx'
 import PraiseCard from './PraiseCard.jsx'
@@ -34,7 +39,11 @@ import TransactionModal from './TransactionModal.jsx'
 import WhatsNewModal from './WhatsNewModal.jsx'
 import WithdrawTeaseModal from './WithdrawTeaseModal.jsx'
 
+// 切回網站時，距離上次超過這麼久就重新存一次離線用的行程
+const STORE_EVERY_MS = 10 * 60_000
+
 export default function Dashboard({ user, role }) {
+  const { offline } = useOffline()
   const { online, leave } = usePresence(user)
   const { can, partner } = usePermissions(role)
   const [editingPermissions, setEditingPermissions] = useState(false)
@@ -55,6 +64,8 @@ export default function Dashboard({ user, role }) {
   const [tab, setTab] = useState('home')
   // 上一次切換的方向：1 往右（新頁從右側滑入）、-1 往左（從左側滑入）、0 第一次進入、null 拖曳切換（不播動畫）
   const [direction, setDirection] = useState(0)
+  // 旅行頁選中的旅程；離開分頁再回來時保留
+  const [tripGoalId, setTripGoalId] = useState(null)
   const indicatorRef = useRef(null)
   const pagerRef = useRef(null)
   const [installed] = useState(isStandalone)
@@ -73,13 +84,31 @@ export default function Dashboard({ user, role }) {
   useEffect(() => {
     refreshDailyRates().catch((cause) => console.error('[匯率]', cause))
   }, [])
+  // 連線時把所有旅程的行程與任務存在這台裝置，出門後沒有網路也能看
+  const ready = Boolean(fund) && !offline
+  useEffect(() => {
+    if (!ready) return
+    let last = 0
+    const store = () => {
+      if (document.hidden || Date.now() - last < STORE_EVERY_MS) return
+      last = Date.now()
+      Promise.all([storeItineraries(), storeTaskCards()]).catch((cause) => {
+        last = 0
+        console.error('[離線副本]', cause.code, cause.message)
+      })
+    }
+    store()
+    document.addEventListener('visibilitychange', store)
+    return () => document.removeEventListener('visibilitychange', store)
+  }, [ready])
+  const spans = useTripSpans(fund?.goals)
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
 
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
 
   const reminder = useMemo(
-    () => (fund && can.deposit ? paydayReminder(quickSettings, role, fund.goals, fund.transactions, new Date(today)) : null),
-    [fund, can.deposit, quickSettings, role, today],
+    () => (fund && can.deposit && !offline ? paydayReminder(quickSettings, role, fund.goals, fund.transactions, new Date(today)) : null),
+    [fund, can.deposit, offline, quickSettings, role, today],
   )
 
   const milestones = useMemo(() => fund && { V: milestonesOf('V', fund.transactions), J: milestonesOf('J', fund.transactions) }, [fund])
@@ -138,6 +167,12 @@ export default function Dashboard({ user, role }) {
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  // 從回憶區的明信片打開那趟旅程的行程
+  function openTrip(goalId) {
+    setTripGoalId(goalId)
+    changeTab('tasks')
+  }
+
   const goHome = () => changeTab('home')
 
   async function handleSignOut() {
@@ -160,7 +195,7 @@ export default function Dashboard({ user, role }) {
   if (!fund) {
     return (
       <p role="status" className="p-10 text-center text-ink-soft">
-        讀取中…
+        {offline ? '目前離線，這台裝置還沒有存下資料。連上網路後會自動讀取。' : '讀取中…'}
       </p>
     )
   }
@@ -168,7 +203,7 @@ export default function Dashboard({ user, role }) {
   // 分頁內容；TabPager 會畫出目前分頁，拖曳時另外畫出左右相鄰的分頁
   const renderPage = (key) =>
     key === 'tasks' ? (
-      <TripTasks goals={fund.goals} onGoHome={goHome} />
+      <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} onChoose={setTripGoalId} onGoHome={goHome} />
     ) : key !== 'home' ? (
       <ComingSoon tab={key} onGoHome={goHome} />
     ) : (
@@ -185,13 +220,13 @@ export default function Dashboard({ user, role }) {
               {(can.deposit || can.withdraw) && (
                 <div className="mx-auto mt-7 flex max-w-sm gap-3">
                   {can.deposit && (
-                    <button type="button" className="btn btn-primary min-h-12 flex-1" onClick={() => setTransactionType('deposit')}>
+                    <button type="button" className="btn btn-primary min-h-12 flex-1" disabled={offline} onClick={() => setTransactionType('deposit')}>
                       <PlusIcon />
                       存入
                     </button>
                   )}
                   {can.withdraw && (
-                    <button type="button" className="btn btn-secondary min-h-12 flex-1" onClick={() => setTeasing(true)}>
+                    <button type="button" className="btn btn-secondary min-h-12 flex-1" disabled={offline} onClick={() => setTeasing(true)}>
                       <MinusIcon />
                       取出
                     </button>
@@ -218,7 +253,7 @@ export default function Dashboard({ user, role }) {
           <div className="min-w-0">
             <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
             <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
-              <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} />
+              <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} spans={spans} onOpenTrip={openTrip} />
               <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
             </div>
           </div>
@@ -250,11 +285,13 @@ export default function Dashboard({ user, role }) {
             <span className="sr-only sm:not-sr-only">權限設定</span>
           </button>
         )}
-        <button type="button" className="btn shrink-0 px-2 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50 sm:px-3" onClick={handleSignOut}>
+        <button type="button" className="btn shrink-0 px-2 text-sm whitespace-nowrap text-rose-deep hover:bg-blush-50 sm:px-3" disabled={offline} title={offline ? '離線時登出會無法再登入，連上網路後再登出' : undefined} onClick={handleSignOut}>
           登出
         </button>
         </div>
       </div>
+
+      <OfflineBar />
 
       <TabPager ref={pagerRef} active={tab} direction={direction} onSwitch={changeTab} renderPage={renderPage} indicatorRef={indicatorRef} />
 

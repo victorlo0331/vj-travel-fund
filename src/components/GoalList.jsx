@@ -19,7 +19,7 @@ import PostcardItem from './PostcardItem.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function GoalItem({ goal, balance, shares, earmarks, repayments, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
+function GoalItem({ goal, span, balance, shares, earmarks, repayments, onEdit, onBudget, onTogglePaid, onHintSeen, onNotes, onDelete, onComplete }) {
   const { itemProps, handle, isDragging } = useSortableItem({ id: goal.id, name: goal.name, disabled: !onEdit })
   const percent = Math.max(0, Math.floor((balance / goal.targetAmount) * 100))
   const remaining = goal.targetAmount - balance
@@ -35,10 +35,10 @@ function GoalItem({ goal, balance, shares, earmarks, repayments, onEdit, onBudge
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <h3 className="max-w-full truncate text-lg font-bold">{goal.name}</h3>
           {/* 國旗與出發倒數一起換行，不會被拆成上下兩行 */}
-          {(goal.countryCode || goal.departureDate) && (
+          {(goal.countryCode || goal.departureDate || span) && (
             <span className="inline-flex max-w-full min-w-0 flex-nowrap items-center gap-1.5">
               <CountryTag code={goal.countryCode} cities={goal.cities} />
-              {goal.departureDate && <CountdownTag date={goal.departureDate} />}
+              <CountdownTag goal={goal} span={span} />
             </span>
           )}
           {goal.notes && <NotesButton goal={goal} onClick={onNotes} />}
@@ -107,7 +107,7 @@ function GoalItem({ goal, balance, shares, earmarks, repayments, onEdit, onBudge
   )
 }
 
-export default function GoalList({ goals, transactions, summary, role, can }) {
+export default function GoalList({ goals, transactions, summary, role, can, spans, onOpenTrip }) {
   const { goalBalances, total } = summary
   const canEdit = can.editGoals
   const canDelete = can.deleteGoals
@@ -185,6 +185,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
             <GoalItem
               key={goal.id}
               goal={goal}
+              span={spans[goal.id]}
               balance={goalBalances[goal.id]}
               shares={goalShares(goal.id, transactions)}
               earmarks={earmarksOf(goal.id, transactions)}
@@ -216,6 +217,7 @@ export default function GoalList({ goals, transactions, summary, role, can }) {
                 items={departedItems(goal)}
                 repayments={repaymentsOf(goal.id, transactions)}
                 debts={debtsOf(goal)}
+                onOpenTrip={() => onOpenTrip(goal.id)}
                 onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
                 onCountry={canEdit ? () => setModal({ kind: 'country', goal }) : undefined}
               />

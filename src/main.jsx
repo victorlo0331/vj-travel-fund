@@ -18,6 +18,11 @@ for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
 // 註冊 Service Worker，讓網站可以安裝成手機 App；開發時不註冊，以免快取干擾
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch((cause) => console.error('[App 安裝]', cause))
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then(() => navigator.serviceWorker.ready)
+      // 把還沒用到的畫面（旅行頁的 3D、地圖等）也先存好，離線時才打得開
+      .then((registration) => registration.active?.postMessage('store-offline'))
+      .catch((cause) => console.error('[App 安裝]', cause))
   })
 }

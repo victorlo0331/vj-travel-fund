@@ -13,7 +13,7 @@ function postmarkDate({ completedAt, departureDate }) {
 }
 
 // 已出發的旅程：旅遊紀念明信片。items 是出發當時的內項進度。
-export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onDelete, onCountry }) {
+export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onOpenTrip, onDelete, onCountry }) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
   const hasDetails = items.length > 0 || repayments.length > 0 || goal.notes
@@ -71,6 +71,10 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
             )}
           </div>
         )}
+
+        <button type="button" className="btn btn-secondary mt-3 w-full text-sm" onClick={onOpenTrip}>
+          🗺️ 回看行程
+        </button>
 
         <div className="mt-1 flex min-h-11 items-center justify-between">
           {hasDetails ? (
