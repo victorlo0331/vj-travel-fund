@@ -543,11 +543,14 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null) {
 // 停機位那架飛機的航線（相對停機位的位移）。停機時機頭朝航廈（−z），和真實機場一樣機頭進、推出離開
 // 跑道在前方（z = RUNWAY_Z），由左往右起降。yaw：0 機頭朝 −z（航廈）、−π/2 朝 +x、π/2 朝 −x
 const GATE = [0.1, 0.52]
-const RUNWAY_Z = 1.25
+// 滑行道與跑道往前挪（使用者指定：滑行中的飛機不可撞到停機位的飛機，空間不夠就擴底座）：
+// 停在停機位的飛機機尾伸到 z ≈ 0.74，滑行道上的飛機半翼展約 0.21，平行滑行道中線要在 0.98 之後
+const TAXI_Z = 1.04 // 平行滑行道中線（翼尖與機尾之間留約 0.09 的空隙）
+const RUNWAY_Z = 1.47
 const QUARTER = Math.PI / 2
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
-  const TW_DZ = 0.82 - GATE[1] // 平行滑行道
+  const TW_DZ = TAXI_Z - GATE[1] // 平行滑行道
   const EXIT = [-0.25, -0.55] // 中間的斜向快速出口「/」：接平行滑行道與接跑道的 x
   const END = -1.24 - GATE[0] // 左端連絡道（airportScene 的 END_X）
   const BEND = 0.28 // 平行滑行道接連絡道的大弧度彎道半徑（airportScene 的 BEND）
@@ -558,13 +561,13 @@ const PLANE_TRIP = (() => {
     type: 'plane',
     nose: -1, // 機頭朝 −z
     ms: 9000, // 降落
-    departMs: 14000, // 起飛：後推約 4 秒（使用者嫌太快，真實後推是慢慢倒退），其餘滑行與起飛約 8.5 秒
+    departMs: 15000, // 起飛：後推約 5.4 秒（使用者嫌太快，真實後推是慢慢倒退），其餘滑行與起飛約 8 秒
     // 起飛：後推（使用者指定像真實機場：機尾在前慢慢倒退，先直直退出停機位，再沿圓弧把機尾甩向右、機頭轉向左，停在平行滑行道上）
     // → 沿平行滑行道一路滑到左端 → 順著大弧度彎道與連絡道轉上跑道 → 不停車直接加速滑跑、拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.29, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
-      key(0.39, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(0.36, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
+      key(0.45, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
       key(1, 1.9, 0.85, dz, -QUARTER, {
         ease: 'linear',
         flight: {
@@ -620,11 +623,13 @@ function runwayNumber(L, text, [cx, cz], dir, h = 0.12, w = 0.055, t = 0.014) {
 
 function airportScene(label) {
   return (b) => {
-    // 底座 3.0（使用者指定：住宿、旅館、機場一律 3.0），外圈多出草地、機庫、油槽與停車場
-    const L = plinth(b, label, 3.0, 2)
-    L.fine(box(2.86, 0.01, 2.86), 'grass', [0, 0.005, 0])
+    // 底座 3.2（原本 3.0；滑行道與跑道往前挪、讓滑行的飛機不撞到停機位的飛機，使用者指定空間不夠就擴底座），
+    // 整個場景再往後挪 0.09，前後留白一樣；外圈多出草地、機庫、油槽與停車場
+    const base = plinth(b, label, 3.2, 2)
+    base.fine(box(3.06, 0.01, 3.06), 'grass', [0, 0.005, 0])
+    const L = shifted(base, 0, -0.09)
     // 配置（使用者畫的草圖）：停機坪（飛機整架停在上面）→ 平行滑行道 → 草地與斜向快速出口 → 最外側的跑道
-    const TW = 0.82 // 平行滑行道中線（停機坪到 z 0.76）
+    const TW = TAXI_Z // 平行滑行道中線
     L.add(rbox(2.1, 0.02, 0.34, 0.02), 'grass', [0, 0.012, -0.9])
     // 跑道與滑行道是同一塊路面（使用者指定一體成形）：同一高度、同一材質，接口與轉角一律以圓弧修圓
     const PAVE_Y = 0.006
@@ -651,7 +656,7 @@ function airportScene(label) {
     const BEND_X = END_X - BEND // 平行滑行道直線段到這裡開始彎
     const APRON = { x: 1.08, back: -1.08 }
     // 停機坪：後方兩角圓弧，前緣伸進滑行道底下（兩側沿著彎道內收），和滑行道接成一片
-    const apron = [[APRON.x, 0.82], [BEND_X, TW + HALF_TAXI - 0.02], [-BEND_X, TW + HALF_TAXI - 0.02], [-APRON.x, 0.82]]
+    const apron = [[APRON.x, TW], [BEND_X, TW + HALF_TAXI - 0.02], [-BEND_X, TW + HALF_TAXI - 0.02], [-APRON.x, TW]]
     for (const [sx, start] of [[-1, 1], [1, 1.5]]) {
       for (let i = 0; i <= 6; i += 1) {
         const a = (start + (i / 6) * 0.5) * Math.PI
@@ -768,7 +773,7 @@ function airportScene(label) {
         ochrePath(bez(q, b, [b[0] - Math.sign(e[0]) * LEAD, b[1]], 16), true)
         ochrePath(bez(q, b, [Math.sign(e[0]) * Math.min(Math.abs(b[0]) + LEAD, 0.9), b[1]], 16), true)
       }
-      for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, 0.62), 'ochre', [x, 0.02, 0.51])
+      for (const x of [-0.5, GATE[0], 0.7]) L.fine(box(0.014, 0.004, TW - 0.2), 'ochre', [x, 0.02, (TW + 0.2) / 2]) // 停機位導引線：接到平行滑行道中線
       for (const x of [-END_X, END_X]) for (const z of [RUNWAY_Z - 0.14]) L.fine(box(0.12, 0.004, 0.012), 'ochre', [x, 0.02, z])
     })
     // 滑行道藍色邊燈、跑道邊燈
