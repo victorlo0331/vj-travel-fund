@@ -172,8 +172,17 @@ export function railPlans(points, pairs, routes) {
       { curve: branch, elevated: true },
       { curve: freight.curve, elevated: false },
     ]
+    // 連外支線的列車路線：從車站內側的第二股道起，經過月台、沿支線到底板後緣（回程的支線接在後面那座車站，往左出站）
+    const home = flip ? index + 1 : index
+    const out = flip ? -1 : 1
+    const station = points[home]
+    const outbound = new CurvePath()
+    outbound.add(new LineCurve3(new Vector3(station.x - out * TRACK_END, RAIL_Y, station.z + TRACKS[1]), freight.curve.points[0].clone()))
+    outbound.add(freight.curve)
+    outbound.arcLengthDivisions = 600
+    const service = { station: home, path: outbound, stop: TRACK_END + out * PLATFORM_X }
     const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
-    return { index, flip, profile, path, lines, freight: freight.curve, ground: freight.ground, samples }
+    return { index, flip, profile, path, lines, freight: freight.curve, ground: freight.ground, service, samples }
   })
 }
 

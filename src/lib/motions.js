@@ -156,6 +156,11 @@ export function fade(node, alpha) {
       entry.clone.transparent = true
       ;(node.userData.owned ??= []).push(entry.clone)
     }
+    // 天色會改共用材質的自發光（夜裡開燈），複製的材質跟著更新
+    if (base.emissive) {
+      entry.clone.emissive.copy(base.emissive)
+      entry.clone.emissiveIntensity = base.emissiveIntensity
+    }
     entry.clone.opacity = alpha * (base.opacity ?? 1)
     mesh.material = entry.clone
   }
