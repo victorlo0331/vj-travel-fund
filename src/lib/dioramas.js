@@ -556,29 +556,42 @@ const PLANE_TRIP = (() => {
   const BEND = 0.28 // 平行滑行道接連絡道的大弧度彎道半徑（airportScene 的 BEND）
   const PUSH_R = 0.18 // 後推轉彎的半徑：退到平行滑行道時，機尾往右（+x）甩過去
   const PUSH_X = PUSH_R + 0.05 // 轉完再直直退一小段，機身擺正後才停
+  const LINE_UP = END + 0.24 // 跑道頭對正等待起飛的位置（跑道頭橫線之後、09 跑道編號上）
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
     nose: -1, // 機頭朝 −z
-    ms: 9000, // 降落
-    departMs: 15000, // 起飛：後推約 5.4 秒（使用者嫌太快，真實後推是慢慢倒退），其餘滑行與起飛約 8 秒
+    ms: 11000, // 降落（滑行放慢，使用者嫌滑行太快）
+    departMs: 27000, // 起飛：後推約 5.5 秒 → 慢慢滑行約 13 秒 → 在跑道頭停 2 秒 → 加速滑跑起飛約 5 秒（使用者嫌滑行太快）
     // 起飛：後推（使用者指定像真實機場：機尾在前慢慢倒退，先直直退出停機位，再沿圓弧把機尾甩向右、機頭轉向左，停在平行滑行道上）
-    // → 沿平行滑行道一路滑到左端 → 順著大弧度彎道與連絡道轉上跑道 → 不停車直接加速滑跑、拉起、爬升遠去
+    // → 沿平行滑行道慢慢滑到左端 → 順著大弧度彎道與連絡道轉上跑道、在跑道頭對正停下（使用者指定先停頓一下）
+    // → 從靜止漸漸加速滑跑、抬頭拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.36, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
-      key(0.45, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(0.204, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
+      key(0.25, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(0.73, LINE_UP, 0, dz, -QUARTER, {
+        ease: 'linear',
+        flight: {
+          corners: [[PUSH_X, TW_DZ], [END, TW_DZ], [END, dz], [LINE_UP, dz]],
+          radius: [BEND, 0.12],
+          // 慢慢起步 → 等速慢慢滑行 → 轉上跑道時再放慢 → 在跑道頭平順停下
+          speed: [[0, 0], [0.12, 1], [0.7, 1], [0.85, 0.6], [1, 0]],
+          lift: [{ d: 0, y: 0, pitch: 0, alpha: 1 }, { d: 1e6, y: 0, pitch: 0, alpha: 1 }],
+        },
+      }),
+      key(0.8, LINE_UP, 0, dz, -QUARTER), // 跑道頭對正停頓
       key(1, 1.9, 0.85, dz, -QUARTER, {
         ease: 'linear',
         flight: {
-          corners: [[PUSH_X, TW_DZ], [END, TW_DZ], [END, dz], [1.9, dz]],
-          radius: [BEND, 0.1],
-          // 起步 → 等速滑行 → 轉上跑道時放慢一點（不停）→ 一路加速到起飛
-          speed: [[0, 0], [0.06, 0.4], [0.5, 0.4], [0.6, 0.28], [0.9, 1.6], [1, 1.6]],
+          corners: [[LINE_UP, dz], [1.9, dz]],
+          radius: 0.1,
+          // 從靜止漸漸加速：越跑越快，拉起後維持爬升速度
+          speed: [[0, 0], [0.75, 1.4], [1, 1.6]],
           lift: [
             { d: 0, y: 0, pitch: 0, alpha: 1 },
-            { d: -1.45, y: 0, pitch: 0, alpha: 1 },
-            { d: -1.2, y: 0.03, pitch: 0.3, alpha: 1, ease: 'in' }, // 抬頭離地
+            { d: -1.25, y: 0, pitch: 0, alpha: 1 },
+            { d: -1.0, y: 0.03, pitch: 0.3, alpha: 1, ease: 'in' }, // 抬頭離地
             { d: -0.4, y: 0.45, pitch: 0.32, alpha: 1, ease: 'linear' },
             { d: -1e-6, y: 0.85, pitch: 0.32, alpha: 0, ease: 'linear' },
           ],
@@ -589,7 +602,7 @@ const PLANE_TRIP = (() => {
     arrive: {
       corners: [[-2.0, dz], [EXIT[1], dz], [EXIT[0], TW_DZ], [0, TW_DZ], [0, 0]],
       radius: [0.12, 0.1, 0.12],
-      speed: [[0, 1], [0.3, 1], [0.55, 0.25], [0.86, 0.25], [1, 0]],
+      speed: [[0, 1], [0.22, 1], [0.4, 0.42], [0.85, 0.36], [1, 0]],
       lift: [
         { d: 0, y: 0.85, pitch: -0.08, alpha: 0 },
         { d: 0.3, y: 0.628, pitch: -0.08, alpha: 1, ease: 'linear' },
@@ -752,12 +765,13 @@ function airportScene(label) {
         const k = [(1 - t) ** 2, 2 * t * (1 - t), t ** 2]
         return [k[0] * p0[0] + k[1] * p1[0] + k[2] * p2[0], k[0] * p0[1] + k[1] * p1[1] + k[2] * p2[1]]
       })
-      // 兩端彎道的黃線順著同一弧度轉直進跑道，在兩排白燈中間分成人字形：左右各一條圓弧併進跑道中心線（使用者指定，兩個方向都能轉；內側在跑道頭橫線前收住）
+      // 兩端彎道的黃線順著同一弧度轉直進跑道，再以一條圓弧彎向跑道中間、併進中心線
+      // （使用者指定：不畫往跑道外側彎出去的線）
       for (const side of [-1, 1]) {
         const b = [side * END_X, RUNWAY_Z]
         const q = [b[0], RUNWAY_Z - 0.1]
         ochrePath([bendAt(side, QUARTER, BEND), q])
-        for (const dir of [-1, 1]) ochrePath(bez(q, b, [b[0] + dir * 0.1, b[1]], 16), true)
+        ochrePath(bez(q, b, [b[0] - side * 0.1, b[1]], 16), true)
       }
       // 快速出口的黃線（使用者畫的）：上端從平行滑行道左右兩邊各彎一條進出口（Y 字分岔），
       // 下端接跑道處是人字形
