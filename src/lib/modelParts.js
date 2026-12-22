@@ -47,7 +47,7 @@ export const SWATCHES = {
   glass: ['#E6DBFF', 'glass'],
   glassPink: ['#F6CFE0', 'glass'],
   water: ['#EBD3F2', 'glass'],
-  canal: ['#EBD3F2', 'glass'], // 七里山塘河道：同水色（水面 water／canal／pool／pond 都加會流動的極淡水波，rippleShader）
+  canal: ['#EBD3F2', 'glass'], // 七里山塘河道：同水色（水面 water／canal／pool／pond／lake 都加會流動的極淡水波，rippleShader）
   shade: ['#7A4F72', 'shade'],
   leaf: ['#F3A6BF', 'matte'],
   boardTop: ['#FFF1E4', 'matte'],
@@ -92,6 +92,27 @@ export const SWATCHES = {
   templeRoof: ['#E8B4B8', 'matte'],
   templeWall: ['#F5EFEA', 'matte'],
   pillar: ['#C97B84', 'matte'],
+  // 西園寺：霧玫瑰瓦頂、草地、灰石鋪面、湖石、青綠池水、樹木與僧袍
+  roseTile: ['#B87A7C', 'matte'],
+  roseTileDeep: ['#9E6166', 'matte'],
+  lawn: ['#ABB188', 'matte'],
+  flagstone: ['#CDC6C0', 'matte'],
+  joint: ['#B0A6A0', 'matte'],
+  rockLight: ['#DAD1CD', 'matte'],
+  taihu: ['#B9B1B1', 'matte'],
+  lake: ['#7FA8A0', 'glass'],
+  lotusLeaf: ['#86A67A', 'matte'],
+  sage: ['#A9B284', 'matte'],
+  ginkgo: ['#DFC67E', 'matte'],
+  ginkgoDeep: ['#CDB66C', 'matte'],
+  moss: ['#94A273', 'matte'],
+  willowLeaf: ['#A6B77C', 'matte'],
+  bark: ['#A67F6C', 'matte'],
+  petal: ['#F9D3DA', 'matte'],
+  bronze: ['#B08A5E', 'metal'],
+  monk: ['#DE9150', 'matte'],
+  slate: ['#7E7B86', 'matte'],
+  shrine: ['#8C4A4E', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -119,7 +140,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond', 'lake'])
 function rippleShader(material) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRippleTime = RIPPLE_TIME
