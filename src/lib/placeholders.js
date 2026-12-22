@@ -71,14 +71,17 @@ export const PLACEHOLDERS = {
 }
 
 // 微縮場景的名牌：把文字畫成貼圖貼在底座前方的名牌上（同一個名稱只畫一次）
-function plateOf(kit, { text, width, height, position, strong = false }) {
+function plateOf(kit, { text, width, height, position, strong = false, gilded = false }) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = Math.round((512 * height) / width)
   const context = canvas.getContext('2d')
-  context.fillStyle = '#FFF3E6'
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.fillStyle = '#9E5F68'
+  // gilded：透明底、金褐色楷體字，直接寫在匾額造型的名牌上（西園寺）
+  if (!gilded) {
+    context.fillStyle = '#FFF3E6'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  context.fillStyle = gilded ? '#A5763C' : '#9E5F68'
   if (strong) {
     // 微凹陷的雙層邊框：外圈霧玫瑰細框、內圈上緣與左緣較深（像壓進去的字框），字改成深玫瑰紅
     const [w, h] = [canvas.width, canvas.height]
@@ -99,8 +102,8 @@ function plateOf(kit, { text, width, height, position, strong = false }) {
   }
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  let size = canvas.height * 0.62
-  const font = (px) => `600 ${px}px "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`
+  let size = canvas.height * (gilded ? 0.82 : 0.62)
+  const font = (px) => (gilded ? `700 ${px}px "Kaiti TC", "BiauKai", "DFKai-SB", "STKaiti", "KaiTi", "Noto Serif TC", serif` : `600 ${px}px "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`)
   context.font = font(size)
   while (context.measureText(text).width > canvas.width * 0.86 && size > 12) context.font = font((size -= 2))
   context.fillText(text, canvas.width / 2, canvas.height / 2 + size * 0.04)
@@ -109,7 +112,7 @@ function plateOf(kit, { text, width, height, position, strong = false }) {
   texture.anisotropy = 4
   return {
     geometry: kit.own(new PlaneGeometry(width, height)),
-    material: kit.own(new MeshBasicMaterial({ map: texture, toneMapped: false })),
+    material: kit.own(new MeshBasicMaterial({ map: texture, toneMapped: false, transparent: gilded })),
     position,
   }
 }
@@ -124,7 +127,7 @@ export function footprintOf(kit, type) {
 }
 
 // 建立一個占位模型（同一種只烘焙一次，之後共用幾何）
-const FLAT_GROUND = new Set(['tarmac', 'grass', 'shade'])
+const FLAT_GROUND = new Set(['tarmac', 'grass', 'lawn', 'joint', 'shade'])
 export function buildPlaceholder(kit, type) {
   const key = PLACEHOLDERS[type] ? type : 'cat_default'
   if (!kit.baked.has(key)) {
