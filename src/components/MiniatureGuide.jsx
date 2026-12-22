@@ -34,6 +34,7 @@ import { RIPPLE_TIME } from '../lib/modelParts.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
 import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans, railRoute } from '../lib/railway.js'
+import { buildBranchTrains } from '../lib/branchTrains.js'
 import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
@@ -388,19 +389,25 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     slots[index].model.userData.motions?.find(({ motion, node }) => motion.type === 'train' && node.userData.pivot[2] === track)?.node
   const parkedTrain = (index) => trainOn(index, 0)
   // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道的列車一開始停在這段的第一站、之後跟著小火車移動，
-  // 第二股道的列車只留在這段的最後一站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
+  // 第二股道的列車只留在沒有連外支線的那一端車站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
   const lineOf = new Map()
   pairs.forEach((index) => {
-    const line = lineOf.get(index) ?? { first: index, at: index }
+    const line = lineOf.get(index) ?? { first: index, last: index + 1, at: index }
+    line.last = index + 1
     lineOf.set(index, line)
     lineOf.set(index + 1, line)
   })
+  // 連外支線：每班換一款車頭，一直有列車進站、停靠、再開走（branchTrains.js）；同一座車站有兩條支線時共用第二股道、輪流發車
+  const servicesAt = new Map()
+  for (const { service } of plans) servicesAt.set(service.station, [...(servicesAt.get(service.station) ?? []), service])
+  const branchTrains = [...servicesAt.values()].map((services) => buildBranchTrains(kit, services))
+  for (const trains of branchTrains) scene.add(trains.group)
   lineOf.forEach((line, index) => {
-    const last = lineOf.get(index + 1) !== line
     const first = parkedTrain(index)
     const second = trainOn(index, 0.6)
     if (first) first.visible = index === line.at
-    if (second) second.visible = last
+    // 最後一站有連外支線（回程）時，改停在第一站
+    if (second) second.visible = !servicesAt.has(index) && index === (servicesAt.has(line.last) ? line.first : line.last)
   })
 
   // 目前站點的玫瑰金光圈
@@ -496,6 +503,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   let lastRender = 0
   function ambient(now) {
     RIPPLE_TIME.value = (now / 1000) % 10000
+    for (const trains of branchTrains) trains.update(now)
     slots.forEach(({ model }, index) => {
       for (const { node, motion } of model.userData.motions ?? []) {
         if (motion.type === 'train') {
