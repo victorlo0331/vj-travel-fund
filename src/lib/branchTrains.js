@@ -2,14 +2,14 @@
 // 支線是單線，同一時間只有一列車；一班開出底板，隔 GAP_MS 後下一班（換另一款車頭）才開進來
 // 高速與電力列車為「車頭＋兩節客車＋車頭」；蒸汽與柴油列車只有一個車頭（使用者指定）拉兩節客車，
 // 單線沒有地方迴轉，所以停站時車頭淡出、換到另一端再淡入，進站與離站都是車頭在前
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Mesh } from 'three'
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Matrix4, Mesh } from 'three'
 import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
 import { fade } from './motions.js'
 
-const CAR_GAP = 0.465 // 相鄰兩節中心的距離
-const CAR_HALF = 0.23 // 半節車的長度
-const SLOTS = [-1.5, -0.5, 0.5, 1.5] // 四節車離列車中心幾個 CAR_GAP；整列約 1.86，剛好停在月台旁
-const BOGIE = 0.145 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
+const CAR_GAP = 0.52 // 相鄰兩節中心的距離
+const CAR_HALF = 0.26 // 半節車的長度
+const SLOTS = [-1.5, -0.5, 0.5, 1.5] // 四節車離列車中心幾個 CAR_GAP；整列約 2.1，剛好停滿車站的股道
+const BOGIE = 0.16 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
 const SPEED = 0.95 // 行駛速度（每秒幾單位）
 const BRAKE_MS = 2600 // 進站減速、離站加速各花多久
 const DWELL_MS = 15000 // 停在月台多久（使用者指定至少 15 秒才駛離）
@@ -18,13 +18,18 @@ const SWAP = [4500, 6000, 8000, 9500] // 停站幾毫秒時：單車頭列車的
 const SMOKE_COLOR = '#B7A6B0' // 灰紫色的煙，奶油色底板上才看得清楚
 const PUFFS = 30 // 蒸汽火車的煙最多幾團
 const PUFF_EVERY = 80 // 每隔幾毫秒冒一團
-const CHIMNEY = [0.202, 0.142] // 煙囪離車頭中心的距離與離軌面的高度
+const CHIMNEY = [0.226, 0.163] // 煙囪離車頭中心的距離與離軌面的高度
 const EDGE_FADE = 0.55 // 離底板後緣這個距離內逐節淡入淡出
 // 車頭與車廂離軌面不可高過 0.165：支線從主線高架底下穿過，淨高只有約 0.17
 
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const lying = (r, length, segments = 18) => cyl(r, r, length, segments).rotateZ(Math.PI / 2) // 沿 x 橫躺的圓柱
-const HALF_W = 0.047 // 車身半寬；長寬高約 4.7：1：1.3，依真實車輛的比例（長度略縮短，才停得進月台）
+// 使用者指定支線列車和主線列車（railway.js 的 buildRideTrain）一樣大：每節長約 0.5、寬 0.15、車頂離軌面約 0.145、間距 0.52。
+// 下面的零件以設計尺寸畫（長 0.44、寬 0.094、高 0.12），烘焙時一起乘上 SIZE 換成主線的尺寸
+const SIZE = [1.12, 1.15, 1.6]
+const HALF_W = 0.047 // 設計尺寸的車身半寬
+const ROUND = [1, 1, SIZE[0] / SIZE[2]] // 圓形零件（鍋爐、煙囪、車燈）抵銷左右方向多出來的放大，放大後仍是圓的
+const RAIL_Z = 0.045 / SIZE[2] // 車輪對齊鋼軌
 const SIDE = HALF_W * 2 + 0.002 // 貼在車身兩側的窗戶與飾條寬度
 
 // 車身外殼：沿 x 給一串斷面 [x, 半寬, 底, 頂]，以圓角方形斷面連成平滑曲面（車鼻漸漸收窄、收低），兩端封口
@@ -63,13 +68,13 @@ function loft(stations, power = 4, around = 28) {
 
 // 車輪：每節左右各一排（原點在軌面、車頭朝 +x）
 function wheels(b, xs, r = 0.013) {
-  for (const x of xs) for (const side of [-1, 1]) b.add(cyl(r, r, 0.01, 14).rotateX(Math.PI / 2), 'roofDeep', [x, r, side * 0.04])
+  for (const x of xs) for (const side of [-1, 1]) b.add(cyl(r, r, 0.01, 14).rotateX(Math.PI / 2), 'roofDeep', [x, r, side * RAIL_Z])
 }
 // 兩組轉向架：各兩對小車輪＋側架，中間是車底設備箱
 function bogies(b, at = 0.145) {
   for (const x of [-at, at]) {
     wheels(b, [x - 0.024, x + 0.024])
-    b.add(box(0.075, 0.01, 0.086), 'tile', [x, 0.019, 0])
+    b.add(box(0.075, 0.01, 0.07), 'tile', [x, 0.019, 0])
   }
   b.add(box(0.13, 0.014, 0.07), 'tile', [0, 0.024, 0])
 }
@@ -95,26 +100,26 @@ const DESIGNS = [
       wheels(b, [0.022, 0.076, 0.13], 0.025)
       wheels(b, [0.18, 0.207], 0.012)
       for (const side of [-1, 1]) {
-        b.add(box(0.13, 0.006, 0.004), 'gold', [0.076, 0.022, side * 0.047])
-        b.add(lying(0.012, 0.04, 14), 'berry', [0.192, 0.034, side * 0.041])
+        b.add(box(0.13, 0.006, 0.003), 'gold', [0.076, 0.022, side * 0.036])
+        b.add(lying(0.013, 0.04, 14), 'berry', [0.192, 0.034, side * 0.037], [0, 0, 0], ROUND)
         b.add(box(0.235, 0.004, 0.018), 'roofDeep', [0.1, 0.054, side * 0.037])
       }
       b.add(box(0.27, 0.014, 0.05), 'roofDeep', [0.09, 0.04, 0])
-      b.add(lying(0.027, 0.185), 'berry', [0.098, 0.079, 0])
-      for (const x of [0.045, 0.095, 0.145]) b.add(lying(0.0278, 0.005), 'gold', [x, 0.079, 0])
-      b.add(lying(0.029, 0.045), 'roofDeep', [0.2, 0.079, 0])
-      b.add(lying(0.021, 0.006), 'tile', [0.225, 0.079, 0])
-      b.add(cyl(0.012, 0.009, 0.034, 14), 'roofDeep', [0.202, 0.121, 0])
-      b.add(cyl(0.0135, 0.0135, 0.006, 14), 'gold', [0.202, 0.137, 0])
-      b.add(ball(0.013, 14, 10), 'gold', [0.13, 0.106, 0])
-      b.add(ball(0.011, 14, 10), 'berry', [0.075, 0.106, 0])
-      b.add(ball(0.007, 10, 8), 'lamp', [0.226, 0.112, 0])
+      b.add(lying(0.034, 0.185), 'berry', [0.098, 0.08, 0], [0, 0, 0], ROUND)
+      for (const x of [0.045, 0.095, 0.145]) b.add(lying(0.0348, 0.005), 'gold', [x, 0.08, 0], [0, 0, 0], ROUND)
+      b.add(lying(0.036, 0.045), 'roofDeep', [0.2, 0.08, 0], [0, 0, 0], ROUND)
+      b.add(lying(0.026, 0.006), 'tile', [0.225, 0.08, 0], [0, 0, 0], ROUND)
+      b.add(cyl(0.015, 0.011, 0.028, 16), 'roofDeep', [0.202, 0.125, 0], [0, 0, 0], ROUND)
+      b.add(cyl(0.017, 0.017, 0.006, 16), 'gold', [0.202, 0.138, 0], [0, 0, 0], ROUND)
+      b.add(ball(0.016, 14, 10), 'gold', [0.13, 0.115, 0], [0, 0, 0], ROUND)
+      b.add(ball(0.013, 14, 10), 'berry', [0.075, 0.115, 0], [0, 0, 0], ROUND)
+      b.add(ball(0.009, 10, 8), 'lamp', [0.226, 0.118, 0], [0, 0, 0], ROUND)
       b.add(box(0.008, 0.014, 0.086), 'rose', [0.227, 0.036, 0])
       b.add(cone(0.034, 0.024, 4), 'roofDeep', [0.226, 0.018, 0], [0, 0, 0], [0.6, 1, 1.2])
       // 駕駛室：比鍋爐高一點，屋簷微微蓋過鍋爐與煤水車
-      b.add(rbox(0.062, 0.07, 0.09, 0.006), 'berry', [-0.022, 0.083, 0])
-      b.add(box(0.03, 0.026, 0.092), 'window', [-0.022, 0.095, 0])
-      b.add(loft([[-0.066, 0.05, 0.112, 0.126], [0.016, 0.05, 0.112, 0.126]], 2.6), 'roofDeep')
+      b.add(rbox(0.066, 0.076, 0.09, 0.006), 'berry', [-0.022, 0.085, 0])
+      b.add(box(0.03, 0.026, 0.092), 'window', [-0.022, 0.1, 0])
+      b.add(loft([[-0.068, 0.05, 0.116, 0.13], [0.018, 0.05, 0.116, 0.13]], 2.6), 'roofDeep')
       // 煤水車
       wheels(b, [-0.092, -0.128, -0.175, -0.208])
       b.add(box(0.155, 0.01, 0.08), 'roofDeep', [-0.146, 0.03, 0])
@@ -140,8 +145,8 @@ const DESIGNS = [
       for (const side of [-1, 1]) b.add(box(0.026, 0.004, 0.033), 'window', [0.127, 0.1065, side * 0.0195], [0, 0, -0.786])
       b.add(box(0.03, 0.022, SIDE), 'window', [0.083, 0.094, 0])
       for (let i = 0; i < 4; i += 1) b.add(cyl(0.009, 0.009, SIDE, 16).rotateX(Math.PI / 2), 'window', [-0.17 + i * 0.062, 0.09, 0])
-      for (const x of [-0.16, -0.09, -0.02]) b.add(cyl(0.017, 0.017, 0.007, 18), 'roofDeep', [x, 0.123, 0])
-      b.add(ball(0.0085, 12, 8), 'lamp', [0.203, 0.076, 0])
+      for (const x of [-0.16, -0.09, -0.02]) b.add(cyl(0.021, 0.021, 0.007, 20), 'roofDeep', [x, 0.123, 0], [0, 0, 0], ROUND)
+      b.add(ball(0.0085, 12, 8), 'lamp', [0.203, 0.076, 0], [0, 0, 0], ROUND)
     },
     coach: (b) => coach(b, 'green', 'cream', 'creamDeep'),
   },
@@ -158,7 +163,7 @@ const DESIGNS = [
       b.add(ball(1, 20, 14), 'window', [0.08, 0.099, 0], [0, 0, -0.36], [0.031, 0.0115, 0.026])
       for (let i = 0; i < 5; i += 1) b.add(box(0.022, 0.018, SIDE), 'window', [-0.165 + i * 0.034, 0.084, 0])
       b.add(box(0.022, 0.056, SIDE), 'jade', [0.02, 0.07, 0])
-      for (const side of [-1, 1]) b.add(ball(0.005, 8, 6), 'lamp', [0.178, 0.05, side * 0.024])
+      for (const side of [-1, 1]) b.add(ball(0.005, 8, 6), 'lamp', [0.178, 0.05, side * 0.024], [0, 0, 0], ROUND)
     },
     // 客車與車頭同一個斷面、同高的車窗與腰線，整列連成一條流線
     coach(b) {
@@ -180,8 +185,8 @@ const DESIGNS = [
       // 正面兩片擋風玻璃，貼著斜面（斜面由 (0.18, 0.112) 到 (0.212, 0.072)）
       for (const side of [-1, 1]) {
         b.add(box(0.03, 0.004, 0.034), 'window', [0.1965, 0.0925, side * 0.0205], [0, 0, -0.896])
-        b.add(ball(0.0055, 10, 8), 'lamp', [0.217, 0.05, side * 0.028])
-        b.add(lying(0.007, 0.012, 12), 'roofDeep', [0.22, 0.033, side * 0.028])
+        b.add(ball(0.0055, 10, 8), 'lamp', [0.217, 0.05, side * 0.028], [0, 0, 0], ROUND)
+        b.add(lying(0.007, 0.012, 12), 'roofDeep', [0.22, 0.033, side * 0.028], [0, 0, 0], ROUND)
       }
       b.add(box(0.026, 0.024, SIDE), 'window', [0.158, 0.088, 0])
       for (let i = 0; i < 4; i += 1) b.add(box(0.044, 0.02, SIDE), 'dusty', [-0.115 + i * 0.062, 0.085, 0])
@@ -189,10 +194,10 @@ const DESIGNS = [
       for (const x of [-0.12, 0.09]) {
         for (const side of [-1, 1])
           for (const dir of [-1, 1]) {
-            b.strut([x, 0.118, side * 0.022], [x + dir * 0.028, 0.133, side * 0.02], 0.002, 'roofDeep', false, 6)
-            b.strut([x + dir * 0.028, 0.133, side * 0.02], [x, 0.15, side * 0.016], 0.002, 'roofDeep', false, 6)
+            b.strut([x, 0.118, side * 0.022], [x + dir * 0.028, 0.129, side * 0.02], 0.002, 'roofDeep', false, 6)
+            b.strut([x + dir * 0.028, 0.129, side * 0.02], [x, 0.14, side * 0.016], 0.002, 'roofDeep', false, 6)
           }
-        b.add(box(0.008, 0.004, 0.076), 'gold', [x, 0.151, 0])
+        b.add(box(0.008, 0.004, 0.076), 'gold', [x, 0.141, 0])
       }
     },
     coach: (b) => coach(b, 'ochre', 'rose', 'dusty'),
@@ -201,11 +206,12 @@ const DESIGNS = [
 
 // 每一種車廂只烘焙一次，放在共用 kit，換天時沿用
 function vehicle(kit, name, make) {
+  const scale = new Matrix4().makeScale(...SIZE)
   const { meshes } = kit.keep(`branch-train|${name}`, (shared) => {
     const b = builder()
     make(b)
     // 不加描邊：零件細小，描邊會把比例畫胖
-    return bake(shared, b.parts.map((part) => ({ ...part, outline: false })))
+    return bake(shared, b.parts.map((part) => ({ ...part, matrix: part.matrix.clone().premultiply(scale), outline: false })))
   })
   const group = new Group()
   for (const { geometry, material } of meshes) {
