@@ -1,20 +1,21 @@
 // 連外支線（railway.js 的 freight）的列車：一班接一班從底板後緣開進車站、在第二股道的月台停一下，再沿支線開走
 // 支線是單線，同一時間只有一列車；一班開出底板，隔 GAP_MS 後下一班（換另一款車頭）才開進來
-// 高速與電力列車為「車頭＋兩節客車＋車頭」；蒸汽與柴油列車只有一個車頭（使用者指定）拉兩節客車，
-// 單線沒有地方迴轉，所以停站時車頭淡出、換到另一端再淡入，進站與離站都是車頭在前
+// 每列固定三節、和主線列車一樣長，停站時整列對齊月台正中間：高速與電力列車為「車頭＋客車＋車頭」；
+// 蒸汽與柴油列車只有一個車頭（使用者指定）拉兩節客車，單線沒有地方迴轉，所以停站時車頭與尾端的客車原地互換（淡出再淡入），
+// 列車不必移動、一直停在月台正中間，進站與離站都是車頭在前
 import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Matrix4, Mesh } from 'three'
 import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
 import { fade } from './motions.js'
 
 const CAR_GAP = 0.52 // 相鄰兩節中心的距離
 const CAR_HALF = 0.26 // 半節車的長度
-const SLOTS = [-1.5, -0.5, 0.5, 1.5] // 四節車離列車中心幾個 CAR_GAP；整列約 2.1，剛好停滿車站的股道
+const SLOTS = [-1, 0, 1] // 三節車離列車中心幾個 CAR_GAP；整列約 1.6，停得進 1.7 長的月台
 const BOGIE = 0.16 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
 const SPEED = 0.95 // 行駛速度（每秒幾單位）
 const BRAKE_MS = 2600 // 進站減速、離站加速各花多久
 const DWELL_MS = 15000 // 停在月台多久（使用者指定至少 15 秒才駛離）
 const GAP_MS = 15000 // 上一班離開底板後，隔多久下一班才從邊界進來（使用者指定至少 15 秒）
-const SWAP = [4500, 6000, 8000, 9500] // 停站幾毫秒時：單車頭列車的車頭開始淡出、完全淡出、在另一端開始淡入、完全出現
+const SWAP = [5000, 6200, 7400] // 停站幾毫秒時：單車頭列車的兩端開始淡出、完全淡出並互換、完全淡入
 const SMOKE_COLOR = '#B7A6B0' // 灰紫色的煙，奶油色底板上才看得清楚
 const PUFFS = 30 // 蒸汽火車的煙最多幾團
 const PUFF_EVERY = 80 // 每隔幾毫秒冒一團
@@ -86,7 +87,7 @@ function coach(b, body, stripe, roof) {
   for (let i = 0; i < 7; i += 1) b.add(box(0.034, 0.026, SIDE), 'window', [-0.135 + i * 0.045, 0.084, 0])
   for (const x of [-0.19, 0.19]) b.add(box(0.022, 0.054, SIDE), roof, [x, 0.068, 0])
   b.add(box(0.436, 0.008, SIDE), stripe, [0, 0.056, 0])
-  b.add(box(0.03, 0.05, 0.05), 'tile', [0.225, 0.062, 0]) // 車廂間的風擋
+  for (const x of [-0.225, 0.225]) b.add(box(0.03, 0.05, 0.05), 'tile', [x, 0.062, 0]) // 車廂間的風擋
 }
 
 // 四款車頭，外形與配色都不同，也和主線的白色圓頭列車不同；每款都是長 0.44 左右，各部位依真實車輛的比例
@@ -172,7 +173,7 @@ const DESIGNS = [
       b.add(box(0.45, 0.01, 0.0968), 'jade', [0, 0.047, 0])
       for (let i = 0; i < 9; i += 1) b.add(box(0.022, 0.018, SIDE), 'window', [-0.136 + i * 0.034, 0.084, 0])
       for (const x of [-0.19, 0.19]) b.add(box(0.022, 0.056, SIDE), 'jade', [x, 0.07, 0])
-      b.add(box(0.03, 0.07, 0.07), 'tile', [0.232, 0.066, 0])
+      for (const x of [-0.232, 0.232]) b.add(box(0.03, 0.07, 0.07), 'tile', [x, 0.066, 0])
     },
   },
   {
@@ -228,26 +229,33 @@ const edgeAlpha = (length, d) => clamp((length - d - CAR_HALF) / EDGE_FADE) // �
 function buildTrain(kit, { key, single, smoke, head, coach: middle }) {
   const group = new Group()
   group.visible = false
-  const cars = SLOTS.map((slot) => {
-    const node = vehicle(kit, Math.abs(slot) > 1 ? `${key}|head` : `${key}|coach`, Math.abs(slot) > 1 ? head : middle)
-    group.add(node)
-    return { node, slot }
-  })
-  // at：列車中心離路線起點（車站內側）的弧長；路線終點為底板後緣
-  // 單車頭列車：進站時車頭在內側、離站時在外側，停站中間換邊
-  function headAlpha(slot, { phase, ms }) {
-    if (!single || Math.abs(slot) < 1) return 1
-    if (phase !== 'dwell') return (phase === 'in') === slot < 0 ? 1 : 0
-    return slot < 0 ? 1 - clamp((ms - SWAP[0]) / (SWAP[1] - SWAP[0])) : clamp((ms - SWAP[2]) / (SWAP[3] - SWAP[2]))
+  // 兩端放車頭、中間放客車；單車頭列車的兩端另外各備一節客車，和車頭輪流出現
+  const cars = SLOTS.flatMap((slot) =>
+    (slot === 0 ? ['coach'] : single ? ['head', 'coach'] : ['head']).map((kind) => {
+      const node = vehicle(kit, `${key}|${kind}`, kind === 'head' ? head : middle)
+      group.add(node)
+      return { node, slot, kind }
+    }),
+  )
+  // 單車頭列車：進站時車頭在內側、離站時在外側，停站中間兩端互換
+  function endAlpha({ slot, kind }, { phase, ms }) {
+    if (!single || slot === 0) return 1
+    const swapped = phase === 'out' || (phase === 'dwell' && ms >= SWAP[1])
+    const headSlot = swapped ? 1 : -1
+    if ((kind === 'head') !== (slot === headSlot)) return 0
+    if (phase !== 'dwell') return 1
+    return swapped ? clamp((ms - SWAP[1]) / (SWAP[2] - SWAP[1])) : 1 - clamp((ms - SWAP[0]) / (SWAP[1] - SWAP[0]))
   }
+  // at：列車中心離路線起點（車站內側）的弧長；路線終點為底板後緣
   function place(path, at, state) {
     const length = path.getLength()
     const point = (d) => path.getPointAt(Math.min(Math.max(d / length, 0), 1))
-    for (const { node, slot } of cars) {
+    for (const car of cars) {
+      const { node, slot } = car
       const d = at + slot * CAR_GAP
       const front = point(d + BOGIE)
       const back = point(d - BOGIE)
-      const alpha = edgeAlpha(length, d) * headAlpha(slot, state)
+      const alpha = edgeAlpha(length, d) * endAlpha(car, state)
       node.position.copy(front).add(back).multiplyScalar(0.5)
       const [dx, dy, dz] = [front.x - back.x, front.y - back.y, front.z - back.z]
       const flat = Math.hypot(dx, dz)
@@ -317,7 +325,7 @@ function buildSmoke(kit, services, timetable) {
       const { path, stop } = services[route]
       const length = path.getLength()
       const forward = phase === 'out' ? 1 : -1
-      const head = stop + away + forward * SLOTS[3] * CAR_GAP
+      const head = stop + away + forward * CAR_GAP
       const alpha = edgeAlpha(length, head)
       if (!alpha) return
       const at = path.getPointAt(clamp((head + forward * CHIMNEY[0]) / length))

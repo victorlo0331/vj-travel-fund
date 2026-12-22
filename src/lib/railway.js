@@ -172,7 +172,7 @@ export function railPlans(points, pairs, routes) {
       { curve: branch, elevated: true },
       { curve: freight.curve, elevated: false },
     ]
-    // 連外支線的列車路線：從車站內側的第二股道起，列車停在股道正中間，沿支線到底板後緣（回程的支線接在後面那座車站，往左出站）
+    // 連外支線的列車路線：從車站內側的第二股道起，列車停在月台正中間（和主線列車同一個位置），沿支線到底板後緣（回程的支線接在後面那座車站，往左出站）
     const home = flip ? index + 1 : index
     const out = flip ? -1 : 1
     const station = points[home]
@@ -180,7 +180,7 @@ export function railPlans(points, pairs, routes) {
     outbound.add(new LineCurve3(new Vector3(station.x - out * TRACK_END, RAIL_Y, station.z + TRACKS[1]), freight.curve.points[0].clone()))
     outbound.add(freight.curve)
     outbound.arcLengthDivisions = 600
-    const service = { station: home, path: outbound, stop: TRACK_END + 0.04, decks: [mainLine, branch] }
+    const service = { station: home, path: outbound, stop: TRACK_END + out * PLATFORM_X, decks: [mainLine, branch] }
     const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
     return { index, flip, profile, path, lines, freight: freight.curve, ground: freight.ground, service, samples }
   })
