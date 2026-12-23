@@ -29,6 +29,7 @@ const FINISHES = {
   glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
   mist: { roughness: 0.9, transparent: true, opacity: 0.4, depthWrite: false }, // 溫泉蒸氣：半透明的霧
   shade: { roughness: 1, transparent: true, opacity: 0.12, depthWrite: false }, // 橋洞與岸邊的柔和陰影（半透明深色遮罩）
+  pane: { roughness: 0.08, transparent: true, opacity: 0.38, depthWrite: false }, // 半透明玻璃欄杆
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
 
@@ -125,6 +126,24 @@ export const SWATCHES = {
   templeOchre: ['#D9A65E', 'matte'], // 寒山寺：江南黃牆
   gateRose: ['#D08A84', 'matte'],
   jadePond: ['#5E9C8C', 'glass'], // 曲池：翠綠池水，和七里山塘河道同款細長水波
+  // 都市飯店：米色石材、古銅金屬、透光客房、柚木與泳池
+  limestone: ['#EADCCB', 'matte'],
+  pavement: ['#DCD3CC', 'matte'],
+  asphalt: ['#918D91', 'matte'],
+  bronze: ['#9C7A66', 'satin'],
+  bronzeDeep: ['#6B544A', 'satin'],
+  suiteLit: ['#E9BE86', 'satin'], // 開著燈的房間：入夜更亮（GLOWS）
+  suiteDim: ['#A08D84', 'glaze'], // 拉上窗簾、沒開燈的房間
+  linen: ['#FBF1E4', 'matte'],
+  teak: ['#B58A66', 'matte'],
+  railGlass: ['#D5E4E4', 'pane'], // 玻璃欄杆與玻璃雨遮（半透明）
+  lagoon: ['#6CC3CB', 'glass'], // 屋頂泳池與噴水池
+  poolStep: ['#A9DDE0', 'satin'],
+  pearl: ['#F7F2EE', 'glaze'],
+  champagne: ['#D9BC96', 'glaze'],
+  champagneMatte: ['#CDAE8A', 'matte'], // 大門雨棚頂面
+  graphite: ['#5E575C', 'glaze'],
+  autoGlass: ['#4F4A52', 'glaze'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -152,7 +171,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
