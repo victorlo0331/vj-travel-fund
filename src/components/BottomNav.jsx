@@ -8,13 +8,17 @@ function NavIcon({ children }) {
   )
 }
 
+// 由左至右的順序就是畫面順序；main 為正中間的主頁，畫成浮起的圓形按鈕，和其他分頁區分
 export const TABS = [
   {
-    key: 'home',
-    label: '主頁',
+    key: 'dev1',
+    label: '美食靈感',
+    building: true,
     icon: (
       <NavIcon>
-        <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+        <path d="M7 8h10l-1.4 12a1 1 0 0 1-1 .9H9.4a1 1 0 0 1-1-.9zM6 8h12M13 8l2-5" />
+        <circle cx="10.5" cy="17" r=".6" fill="currentColor" />
+        <circle cx="13.5" cy="17" r=".6" fill="currentColor" />
       </NavIcon>
     ),
   },
@@ -29,14 +33,23 @@ export const TABS = [
     ),
   },
   {
-    key: 'dev1',
-    label: '美食口袋',
+    key: 'home',
+    label: '主頁',
+    main: true,
+    icon: (
+      <NavIcon>
+        <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+      </NavIcon>
+    ),
+  },
+  {
+    key: 'dev3',
+    label: '神秘彩蛋',
     building: true,
     icon: (
       <NavIcon>
-        <path d="M7 8h10l-1.4 12a1 1 0 0 1-1 .9H9.4a1 1 0 0 1-1-.9zM6 8h12M13 8l2-5" />
-        <circle cx="10.5" cy="17" r=".6" fill="currentColor" />
-        <circle cx="13.5" cy="17" r=".6" fill="currentColor" />
+        <path d="M12 3c3.6 0 6.5 5 6.5 9.5a6.5 6.5 0 0 1-13 0C5.5 8 8.4 3 12 3z" />
+        <path d="M6 11.5l2.5 1.5 2-1.5 2 1.5 2-1.5 2 1.5 1.6-1" />
       </NavIcon>
     ),
   },
@@ -49,17 +62,6 @@ export const TABS = [
         <rect x="4" y="4" width="16" height="17" rx="2" />
         <rect x="7" y="7" width="10" height="9" rx="1" />
         <path d="M12 13.6c-1.6-1-2.2-1.8-2-2.6.3-.9 1.4-1 2-.2.6-.8 1.7-.7 2 .2.2.8-.4 1.6-2 2.6z" fill="currentColor" stroke="none" />
-      </NavIcon>
-    ),
-  },
-  {
-    key: 'dev3',
-    label: '神秘彩蛋',
-    building: true,
-    icon: (
-      <NavIcon>
-        <path d="M12 3c3.6 0 6.5 5 6.5 9.5a6.5 6.5 0 0 1-13 0C5.5 8 8.4 3 12 3z" />
-        <path d="M6 11.5l2.5 1.5 2-1.5 2 1.5 2-1.5 2 1.5 1.6-1" />
       </NavIcon>
     ),
   },
@@ -178,7 +180,7 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
             />
           </span>
         </span>
-        {TABS.map(({ key, label, icon, building }, i) => {
+        {TABS.map(({ key, label, icon, building, main }, i) => {
           const selected = key === active
           // 按住時依與水滴中心的距離放大，正下方的選項轉為莓果紅
           const near = pressing ? Math.max(0, 1 - Math.abs(lens - i)) : 0
@@ -189,15 +191,24 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
               key={key}
               type="button"
               aria-current={selected ? 'page' : undefined}
-              className={`relative flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 transition-colors duration-200 sm:px-2 ${
-                lit ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
+              className={`relative flex min-h-13 min-w-0 flex-col items-center ${main ? 'justify-end pb-1' : 'justify-center gap-0.5'} rounded-full px-0.5 transition-colors duration-200 sm:px-2 ${
+                lit ? 'text-rose-deeper' : main ? 'text-rose-deep' : 'text-ink-soft hover:text-rose-deep'
               }`}
               // 滑鼠與觸控由上面的按住滑動處理；這裡只處理鍵盤（Enter／空白鍵的 click 沒有點擊次數）
               onClick={(event) => event.detail === 0 && onChange(key)}
             >
+              {/* 主頁的圓形按鈕往上浮出導覽列約 8px；不可再高，否則會碰到固定在導覽列上方的按鈕列 */}
               <span
-                className={`relative ${pressing ? '' : 'transition-transform duration-300'}`}
-                style={{ transform: `scale(${scale}) translateY(${pressing ? -2 * near : 0}px)` }}
+                className={
+                  main
+                    ? `absolute -top-3.5 left-1/2 -ml-6 grid size-12 place-items-center rounded-full border-2 border-white transition-[background-color,color,box-shadow] duration-300 ${
+                        lit
+                          ? 'bg-rose-deep text-white shadow-[0_4px_14px_rgba(177,70,96,0.45)]'
+                          : 'bg-blush-200 text-rose-deeper shadow-[0_3px_10px_rgba(219,112,147,0.3)]'
+                      }`
+                    : `relative ${pressing ? '' : 'transition-transform duration-300'}`
+                }
+                style={main ? undefined : { transform: `scale(${scale}) translateY(${pressing ? -2 * near : 0}px)` }}
               >
                 {icon}
                 {building && (
@@ -207,7 +218,7 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
                 )}
               </span>
               <span
-                className={`max-w-full truncate text-[11px] leading-tight tracking-tight whitespace-nowrap sm:text-xs sm:tracking-normal ${lit ? 'font-bold' : 'font-medium'} ${pressing ? '' : 'transition-transform duration-300'}`}
+                className={`max-w-full truncate text-[11px] leading-tight tracking-tight whitespace-nowrap sm:text-xs sm:tracking-normal ${lit || main ? 'font-bold' : 'font-medium'} ${pressing ? '' : 'transition-transform duration-300'}`}
                 style={{ transform: `scale(${pressing ? 1 + 0.08 * near : 1})` }}
               >
                 {label}
