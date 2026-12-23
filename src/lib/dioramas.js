@@ -3,7 +3,7 @@
 // - 只用 three 內建幾何組成，依材質合併（bake）後每個模型只有十幾個網格
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
 // - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
-import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, LatheGeometry, Path, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, LatheGeometry, Path, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
 import { swimPose } from './motions.js'
 import { roofGeometry, taperTube } from './sweptRoof.js'
@@ -6161,6 +6161,27 @@ const okami = tagged('person', function okami(L, [x, z], y, rotY, robe) {
   P.fine(ball(0.0118, 8, 6), 'bark', [0, 0.07, 0.024], [0, 0, 0], [1, 0.8, 1])
 })
 
+// 日本國旗：插在砂地上的旗桿、帶著波紋的白旗與正中央的紅日（旗面 3:2，紅日直徑為旗高的 3/5），前後都看得到
+const hinomaru = tagged('prop', function hinomaru(L, [x, z], y, size = 1) {
+  const s = size
+  const [W, H] = [0.24 * s, 0.16 * s]
+  const top = 0.44 * s
+  const wave = (u) => Math.sin(u * Math.PI * 2.2) * 0.013 * s * Math.min(1, u * 2.5)
+  const drape = (geometry) => {
+    const p = geometry.attributes.position
+    for (let i = 0; i < p.count; i += 1) p.setZ(i, p.getZ(i) + wave((p.getX(i) + W / 2) / W))
+    geometry.computeVertexNormals()
+    return geometry
+  }
+  L.fine(ball(0.05 * s, 16, 8), 'whiteSand', [x, y, z], [0, 0, 0], [1.2, 0.42, 1.1]) // 旗桿底下堆起的小砂丘
+  L.fine(cyl(0.0055 * s, 0.007 * s, top + 0.02 * s, 8), 'ryokanWood', [x, y + top / 2, z])
+  L.fine(ball(0.012 * s, 10, 8), 'gold', [x, y + top + 0.016 * s, z])
+  const at = [x + W / 2 + 0.005 * s, y + top - H / 2 - 0.006 * s, z]
+  L.fine(drape(new BoxGeometry(W, H, 0.004 * s, 24, 1, 1)), 'flagWhite', at)
+  // 紅日：同心圓細分後貼著旗面起伏，前後各一片
+  for (const side of [0, 1]) L.fine(drape(new RingGeometry(0, H * 0.3, 40, 10).translate(0, 0, 0.0036 * s).rotateY(side * Math.PI)), 'hinomaru', at)
+})
+
 function japaneseHotel(b) {
   // 正面（+z，名牌面）看出去：左後方兩層樓閣 A、右後方較高的兩層樓閣 B、右側玄關平房 C 連成 L 形，
   // 前方是庭園：錦鯉池與太鼓橋、枯山水、右前方暖簾門樓；左後角是露天溫泉
@@ -6347,6 +6368,7 @@ function ryokanScene(L) {
   for (const [x, z, s, f] of [[-0.52, 0.42, 0.75], [0.34, 0.52, 0.8, 'blossom'], [0.32, 0.78, 0.7], [-0.6, 0.84, 0.8], [-0.44, 0.98, 0.7], [0.18, 1.02, 0.7], [0.36, 0.98, 0.65, 'petal'], [0.26, 0.02, 0.7, 'blossom'], [0.62, -0.26, 0.6], [-0.4, -0.18, 0.7], [-0.02, 1.26, 0.7], [0.18, 1.32, 0.75, 'blossom'], [-1.12, 1.28, 0.75], [1.04, 1.28, 0.7], [1.27, 0.86, 0.6], [1.0, 0.76, 0.6], [-0.6, -1.42, 0.55], [0.44, -1.4, 0.6], [0.86, -1.41, 0.6, 'petal'], [1.4, -0.78, 0.55], [-1.38, 0.62, 0.55]]) azalea(L, [x, z], s, f)
   for (const [x, z, s, seed] of [[-0.32, 1.3, 1.15, 0.4], [-0.86, 1.32, 0.9, 1.5], [1.14, 1.36, 0.8, 2.2], [-1.3, 1.2, 0.8, 3.1], [-0.5, 0.2, 0.6, 0.8], [1.38, -0.9, 0.9, 2.7], [1.06, -1.4, 0.85, 0.2], [-0.2, -1.42, 0.6, 1.1], [0.36, 1.32, 0.7, 2]]) gardenRocks(L, [x, z], s, seed)
   for (const [x, z, s] of [[-0.78, 0.02, 0.85], [-0.36, 0.0, 0.75], [1.4, -0.62, 0.7], [0.62, -1.4, 0.65], [-0.8, -1.42, 0.65]]) hexLantern(L, [x, z], s)
+  hinomaru(L, [-1.24, 0.16], SAND, 1) // 使用者指定：日本國旗插在枯山水的白砂裡
   // 通往溫泉的踏石
   for (const [x, z, r] of [[-0.96, -0.34, 0.036], [-0.9, -0.22, 0.034], [-0.98, -0.12, 0.034], [-0.94, 0.16, 0.034], [-0.86, 0.26, 0.036], [-0.62, 0.22, 0.036], [-0.53, 0.14, 0.03]]) L.fine(cyl(r, r * 1.06, 0.01, 11), 'taihu', [x, SAND + 0.005, z], [0, x * 5, 0], [1.15, 1, 0.9])
 
