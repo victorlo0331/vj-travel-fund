@@ -14622,7 +14622,7 @@ function cappadociaCave(b) {
   // ---- 岩丘與洞穴 ----
   tuffRock(L, [-0.82, -1.4], 0.25, [0.5, 0.52], 0.98, 1.3, inside, { holes: [[-0.8, LU, 0.34, 0.24]] })
   caveRoom(placed(L, [-0.8, LU, -0.9]), 0, 0, 0.32, 0.23, 0.24, { lip: 0.04 })
-  tuffRock(L, [0.5, -1.5], 0.25, [0.76, 0.46], 1.2, 4.6, inside, { ledge: 0.08 })
+  tuffRock(L, [0.5, -1.5], 0.25, [0.76, 0.46], 1.1, 4.6, inside, { ledge: 0.08 })
   // 岩壁裡的客房：石砌門面嵌進岩丘
   masonry(S, [-0.12, 0.6, -1.3, -1.06], HT + 0.29, (x, z) => (z > -1.1 ? HT : 9), { pave: 0 })
   L.fine(rbox(0.76, 0.02, 0.06, 0.006), 'tuffStoneLight', [0.24, HT + 0.296, -1.06])
@@ -14630,7 +14630,7 @@ function cappadociaCave(b) {
   for (const x of [-0.2, 0.18]) haciendaDoor(V, x, 0.095, 0.19, 'tuffStoneLight')
   for (const x of [-0.01, 0.3]) haciendaWindow(V, x, 0.09, 0.06, 0.09, { stone: 'tuffStoneLight', grille: true })
   for (const x of [-0.1, 0.09]) tuffLamp(V, x, 0.13)
-  tuffRock(L, [1.3, -1.36], 0.25, [0.46, 0.44], 0.84, 7.1, inside, { holes: [[1.06, RU, 0.2, 0.26]] })
+  tuffRock(L, [1.3, -1.36], 0.25, [0.46, 0.44], 0.76, 7.1, inside, { holes: [[1.06, RU, 0.2, 0.26]] })
   caveRoom(placed(L, [1.06, RU, -0.93]), 0, 0, 0.18, 0.24, 0.16, { lip: 0.04 })
   // 仙女煙囪
   fairyChimney(L, [-1.46, -0.82], 0.28, 0.27, 0.72, 2.2, inside, [[-0.7, 0.24, 0.08, 0.12], [0.5, 0.42, 0.05, 0.06], [-1.4, 0.45, 0.045, 0.055]])
@@ -14698,9 +14698,529 @@ function cappadociaCave(b) {
   const stripes = (list) => (g, k) => (k > 7 && k < 13 && g % 2 ? 'balloonCream' : list[g % list.length])
   const zigzag = (list) => (g, k, zig) => list[(Math.floor((k + zig * 3.2) / 3.1)) % list.length]
   hotBalloon(L, [-1.52, -1.4], 1.3, 0.15, O(-1.5, -1.4), stripes(['balloonRose', 'balloonCream', 'balloonMint', 'balloonCream']), 0)
-  hotBalloon(L, [-0.32, -1.5], 1.42, 0.16, 0.86, stripes(['balloonRose', 'balloonGold', 'balloonRose', 'balloonMint']), 0.3)
-  hotBalloon(L, [1.4, -1.36], 1.42, 0.15, 1.13, zigzag(['balloonRose', 'balloonCream', 'balloonMint', 'balloonGold']), 0.55)
+  hotBalloon(L, [-0.32, -1.5], 1.3, 0.15, 0.86, stripes(['balloonRose', 'balloonGold', 'balloonRose', 'balloonMint']), 0.3)
+  hotBalloon(L, [1.42, -1.34], 1.32, 0.14, 1.04, zigzag(['balloonRose', 'balloonCream', 'balloonMint', 'balloonGold']), 0.55)
   hotBalloon(L, [1.6, 0.44], 1.28, 0.16, O(1.6, 0.44), zigzag(['balloonGold', 'balloonRose', 'balloonCream', 'balloonMint']), 0.8)
+}
+
+// ---------- 荷蘭特色住宿 ----------
+// 阿姆斯特丹運河街屋：鐘形與頸形山牆的紅磚樓、磚拱橋、船屋、風車與鬱金香花田
+const DUTCH_BRICKS = { red: ['dutchBrick', 'dutchBrickLight', 'dutchBrick', 'dutchBrickDeep'], brown: ['dutchBrickBrown', 'dutchBrickDeep', 'dutchBrickBrown', 'dutchBrickPlum'], plum: ['dutchBrickPlum', 'dutchBrick', 'dutchBrickPlum', 'dutchBrickLight'] }
+// 一塊塊交錯砌的紅磚面（面向 +z）；keep(x, y) 為 false 的地方不砌（門窗、山牆外）
+function brickFace(F, x0, x1, y0, y1, tokens, keep = () => true, bw = 0.036, bh = 0.0148) {
+  const rows = Math.round((y1 - y0) / bh)
+  for (let r = 0; r < rows; r += 1) for (let i = -1, l = x0 - (r % 2) * bw * 0.5; l < x1 - 0.004; i += 1, l += bw) {
+    const [a, c] = [Math.max(x0, l), Math.min(x1, l + bw)]
+    const y = y0 + bh * (r + 0.5)
+    if (c - a < 0.006 || !keep((a + c) / 2, y)) continue
+    F.fine(box(c - a - 0.003, bh - 0.003, 0.006), tokens[Math.abs(r * 7 + i * 5 + ((r * i) % 3)) % tokens.length], [(a + c) / 2, y, 0.001])
+  }
+}
+// 白框直立窗：石窗楣、窗台、十字窗格；shutters 為兩側墨綠百葉
+function dutchWindow(F, x, y, w, h, { shutters = false, flowers = false } = {}) {
+  F.fine(box(w + 0.02, 0.014, 0.012), 'lutetiaLight', [x, y + h + 0.009, 0.004])
+  F.fine(box(w + 0.024, 0.008, 0.018), 'lutetiaLight', [x, y - 0.004, 0.006])
+  F.fine(box(w, h, 0.009), 'tulipWhite', [x, y + h / 2, 0.002])
+  for (const s of [-1, 1]) {
+    F.fine(box(w / 2 - 0.009, h * 0.3, 0.0105), 'suiteLit', [x + s * (w / 4 - 0.001), y + h * 0.78, 0.002])
+    F.fine(box(w / 2 - 0.009, h * 0.52, 0.0105), 'suiteLit', [x + s * (w / 4 - 0.001), y + h * 0.32, 0.002])
+    F.fine(box(w / 2 - 0.009, 0.0025, 0.0125), 'tulipWhite', [x + s * (w / 4 - 0.001), y + h * 0.32, 0.002])
+  }
+  if (shutters) for (const s of [-1, 1]) {
+    F.fine(box(w * 0.5, h, 0.008), 'dutchGreen', [x + s * (w * 0.78 + 0.004), y + h / 2, 0.006])
+    for (let i = 0; i < 5; i += 1) F.fine(box(w * 0.38, 0.003, 0.0095), 'pine', [x + s * (w * 0.78 + 0.004), y + h * (0.16 + i * 0.17), 0.006])
+  }
+  if (flowers) {
+    F.fine(box(w + 0.02, 0.016, 0.02), 'dutchGreen', [x, y - 0.004, 0.02])
+    foliage(F, [x, y + 0.01, 0.022], [w * 0.55, 0.008, 0.01], 13, 0.0095, ['moss', 'tulipRose', 'parkLeaf', 'tulipPink', 'moss'], x * 9 + y)
+  }
+}
+// 大門：墨綠門板、上亮窗、兩側石階與鐵扶手
+function dutchDoor(F, x, { w = 0.075, h = 0.165, steps = 2 } = {}) {
+  const base = steps * 0.018
+  F.fine(box(w + 0.03, h + 0.052, 0.012), 'tulipWhite', [x, base + (h + 0.046) / 2, 0.004])
+  F.fine(box(w + 0.046, 0.012, 0.024), 'lutetiaLight', [x, base + h + 0.054, 0.008])
+  F.fine(box(w, h, 0.016), 'dutchGreen', [x, base + h / 2, 0.004])
+  F.fine(box(w - 0.006, 0.03, 0.016), 'suiteLit', [x, base + h + 0.022, 0.004])
+  for (const s of [-1, 1]) for (const [t, k] of [[0.27, 0.36], [0.72, 0.36]]) F.fine(box(w / 2 - 0.016, h * k, 0.018), 'pine', [x + s * (w / 4 - 0.002), base + h * t, 0.004])
+  F.fine(ball(0.004, 6, 4), 'gilt', [x + w * 0.34, base + h * 0.48, 0.015])
+  withTag({ kind: 'steps' }, () => {
+    for (let i = 0; i < steps; i += 1) F.fine(box(w + 0.05, 0.018 * (steps - i), 0.028), i % 2 ? 'taihu' : 'lutetia', [x, 0.009 * (steps - i), 0.022 + i * 0.026])
+    if (steps < 3) return
+    for (const s of [-1, 1]) {
+      const px = x + s * (w / 2 + 0.02)
+      F.strut([px, base + 0.05, 0.012], [px, 0.075, 0.012 + steps * 0.026], 0.0024, 'dutchIron', false, 5)
+      for (let i = 0; i <= steps; i += 1) F.strut([px, 0.018 * (steps - Math.min(i, steps - 1)) - 0.004, 0.014 + i * 0.024], [px, base + 0.05 - ((base - 0.025) * i) / steps, 0.014 + i * 0.024], 0.0018, 'dutchIron', false, 4)
+    }
+  })
+}
+// 店面：奶油色木框大櫥窗、墨綠大門、上方招牌橫楣
+function dutchShop(F, w, h, door, awning = null) {
+  F.fine(box(w - 0.012, h, 0.014), 'tulipWhite', [0, h / 2, 0.002])
+  F.fine(box(w + 0.006, 0.014, 0.036), 'lutetiaLight', [0, h + 0.006, 0.012])
+  F.fine(box(w - 0.04, 0.03, 0.018), 'creamDeep', [0, h - 0.024, 0.002])
+  const left = -w / 2 + 0.02
+  const dw = 0.074
+  const dx = door < 0 ? left + dw / 2 : door > 0 ? -left - dw / 2 : 0
+  F.fine(box(dw, h - 0.05, 0.02), 'dutchGreen', [dx, (h - 0.05) / 2, 0.002])
+  F.fine(box(dw - 0.022, (h - 0.05) * 0.5, 0.022), 'suiteLit', [dx, (h - 0.05) * 0.64, 0.002])
+  F.fine(ball(0.004, 6, 4), 'gilt', [dx + 0.024, (h - 0.05) * 0.42, 0.014])
+  const panes = door < 0 ? [[dx + dw / 2 + 0.012, -left]] : door > 0 ? [[left, dx - dw / 2 - 0.012]] : [[left, dx - dw / 2 - 0.01], [dx + dw / 2 + 0.01, -left]]
+  for (const [a, c] of panes) {
+    F.fine(box(c - a, 0.04, 0.02), 'dutchGreen', [(a + c) / 2, 0.022, 0.002])
+    F.fine(box(c - a - 0.006, h - 0.1, 0.018), 'suiteLit', [(a + c) / 2, 0.046 + (h - 0.1) / 2, 0.002])
+    const n = Math.max(1, Math.round((c - a) / 0.07))
+    for (let i = 0; i <= n; i += 1) F.fine(box(0.005, h - 0.1, 0.022), 'tulipWhite', [a + ((c - a) / n) * i, 0.046 + (h - 0.1) / 2, 0.002])
+    F.fine(box(c - a, 0.005, 0.022), 'tulipWhite', [(a + c) / 2, h - 0.088, 0.002])
+    for (let i = 0; i < Math.round((c - a) / 0.024); i += 1) F.fine(rbox(0.015, 0.012, 0.01, 0.004), ['straw', 'tulipOrange', 'tulipPink', 'cedar'][i % 4], [a + 0.014 + i * 0.024, 0.052, 0.012])
+  }
+  if (!awning) return
+  const n = Math.round(w / 0.03)
+  for (let i = 0; i < n; i += 1) {
+    const s = new Shape().moveTo(0.008, 0).lineTo(0.09, -0.044).lineTo(0.09, -0.06).lineTo(0.084, -0.06).lineTo(0.004, -0.012).closePath()
+    F.fine(new ExtrudeGeometry(s, { depth: w / n, bevelEnabled: false }).rotateY(-HALF), i % 2 ? 'linen' : awning, [-w / 2 + (w / n) * (i + 1), h + 0.002, 0.004])
+  }
+}
+// 山牆輪廓（右半邊由下往上，x 為半寬的比例、y 為高度的比例）
+const DUTCH_GABLES = {
+  bell: [[1, 0], [0.99, 0.1], [0.9, 0.17], [0.76, 0.26], [0.65, 0.4], [0.56, 0.58], [0.45, 0.72], [0.4, 0.8], [0.4, 0.88], [0.26, 0.97], [0, 1.02]],
+  neck: [[1, 0], [1, 0.08], [0.88, 0.1], [0.7, 0.18], [0.54, 0.32], [0.44, 0.48], [0.42, 0.52], [0.42, 0.84], [0.48, 0.86], [0.24, 0.98], [0, 1.02]],
+  crown: [[1, 0], [1, 0.14], [0.86, 0.2], [0.78, 0.36], [0.72, 0.5], [0.6, 0.6], [0.52, 0.72], [0.5, 0.82], [0.4, 0.95], [0.2, 1.05], [0, 1.09]],
+}
+function dutchGable(F, w, y, h, kind, tokens) {
+  const right = DUTCH_GABLES[kind].map(([a, t]) => [a * (w / 2), y + t * h])
+  const line = [...right.map(([a, t]) => [-a, t]), ...right.slice(0, -1).reverse()]
+  F.fine(new ExtrudeGeometry(shapeOf(line), { depth: 0.05, bevelEnabled: false }), 'dutchMortar', [0, 0, -0.052])
+  const half = (py) => {
+    for (let i = 1; i < right.length; i += 1) if (py <= right[i][1]) {
+      const [[a0, t0], [a1, t1]] = [right[i - 1], right[i]]
+      return a0 + ((a1 - a0) * (py - t0)) / Math.max(1e-4, t1 - t0)
+    }
+    return 0
+  }
+  const [ww, wh] = [Math.min(0.075, w * 0.18), h * 0.3]
+  brickFace(F, -w / 2, w / 2, y, y + h, tokens, (px, py) => Math.abs(px) < half(py) - 0.014 && !(Math.abs(px) < ww * 1.25 && py > y + h * 0.2 && py < y + h * 0.2 + wh + 0.016), 0.034)
+  brickFace(placed(F, [0, 0, -0.053], Math.PI), -w / 2, w / 2, y, y + h, tokens, (px, py) => Math.abs(px) < half(py) - 0.014, 0.05, 0.022)
+  dutchWindow(F, 0, y + h * 0.2, ww, wh, { shutters: w > 0.4 })
+  // 白石收邊、兩肩的渦卷與頂上的弧形石冠
+  for (let i = 1; i < line.length; i += 1) for (const z of [-0.004, -0.046]) F.strut([...line[i - 1], z], [...line[i], z], 0.0098, 'lutetiaLight', false, 8)
+  for (let i = 1; i < line.length; i += 1) {
+    const [[a0, t0], [a1, t1]] = [line[i - 1], line[i]]
+    F.fine(box(Math.hypot(a1 - a0, t1 - t0) + 0.006, 0.0165, 0.048), 'lutetiaLight', [(a0 + a1) / 2, (t0 + t1) / 2, -0.025], [0, 0, Math.atan2(t1 - t0, a1 - a0)])
+  }
+  for (const s of [-1, 1]) {
+    F.fine(new TorusGeometry(0.0145, 0.0055, 7, 18), 'lutetiaLight', [s * (w / 2 - 0.018), y + h * 0.1, 0.004])
+    F.fine(ball(0.007, 8, 6), 'lutetiaLight', [s * (w / 2 - 0.018), y + h * 0.1, 0.004])
+  }
+  F.fine(rbox(w * 0.24, 0.014, 0.07, 0.005), 'lutetiaLight', [0, y + h * (kind === 'crown' ? 1.09 : 1.03), -0.024])
+  F.strut([0, y + h * 0.7, -0.01], [0, y + h * 0.7, 0.07], 0.0052, 'cedarDeep', false, 6) // 吊貨樑
+  F.strut([0, y + h * 0.7, 0.062], [0, y + h * 0.62, 0.062], 0.0016, 'dutchIron', false, 4)
+}
+function dutchChimney(L, [x, y, z], h = 0.11) {
+  L.fine(box(0.05, h, 0.06), 'dutchBrick', [x, y + h / 2, z])
+  for (let i = 0; i < Math.round(h / 0.017); i += 1) L.fine(box(0.052, 0.003, 0.062), 'dutchMortar', [x, y + 0.017 * (i + 0.5), z])
+  L.fine(box(0.062, 0.012, 0.072), 'lutetiaLight', [x, y + h, z])
+  for (const s of [-1, 1]) L.fine(cyl(0.008, 0.01, 0.028, 8), 'terra', [x, y + h + 0.018, z + s * 0.017])
+}
+// 一棟運河屋：front 為山牆形式或 'cornice'（平簷＋老虎窗）
+function canalHouse(L, x, w, { z = -1.0, d = 0.6, y = 0.2, ground = 0.24, floors = 2, fh = 0.235, gable = 'bell', gh = 0.36, bricks = 'red', bays = 3, slate = false, shop = 0, door = 0, awning = null, sides = [], flowers = [] }) {
+  const tokens = DUTCH_BRICKS[bricks]
+  const h = ground + floors * fh + 0.02
+  const top = y + h
+  L.fine(box(w - 0.008, h, d - 0.008), 'dutchMortar', [x, y + h / 2, z - d / 2])
+  const F = placed(L, [x, y, z - 0.002])
+  const openings = []
+  const ww = Math.min(0.076, (w - 0.05) / bays - 0.03)
+  const cols = Array.from({ length: bays }, (_, i) => -w / 2 + (w / bays) * (i + 0.5))
+  for (let f = 0; f < floors; f += 1) for (const cx of cols) {
+    const [wy, wh] = [ground + 0.035 + f * fh, 0.15 - f * 0.012]
+    openings.push([cx, wy, ww, wh])
+    dutchWindow(F, cx, wy, ww, wh, { flowers: flowers.includes(f) })
+  }
+  if (shop) {
+    dutchShop(F, w, ground - 0.012, shop === 2 ? 0 : shop, awning)
+    openings.push([0, 0, w, ground])
+  } else {
+    const k = door < 0 ? 0 : bays - 1
+    dutchDoor(F, cols[k], { w: 0.075, steps: 3 })
+    openings.push([cols[k], 0, 0.13, ground])
+    cols.forEach((cx, i) => {
+      if (i === k) return
+      dutchWindow(F, cx, 0.055, ww, 0.145)
+      openings.push([cx, 0.055, ww, 0.145])
+    })
+  }
+  brickFace(F, -w / 2, w / 2, 0, h, tokens, (px, py) => !openings.some(([ox, oy, ow, oh]) => Math.abs(px - ox) < ow / 2 + 0.016 && py > oy - 0.01 && py < oy + oh + 0.02))
+  for (const f of [0, floors]) F.fine(box(w + 0.004, 0.009, 0.014), 'lutetiaLight', [0, ground + f * fh + (f ? 0.014 : 0.002), 0.003])
+  for (const s of sides) {
+    const S = placed(L, [x + s * (w / 2 - 0.002), y, z - d / 2], s * HALF)
+    const list = [[-0.14, 0], [0.14, 0], [-0.14, 1], [0.14, 1]].filter(([, f]) => f < floors).map(([cx, f]) => [cx, ground + 0.035 + f * fh, 0.066, 0.14])
+    list.forEach(([cx, cy, cw, ch]) => dutchWindow(S, cx, cy, cw, ch))
+    brickFace(S, -d / 2, d / 2, 0, h, tokens, (px, py) => !list.some(([ox, oy, ow, oh]) => Math.abs(px - ox) < ow / 2 + 0.014 && py > oy - 0.01 && py < oy + oh + 0.02), 0.042, 0.017)
+  }
+  brickFace(placed(L, [x, y, z - d + 0.002], Math.PI), -w / 2, w / 2, 0, h, tokens, () => true, 0.06, 0.024)
+  const roof = (fn) => (slate ? withTiles('slateRoof', 'slateRoofDeep', fn) : withTiles('terra', 'terraDeep', fn))
+  if (gable !== 'cornice') {
+    const rise = gh * 0.74
+    const R = placed(L, [x, top, z - d / 2 - 0.012], HALF)
+    roof(() => tiledGable(R, [0, 0, 0], d - 0.05, w - 0.012, rise, 0.034, false))
+    const face = new Shape().moveTo(-w / 2 + 0.01, -0.01).lineTo(w / 2 - 0.01, -0.01).lineTo(0, rise - 0.006).closePath()
+    L.fine(new ExtrudeGeometry(face, { depth: d - 0.06, bevelEnabled: false }), 'dutchMortar', [x, top, z - d + 0.03])
+    dutchGable(placed(L, [x, 0, z]), w, top, gh, gable, tokens)
+    dutchGable(placed(L, [x, 0, z - d], Math.PI), w, top, gh * 0.94, gable === 'crown' ? 'bell' : gable, tokens)
+    if (sides.includes(-1)) { // 側面斜屋頂上的老虎窗
+      const D = placed(L, [x - w * 0.3, top + rise * 0.3, z - d / 2], -HALF)
+      dutchDormer(D)
+    }
+  } else {
+    L.fine(box(w + 0.014, 0.026, 0.05), 'lutetiaLight', [x, top + 0.004, z - 0.008])
+    L.fine(box(w + 0.022, 0.01, 0.062), 'lutetiaLight', [x, top + 0.02, z - 0.004])
+    for (let i = 0; i < Math.round(w / 0.03); i += 1) L.fine(box(0.012, 0.018, 0.016), 'lutetiaLight', [x - w / 2 + 0.02 + i * 0.03, top - 0.008, z + 0.014])
+    roof(() => tiledGable(L, [x, top + 0.012, z - d / 2], w - 0.012, d - 0.03, gh, 0.034))
+    dutchDormer(placed(L, [x, top + gh * 0.24, z - 0.1]))
+  }
+  return top
+}
+function dutchDormer(D) {
+  D.fine(box(0.1, 0.12, 0.16), 'dutchMortar', [0, 0.06, -0.06])
+  D.fine(box(0.108, 0.124, 0.008), 'tulipWhite', [0, 0.062, 0.022])
+  D.fine(box(0.076, 0.084, 0.012), 'suiteLit', [0, 0.062, 0.022])
+  for (const [bw, bh] of [[0.005, 0.084], [0.076, 0.005]]) D.fine(box(bw, bh, 0.016), 'tulipWhite', [0, 0.066, 0.022])
+  const roofShape = new Shape().moveTo(-0.068, 0).lineTo(0.068, 0).lineTo(0, 0.044).closePath()
+  D.fine(new ExtrudeGeometry(roofShape, { depth: 0.18, bevelEnabled: false }), 'slateRoof', [0, 0.124, -0.145])
+  D.fine(new ExtrudeGeometry(new Shape().moveTo(-0.054, 0.004).lineTo(0.054, 0.004).lineTo(0, 0.036).closePath(), { depth: 0.004, bevelEnabled: false }), 'tulipWhite', [0, 0.124, 0.034])
+  for (const s of [-1, 1]) D.strut([s * 0.07, 0.124, 0.034], [0, 0.17, 0.034], 0.0042, 'lutetiaLight', false, 5)
+}
+// 腳踏車
+const dutchBike = tagged('prop', function dutchBike(L, [x, z], y, angle, token) {
+  const B = placed(L, [x, y, z], angle)
+  for (const s of [-1, 1]) {
+    B.fine(new TorusGeometry(0.029, 0.0026, 6, 24), 'dutchIron', [s * 0.043, 0.031, 0])
+    for (let i = 0; i < 4; i += 1) B.fine(box(0.056, 0.0011, 0.0011), 'taihu', [s * 0.043, 0.031, 0], [0, 0, i * 0.785])
+  }
+  for (const [p, q] of [[[-0.043, 0.031], [-0.018, 0.068]], [[-0.018, 0.068], [0.026, 0.068]], [[-0.043, 0.031], [-0.004, 0.028]], [[-0.004, 0.028], [-0.022, 0.078]], [[-0.004, 0.028], [0.03, 0.064]], [[0.043, 0.031], [0.024, 0.09]]]) B.strut([...p, 0], [...q, 0], 0.0026, token, false, 5)
+  B.fine(rbox(0.022, 0.006, 0.012, 0.002), 'cedar', [-0.024, 0.081, 0])
+  B.strut([0.024, 0.09, -0.017], [0.024, 0.09, 0.017], 0.0022, 'dutchIron', false, 5)
+  B.fine(rbox(0.018, 0.016, 0.022, 0.004), 'straw', [0.042, 0.078, 0])
+  B.fine(box(0.03, 0.003, 0.012), 'dutchIron', [-0.047, 0.066, 0])
+  B.strut([-0.004, 0.028, 0.004], [0.002, 0.001, 0.014], 0.0016, 'dutchIron', false, 4)
+})
+// 運河欄杆：鐵柱、上下兩道橫桿與圓球柱頭
+function canalRail(L, points, gap = 0.1, h = 0.075) {
+  points.forEach(([x, y, z], i) => {
+    if (i) {
+      const [a, b, c] = points[i - 1]
+      const n = Math.max(1, Math.round(Math.hypot(x - a, z - c) / gap))
+      for (let k = i > 1 ? 1 : 0; k <= n; k += 1) {
+        const [px, py, pz] = [a + ((x - a) * k) / n, b + ((y - b) * k) / n, c + ((z - c) * k) / n]
+        L.fine(cyl(0.004, 0.005, h, 7), 'dutchIron', [px, py + h / 2, pz])
+        L.fine(ball(0.006, 7, 5), 'dutchIron', [px, py + h + 0.003, pz])
+      }
+      for (const t of [0.5, 0.9]) L.strut([a, b + h * t, c], [x, y + h * t, z], 0.0026, 'dutchIron', false, 5)
+    }
+  })
+}
+// 停泊的船屋：深色船殼、奶油色艙房、圓窗、甲板花盆與躺椅
+const houseboat = tagged('vehicle', function houseboat(L, [x, y, z], angle) {
+  const V = L.rig([x, y, z], { type: 'bob', times: 1, height: 0.0045, ms: 5200 })
+  const T = placed(V, [0, 0, 0], angle)
+  const hull = (k, len) => {
+    const s = new Shape().moveTo(-len, -0.055 * k).quadraticCurveTo(-len - 0.05, 0, -len, 0.055 * k)
+    s.quadraticCurveTo(-len * 0.72, 0.1 * k, -len * 0.4, 0.1 * k).lineTo(len * 0.5, 0.1 * k).quadraticCurveTo(len * 0.95, 0.09 * k, len + 0.06, 0).quadraticCurveTo(len * 0.95, -0.09 * k, len * 0.5, -0.1 * k).lineTo(-len * 0.4, -0.1 * k).quadraticCurveTo(-len * 0.72, -0.1 * k, -len, -0.055 * k)
+    return s
+  }
+  const deck = (k, len, h, token, py) => T.fine(new ExtrudeGeometry(hull(k, len), { depth: h, bevelEnabled: false }).rotateX(-HALF), token, [0, py, 0])
+  deck(0.9, 0.33, 0.026, 'kilimRed', -0.012)
+  deck(1, 0.345, 0.03, 'dutchBrickBrown', 0.014)
+  deck(1.06, 0.355, 0.007, 'lutetiaLight', 0.044)
+  deck(0.94, 0.335, 0.006, 'bridgeWood', 0.049)
+  T.fine(box(0.38, 0.082, 0.14), 'creamDeep', [0.01, 0.096, 0])
+  for (let i = 0; i < 5; i += 1) for (const s of [-1, 1]) T.fine(box(0.384, 0.002, 0.002), 'dutchMortar', [0.01, 0.066 + i * 0.015, s * 0.0705])
+  T.fine(rbox(0.42, 0.012, 0.176, 0.005), 'slate', [0.01, 0.142, 0])
+  T.fine(rbox(0.41, 0.006, 0.166, 0.003), 'taihu', [0.01, 0.15, 0])
+  T.fine(box(0.07, 0.014, 0.06), 'bridgeWood', [0.09, 0.158, 0])
+  for (const s of [-1, 1]) {
+    for (const dx of [-0.12, -0.05, 0.02]) {
+      T.fine(box(0.05, 0.044, 0.004), 'tulipWhite', [dx, 0.103, s * 0.071])
+      T.fine(box(0.04, 0.034, 0.006), 'suiteLit', [dx, 0.103, s * 0.071])
+      T.fine(box(0.003, 0.036, 0.0075), 'tulipWhite', [dx, 0.103, s * 0.071])
+    }
+    for (const dx of [0.09, 0.15]) {
+      T.fine(cyl(0.017, 0.017, 0.006, 16).rotateX(HALF), 'bronze', [dx, 0.103, s * 0.071])
+      T.fine(cyl(0.0125, 0.0125, 0.008, 16).rotateX(HALF), 'suiteLit', [dx, 0.103, s * 0.071])
+    }
+  }
+  T.fine(box(0.004, 0.07, 0.044), 'dutchGreen', [-0.182, 0.09, 0])
+  T.fine(cyl(0.007, 0.007, 0.05, 8), 'dutchIron', [-0.1, 0.176, 0.035])
+  T.fine(cone(0.012, 0.01, 8), 'dutchIron', [-0.1, 0.205, 0.035])
+  for (const [dx, dz] of [[-0.31, 0.03], [-0.3, -0.035], [0.25, 0.05], [0.25, -0.05], [0.3, 0]]) {
+    T.fine(cyl(0.014, 0.011, 0.018, 10), 'clay', [dx, 0.064, dz])
+    foliage(T, [dx, 0.08, dz], [0.014, 0.01, 0.014], 8, 0.0088, ['moss', 'tulipRose', 'parkLeaf', 'tulipYellow'], dx * 20 + dz)
+  }
+  for (const s of [-1, 1]) {
+    T.fine(box(0.034, 0.004, 0.026), 'linen', [-0.236, 0.074, s * 0.034])
+    T.fine(box(0.004, 0.036, 0.026), 'linen', [-0.252, 0.09, s * 0.034], [0, 0, 0.35])
+    for (const dx of [-0.248, -0.224]) T.fine(box(0.003, 0.02, 0.024), 'teak', [dx, 0.063, s * 0.034])
+  }
+  T.strut([0.36, 0.05, 0], [0.36, 0.13, 0], 0.0022, 'dutchIron', false, 5)
+  for (const [k, token] of [[0, 'kilimRed'], [1, 'tulipWhite'], [2, 'truckBlue']]) T.fine(box(0.042, 0.009, 0.002), token, [0.382, 0.124 - k * 0.009, 0])
+})
+// 觀光小艇：載著兩位客人慢慢划過橋洞
+const canalLaunch = tagged('vehicle', function canalLaunch(L, [x, y, z], drive) {
+  const V = L.rig([x, y, z], { type: 'drive', dir: [1, 0], min: drive[0], max: drive[1], ms: 30000 })
+  const s = new Shape().moveTo(-0.13, -0.03).quadraticCurveTo(-0.15, 0, -0.13, 0.03).lineTo(0.05, 0.04).quadraticCurveTo(0.13, 0.03, 0.16, 0).quadraticCurveTo(0.13, -0.03, 0.05, -0.04).closePath()
+  V.fine(new ExtrudeGeometry(s, { depth: 0.034, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2 }).rotateX(-HALF), 'cedar', [0, 0.002, 0])
+  V.fine(new ExtrudeGeometry(s, { depth: 0.004, bevelEnabled: false }).rotateX(-HALF), 'straw', [0, 0.04, 0], [0, 0, 0], [0.9, 1, 0.82])
+  for (const [dx, token, hat] of [[-0.07, 'truckBlue', 'straw'], [0, 'tulipRose', 'linen'], [0.05, 'tulipYellow', 'bark']]) {
+    V.fine(box(0.018, 0.006, 0.062), 'cedarDeep', [dx, 0.05, 0])
+    V.fine(capsule(0.011, 0.018), token, [dx, 0.072, 0])
+    V.fine(ball(0.0095, 8, 6), 'cream', [dx, 0.098, 0])
+    V.fine(ball(0.0102, 8, 5), hat, [dx, 0.102, 0], [0, 0, 0], [1, 0.7, 1])
+  }
+})
+// 一朵鬱金香：杯形花苞、細莖與兩片葉
+function tulip(L, x, y, z, token, k) {
+  const h = 0.036 + (k % 3) * 0.004
+  L.fine(cyl(0.0014, 0.0018, h, 4), 'parkLeaf', [x, y + h / 2, z])
+  L.fine(new LatheGeometry([[0.001, 0], [0.0104, 0.005], [0.012, 0.014], [0.0094, 0.025], [0.002, 0.021]].map(([a, b]) => new Vector2(a, b)), 6), token, [x, y + h - 0.002, z], [((k % 5) - 2) * 0.05, k, 0])
+  for (const s of [0, 1]) L.fine(leafBlade(0.034, 0.0095, { rise: 1.25, droop: 0.3, segments: 2 }), k % 2 ? 'parkLeaf' : 'moss', [x, y, z], [0, k * 1.9 + s * 3, 0])
+}
+function tulipBed(L, [x0, x1, z0, z1], y, token, inside = null) {
+  if (!inside) L.fine(rbox(x1 - x0, 0.02, z1 - z0, 0.006), 'soil', [(x0 + x1) / 2, y + 0.004, (z0 + z1) / 2])
+  const cols = Math.round((x1 - x0) / 0.034)
+  const rows = Math.round((z1 - z0) / 0.032)
+  for (let i = 0; i < cols; i += 1) for (let j = 0; j < rows; j += 1) {
+    const k = i * 7 + j * 3
+    const [x, z] = [x0 + ((x1 - x0) / cols) * (i + 0.5) + Math.sin(k * 2.1) * 0.004, z0 + ((z1 - z0) / rows) * (j + 0.5) + Math.cos(k * 1.7) * 0.004]
+    if (!inside || inside(x, z)) tulip(L, x, y + 0.013, z, k % 11 ? token : 'tulipLilac', k)
+  }
+}
+// 風車：磚造八角底座、木製迴廊、茅草塔身與緩緩轉動的格子扇葉
+function dutchMill(L, [x, z], y, yaw) {
+  const T = placed(L, [x, y, z], 0.3927)
+  const base = 0.24
+  T.fine(polyPrism(8, 0.215, base, 0.2), 'dutchBrickDeep', [0, base / 2, 0])
+  for (let k = 0; k < 8; k += 1) {
+    const F = placed(T, [Math.sin(k * 0.7854 + 0.3927) * 0.1925, 0, Math.cos(k * 0.7854 + 0.3927) * 0.1925], k * 0.7854 + 0.3927)
+    brickFace(F, -0.079, 0.079, 0.03, base - 0.01, DUTCH_BRICKS.red, (px, py) => !(k % 2 === 1 && Math.abs(px) < 0.05 && py < 0.2))
+    F.fine(box(0.17, 0.03, 0.016), 'taihu', [0, 0.015, 0.004])
+    if (k === 7) dutchDoor(F, 0, { w: 0.06, h: 0.13, steps: 1 })
+    else if (k % 2) dutchWindow(F, 0, 0.075, 0.055, 0.09)
+  }
+  // 迴廊與斜撐
+  T.fine(polyPrism(8, 0.33, 0.014), 'bridgeWood', [0, base + 0.007, 0])
+  for (let k = 0; k < 8; k += 1) {
+    const [a, c] = [k * 0.7854, (k + 1) * 0.7854]
+    const at = (t, r) => [Math.sin(t) * r, Math.cos(t) * r]
+    const [p, q] = [at(a, 0.315), at(c, 0.315)]
+    for (const t of [0, 0.5]) {
+      const [px, pz] = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+      T.fine(box(0.01, 0.075, 0.01), 'logLight', [px, base + 0.05, pz])
+    }
+    for (const dy of [0.045, 0.085]) T.strut([p[0], base + dy, p[1]], [q[0], base + dy, q[1]], 0.0052, 'logLight', false, 5)
+    const [i0, o0] = [at(a, 0.205), at(a, 0.3)]
+    T.strut([i0[0], base - 0.1, i0[1]], [o0[0], base, o0[1]], 0.0075, 'cedar', false, 6)
+    for (let i = 0; i < 4; i += 1) {
+      const [m, n] = [at(a, 0.21 + i * 0.032), at(c, 0.21 + i * 0.032)]
+      T.strut([m[0], base + 0.0145, m[1]], [n[0], base + 0.0145, n[1]], 0.0012, 'cedar', false, 4)
+    }
+  }
+  // 茅草塔身：一圈圈往上收的草束
+  const [b0, bh] = [base + 0.014, 0.46]
+  const rad = (t) => 0.195 - 0.082 * t - 0.012 * Math.sin(t * Math.PI)
+  T.fine(polyPrism(8, rad(0) + 0.006, 0.03), 'lutetia', [0, b0 + 0.02, 0])
+  const rows = 15
+  for (let r = 0; r < rows; r += 1) {
+    const t = r / rows
+    T.fine(polyPrism(8, rad(t) + 0.008, bh / rows + 0.006, rad(t + 1 / rows)), ['millThatch', 'millThatchLight', 'millThatch', 'millThatchDeep'][r % 4], [0, b0 + bh * (t + 0.5 / rows), 0])
+  }
+  for (let k = 0; k < 8; k += 1) T.strut([Math.sin(k * 0.7854) * (rad(0) + 0.004), b0 + 0.03, Math.cos(k * 0.7854) * (rad(0) + 0.004)], [Math.sin(k * 0.7854) * (rad(1) + 0.004), b0 + bh, Math.cos(k * 0.7854) * (rad(1) + 0.004)], 0.007, 'millThatchDeep', false, 6)
+  for (const [k, t] of [[7, 0.28], [1, 0.3], [6, 0.62], [0, 0.62], [3, 0.4], [4, 0.6]]) {
+    const a = k * 0.7854 + 0.3927
+    const q = rad(t) * 0.924 + 0.004
+    dutchWindow(placed(T, [Math.sin(a) * q, b0 + bh * t, Math.cos(a) * q], a), 0, 0, 0.042, 0.058)
+  }
+  // 可轉動的茅草帽：船形圓頂、尾桿
+  const C = placed(L, [x, y + b0 + bh, z], yaw)
+  C.fine(cyl(0.128, 0.122, 0.022, 24), 'dutchGreen', [0, 0.006, 0])
+  const cap = new SphereGeometry(0.128, 22, 10, 0, Math.PI * 2, 0, HALF)
+  C.fine(cap, 'millThatch', [0, 0.014, -0.012], [0, 0, 0], [0.94, 1.02, 1.16])
+  for (let i = 0; i < 6; i += 1) C.fine(new TorusGeometry(0.12 * Math.cos(i * 0.2), 0.004, 5, 28).rotateX(HALF), i % 2 ? 'millThatchDeep' : 'millThatchLight', [0, 0.018 + Math.sin(i * 0.2) * 0.13, -0.012], [0, 0, 0], [0.96, 1, 1.17])
+  C.fine(box(0.11, 0.09, 0.012), 'dutchGreen', [0, 0.05, 0.118])
+  C.fine(box(0.096, 0.076, 0.014), 'tulipWhite', [0, 0.05, 0.119])
+  C.fine(box(0.08, 0.06, 0.016), 'dutchGreen', [0, 0.05, 0.119])
+  for (const s of [-1, 1]) C.strut([s * 0.08, 0.04, -0.1], [s * 0.016, -bh + 0.05, -0.31], 0.0058, 'logLight', false, 6)
+  C.strut([0, 0.06, -0.12], [0, -bh + 0.03, -0.31], 0.0075, 'logLight', false, 6)
+  C.strut([-0.12, 0.02, -0.1], [0.12, 0.02, -0.1], 0.0058, 'logLight', false, 6)
+  C.strut([0, 0.055, 0.1], [0, 0.055, 0.19], 0.013, 'dutchIron', false, 10)
+  // 扇葉
+  const hub = [x + Math.sin(yaw) * 0.196, y + b0 + bh + 0.055, z + Math.cos(yaw) * 0.196]
+  const S = placed(L.rig(hub, { type: 'spin', yaw, turns: -1, ms: 26000 }), [0, 0, 0], yaw)
+  S.fine(cyl(0.024, 0.024, 0.034, 14).rotateX(HALF), 'dutchGreen', [0, 0, 0.004])
+  S.fine(ball(0.014, 10, 8), 'kilimRed', [0, 0, 0.024])
+  const R = 0.47
+  for (let k = 0; k < 4; k += 1) {
+    const a = k * HALF + 0.42
+    const [c, s] = [Math.cos(a), Math.sin(a)]
+    const p = (r, o, dz = 0) => [c * r - s * o, s * r + c * o, dz]
+    S.strut(p(0.0, 0), p(R, 0), 0.0068, 'cedarDeep', false, 6)
+    for (const o of [0.03, 0.058, 0.086]) S.strut(p(0.09, o, 0.002 + o * 0.12), p(R, o, 0.002 + o * 0.12), o > 0.08 ? 0.0034 : 0.0021, 'tulipWhite', false, 4)
+    for (let i = 0; i <= 13; i += 1) S.strut(p(0.09 + (i * (R - 0.09)) / 13, -0.012), p(0.09 + (i * (R - 0.09)) / 13, 0.087, 0.0125), 0.0023, 'tulipWhite', false, 4)
+    S.fine(box(R - 0.1, 0.022, 0.004), 'dutchGreen', p(0.285, -0.016, 0), [0, 0, a])
+  }
+}
+function dutchCanal(b) {
+  const L = unlined(plinth(b, '荷蘭特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.74, 0.34]
+  const Y = 0.2
+  const WATER = 0.085
+  const [N, F] = [-0.5, 0.45] // 運河兩岸
+  const outline = roundedShape(M * 2, R).getSpacedPoints(260).map((p) => [p.x, p.y])
+  const cut = (side, at, inset = 0) => {
+    const list = []
+    outline.forEach(([x, z], i) => {
+      const [x2, z2] = outline[(i + 1) % outline.length]
+      const [a, c] = [side * (z - at), side * (z2 - at)]
+      const k = 1 - inset / M
+      if (a >= 0) list.push([x * k, z * k])
+      if (a >= 0 !== c >= 0) list.push([(x + ((x2 - x) * a) / (a - c)) * k, at])
+    })
+    return list
+  }
+  // 水面、河床與兩岸：外緣看得到一層層磚
+  L.fine(box(M * 2 - 0.004, WATER, F - N + 0.08), 'canal', [0, WATER / 2, (N + F) / 2])
+  for (const [side, at] of [[-1, N], [1, F]]) {
+    const list = cut(side, at)
+    const rows = 9
+    for (let r = 0; r < rows; r += 1) L.fine(flatSlab(cut(side, at, 0.002 + (r % 2) * 0.003), (Y - 0.018) / rows), ['dutchBrick', 'dutchBrickDeep', 'dutchBrickLight'][(r * 2) % 3], [0, ((Y - 0.018) / rows) * r, 0])
+    L.fine(flatSlab(list, 0.018), 'lutetia', [0, Y - 0.018, 0])
+    // 駁岸磚面與石壓頂
+    const W = placed(L, [0, 0, at - side * 0.002], side > 0 ? Math.PI : 0)
+    brickFace(W, -M + 0.01, M - 0.01, WATER - 0.02, Y - 0.02, DUTCH_BRICKS.red, () => true, 0.05, 0.02)
+    for (let i = 0; i < 24; i += 1) L.fine(rbox(0.139, 0.016, 0.05, 0.004), i % 3 ? 'lutetiaLight' : 'lutetia', [-M + 0.075 + i * 0.1444, Y + 0.002, at + side * 0.02])
+  }
+  // 磚鋪路面：人字交錯的紅磚
+  const inside = insetOf(M, R)
+  const pave = (test, [x0, x1, z0, z1]) => {
+    const [bw, bd] = [0.052, 0.026]
+    let k = 0
+    for (let r = 0, z = z0; z < z1; r += 1, z += bd) for (let x = x0 + (r % 2) * bw * 0.5; x < x1; x += bw) {
+      k += 1
+      if (test(x, z) && inside(x, z) > 0.04) L.fine(box(bw - 0.004, 0.006, bd - 0.004), ['dutchBrickLight', 'dutchBrick', 'dutchBrickPlum', 'dutchBrickLight', 'dutchMortar'][Math.floor(Math.abs(Math.sin(k * 12.9898 + r * 78.233) * 43758.5)) % 5], [x, Y + 0.002, z])
+    }
+  }
+  const onPath = (x, z) => (z < 0.73 && x < 0.95) || (x > 0.24 && x < 0.62 && z < 1.72)
+  pave((x, z) => z > -1.0 && x > -1.22, [-1.7, 1.72, -0.99, N - 0.02])
+  pave(onPath, [-1.72, 1.2, F + 0.06, 1.72])
+  // 草地：左後方的小公園與右側風車庭園
+  const lawnL = outline.filter(([x, z]) => x < -1.24 && z < -0.6).map(([x, z]) => [x * 0.985, z * 0.985])
+  L.fine(flatSlab([...lawnL, [-1.26, -1.7], [-1.24, -1.0], [-1.3, -0.62]].sort((a, c) => Math.atan2(a[1] + 1.15, a[0] + 1.48) - Math.atan2(c[1] + 1.15, c[0] + 1.48)), 0.012), 'dutchLawn', [0, Y, 0])
+  const lawnR = outline.filter(([x, z]) => x > 0.66 && z > 0.54).map(([x, z]) => [x * 0.985, z * 0.985])
+  L.fine(flatSlab([...lawnR, [0.7, 1.7], [0.66, 0.9], [0.98, 0.56]].sort((a, c) => Math.atan2(a[1] - 1.1, a[0] - 1.2) - Math.atan2(c[1] - 1.1, c[0] - 1.2)), 0.012), 'dutchLawn', [0, Y, 0])
+  const lawnB = outline.filter(([x, z]) => x > 1.12 && z < -1.02).map(([x, z]) => [x * 0.985, z * 0.985])
+  L.fine(flatSlab([...lawnB, [1.12, -1.7], [1.12, -1.02], [1.7, -1.02]].sort((a, c) => Math.atan2(a[1] + 1.35, a[0] - 1.4) - Math.atan2(c[1] + 1.35, c[0] - 1.4)), 0.012), 'dutchLawn', [0, Y, 0])
+
+  // ---- 五棟運河街屋 ----
+  canalHouse(L, -0.92, 0.5, { gable: 'bell', gh: 0.38, bricks: 'red', shop: 1, sides: [-1], flowers: [0], floors: 2 })
+  canalHouse(L, -0.475, 0.39, { gable: 'cornice', gh: 0.24, bricks: 'brown', slate: true, shop: -1, bays: 3, ground: 0.25, fh: 0.24 })
+  canalHouse(L, -0.09, 0.38, { gable: 'neck', gh: 0.36, bricks: 'plum', bays: 2, door: -1, fh: 0.232 })
+  canalHouse(L, 0.33, 0.46, { gable: 'cornice', gh: 0.25, bricks: 'red', bays: 3, door: -1, fh: 0.26, flowers: [0] })
+  canalHouse(L, 0.82, 0.52, { gable: 'crown', gh: 0.4, bricks: 'brown', shop: 2, sides: [1], fh: 0.25, flowers: [0], ground: 0.25, awning: 'tulipRose' })
+  dutchChimney(L, [-0.76, 1.03, -1.34], 0.2)
+  dutchChimney(L, [-0.32, 1.0, -1.32], 0.2)
+  dutchChimney(L, [0.14, 1.06, -1.3], 0.22)
+  dutchChimney(L, [0.66, 1.08, -1.38], 0.2)
+
+  // ---- 磚拱橋 ----
+  const [BX, BW] = [0.44, 0.36]
+  const zc = (N + F) / 2
+  archBridge(retoken(L, { stone: 'dutchBrick', white: 'lutetiaLight', creamDeep: 'dutchMortar' }), [BX, zc], 1.36, BW, HALF, Y - 0.026, 0.115, 0.4)
+  const span = 0.68
+  const deckY = (z) => Y - 0.006 + 2 * 0.115 * 0.5 * 2 * (1 - ((z - zc) / span) ** 2) * 0.5
+  for (const s of [-1, 1]) {
+    const S = placed(L, [BX + s * (BW / 2 + 0.001), 0, zc], s * HALF)
+    brickFace(S, -span, span, 0.02, 0.33, DUTCH_BRICKS.red, (px, py) => py < deckY(zc + px) - 0.008 && !((px / 0.425) ** 2 + (py / 0.275) ** 2 < 1), 0.046, 0.018)
+    for (let i = 0; i <= 26; i += 1) {
+      const a = (i / 26) * Math.PI
+      S.fine(box(0.03, 0.036, 0.012), i % 2 ? 'dutchBrickLight' : 'lutetiaLight', [Math.cos(a) * 0.412, 0.004 + Math.sin(a) * 0.262, 0.002], [0, 0, a])
+    }
+    canalRail(L, Array.from({ length: 13 }, (_, i) => zc - span + 0.03 + ((span * 2 - 0.06) * i) / 12).map((z) => [BX + s * (BW / 2 - 0.008), deckY(z) + 0.03, z]), 0.11)
+  }
+  for (let r = 0; r < 50; r += 1) {
+    const z = zc - span + 0.014 + r * 0.0272
+    for (let i = 0; i < 6; i += 1) L.fine(box(0.048, 0.006, 0.0235), ['dutchBrickLight', 'dutchBrick', 'dutchBrickPlum', 'dutchMortar'][Math.floor(Math.abs(Math.sin(r * 12.9 + i * 78.2) * 4375.8)) % 4], [BX - 0.13 + i * 0.0505 + (r % 2) * 0.012 - 0.006, deckY(z) + 0.0015, z], [Math.atan(((z - zc) / span) * 0.338), 0, 0])
+  }
+
+  // ---- 河岸欄杆、船 ----
+  canalRail(L, [[0.66, Y, N - 0.04], [1.68, Y, N - 0.04]], 0.13)
+  canalRail(L, [[-1.68, Y, N - 0.04], [-1.36, Y, N - 0.04]], 0.11)
+  canalRail(L, [[1.68, Y, N - 0.04], [1.7, Y, -0.8]], 0.12)
+  houseboat(L, [-0.86, WATER + 0.006, -0.32], 0)
+  canalLaunch(L, [0, WATER - 0.004, 0.18], [-1.54, 1.54])
+  for (const x of [-1.32, -0.42]) withTag({ kind: 'prop' }, () => {
+    L.fine(cyl(0.018, 0.02, 0.17, 10), 'cedarDeep', [x, WATER + 0.075, -0.16 - (x > -1 ? 0 : 0.16)])
+    L.fine(cyl(0.021, 0.021, 0.014, 10), 'tulipWhite', [x, WATER + 0.166, -0.16 - (x > -1 ? 0 : 0.16)])
+  })
+  const gang = placed(L, [-1.1, 0, -0.475])
+  withTag({ kind: 'steps' }, () => {
+    gang.fine(box(0.07, 0.008, 0.09), 'bridgeWood', [0, Y + 0.012, -0.0])
+    for (const s of [-1, 1]) gang.strut([s * 0.034, Y + 0.06, -0.044], [s * 0.034, Y + 0.05, 0.042], 0.0026, 'dutchIron', false, 5)
+  })
+
+  // ---- 鬱金香花田 ----
+  const colors = ['tulipRose', 'tulipPink', 'tulipLilac', 'tulipYellow', 'tulipRose', 'tulipOrange', 'tulipPink', 'tulipWhite', 'tulipRose']
+  const [T0, TW] = [-1.665, 0.202]
+  const field = [...cut(1, 0.76).filter(([x]) => x < 0.18), [0.18, 1.69], [0.18, 0.76]].map(([x, z]) => [Math.max(x, -M + 0.05), Math.min(z, M - 0.05)])
+  L.fine(flatSlab(field, 0.012), 'soil', [0, Y, 0])
+  colors.forEach((token, i) => {
+    const x0 = T0 + i * TW
+    tulipBed(L, [x0, x0 + TW - 0.03, 0.8, 1.66], Y, token, (x, z) => inside(x, z) > 0.085)
+  })
+  for (let i = 0; i < 20; i += 1) L.fine(rbox(0.084, 0.02, 0.026, 0.004), i % 3 ? 'lutetiaLight' : 'lutetia', [-1.46 + i * 0.0855, Y + 0.012, 0.765])
+
+  // ---- 風車與庭園 ----
+  dutchMill(L, [1.24, 1.12], Y + 0.01, -0.42)
+  tulipBed(L, [0.72, 0.9, 0.66, 0.84], Y + 0.008, 'tulipPink')
+  tulipBed(L, [0.72, 0.94, 1.38, 1.62], Y + 0.008, 'tulipYellow')
+  tulipBed(L, [1.02, 1.36, 1.52, 1.66], Y + 0.008, 'tulipOrange')
+  for (let i = 0; i < 6; i += 1) L.fine(polyPrism(6, 0.036, 0.01), i % 2 ? 'taihu' : 'lutetia', [0.66 + i * 0.062, Y + 0.014, 1.12 + (i % 2) * 0.03], [0, i, 0])
+  const bush = (list) => list.forEach(([x, z, s, f]) => azalea(placed(L, [0, Y + 0.004, 0]), [x, z], s, f))
+  bush([[1.6, 0.66, 1, null], [1.62, 1.3, 1.05, null], [1.48, 1.56, 0.9, 'tulipPink'], [1.4, 0.66, 0.85, 'tulipRose'], [1.02, 0.66, 0.8, null], [1.64, 0.96, 0.8, null]])
+
+  // ---- 街道：樹、長椅、街燈、腳踏車、咖啡座、盆栽 ----
+  weepingWillow(placed(L, [0, Y + 0.008, 0]), [-1.52, -1.02], 1.35)
+  cityTree(L, [-1.27, -0.78], 1.35, Y + 0.004)
+  cityTree(L, [1.36, -1.22], 1.7, Y)
+  bush([[-1.64, -0.84, 0.6, 'tulipPink'], [-1.4, -1.36, 0.9, null], [-1.36, -1.52, 0.8, null], [1.24, -1.46, 0.9, null], [1.5, -1.46, 1, 'tulipRose'], [1.62, -1.2, 0.8, null]])
+  const bench = (x, z, a) => slatBench(retoken(placed(L, [0, Y + 0.004, 0]), { hanokDark: 'dutchIron' }), [x, z], a)
+  bench(-1.5, -0.66, 0)
+  bench(-0.6, -0.6, 0)
+  bench(-0.9, 0.62, Math.PI)
+  bench(-0.34, 0.62, Math.PI)
+  const lampAt = (x, z) => parisLamp(retoken(placed(L, [0, Y + 0.003, 0]), { euroIron: 'dutchIron' }), [x, z], 0.24)
+  ;[[-1.14, -0.6], [-0.26, -0.6], [1.0, -0.6], [-1.4, 0.56], [0.18, 0.62], [0.68, 0.6]].forEach(([x, z]) => lampAt(x, z))
+  ;[[0.7, 'truckBlue'], [0.76, 'kilimRed'], [0.82, 'dutchGreen'], [0.88, 'tulipOrange']].forEach(([x, t], i) => dutchBike(L, [x + i * 0.012, -0.61], Y + 0.006, HALF + 0.25, t))
+  dutchBike(L, [1.24, -0.6], Y + 0.006, 0.1, 'truckBlue')
+  dutchBike(L, [0.02, 0.7], Y + 0.006, 0.05, 'dutchGreen')
+  for (const [x, z, a] of [[0.7, -0.84, 0.3], [0.94, -0.84, -0.4], [1.16, -0.86, 0.6]]) cafeTable(L, [x, z], a, Y + 0.006)
+  withTag({ kind: 'prop' }, () => {
+    const A = placed(L, [0.56, Y + 0.006, -0.82], 0.3)
+    for (const s of [-1, 1]) A.fine(box(0.052, 0.085, 0.005), 'cedarDeep', [0, 0.042, s * 0.012], [s * -0.22, 0, 0])
+    A.fine(box(0.042, 0.066, 0.006), 'dutchIron', [0, 0.046, 0.0135], [-0.22, 0, 0])
+    for (let i = 0; i < 4; i += 1) A.fine(box(0.024 - (i % 2) * 0.008, 0.003, 0.007), 'tulipWhite', [0, 0.062 - i * 0.011, 0.0135 - i * 0.0024 + 0.004], [-0.22, 0, 0])
+  })
+  const pots = (list) => list.forEach(([x, z, s, f]) => pottedPlant(placed(L, [0, Y + 0.004, 0]), [x, z], s, f))
+  pots([[-1.13, -0.95, 1, 'tulipRose'], [-0.66, -0.95, 1.1, 'tulipPink'], [-0.29, -0.95, 1.1, null], [0.08, -0.95, 1.2, null], [0.5, -0.95, 1, 'tulipYellow'], [1.12, -0.96, 1.1, 'tulipRose'], [-1.13, -0.86, 0.8, 'tulipYellow']])
+  for (const [x, z] of [[-0.84, -0.56], [-0.02, -0.56], [0.14, -0.56]]) withTag({ kind: 'prop' }, () => L.fine(cyl(0.009, 0.013, 0.05, 9), 'dutchIron', [x, Y + 0.03, z]))
+
+  // ---- 旅客 ----
+  traveler(L, [-0.4, -0.76], Y + 0.006, 1.4, ['kilimRed', 'indigo', 'straw'], 'truckBlue')
+  traveler(L, [0.46, -0.1], deckY(-0.1) + 0.006, 0, ['truckBlue', 'graphite', 'straw'], 'kilimRed')
+  traveler(L, [-0.06, 0.6], Y + 0.006, Math.PI, ['tulipOrange', 'cedarDeep', 'rose'])
+  traveler(L, [0.06, 0.6], Y + 0.006, 2.9, ['tulipRose', 'linen', 'cedar'], 'indigo')
+  traveler(L, [0.44, 1.2], Y + 0.006, 0.3, ['tulipYellow', 'indigo', 'rose'])
+  traveler(L, [-0.98, -0.78], Y + 0.006, 2.7, ['dutchGreen', 'linen', 'clay'])
 }
 
 export const DIORAMAS = {
@@ -14722,6 +15242,7 @@ export const DIORAMAS = {
   hotel_alpine: alpineVillage,
   hotel_andean: andeanHacienda,
   hotel_cappadocia: cappadociaCave,
+  hotel_dutch: dutchCanal,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
