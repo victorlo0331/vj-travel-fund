@@ -1,6 +1,8 @@
 import { collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { requireOnline, saveCopy, withCopy } from '../lib/offline.js'
+import { suggestedCardId } from '../lib/taskSuggestions.js'
+import { MAX_TASK_ITEMS } from '../lib/tripTasks.js'
 
 // tripTaskCards/{id} = { goalId, title, order, items: [{ id, name, address?, owner, note?, done }] }
 // 細項與目標內項一樣存在卡片裡，修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
@@ -41,6 +43,23 @@ export function addTaskCard({ goalId, title, items }) {
   const ref = doc(cardsRef)
   // 以時間當排序值，必定排在重新排序過（0、1、2…）的卡片之後
   return commit((transaction) => transaction.set(ref, { goalId, title, order: Date.now(), items: items.map(cleanItem) }))
+}
+
+// 依行程一鍵建立：一次寫入所有卡片。卡片已存在時（之前建立過，或對方剛按過）只補上還沒有的細項，不動原本的內容。
+export function addSuggestedCards(goalId, suggestions) {
+  return commit(async (transaction) => {
+    const refs = suggestions.map(({ key }) => doc(cardsRef, suggestedCardId(goalId, key)))
+    // transaction 必須先讀完才能寫
+    const saved = await Promise.all(refs.map((ref) => transaction.get(ref)))
+    const order = Date.now()
+    suggestions.forEach(({ title, items }, index) => {
+      const old = saved[index].data()
+      if (!old) return transaction.set(refs[index], { goalId, title, order: order + index, items: items.map(cleanItem) })
+      const existing = old.items ?? []
+      const added = items.filter(({ id }) => !existing.some((item) => item.id === id))
+      if (added.length) transaction.update(refs[index], { items: [...existing, ...added.map(cleanItem)].slice(0, MAX_TASK_ITEMS) })
+    })
+  })
 }
 
 function changeCard(id, change) {

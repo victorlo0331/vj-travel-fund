@@ -11,6 +11,7 @@ import { CheckIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import Modal from './Modal.jsx'
 import OwnerTag from './OwnerTag.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
+import SuggestTasksModal from './SuggestTasksModal.jsx'
 import TaskCardModal from './TaskCardModal.jsx'
 
 function ProgressBar({ label, percent, thick = false }) {
@@ -237,7 +238,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, onChoose, onGoHo
   const { offline } = useOffline()
   const [cards, setCards] = useState(null)
   const [failed, setFailed] = useState(false)
-  const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete', card? }
+  const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete' | 'suggest', card? }
   const [error, setError] = useState('')
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務
   const [guideSlot, setGuideSlot] = useState(null) // 3D 導覽框的位置（行程規劃器以 portal 畫進來）
@@ -395,28 +396,32 @@ export default function TripTasks({ goals, spans, chosenGoalId, onChoose, onGoHo
                     {offline ? '目前離線，這台裝置還沒有存下任務。' : '讀取中…'}
                   </p>
                 ) : goalCards.length === 0 ? (
-                  <button
-                    type="button"
-                    className="card w-full px-6 py-10 text-center text-ink-soft transition-colors hover:bg-blush-50"
-                    onClick={() => setModal({ kind: 'edit' })}
-                  >
+                  <div className="card px-6 py-9 text-center">
                     <span aria-hidden="true" className="block text-3xl">
                       📝
                     </span>
-                    <span className="mt-2 block">還沒有任務卡片，新增一張「行前證件與票券」或「必吃美食清單」吧！</span>
-                  </button>
+                    <p className="mt-2 text-ink-soft">還沒有任務卡片。可以依你們排好的行程，一次建立證件、訂票、行李和必吃清單。</p>
+                    <button type="button" className="btn btn-primary mt-5 w-full sm:w-auto" onClick={() => setModal({ kind: 'suggest' })}>
+                      ✨ 依行程一鍵建立
+                    </button>
+                  </div>
                 ) : (
-                  <SortableList ids={goalCards.map((card) => card.id)} onReorder={reorder} className="space-y-3">
-                    {goalCards.map((card) => (
-                      <TaskCard
-                        key={card.id}
-                        card={card}
-                        onEdit={() => setModal({ kind: 'edit', card })}
-                        onDelete={() => setModal({ kind: 'delete', card })}
-                        onError={setError}
-                      />
-                    ))}
-                  </SortableList>
+                  <>
+                    <SortableList ids={goalCards.map((card) => card.id)} onReorder={reorder} className="space-y-3">
+                      {goalCards.map((card) => (
+                        <TaskCard
+                          key={card.id}
+                          card={card}
+                          onEdit={() => setModal({ kind: 'edit', card })}
+                          onDelete={() => setModal({ kind: 'delete', card })}
+                          onError={setError}
+                        />
+                      ))}
+                    </SortableList>
+                    <button type="button" className="btn btn-secondary mt-4 w-full border-dashed" onClick={() => setModal({ kind: 'suggest' })}>
+                      ✨ 依行程補上任務
+                    </button>
+                  </>
                 )}
               </section>
             </div>
@@ -425,6 +430,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, onChoose, onGoHo
       )}
 
       {modal?.kind === 'edit' && (!modal.card || editingCard) && <TaskCardModal goal={goal} card={editingCard} onClose={() => setModal(null)} />}
+      {modal?.kind === 'suggest' && <SuggestTasksModal goal={goal} cards={goalCards} onClose={() => setModal(null)} />}
       {modal?.kind === 'delete' && editingCard && <DeleteCardModal card={editingCard} onClose={() => setModal(null)} />}
     </div>
   )
