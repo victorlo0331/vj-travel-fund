@@ -23,13 +23,6 @@ const box = (w, h, d) => new BoxGeometry(w, h, d)
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 const smoother = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10))
 
-// 相鄰而且都是車站微縮場景的站點組合：回傳較前面那站的 index
-export function railPairs(keys) {
-  const pairs = []
-  for (let index = 0; index < keys.length - 1; index += 1) if (keys[index] === 'cat_transit' && keys[index + 1] === 'cat_transit') pairs.push(index)
-  return pairs
-}
-
 // 這段鐵路的彎道與分岔位置（純計算）：種子相同就一樣
 export function railProfile(seed) {
   const random = randomOf(seed)
@@ -124,14 +117,6 @@ function freightOf(a, b, main, profile, backZ) {
 }
 
 // 每段相連車站的鐵路（純計算，不建立網格）：主線、接第二股道的高架支線、下到地面的支線，以及給風景避開用的取樣點
-// 同一組兩座車站（依站名）的鐵路：種子用兩站名稱排序後的組合，flip 為「這段是回程」（站名順序與排序相反），
-// 回程時整段鐵路以兩站中線左右鏡像，去程與回程看起來是同一條鐵路、車站互換位置
-export function railRoute(fromName, toName) {
-  const a = String(fromName ?? '').trim().toLowerCase()
-  const b = String(toName ?? '').trim().toLowerCase()
-  const flip = a > b
-  return { key: flip ? `${b}|${a}` : `${a}|${b}`, flip }
-}
 
 // 鏡像：x → sum − x（長度不變，曲線已算好的弧長快取照樣有效）
 const mirrorX = (curve, sum) => curve.points.forEach((point) => (point.x = sum - point.x))

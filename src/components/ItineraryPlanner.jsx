@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
-import { stationsOf } from '../lib/miniature.js'
+import { endsAtStayOn, stationsOfTripDay } from '../lib/tripStations.js'
 import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
 import { categoryOf } from '../lib/modelRegistry.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
@@ -47,7 +47,6 @@ import {
   reorderDay,
   routeUrl,
   startStayOf,
-  styleStayOf,
   stationsOfCity,
   needsDepartureStation,
   withStationBefore,
@@ -1930,10 +1929,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     [lastDay, backFlight, backQuery, airportPoints],
   )
   // 當天最後一張卡片已經是今晚的飯店（到飯店辦理入住／寄放行李，或名稱就是這家飯店）：時間軸與微縮導覽不再重複畫一次回飯店
-  const lastPlace = places.at(-1)
-  const endsAtStay = Boolean(
-    stay && lastPlace && (luggageHome(items, lastPlace)?.id === stay.id || lastPlace.name?.trim() === stay.name?.trim()),
-  )
+  const endsAtStay = endsAtStayOn(items, places, stay)
   // 晚上回到的住宿（時間軸最後一張）：回程搭飛機的最後一天改成前往機場
   const endStay = !(lastDay && backFlight) && !endsAtStay && stay && !stay.pending ? stay : null
   // 當天依序經過的點（起點 → 各站 → 終點）的真實道路距離，交通時間依此估算；與地圖共用同一個請求與快取
@@ -2232,13 +2228,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
   // 微縮 3D 導覽框的站點：第 0 站為起點（Day 1 去程機場，否則前一晚的住宿；Day 1 沒有航班時為當晚住宿），行程卡片依序為第 1…N 站，
   // 最後是晚上回到的當晚住宿（與時間軸結尾一致，含待確認的住宿；回程搭飛機的最後一天沒有）
-  const guideOrigin = airportOut ?? startStay
-  const guideEnd = !(lastDay && backFlight) && !endsAtStay ? stay : null
-  // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換成都市飯店，美洲的都市飯店為美式都市酒店、另可選美式特色住宿（hotelStyles.js）
-  const guideStations = useMemo(
-    () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(styleStayOf(items, item), hotelCountry), guideEnd, (item) => styleStayOf(items, item)?.id),
-    [guideOrigin, guideEnd, places, items, hotelCountry],
-  )
+  // 飯店模型依住宿所在國家用當地風格，住宿卡片可切換（hotelStyles.js）；收藏櫃的解鎖也用同一個函式
+  const guideStations = useMemo(() => stationsOfTripDay(items, day, goal), [items, day, goal])
   const guideClocks = useMemo(() => stationClocks(guideStations.map(({ time }) => time)), [guideStations])
   // 旅程中的今天：跟隨時自動切到那一天（只在日期改變或剛讀到行程時切，之後手動換天數不會被拉回來）
   const todayDay = useMemo(() => {

@@ -117,56 +117,9 @@ function PlaneIllustration() {
   )
 }
 
-// 戴工程帽的小豬撲滿正在蓋粉色小城堡
-function PiggyIllustration() {
-  return (
-    <svg viewBox="0 0 240 200" className="h-full w-full" role="img" aria-label="戴著工程帽的小豬撲滿正在蓋粉色小城堡">
-      <ellipse cx="120" cy="188" rx="96" ry="8" fill="#f6ccd1" opacity="0.6" />
-      {/* 城堡 */}
-      <g>
-        <rect x="142" y="92" width="72" height="92" rx="4" fill="#fbe3e5" stroke="#edaab3" strokeWidth="2.5" />
-        <rect x="132" y="70" width="24" height="114" rx="3" fill="#f6ccd1" stroke="#edaab3" strokeWidth="2.5" />
-        <rect x="200" y="70" width="24" height="114" rx="3" fill="#f6ccd1" stroke="#edaab3" strokeWidth="2.5" />
-        <path d="M128 72 L144 38 L160 72 Z" fill="#e0718a" />
-        <path d="M196 72 L212 38 L228 72 Z" fill="#e0718a" />
-        <path d="M212 38 L212 22" stroke="#b14660" strokeWidth="2" />
-        <path d="M212 22 L226 27 L212 32 Z" fill="#f3c27a" />
-        <path d="M168 184 L168 158 Q178 144 188 158 L188 184 Z" fill="#e0718a" />
-        <path d="M178 112 Q170 106 172 101 Q175 97 178 102 Q181 97 184 101 Q186 106 178 112 Z" fill="#e0718a" />
-        {/* 還沒蓋好的屋頂：虛線與漂浮的磚塊 */}
-        <path d="M150 92 L178 66 L206 92" stroke="#e0718a" strokeWidth="2.5" strokeDasharray="4 6" fill="none" strokeLinecap="round" />
-        <rect x="170" y="48" width="16" height="9" rx="2" fill="#edaab3" transform="rotate(-12 178 52)" />
-      </g>
-      {/* 小豬撲滿 */}
-      <g>
-        <path d="M18 128 q-10 -6 -4 -14 q6 -6 10 2" stroke="#eea3b1" strokeWidth="3" fill="none" strokeLinecap="round" />
-        <rect x="34" y="160" width="14" height="22" rx="6" fill="#eea3b1" />
-        <rect x="88" y="160" width="14" height="22" rx="6" fill="#eea3b1" />
-        <ellipse cx="68" cy="134" rx="50" ry="40" fill="#f6b9c3" />
-        <rect x="56" y="98" width="24" height="6" rx="3" fill="#b14660" />
-        <path d="M86 100 L96 80 L104 104 Z" fill="#eea3b1" />
-        <Face cx={92} cy={126} gap={24} />
-        <ellipse cx="114" cy="140" rx="13" ry="10" fill="#eea3b1" />
-        <ellipse cx="110" cy="140" rx="2.4" ry="3.4" fill="#b14660" />
-        <ellipse cx="118" cy="140" rx="2.4" ry="3.4" fill="#b14660" />
-        <HardHat x={80} y={80} width={46} />
-        {/* 捧著一塊磚 */}
-        <rect x="104" y="156" width="26" height="14" rx="3" fill="#edaab3" stroke="#e0718a" strokeWidth="2" />
-        <ellipse cx="106" cy="166" rx="8" ry="7" fill="#f6b9c3" />
-        {/* 金幣 */}
-        <circle cx="62" cy="86" r="8" fill="#f3c27a" stroke="#d99a4e" strokeWidth="2" />
-        <path d="M62 82 v8" stroke="#d99a4e" strokeWidth="2" strokeLinecap="round" />
-      </g>
-      <Sparkle x={112} y={40} r={7} color="#f3c27a" />
-      <Sparkle x={26} y={60} r={6} />
-    </svg>
-  )
-}
-
 export const COMING_SOON = {
   dev1: { Illustration: BearIllustration, title: 'V&J 美食靈感口袋施工中 🧋', text: '小熊正在幫你們收集想吃的餐廳、甜點與飲料，之後旅行前一打開就知道要吃什麼！', progress: 35 },
   dev2: { Illustration: PlaneIllustration, title: '雙人回憶拍立得牆搭建中 📸', text: '小飛機正在搬運相紙與愛心夾子，很快就能把每趟旅行的照片貼成一整面回憶牆。', progress: 20 },
-  dev3: { Illustration: PiggyIllustration, title: '更多浪漫新功能籌備中 ✨', text: '小豬撲滿一邊存錢一邊蓋城堡，裡面藏著還不能說的驚喜，敬請期待～', progress: 10 },
 }
 
 export default function ComingSoon({ tab, onGoHome }) {

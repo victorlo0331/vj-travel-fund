@@ -73,3 +73,20 @@ export function cubicBezier(x1, y1, x2, y2) {
   }
 }
 export const easeOut = cubicBezier(0.22, 1, 0.36, 1)
+
+// ---------- 相連車站的鐵路（railway.js 依此建立網格） ----------
+// 相鄰而且都是車站微縮場景的站點組合：回傳較前面那站的 index
+export function railPairs(keys) {
+  const pairs = []
+  for (let index = 0; index < keys.length - 1; index += 1) if (keys[index] === 'cat_transit' && keys[index + 1] === 'cat_transit') pairs.push(index)
+  return pairs
+}
+
+// 同一組兩座車站（依站名）的鐵路：種子用兩站名稱排序後的組合，flip 為「這段是回程」（站名順序與排序相反），
+// 回程時整段鐵路以兩站中線左右鏡像，去程與回程看起來是同一條鐵路、車站互換位置
+export function railRoute(fromName, toName) {
+  const a = String(fromName ?? '').trim().toLowerCase()
+  const b = String(toName ?? '').trim().toLowerCase()
+  const flip = a > b
+  return { key: flip ? `${b}|${a}` : `${a}|${b}`, flip }
+}

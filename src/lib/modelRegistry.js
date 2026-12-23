@@ -4,6 +4,7 @@
 // 檔案不存在或讀取失敗時一律使用 placeholder（placeholders.js 的 PLACEHOLDERS）
 import { toSimplified } from './address.js'
 import { HOTEL_STYLES } from './hotelStyles.js'
+import { railPairs, railRoute } from './miniature.js'
 
 export const MODEL_DIR = `${import.meta.env.BASE_URL}models/`
 
@@ -15,17 +16,17 @@ export const modelRegistry = {
   },
 
   // 第 1 層：客製地標。kinds 省略時只比對景點（spot），避免「豫園南翔饅頭店」被畫成豫園
-  // file 省略時為 `${key}.glb`；tune 可微調 { scale, rotateY（弧度）, lift }；icon 省略時用所屬類別的圖示
+  // file 省略時為 `${key}.glb`；tune 可微調 { scale, rotateY（弧度）, lift }；icon 省略時用所屬類別的圖示；place 是所在城市，收藏櫃依此分層（省略時放在「世界各地」）
   landmarks: [
-    { key: 'oriental_pearl', label: '東方明珠', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
-    { key: 'yuyuan', label: '豫園', match: ['豫園', '城隍廟', 'Yu Garden', 'Yuyuan'], placeholder: 'garden' },
-    { key: 'lujiazui', label: '陸家嘴', match: ['陸家嘴', '上海中心', '環球金融中心', '金茂', 'Lujiazui'], placeholder: 'skyline' },
-    { key: 'wukang', label: '武康大樓', match: ['武康大樓', '武康大楼', '諾曼底公寓', 'Wukang'], placeholder: 'wukang' },
-    { key: 'shantang', label: '七里山塘', match: ['七里山塘', '山塘街', '山塘', 'Shantang'], kinds: ['spot', 'food'], placeholder: 'shantang' },
-    { key: 'xiyuan', label: '西園寺', match: ['西園寺', '西园寺', '戒幢律寺', 'Xiyuan'], placeholder: 'xiyuan' },
-    { key: 'hanshan', label: '寒山寺', match: ['寒山寺', 'Hanshan'], placeholder: 'hanshan' },
+    { key: 'oriental_pearl', label: '東方明珠', place: '上海', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
+    { key: 'yuyuan', label: '豫園', place: '上海', match: ['豫園', '城隍廟', 'Yu Garden', 'Yuyuan'], placeholder: 'garden' },
+    { key: 'lujiazui', label: '陸家嘴', place: '上海', match: ['陸家嘴', '上海中心', '環球金融中心', '金茂', 'Lujiazui'], placeholder: 'skyline' },
+    { key: 'wukang', label: '武康大樓', place: '上海', match: ['武康大樓', '武康大楼', '諾曼底公寓', 'Wukang'], placeholder: 'wukang' },
+    { key: 'shantang', label: '七里山塘', place: '蘇州', match: ['七里山塘', '山塘街', '山塘', 'Shantang'], kinds: ['spot', 'food'], placeholder: 'shantang' },
+    { key: 'xiyuan', label: '西園寺', place: '蘇州', match: ['西園寺', '西园寺', '戒幢律寺', 'Xiyuan'], placeholder: 'xiyuan' },
+    { key: 'hanshan', label: '寒山寺', place: '蘇州', match: ['寒山寺', 'Hanshan'], placeholder: 'hanshan' },
     { key: 'disneyland', label: '迪士尼樂園', icon: '🏰', match: ['迪士尼', '迪斯尼', '迪士尼樂園', 'Disney', 'Disneyland'], placeholder: 'disneyland' },
-    { key: 'airport_pvg', label: '浦東機場', icon: '✈️', match: ['浦東機場', '浦東國際機場', 'PVG', 'Pudong'], kinds: ['airport', 'transport'], placeholder: 'airport_pvg' },
+    { key: 'airport_pvg', label: '浦東機場', place: '上海', icon: '✈️', match: ['浦東機場', '浦東國際機場', 'PVG', 'Pudong'], kinds: ['airport', 'transport'], placeholder: 'airport_pvg' },
     { key: 'airport', label: '機場', icon: '✈️', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
   ],
 
@@ -131,6 +132,23 @@ export function resolveModel(station) {
     url: urlOf(entry.file ?? `${entry.key}.glb`),
     tune: entry.tune ?? {},
   }
+}
+
+// 每一站實際畫出來的占位模型。相連的車站：出發站固定古典款、抵達站（最後一站）固定現代款，中間的車站兩款輪流，起訖兩站不會長得一樣
+export function stationPlaceholders(stations) {
+  const entries = stations.map(resolveModel)
+  const flipped = new Set(railPairs(entries.map(({ key }) => key)).filter((index) => railRoute(stations[index].name, stations[index + 1].name).flip))
+  const transit = (index) => entries[index]?.placeholder === 'cat_transit'
+  return entries.map(({ placeholder }, index) => {
+    if (!transit(index)) return placeholder
+    let run = 0
+    while (transit(index - run - 1)) run += 1
+    // 只有兩座車站相連、而且是回程：造型跟著站名走（去程的古典款車站回程仍是古典款），所以出發站現代款、抵達站古典款
+    const first = index - run
+    if (!transit(first + 2) && transit(first + 1) && flipped.has(first)) return run === 0 ? 'cat_transit_modern' : placeholder
+    if (run === 0) return placeholder
+    return !transit(index + 1) || run % 2 ? 'cat_transit_modern' : placeholder
+  })
 }
 
 // 待替換清單：還沒放 .glb、目前用幾何占位模型的地標與類別（開發模式會在 console 列出）
