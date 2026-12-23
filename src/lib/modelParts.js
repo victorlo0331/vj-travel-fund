@@ -301,6 +301,13 @@ export const SWATCHES = {
   duneDeep: ['#D6B887', 'matte'],
   camel: ['#C79465', 'matte'],
   camelDeep: ['#A67449', 'matte'],
+  // 南亞式特色住宿：粉色砂岩宮殿、孔雀
+  rajLight: ['#EFD5CA', 'matte'],
+  rajPink: ['#DDAFA3', 'matte'],
+  rajDeep: ['#C48F83', 'matte'],
+  rajShade: ['#A97A70', 'matte'],
+  peacock: ['#3F6F9E', 'glaze'],
+  peacockTail: ['#4F8F7C', 'satin'],
   // 紐澳式特色住宿：海灣坡地、浪板屋頂、尤加利與聖誕樹
   bushGrass: ['#A3A173', 'matte'],
   bushGrassDeep: ['#8C8D5F', 'matte'],
