@@ -24,6 +24,7 @@
 // - 秘魯：預設仍為美式都市酒店，中南美式特色住宿保留，再多一款秘魯式特色住宿（馬丘比丘）可選（使用者指定）
 // - 俄羅斯：預設仍為歐式都市酒店，歐式特色住宿照舊，再多一款俄式特色住宿可選（使用者指定）
 // - 尼泊爾：預設不變、南亞式特色住宿保留，再多一款尼泊爾特色住宿（喜馬拉雅山）可選（使用者指定）
+// - 香港、澳門：中式旅館與都市飯店、預設都不變，再多一款港式特色住宿可選（使用者指定）
 // - 住宿項目的 hotelStyle 存使用者選的款式；不在該國可選清單內（例如換了國家）時回到當地預設
 import { COUNTRIES } from './countries.js'
 
@@ -55,6 +56,7 @@ export const HOTEL_STYLES = {
   inca: { label: '秘魯式特色住宿', icon: '🦙', placeholder: 'hotel_inca' },
   russian: { label: '俄式特色住宿', icon: '🪆', placeholder: 'hotel_russian' },
   himalaya: { label: '尼泊爾特色住宿', icon: '🏔️', placeholder: 'hotel_himalaya' },
+  hongkong: { label: '港式特色住宿', icon: '🚋', placeholder: 'hotel_hongkong' },
 }
 
 const BY_COUNTRY = { CN: 'chinese', HK: 'chinese', MO: 'chinese', TW: 'chinese', JP: 'japanese', US: 'american' }
@@ -85,6 +87,7 @@ const SPECIAL_STYLES = [
   ['inca', new Set(['PE'])],
   ['russian', new Set(['RU'])],
   ['himalaya', new Set(['NP'])],
+  ['hongkong', new Set(['HK', 'MO'])],
 ]
 const CITY_STYLES = ['city', 'americanCity', 'european']
 

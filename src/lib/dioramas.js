@@ -17191,6 +17191,617 @@ function himalayaLodge(b) {
   })
 }
 
+// ---------- 港式特色住宿 ----------
+// 舊街唐樓旅店：三棟粉色與薄荷綠唐樓夾著電車路，天台屋、晾衣竹、冷氣機、街市攤檔與手勢俐落的霓虹招牌
+// 霓虹字：每個字用一筆筆燈管折線畫出（x 向右、y 向上，0～1）
+const HK_GLYPHS = {
+  roofTop: [[[0.5, 1], [0.5, 0.9]], [[0.08, 0.72], [0.08, 0.87], [0.92, 0.87], [0.9, 0.72]]],
+  grass: [[[0.06, 0.86], [0.94, 0.86]], [[0.32, 0.98], [0.32, 0.74]], [[0.68, 0.98], [0.68, 0.74]]],
+}
+const HK_TEXT = {
+  冰: [[[0.08, 0.86], [0.2, 0.72]], [[0.04, 0.22], [0.22, 0.52]], [[0.62, 0.98], [0.62, 0.05], [0.5, 0.12]], [[0.3, 0.68], [0.5, 0.68], [0.28, 0.22]], [[0.92, 0.82], [0.68, 0.6]], [[0.65, 0.6], [0.97, 0.14]]],
+  室: [...HK_GLYPHS.roofTop, [[0.22, 0.72], [0.78, 0.72]], [[0.5, 0.72], [0.28, 0.52], [0.74, 0.54]], [[0.64, 0.64], [0.8, 0.46]], [[0.22, 0.3], [0.78, 0.3]], [[0.5, 0.46], [0.5, 0.05]], [[0.06, 0.05], [0.94, 0.05]]],
+  旅: [[[0.22, 0.99], [0.26, 0.86]], [[0.03, 0.8], [0.45, 0.8]], [[0.2, 0.8], [0.17, 0.4], [0.03, 0.05]], [[0.19, 0.55], [0.4, 0.55], [0.36, 0.1], [0.26, 0.15]], [[0.64, 0.99], [0.52, 0.68]], [[0.58, 0.84], [0.97, 0.84]], [[0.9, 0.7], [0.56, 0.59]], [[0.58, 0.59], [0.58, 0.08], [0.72, 0.2]], [[0.74, 0.62], [0.8, 0.3], [0.98, 0.05]], [[0.95, 0.47], [0.77, 0.32]]],
+  店: [[[0.52, 1], [0.52, 0.88]], [[0.14, 0.88], [0.95, 0.88]], [[0.17, 0.88], [0.15, 0.4], [0.03, 0.04]], [[0.54, 0.78], [0.54, 0.42]], [[0.54, 0.61], [0.88, 0.61]], [[0.32, 0.42], [0.32, 0.04]], [[0.32, 0.42], [0.84, 0.42], [0.84, 0.04]], [[0.32, 0.08], [0.84, 0.08]]],
+  住: [[[0.27, 0.98], [0.04, 0.56]], [[0.18, 0.76], [0.18, 0.02]], [[0.6, 0.99], [0.69, 0.86]], [[0.38, 0.75], [0.95, 0.75]], [[0.42, 0.43], [0.91, 0.43]], [[0.66, 0.75], [0.66, 0.06]], [[0.34, 0.06], [0.99, 0.06]]],
+  宿: [...HK_GLYPHS.roofTop, [[0.3, 0.72], [0.08, 0.4]], [[0.21, 0.54], [0.21, 0.02]], [[0.4, 0.71], [0.94, 0.71]], [[0.68, 0.71], [0.62, 0.53]], [[0.46, 0.52], [0.46, 0.02]], [[0.46, 0.52], [0.88, 0.52], [0.88, 0.02]], [[0.46, 0.28], [0.88, 0.28]], [[0.46, 0.05], [0.88, 0.05]]],
+  花: [...HK_GLYPHS.grass, [[0.32, 0.66], [0.06, 0.28]], [[0.22, 0.48], [0.22, 0.02]], [[0.92, 0.54], [0.54, 0.3]], [[0.54, 0.68], [0.54, 0.12], [0.62, 0.05], [0.9, 0.05], [0.94, 0.2]]],
+  茶: [...HK_GLYPHS.grass, [[0.5, 0.72], [0.06, 0.4]], [[0.5, 0.72], [0.94, 0.4]], [[0.24, 0.37], [0.76, 0.37]], [[0.5, 0.53], [0.5, 0.02], [0.41, 0.08]], [[0.34, 0.26], [0.18, 0.1]], [[0.66, 0.26], [0.83, 0.1]]],
+  水: [[[0.5, 0.98], [0.5, 0.04], [0.38, 0.12]], [[0.1, 0.68], [0.4, 0.68], [0.07, 0.18]], [[0.9, 0.82], [0.6, 0.58]], [[0.54, 0.6], [0.95, 0.14]]],
+  果: [[[0.2, 0.96], [0.2, 0.52]], [[0.2, 0.96], [0.8, 0.96], [0.8, 0.52]], [[0.2, 0.74], [0.8, 0.74]], [[0.2, 0.52], [0.8, 0.52]], [[0.5, 0.96], [0.5, 0.02]], [[0.05, 0.35], [0.95, 0.35]], [[0.46, 0.33], [0.07, 0.05]], [[0.54, 0.33], [0.93, 0.05]]],
+  港: [[[0.08, 0.95], [0.2, 0.83]], [[0.03, 0.69], [0.15, 0.57]], [[0.03, 0.05], [0.2, 0.36]], [[0.34, 0.8], [0.97, 0.8]], [[0.52, 0.98], [0.52, 0.56]], [[0.79, 0.98], [0.79, 0.56]], [[0.28, 0.56], [1, 0.56]], [[0.46, 0.56], [0.29, 0.32]], [[0.83, 0.56], [0.99, 0.34]], [[0.46, 0.39], [0.8, 0.39], [0.8, 0.22]], [[0.46, 0.22], [0.8, 0.22]], [[0.46, 0.39], [0.46, 0.04], [0.92, 0.04], [0.94, 0.17]]],
+  式: [[[0.05, 0.76], [0.95, 0.76]], [[0.6, 0.98], [0.66, 0.5], [0.8, 0.14], [0.92, 0.05], [0.96, 0.2]], [[0.77, 0.97], [0.87, 0.86]], [[0.12, 0.48], [0.5, 0.48]], [[0.31, 0.48], [0.31, 0.13]], [[0.05, 0.08], [0.54, 0.18]]],
+}
+// 掛在樓外的霓虹招牌：圓角框、兩圈燈管與燈管字（正反兩面），用支架固定在牆上
+function neonSign(L, [x, y, z], text, { vertical = false, h = 0.085, frame = 'neonGreen', ink = 'neonPink', back = 'hkSignDeep', turn = -0.4, arm = null } = {}) {
+  const S = placed(L, [x, y, z], turn)
+  const n = text.length
+  const step = h * 1.22
+  const [w, t] = vertical ? [h * 1.55, step * n + h * 0.5] : [step * n + h * 0.5, h * 1.55]
+  const pill = (pw, ph, d) => {
+    const r = h * 0.3
+    const [a, c] = [pw / 2, ph / 2]
+    const s = new Shape().moveTo(-a + r, -c).lineTo(a - r, -c).quadraticCurveTo(a, -c, a, -c + r).lineTo(a, c - r).quadraticCurveTo(a, c, a - r, c).lineTo(-a + r, c).quadraticCurveTo(-a, c, -a, c - r).lineTo(-a, -c + r).quadraticCurveTo(-a, -c, -a + r, -c)
+    return d ? new ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -d / 2) : s.getSpacedPoints(44)
+  }
+  S.fine(pill(w, t, 0.022), back)
+  for (const e of [-1, 1]) for (const [k, r, token] of [[0.94, 0.0042, frame], [0.8, 0.0026, ink]]) {
+    const line = pill(w - h * (1 - k) * 2, t - h * (1 - k) * 2, 0)
+    for (let i = 0; i < line.length - 1; i += 1) S.strut([line[i].x, line[i].y, e * 0.014], [line[i + 1].x, line[i + 1].y, e * 0.014], r, token, false, 4)
+  }
+  ;[...text].forEach((c, i) => {
+    const [cx, cy] = vertical ? [0, (n - 1) * step * 0.5 - i * step] : [(i - (n - 1) / 2) * step, 0]
+    for (const e of [1, -1]) {
+      const F = placed(S, [e * cx, cy, 0], e > 0 ? 0 : Math.PI)
+      for (const stroke of HK_TEXT[c]) for (let k = 1; k < stroke.length; k += 1) {
+        const [p, q] = [stroke[k - 1], stroke[k]].map(([u, v]) => [(u - 0.5) * h * 0.92, (v - 0.5) * h * 0.92, 0.0145])
+        F.strut(p, q, h * 0.034, ink, false, 5)
+      }
+    }
+  })
+  if (arm) for (const dy of vertical ? [t * 0.32, -t * 0.32] : [t * 0.3]) L.strut([x, y + dy, z], [arm[0], y + dy + 0.012, arm[1]], 0.0038, 'hkIron', false, 5)
+}
+
+// 鐵窗：灰綠窗框、混凝土窗簷，部分裝窗口冷氣
+function hkWindow(F, x, y, k = 0, w = 0.075, h = 0.1) {
+  F.fine(box(w + 0.016, h + 0.016, 0.01), 'hkTrim', [x, y, 0.003])
+  F.fine(box(w, h, 0.014), 'hkFrame', [x, y, 0.003])
+  for (const s of [-1, 1]) for (const [dy, ph] of [[-h * 0.13, h * 0.6], [h * 0.33, h * 0.24]]) F.fine(box(w / 2 - 0.008, ph - 0.004, 0.0165), hash2(k + s, x * 9 + dy) > 0.34 ? 'suiteLit' : 'suiteDim', [x + s * w * 0.25, y + dy, 0.003])
+  F.fine(box(w + 0.03, 0.009, 0.032), 'hkTrim', [x, y + h / 2 + 0.013, 0.014])
+  F.fine(box(w + 0.02, 0.007, 0.018), 'hkTrim', [x, y - h / 2 - 0.011, 0.009])
+}
+function airCon(F, x, y) {
+  F.fine(rbox(0.05, 0.036, 0.034, 0.004), 'hkPale', [x, y, 0.019])
+  F.fine(cyl(0.0125, 0.0125, 0.003, 12).rotateX(HALF), 'mech', [x - 0.008, y, 0.0365])
+  for (let i = 0; i < 4; i += 1) F.fine(box(0.012, 0.0022, 0.002), 'mech', [x + 0.0155, y - 0.009 + i * 0.006, 0.0365])
+  F.fine(box(0.054, 0.005, 0.034), 'hkIron', [x, y - 0.021, 0.018])
+}
+// 晾衣：竹竿與一件件衣服
+const CLOTHES = ['parkSky', 'rosePale', 'parkButter', 'hkMint', 'linen', 'coralPink', 'hkBlue', 'champagne']
+function laundry(F, [x0, y0, z0], [x1, y1, z1], seed = 0) {
+  F.strut([x0, y0, z0], [x1, y1, z1], 0.0026, 'bamboo', false, 5)
+  const len = Math.hypot(x1 - x0, z1 - z0)
+  const n = Math.round(len / 0.036)
+  const yaw = -Math.atan2(z1 - z0, x1 - x0)
+  for (let i = 0; i < n; i += 1) {
+    const t = (i + 0.5) / n
+    const at = [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, z0 + (z1 - z0) * t]
+    const c = CLOTHES[Math.floor(hash2(i + seed, seed * 3) * 8)]
+    const P = placed(F, at, yaw + 0.12 * Math.sin(i * 2 + seed))
+    const kind = Math.floor(hash2(seed, i * 5) * 3)
+    if (kind === 0) {
+      P.fine(box(0.022, 0.034, 0.003), c, [0, -0.019, 0])
+      for (const s of [-1, 1]) P.fine(box(0.011, 0.012, 0.003), c, [s * 0.014, -0.009, 0], [0, 0, s * -0.5])
+    } else if (kind === 1) for (const s of [-1, 1]) P.fine(box(0.0095, 0.044, 0.003), c, [s * 0.0056, -0.023, 0])
+    else P.fine(box(0.029, 0.03, 0.0025), c, [0, -0.016, 0])
+  }
+}
+const leafy = (F, [x, y, z], r = 0.024, flower = null) => foliage(F, [x, y, z], [r, r * 0.9, r], 8, r * 0.62, flower ? ['moss', flower, 'sage'] : ['moss', 'parkLeaf', 'sage'], x * 9 + z * 5)
+// 陽台：樓板、鐵欄杆或石欄杆、門窗、盆栽與晾衣
+function hkBalcony(F, x, y, w, dep, { stone = false, wash = 0, plant = true, body = 'hkPink' } = {}) {
+  const G = placed(F, [x, y, 0])
+  G.fine(box(w, 0.018, dep), body, [0, 0.001, dep / 2])
+  G.fine(box(w + 0.01, 0.007, dep + 0.006), 'hkTrim', [0, 0.013, dep / 2])
+  // 落地門窗
+  G.fine(box(w * 0.78, 0.132, 0.01), 'hkFrame', [0, 0.084, 0.003])
+  for (let i = 0; i < 4; i += 1) for (const [dy, h] of [[0.064, 0.082], [0.127, 0.03]]) G.fine(box(w * 0.17, h, 0.0135), hash2(i + x * 9, y * 7 + dy) > 0.3 ? 'suiteLit' : 'suiteDim', [w * (-0.29 + i * 0.193), dy, 0.003])
+  if (stone) {
+    G.fine(box(w, 0.012, 0.018), 'hkTrim', [0, 0.068, dep - 0.01])
+    for (const s of [-1, 1]) {
+      G.fine(box(0.018, 0.012, dep), 'hkTrim', [s * (w / 2 - 0.009), 0.068, dep / 2])
+      G.fine(box(0.024, 0.066, 0.024), 'hkTrim', [s * (w / 2 - 0.012), 0.046, dep - 0.012])
+    }
+    const n = Math.round(w / 0.026)
+    for (let i = 1; i < n; i += 1) G.fine(new LatheGeometry([[0.005, 0], [0.0078, 0.012], [0.004, 0.026], [0.0055, 0.046]].map(([r, h]) => new Vector2(r, h)), 7), 'hkTrim', [-w / 2 + (w / n) * i, 0.016, dep - 0.01])
+    const m = Math.round(dep / 0.028)
+    for (const s of [-1, 1]) for (let i = 1; i < m; i += 1) G.fine(cyl(0.0055, 0.0055, 0.046, 6), 'hkTrim', [s * (w / 2 - 0.009), 0.04, (dep / m) * i])
+  } else {
+    for (const h of [0.02, 0.072]) {
+      G.fine(box(w, 0.0048, 0.0065), 'hkIron', [0, h, dep - 0.004])
+      for (const s of [-1, 1]) G.fine(box(0.0065, 0.0048, dep), 'hkIron', [s * (w / 2 - 0.004), h, dep / 2])
+    }
+    const n = Math.round(w / 0.0165)
+    for (let i = 0; i <= n; i += 1) G.fine(box(0.0028, 0.054, 0.0028), 'hkIron', [-w / 2 + 0.004 + ((w - 0.008) / n) * i, 0.046, dep - 0.004])
+    const m = Math.round(dep / 0.02)
+    for (const s of [-1, 1]) for (let i = 1; i < m; i += 1) G.fine(box(0.0028, 0.054, 0.0028), 'hkIron', [s * (w / 2 - 0.004), 0.046, (dep / m) * i])
+  }
+  if (wash) laundry(G, [-w * 0.42, 0.142, dep * 0.68], [w * 0.42, 0.142, dep * 0.68], wash)
+  if (plant) for (const s of wash % 2 ? [-1] : [-1, 1]) {
+    G.fine(cyl(0.013, 0.01, 0.022, 9), 'terra', [s * w * 0.36, 0.028, dep * 0.6])
+    leafy(G, [s * w * 0.36, 0.042, dep * 0.6], 0.02, s > 0 ? 'coralPink' : null)
+  }
+}
+// 布雨篷：不用純白，改米色與彩色相間
+function shopAwning(F, x, y, w, dep, [a, c], pitch = 0.55) {
+  const n = Math.round(w / 0.032)
+  for (let i = 0; i < n; i += 1) {
+    const [px, t] = [x - w / 2 + (w / n) * (i + 0.5), i % 2 ? a : c]
+    F.fine(box(w / n, 0.006, dep / Math.cos(pitch)), t, [px, y - Math.tan(pitch) * dep * 0.5, dep / 2], [pitch, 0, 0])
+    F.fine(box(w / n, 0.024, 0.004), t, [px, y - Math.tan(pitch) * dep - 0.011, dep])
+    F.fine(cyl(w / n / 2, w / n / 2, 0.004, 8).rotateX(HALF), t, [px, y - Math.tan(pitch) * dep - 0.022, dep])
+  }
+  for (const s of [-1, 1]) F.strut([x + s * w * 0.47, y - 0.1, 0.002], [x + s * w * 0.47, y - Math.tan(pitch) * dep, dep - 0.004], 0.003, 'hkIron', false, 5)
+}
+// 木箱裝的水果或蔬菜；鐵桶裝的花
+const produceCrate = tagged('prop', function produceCrate(L, [x, z], y, rotY, token, high = 0.035) {
+  const C = placed(L, [x, y, z], rotY)
+  C.fine(box(0.074, high, 0.054), 'logLight', [0, high / 2, 0])
+  for (const s of [-1, 1]) C.fine(box(0.08, 0.018, 0.005), 'logWood', [0, high + 0.004, s * 0.028])
+  for (let i = 0; i < 15; i += 1) C.fine(ball(0.0098, 6, 5), i % 5 === 3 ? 'moss' : token, [-0.028 + (i % 5) * 0.014, high + 0.007 + (i % 2) * 0.004, -0.017 + Math.floor(i / 5) * 0.017])
+})
+const flowerBuckets = tagged('prop', function flowerBuckets(L, [x, z], y, rotY = 0, n = 4) {
+  const C = placed(L, [x, y, z], rotY)
+  for (let i = 0; i < n; i += 1) {
+    const [px, pz] = [(i - (n - 1) / 2) * 0.042, (i % 2) * 0.03]
+    C.fine(cyl(0.017, 0.013, 0.034, 10), i % 2 ? 'mech' : 'hkMintDeep', [px, 0.017, pz])
+    for (let k = 0; k < 7; k += 1) C.fine(ball(0.0095, 6, 5), [['coralPink', 'rosePale', 'moss'], ['parkButter', 'linen', 'moss'], ['jacaranda', 'rosePale', 'moss'], ['berrySoft', 'coralPink', 'moss']][i % 4][k % 3], [px + Math.cos(k * 2.4) * 0.012, 0.045 + (k % 3) * 0.006, pz + Math.sin(k * 2.4) * 0.012])
+  }
+})
+// 路人：短髮、便服、可帶提袋
+const passer = (L, at, y, rotY, [top, pants, hair, bag = null], walk = null) => tagged('person', () => {
+  const P = placed(walk ? L.rig([at[0], y, at[1]], { type: 'walk', dir: walk[0], amp: walk[1], laps: 1, steps: 16 }) : placed(L, [at[0], y, at[1]]), [0, 0, 0], rotY)
+  for (const s of [-1, 1]) {
+    P.fine(cyl(0.0072, 0.0064, 0.05, 7), pants, [s * 0.0088, 0.029, 0])
+    P.fine(rbox(0.0125, 0.008, 0.022, 0.003), 'cedarDeep', [s * 0.0088, 0.004, 0.003])
+    P.fine(capsule(0.0054, 0.032), top, [s * 0.021, 0.07, 0.002], [0.1, 0, s * 0.2])
+    P.fine(ball(0.0052, 6, 5), 'cream', [s * 0.026, 0.05, 0.004])
+  }
+  P.fine(capsule(0.0152, 0.026), top, [0, 0.074, 0], [0, 0, 0], [1.05, 1, 0.78])
+  P.fine(ball(0.0132, 10, 8), 'cream', [0, 0.111, 0.001])
+  P.fine(ball(0.0142, 10, 7), hair, [0, 0.1145, -0.003], [0, 0, 0], [1, 0.92, 1])
+  if (bag) P.fine(rbox(0.024, 0.024, 0.012, 0.004), bag, [0.032, 0.036, 0.004])
+})()
+
+// 雙層電車：粉色木車身、上下兩排窗、集電弓
+const dingTram = (L, [x, z], y, drive, ms) => tagged('vehicle', () => {
+  const V = L.rig([x, y, z], { type: 'drive', dir: [1, 0], min: drive[0], max: drive[1], ms })
+  const [w, d] = [0.4, 0.108]
+  V.fine(box(w * 0.9, 0.03, d * 0.8), 'hkIron', [0, 0.026, 0])
+  V.fine(rbox(w, 0.1, d, 0.012), 'hkTram', [0, 0.086, 0])
+  V.fine(rbox(w, 0.1, d, 0.012), 'hkTram', [0, 0.186, 0])
+  V.fine(rbox(w + 0.004, 0.012, d + 0.004, 0.005), 'linen', [0, 0.136, 0])
+  V.fine(rbox(w - 0.01, 0.018, d - 0.012, 0.008), 'hkMintDeep', [0, 0.242, 0])
+  V.fine(rbox(w - 0.06, 0.01, d - 0.045, 0.004), 'hkMint', [0, 0.254, 0])
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 7; i += 1) for (const h of [0.103, 0.2]) {
+      if (h < 0.15 && i === (s > 0 ? 0 : 6)) {
+        V.fine(box(0.042, 0.08, 0.003), 'cabin', [-w / 2 + 0.034 + i * 0.0552, 0.086, s * (d / 2 + 0.0005)])
+        continue
+      }
+      V.fine(rbox(0.046, 0.048, 0.004, 0.003), 'suiteLit', [-w / 2 + 0.034 + i * 0.0552, h, s * (d / 2)])
+      V.fine(box(0.046, 0.0028, 0.006), 'linen', [-w / 2 + 0.034 + i * 0.0552, h + 0.008, s * (d / 2)])
+    }
+    V.fine(box(w - 0.03, 0.004, 0.003), 'champagne', [0, 0.066, s * (d / 2 + 0.0005)])
+    V.fine(box(w - 0.03, 0.004, 0.003), 'champagne', [0, 0.166, s * (d / 2 + 0.0005)])
+    for (const h of [0.103, 0.2]) for (const c of [-0.026, 0.026]) V.fine(rbox(0.004, 0.05, 0.042, 0.002), 'autoGlass', [s * (w / 2), h, c])
+    V.fine(ball(0.008, 8, 6), 'lamp', [s * (w / 2), 0.056, 0], [0, 0, 0], [0.5, 1, 1])
+    V.fine(box(0.004, 0.016, 0.05), 'graphite', [s * (w / 2 + 0.001), 0.15, 0])
+    for (const c of [-0.1, 0.1]) V.fine(cyl(0.02, 0.02, 0.012, 14).rotateX(HALF), 'graphite', [c, 0.02, s * 0.036])
+  }
+  V.strut([-0.04, 0.258, 0], [-0.09, 0.32, 0], 0.003, 'hkIron', false, 5)
+  V.strut([-0.09, 0.32, 0], [-0.03, 0.372, 0], 0.003, 'hkIron', false, 5)
+  V.fine(box(0.008, 0.004, 0.08), 'hkIron', [-0.03, 0.374, 0])
+})()
+// 紅頂小巴
+const redMinibus = (L, [x, z], y, angle, drive = null, ms = 22000) => tagged('vehicle', () => {
+  const V = placed(drive ? L.rig([x, y, z], { type: 'drive', dir: [Math.cos(angle), -Math.sin(angle)], min: drive[0], max: drive[1], ms }) : placed(L, [x, y, z]), [0, 0, 0], angle)
+  const [w, d] = [0.27, 0.098]
+  V.fine(rbox(w, 0.074, d, 0.014), 'hkCream', [0, 0.057, 0])
+  V.fine(rbox(w - 0.018, 0.05, d - 0.006, 0.012), 'hkCream', [-0.004, 0.096, 0])
+  V.fine(rbox(w - 0.016, 0.022, d - 0.002, 0.01), 'carRed', [-0.004, 0.124, 0])
+  V.fine(rbox(0.07, 0.022, 0.05, 0.004), 'linen', [w / 2 - 0.05, 0.142, 0])
+  V.fine(box(0.0725, 0.009, 0.036), 'carRed', [w / 2 - 0.05, 0.142, 0])
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i += 1) V.fine(rbox(0.04, 0.034, 0.004, 0.003), i % 4 ? 'suiteLit' : 'autoGlass', [-w / 2 + 0.034 + i * 0.047, 0.094, s * (d / 2 - 0.002)])
+    V.fine(box(w - 0.02, 0.006, 0.003), 'carRed', [0, 0.052, s * (d / 2)])
+    for (const k of [-0.32, 0.31]) {
+      V.fine(cyl(0.0205, 0.0205, 0.013, 14).rotateX(HALF), 'graphite', [w * k, 0.0205, s * 0.0445])
+      V.fine(cyl(0.0105, 0.0105, 0.015, 10).rotateX(HALF), 'silver', [w * k, 0.0205, s * 0.0452])
+    }
+    V.fine(ball(0.0078, 8, 6), 'lamp', [w / 2 - 0.001, 0.045, s * 0.034], [0, 0, 0], [0.5, 1, 1])
+    V.fine(box(0.004, 0.012, 0.01), 'lanternRed', [-w / 2, 0.05, s * 0.038])
+  }
+  V.fine(box(0.005, 0.042, 0.082), 'autoGlass', [w / 2 - 0.01, 0.094, 0], [0, 0, -0.14])
+  V.fine(rbox(0.008, 0.013, 0.05, 0.003), 'graphite', [w / 2, 0.044, 0])
+  V.fine(rbox(0.01, 0.012, 0.094, 0.004), 'mech', [w / 2, 0.028, 0])
+})()
+const waterTank = (T, [x, y, z], r = 0.045) => {
+  for (const a of [0.8, 2.4, 3.9, 5.5]) T.fine(cyl(0.004, 0.004, 0.034, 5), 'hkIron', [x + Math.cos(a) * r * 0.7, y + 0.017, z + Math.sin(a) * r * 0.7])
+  T.fine(cyl(r, r, r * 1.6, 18), 'silver', [x, y + 0.034 + r * 0.8, z])
+  for (const t of [0.2, 0.5, 0.8]) T.fine(ring(r + 0.0005, 0.0026), 'mech', [x, y + 0.034 + r * 1.6 * t, z], [HALF, 0, 0])
+  T.fine(cap(r, 16, 5), 'silver', [x, y + 0.034 + r * 1.6, z], [0, 0, 0], [1, 0.35, 1])
+}
+const tvAerial = (T, [x, y, z], h = 0.16, a = 0) => {
+  T.fine(cyl(0.0024, 0.003, h, 5), 'hkIron', [x, y + h / 2, z])
+  const A = placed(T, [x, y + h, z], a)
+  A.fine(box(0.1, 0.003, 0.003), 'hkIron', [0, -0.006, 0])
+  for (let i = 0; i < 5; i += 1) A.fine(box(0.003, 0.003, 0.054 - i * 0.006), 'hkIron', [-0.042 + i * 0.02, -0.006, 0])
+}
+
+// 一棟唐樓的外殼：牆體、樓層腰線、轉角柱、天台女兒牆
+function tongLau(L, [x, z], y, w, d, floors, { base = 0.24, fh = 0.185, wall = 'hkPink', trim = 'hkTrim', dado = 'hkMintDeep' } = {}) {
+  const T = placed(L, [x, y, z])
+  const top = base + floors * fh
+  T.fine(box(w, top, d), wall, [0, top / 2, 0])
+  T.fine(box(w + 0.012, 0.075, d + 0.012), dado, [0, 0.037, 0])
+  for (let i = 0; i <= floors; i += 1) T.fine(box(w + 0.02, i === floors ? 0.02 : 0.011, d + 0.02), trim, [0, base + i * fh - (i === floors ? 0.01 : 0), 0])
+  for (const s of [-1, 1]) for (const e of [-1, 1]) T.fine(box(0.03, top - 0.02, 0.03), trim, [s * (w / 2 - 0.008), top / 2, e * (d / 2 - 0.008)])
+  // 天台：地磚與女兒牆
+  T.fine(box(w - 0.03, 0.008, d - 0.03), 'hkRoof', [0, top + 0.002, 0])
+  const tiles = Math.round(w / 0.11)
+  for (let i = 1; i < tiles; i += 1) T.fine(box(0.0024, 0.0016, d - 0.05), 'joint', [-w / 2 + (w / tiles) * i, top + 0.0068, 0])
+  const rows = Math.round(d / 0.11)
+  for (let i = 1; i < rows; i += 1) T.fine(box(w - 0.05, 0.0016, 0.0024), 'joint', [0, top + 0.0068, -d / 2 + (d / rows) * i])
+  return { T, top, face: (side) => placed(T, side === 'f' ? [0, 0, d / 2] : side === 'b' ? [0, 0, -d / 2] : side === 'l' ? [-w / 2, 0, 0] : [w / 2, 0, 0], { f: 0, b: Math.PI, l: -HALF, r: HALF }[side]), level: (i) => base + i * fh }
+}
+function solidParapet(T, w, d, y, wall, h = 0.07) {
+  for (const s of [-1, 1]) {
+    T.fine(box(w, h, 0.02), wall, [0, y + h / 2, s * (d / 2 - 0.01)])
+    T.fine(box(0.02, h, d), wall, [s * (w / 2 - 0.01), y + h / 2, 0])
+    T.fine(box(w + 0.014, 0.01, 0.034), 'hkTrim', [0, y + h + 0.004, s * (d / 2 - 0.01)])
+    T.fine(box(0.034, 0.01, d + 0.014), 'hkTrim', [s * (w / 2 - 0.01), y + h + 0.004, 0])
+  }
+}
+// 天台樓梯間
+function stairHut(T, [x, y, z], [w, d, h], wall, turn = 0) {
+  const S = placed(T, [x, y, z], turn)
+  S.fine(box(w, h, d), wall, [0, h / 2, 0])
+  S.fine(box(w + 0.024, 0.014, d + 0.024), 'hkTrim', [0, h + 0.004, 0])
+  S.fine(box(0.062, 0.12, 0.012), 'hkTrim', [-w * 0.16, 0.06, d / 2])
+  S.fine(box(0.052, 0.112, 0.016), 'hkMintDeep', [-w * 0.16, 0.057, d / 2])
+  S.fine(ball(0.0035, 6, 4), 'champagne', [-w * 0.16 + 0.018, 0.056, d / 2 + 0.009])
+  hkWindow(placed(S, [0, 0, d / 2]), w * 0.28, 0.09, 3, 0.036, 0.04)
+}
+// 店面：打烊的鐵捲門或亮著燈的店鋪與貨架
+function shopFront(F, x, w, h, kind = 'open') {
+  F.fine(box(w, h, 0.014), 'hkTrim', [x, h / 2, 0.001])
+  if (kind === 'shutter') {
+    F.fine(box(w - 0.02, h - 0.02, 0.018), 'hkIron', [x, h / 2 - 0.006, 0.001])
+    for (let i = 0; i < 12; i += 1) F.fine(box(w - 0.024, 0.0045, 0.022), 'mech', [x, 0.012 + i * ((h - 0.03) / 12), 0.001])
+    return
+  }
+  F.fine(box(w - 0.02, h - 0.02, 0.018), 'suiteLit', [x, h / 2 - 0.006, 0.001])
+  for (const y of [0.055, 0.1, 0.142]) if (y < h - 0.02) {
+    F.fine(box(w - 0.024, 0.005, 0.03), 'logWood', [x, y, 0.006])
+    const n = Math.round((w - 0.03) / 0.017)
+    for (let i = 0; i < n; i += 1) if (hash2(i + x * 7, y * 90) > 0.2) F.fine(box(0.011, 0.014 + 0.012 * hash2(y * 30, i), 0.011), CLOTHES[Math.floor(hash2(i * 3, y * 50 + x) * 8)], [x - w / 2 + 0.02 + i * 0.017, y + 0.012, 0.014])
+  }
+  for (const s of [-1, 1]) F.fine(box(0.008, h - 0.01, 0.024), 'hkMintDeep', [x + s * (w / 2 - 0.006), h / 2, 0.002])
+}
+const drain = (F, x, y0, y1) => {
+  F.fine(cyl(0.006, 0.006, y1 - y0, 7), 'hkPipe', [x, (y0 + y1) / 2, 0.009])
+  for (let y = y0 + 0.05; y < y1; y += 0.12) F.fine(box(0.02, 0.006, 0.014), 'hkPipe', [x, y, 0.006])
+}
+
+function hongKongStreet(b) {
+  const L = unlined(plinth(b, '港式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [E, S, R] = [1.745, 0.036, 0.3]
+  const [Z0, Z1] = [-0.28, 0.5] // 電車路的北緣與南緣
+  const G = placed(L, [0, S, 0])
+  // ---- 路面、兩側人行道、路軌與標線 ----
+  L.fine(roundedSlab(E * 2, R, 0.012), 'hkRoad')
+  const arc = (cx, cz, from) => Array.from({ length: 9 }, (_, i) => [cx + Math.cos(from + (i / 8) * HALF) * R, cz + Math.sin(from + (i / 8) * HALF) * R])
+  const small = (cx, cz, from, r = 0.09) => Array.from({ length: 7 }, (_, i) => [cx + Math.cos(from + (i / 6) * HALF) * r, cz + Math.sin(from + (i / 6) * HALF) * r])
+  const north = [...arc(-E + R, -E + R, Math.PI), ...arc(E - R, -E + R, -HALF), [E, Z0], ...small(-E + 0.09, Z0 - 0.09, HALF)]
+  const south = [...small(-E + 0.22, Z1 + 0.22, Math.PI, 0.22), [E, Z1], ...arc(E - R, E - R, 0), ...arc(-E + R, E - R, HALF)]
+  for (const shape of [north, south]) {
+    L.fine(flatSlab(shape, S - 0.004), 'hkKerb')
+    L.fine(flatSlab(offsetPolygon(shape, -0.016), S), 'hkPave')
+    const inside = insideOf(offsetPolygon(shape, -0.02))
+    for (let i = 0; i < 40; i += 1) for (let j = 0; j < 40; j += 1) {
+      const [x, z] = [-1.75 + i * 0.0885 + (j % 2) * 0.044, -1.75 + j * 0.0885]
+      if (![[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, c]) => inside(x + a * 0.042, z + c * 0.042))) continue
+      if (hash2(i, j) > 0.5) L.fine(box(0.083, 0.002, 0.083), hash2(j, i) > 0.45 ? 'hkPaveLight' : 'hkPaveDeep', [x, S, z])
+    }
+  }
+  for (const z of [-0.135, -0.065]) {
+    L.fine(box(E * 2 - 0.02, 0.003, 0.012), 'hkRoadLight', [0, 0.0125, z])
+    L.fine(box(E * 2 - 0.02, 0.004, 0.005), 'mech', [0, 0.0135, z])
+  }
+  for (const z of [Z0 + 0.03, Z1 - 0.03]) L.fine(box(2.7, 0.003, 0.008), 'parkButter', [0.25, 0.0125, z])
+  zebra(L, [-1.4, (Z0 + Z1) / 2], true, Z1 - Z0 - 0.02, 0.17)
+  // 往左的行車箭頭
+  L.fine(box(0.12, 0.003, 0.014), 'hkPaveLight', [-0.98, 0.0125, 0.16])
+  L.fine(polyPrism(3, 0.036, 0.003), 'hkPaveLight', [-1.05, 0.0125, 0.16], [0, -HALF, 0])
+
+  // ================= 左棟：粉色唐樓（正面朝街 +z） =================
+  {
+    const { T, top, face, level } = tongLau(G, [-0.56, -0.98], 0, 1.14, 1.02, 4, { wall: 'hkPink' })
+    const F = face('f')
+    // 騎樓柱與一樓店鋪
+    for (const x of [-0.545, -0.01, 0.53]) {
+      F.fine(box(0.05, 0.235, 0.05), 'hkPinkDeep', [x, 0.117, 0.135])
+      F.fine(box(0.056, 0.06, 0.056), 'hkMintDeep', [x, 0.03, 0.135])
+      F.fine(box(0.064, 0.016, 0.064), 'hkTrim', [x, 0.218, 0.135])
+    }
+    F.fine(box(1.14, 0.026, 0.17), 'hkPinkDeep', [0, 0.232, 0.085])
+    shopFront(F, -0.4, 0.27, 0.19)
+    shopFront(F, -0.12, 0.2, 0.19, 'shutter')
+    shopFront(F, 0.15, 0.24, 0.19)
+    shopFront(F, 0.42, 0.2, 0.19, 'shutter')
+    for (const x of [-0.42, -0.32, -0.22, 0.12, 0.22]) silkLantern(F, [x, 0.218, 0.13], 1)
+    // 兩排陽台
+    for (let i = 0; i < 4; i += 1) {
+      hkBalcony(F, -0.28, level(i) + 0.008, 0.5, 0.155, { stone: i === 2, wash: i === 0 ? 3 : i === 1 ? 6 : 0, body: 'hkPinkDeep' })
+      hkBalcony(F, 0.28, level(i) + 0.008, 0.5, 0.155, { stone: false, wash: i === 1 ? 5 : 0, body: 'hkPinkDeep' })
+      if (i < 3) for (const x of [-0.53, -0.012, 0.53]) F.fine(box(0.022, 0.185, 0.022), 'hkTrim', [x, level(i) + 0.1, 0.14])
+    }
+    const rose = { nepTin: 'andeanRose', nepTinLight: 'rosPinkDeep', nepRust: 'andeanRose', nepTinDeep: 'rosPinkDeep', nepRustLight: 'andeanPink' }
+    const teal = { nepTin: 'nepTeal', nepTinLight: 'andeanTeal', nepRust: 'nepTeal', nepTinDeep: 'nepTeal', nepRustLight: 'andeanTeal' }
+    tinSlope(retoken(F, rose), [-0.28, top - 0.0, 0.0], 0, 0.54, 0.2, 0.42, { stones: false, seed: 3 })
+    tinSlope(retoken(F, teal), [0.28, top - 0.0, 0.0], 0, 0.54, 0.2, 0.42, { stones: false, seed: 5 })
+    for (const x of [-0.42, -0.3, 0.2, 0.34]) silkLantern(F, [x, level(2) - 0.006, 0.14], 0.95)
+    // 側面（−x）：窗、冷氣、水管與雨篷攤檔
+    const W = face('l')
+    for (let i = 0; i < 4; i += 1) {
+      for (const x of [-0.38, -0.2, 0.14, 0.34]) hkWindow(W, x, level(i) + 0.098, i * 5 + x)
+      if (i % 2) airCon(W, -0.29, level(i) + 0.06)
+      else airCon(W, 0.24, level(i) + 0.06)
+    }
+    drain(W, 0.02, 0.08, top)
+    drain(W, 0.05, 0.08, top - 0.2)
+    shopFront(W, -0.26, 0.3, 0.19)
+    shopFront(W, 0.18, 0.34, 0.19)
+    shopAwning(W, -0.26, 0.225, 0.34, 0.13, ['champagne', 'creamDeep'])
+    shopAwning(W, 0.18, 0.225, 0.38, 0.15, ['nepTeal', 'hkMint'])
+    laundry(W, [-0.1, level(1) + 0.03, 0.01], [-0.1, level(1) + 0.04, 0.14], 4)
+    for (const [side, xs] of [['r', [-0.3, 0, 0.3]], ['b', [-0.4, -0.13, 0.13, 0.4]]]) for (let i = 0; i < 4; i += 1) xs.forEach((x) => hkWindow(face(side), x, level(i) + 0.098, i + x * 3))
+    // 天台
+    solidParapet(T, 1.14, 1.02, top, 'hkPink')
+    stairHut(T, [0.12, top, -0.3], [0.36, 0.26, 0.17], 'hkPink')
+    tvAerial(T, [-0.02, top + 0.18, -0.36], 0.13, 0.5)
+    for (const [x, z] of [[-0.5, -0.42], [-0.14, -0.42], [-0.5, 0.02], [-0.14, 0.02]]) T.fine(cyl(0.005, 0.005, 0.19, 6), 'hkIron', [x, top + 0.095, z])
+    tinSlope(T, [-0.32, top + 0.235, -0.47], 0, 0.46, 0.56, 0.12, { seed: 7 })
+    withTag({ kind: 'prop' }, () => {
+      T.fine(box(0.13, 0.05, 0.05), 'castleStone', [-0.36, top + 0.031, -0.3])
+      T.fine(box(0.14, 0.008, 0.058), 'hkTrim', [-0.36, top + 0.06, -0.3])
+      T.fine(cyl(0.02, 0.017, 0.044, 11), 'graphite', [-0.24, top + 0.028, -0.18])
+      T.fine(cyl(0.02, 0.018, 0.05, 11), 'cedar', [0.42, top + 0.031, -0.26])
+      T.fine(ring(0.0205, 0.002), 'bronzeDeep', [0.42, top + 0.042, -0.26], [HALF, 0, 0])
+    })
+    for (const [x, z] of [[-0.04, 0.3], [0.44, 0.3], [-0.04, 0.12], [0.44, 0.12]]) T.fine(cyl(0.0035, 0.0045, 0.15, 5), 'hkIron', [x, top + 0.075, z])
+    laundry(T, [-0.04, top + 0.142, 0.3], [0.44, top + 0.142, 0.3], 11)
+    laundry(T, [-0.04, top + 0.142, 0.12], [0.44, top + 0.142, 0.12], 17)
+  }
+
+  // ================= 中棟：薄荷綠高樓 =================
+  {
+    const { T, top, face, level } = tongLau(G, [0.92, -1.0], 0, 1.0, 1.0, 5, { wall: 'hkMint', dado: 'hkPinkDeep' })
+    const F = face('f')
+    shopFront(F, -0.3, 0.32, 0.19)
+    shopFront(F, 0.03, 0.26, 0.19, 'shutter')
+    shopFront(F, 0.32, 0.28, 0.19)
+    shopAwning(F, -0.3, 0.23, 0.36, 0.13, ['parkButter', 'champagne'])
+    shopAwning(F, 0.32, 0.23, 0.32, 0.12, ['andeanRose', 'creamDeep'])
+    for (let i = 0; i < 5; i += 1) {
+      hkBalcony(F, -0.23, level(i) + 0.008, 0.42, 0.13, { wash: [2, 0, 7, 0, 0][i], body: 'hkMint' })
+      hkBalcony(F, 0.25, level(i) + 0.008, 0.42, 0.13, { wash: [0, 4, 0, 6, 0][i], body: 'hkMint' })
+    }
+    const mint = { nepTin: 'andeanTeal', nepTinLight: 'hkMint', nepRust: 'andeanTeal', nepTinDeep: 'nepTeal', nepRustLight: 'hkMint' }
+    const rose = { nepTin: 'andeanRose', nepTinLight: 'rosPinkDeep', nepRust: 'andeanRose', nepTinDeep: 'rosPinkDeep', nepRustLight: 'andeanPink' }
+    tinSlope(retoken(F, mint), [-0.24, top - 0.004, 0], 0, 0.46, 0.17, 0.42, { stones: false, seed: 9 })
+    tinSlope(retoken(F, rose), [0.25, top - 0.004, 0], 0, 0.46, 0.17, 0.42, { stones: false, seed: 12 })
+    const W = face('l')
+    for (let i = 0; i < 5; i += 1) {
+      for (const x of [-0.36, -0.12, 0.12, 0.36]) hkWindow(W, x, level(i) + 0.098, i * 3 + x * 2)
+      airCon(W, i % 2 ? 0.24 : -0.24, level(i) + 0.07)
+    }
+    drain(W, 0.0, 0.08, top)
+    for (const [side, xs] of [['r', [-0.33, -0.11, 0.11, 0.33]], ['b', [-0.33, -0.11, 0.11, 0.33]]]) for (let i = 0; i < 5; i += 1) xs.forEach((x, k) => {
+      hkWindow(face(side), x, level(i) + 0.098, i * 2 + x)
+      if ((i + k) % 3 === 0) airCon(face(side), x + 0.11, level(i) + 0.06)
+    })
+    solidParapet(T, 1.0, 1.0, top, 'hkMint')
+    stairHut(T, [-0.3, top, 0.12], [0.24, 0.24, 0.16], 'hkCream')
+    waterTank(T, [-0.36, top + 0.008, -0.24], 0.055)
+    tvAerial(T, [-0.44, top + 0.06, 0.4], 0.14, 1)
+    // 天台鐵皮屋
+    const H = placed(T, [0.16, top, -0.24])
+    H.fine(box(0.46, 0.13, 0.32), 'hkCream', [0, 0.065, 0])
+    H.fine(new ExtrudeGeometry(new Shape([new Vector2(-0.16, 0), new Vector2(0.16, 0), new Vector2(0, 0.07)]), { depth: 0.46, bevelEnabled: false }).translate(0, 0, -0.23).rotateY(HALF), 'hkCream', [0, 0.13, 0])
+    for (const s of [0, 1]) tinSlope(H, [0, 0.212, 0], s * Math.PI, 0.52, 0.215, 0.41, { stones: false, seed: 14 + s })
+    const HF = placed(H, [0, 0, 0.16])
+    HF.fine(box(0.06, 0.112, 0.014), 'nepMaroon', [0.02, 0.056, 0])
+    for (const x of [-0.13, 0.14]) hkWindow(HF, x, 0.075, 2, 0.06, 0.055)
+    hkWindow(placed(H, [-0.23, 0, 0], -HALF), 0, 0.075, 5, 0.06, 0.055)
+    for (const [x, z] of [[-0.02, 0.36], [0.42, 0.36]]) T.fine(cyl(0.0035, 0.0045, 0.17, 5), 'hkIron', [x, top + 0.085, z])
+    laundry(T, [-0.02, top + 0.162, 0.36], [0.42, top + 0.162, 0.36], 21)
+    for (const [x, z] of [[-0.12, 0.02], [-0.1, 0.42], [0.42, 0.1]]) {
+      T.fine(cyl(0.018, 0.014, 0.03, 10), 'terra', [x, top + 0.021, z])
+      leafy(T, [x, top + 0.042, z], 0.028)
+    }
+  }
+
+  // ================= 右前棟：旅店，轉角騎樓與天台花園 =================
+  {
+    const { T, top, face, level } = tongLau(G, [0.98, 1.06], 0, 0.96, 0.72, 3, { wall: 'hkRose', fh: 0.18, dado: 'nepMaroon' })
+    const F = face('f')
+    shopFront(F, -0.22, 0.38, 0.19)
+    shopFront(F, 0.24, 0.36, 0.19)
+    shopAwning(F, -0.22, 0.23, 0.42, 0.13, ['andeanRose', 'creamDeep'])
+    shopAwning(F, 0.24, 0.23, 0.4, 0.13, ['hkMintDeep', 'creamDeep'])
+    for (let i = 0; i < 3; i += 1) {
+      hkBalcony(F, 0.27, level(i) + 0.008, 0.34, 0.11, { wash: i === 0 ? 5 : 0, body: 'hkRose' })
+      for (const x of [-0.38, -0.16]) hkWindow(F, x, level(i) + 0.096, i * 4 + x)
+      airCon(F, -0.27, level(i) + 0.055)
+      hkWindow(F, 0.01, level(i) + 0.096, i + 9, 0.05, 0.08)
+    }
+    drain(F, 0.065, 0.08, top)
+    // 面向廣場的左側：石欄杆大陽台、凸窗與騎樓
+    const W = face('l')
+    for (const x of [-0.34, 0.3]) {
+      W.fine(box(0.056, 0.236, 0.056), 'hkPinkDeep', [x, 0.118, 0.19])
+      W.fine(box(0.062, 0.05, 0.062), 'nepMaroon', [x, 0.025, 0.19])
+      W.fine(box(0.07, 0.018, 0.07), 'hkTrim', [x, 0.216, 0.19])
+    }
+    W.fine(box(0.72, 0.03, 0.235), 'hkRose', [-0.02, 0.236, 0.115])
+    lodgeDoor(W, -0.05, 0.17, 'nepMaroon')
+    lodgeDoor(W, 0.03, 0.17, 'nepMaroon')
+    W.fine(rbox(0.2, 0.012, 0.024, 0.003), 'champagne', [-0.01, 0.182, 0.01])
+    shopFront(W, 0.24, 0.16, 0.18)
+    hkBalcony(W, -0.02, level(0) + 0.01, 0.7, 0.225, { stone: true, wash: 0, body: 'hkRose' })
+    for (const x of [-0.26, -0.13, 0.13, 0.26]) silkLantern(W, [x, 0.216, 0.2], 1.05)
+    for (const x of [-0.2, -0.07, 0.06, 0.19]) silkLantern(W, [x, level(1) - 0.004, 0.1], 1.05)
+    // 二樓凸窗
+    W.fine(box(0.6, 0.15, 0.1), 'hkRose', [-0.02, level(1) + 0.08, 0.05])
+    W.fine(box(0.62, 0.012, 0.115), 'hkTrim', [-0.02, level(1) + 0.158, 0.055])
+    W.fine(box(0.62, 0.012, 0.115), 'hkTrim', [-0.02, level(1) + 0.012, 0.055])
+    for (let i = 0; i < 7; i += 1) {
+      W.fine(box(0.066, 0.092, 0.006), 'hkFrame', [-0.02 + (i - 3) * 0.082, level(1) + 0.092, 0.101])
+      for (const s of [-1, 1]) W.fine(box(0.028, 0.08, 0.009), (i + s) % 3 ? 'suiteLit' : 'suiteDim', [-0.02 + (i - 3) * 0.082 + s * 0.0155, level(1) + 0.092, 0.101])
+    }
+    hkBalcony(W, -0.02, level(2) + 0.0, 0.62, 0.115, { stone: true, wash: 0, body: 'hkRose' })
+    tinSlope(W, [-0.02, top - 0.006, 0], 0, 0.66, 0.15, 0.4, { stones: false, seed: 25 })
+    // 朝街的背面與外側
+    for (const [side, xs] of [['b', [-0.34, -0.12, 0.12, 0.34]], ['r', [-0.2, 0.05, 0.25]]]) for (let i = 0; i < 3; i += 1) xs.forEach((x, k) => {
+      hkWindow(face(side), x, level(i) + 0.096, i * 7 + x)
+      if ((i + k) % 2) airCon(face(side), x + 0.11, level(i) + 0.055)
+    })
+    shopFront(face('b'), 0.25, 0.32, 0.19)
+    shopFront(face('b'), -0.25, 0.32, 0.19, 'shutter')
+    // 天台花園：石欄杆、木地板、餐桌與盆栽
+    const planks = 30
+    for (let i = 0; i < planks; i += 1) T.fine(box(0.9 / planks - 0.002, 0.006, 0.64), ['bridgeWood', 'logLight', 'logWood'][(i * 5) % 3], [-0.45 + (0.9 / planks) * (i + 0.5), top + 0.008, 0])
+    for (const [a, len, along] of [[0.36, 0.96, 0], [-0.36, 0.96, 0], [-0.48, 0.72, 1], [0.48, 0.72, 1]]) {
+      const at = (t) => (along ? [a - Math.sign(a) * 0.012, t] : [t, a - Math.sign(a) * 0.012])
+      for (const [h, t] of [[0.008, 0.016], [0.07, 0.012]]) T.fine(box(along ? 0.026 : len, t, along ? len : 0.026), 'hkTrim', [at(0)[0], top + h, at(0)[1]])
+      const n = Math.round(len / 0.027)
+      for (let i = 1; i < n; i += 1) {
+        const [px, pz] = at(-len / 2 + (len / n) * i)
+        if (i % 9) T.fine(new LatheGeometry([[0.005, 0], [0.008, 0.013], [0.004, 0.028], [0.0055, 0.05]].map(([r, h]) => new Vector2(r, h)), 7), 'hkTrim', [px, top + 0.014, pz])
+        else T.fine(box(0.024, 0.07, 0.024), 'hkTrim', [px, top + 0.035, pz])
+      }
+    }
+    stairHut(T, [0.12, top, -0.18], [0.24, 0.22, 0.16], 'hkCream')
+    waterTank(T, [0.14, top + 0.168, -0.18], 0.044)
+    cafeTable(T, [-0.16, 0.1], 0.4, top + 0.011)
+    for (const [x, z, r] of [[-0.42, 0.29, 0.03], [-0.42, -0.02, 0.028], [-0.42, -0.28, 0.034], [-0.24, -0.28, 0.03], [0.05, 0.29, 0.028], [0.3, 0.28, 0.034], [0.42, 0.18, 0.036], [0.42, -0.02, 0.034], [0.42, -0.24, 0.036]]) {
+      T.fine(cyl(0.02, 0.015, 0.034, 10), 'terra', [x, top + 0.027, z])
+      if (r > 0.033) for (let i = 0; i < 9; i += 1) T.fine(leafBlade(0.06 + (i % 3) * 0.012, 0.016, { rise: 1.4, droop: 1.1, segments: 4 }), i % 2 ? 'palmLight' : 'palmLeaf', [x, top + 0.042, z], [0, i * 2.4, 0])
+      else leafy(T, [x, top + 0.05, z], r, x < 0 ? 'coralPink' : null)
+    }
+  }
+
+  // ================= 霓虹招牌 =================
+  neonSign(G, [0.14, 0.62, -0.32], '旅店住宿', { vertical: true, h: 0.105, frame: 'neonRed', ink: 'neonPink', back: 'hkSignRed', arm: [-0.02, -0.46] })
+  neonSign(G, [0.48, 0.86, -0.34], '港式茶室', { vertical: true, h: 0.085, frame: 'neonGreen', ink: 'neonPink', back: 'hkSignGreen', arm: [0.46, -0.48] })
+  neonSign(G, [-0.2, 0.45, -0.24], '冰室', { h: 0.105, frame: 'neonViolet', ink: 'neonPink', back: 'hkSignBlue', arm: [-0.2, -0.36] })
+  neonSign(G, [-0.62, 0.29, -0.25], '花店', { h: 0.08, frame: 'neonGreen', ink: 'neonPink', back: 'hkSignGreen', turn: -0.25, arm: [-0.62, -0.36] })
+  neonSign(G, [0.72, 0.3, -0.29], '水果', { h: 0.08, frame: 'neonGreen', ink: 'neonPink', back: 'hkSignGreen', turn: -0.25, arm: [0.72, -0.48] })
+  neonSign(G, [0.255, 0.243, 1.07], '茶室', { h: 0.075, frame: 'neonRed', ink: 'neonPink', back: 'hkSignRed', turn: -HALF })
+  neonSign(G, [0.7, 0.62, 1.52], '旅店', { h: 0.095, frame: 'neonViolet', ink: 'neonPink', back: 'hkSignBlue', turn: -0.25, arm: [0.7, 1.42] })
+
+  // ================= 電車、小巴 =================
+  dingTram(L, [0.62, -0.1], 0.016, [-1.9, 0.86], 26000)
+  redMinibus(L, [-0.42, 0.13], 0.014, Math.PI, [-1.8, 1.05], 21000)
+  redMinibus(L, [-0.5, 0.4], 0.014, Math.PI)
+  // 電車架空線
+  for (const x of [-1.2, 1.55]) {
+    G.fine(cyl(0.006, 0.0085, 0.46, 8), 'hkIron', [x, 0.23, -0.33])
+    G.strut([x, 0.43, -0.33], [x, 0.43, -0.1], 0.0036, 'hkIron', false, 5)
+  }
+  L.strut([-1.62, 0.41, -0.1], [1.7, 0.41, -0.1], 0.0016, 'hkIron', false, 4)
+
+  // ================= 街市攤檔、花檔與街道小物 =================
+  const M = placed(G, [-0.36, 0, 1.02])
+  withTag({ kind: 'prop' }, () => {
+    for (const [x, z] of [[-0.24, -0.1], [0, -0.1], [0.24, -0.1], [-0.24, 0.1], [0, 0.1], [0.24, 0.1]]) M.fine(cyl(0.0042, 0.0042, 0.2, 6), 'hkIron', [x, 0.1, z])
+    for (const [x, a, c] of [[-0.12, 'nepTeal', 'hkMint'], [0.12, 'champagne', 'creamDeep']]) for (const s of [-1, 1]) for (let i = 0; i < 7; i += 1) {
+      M.fine(box(0.25 / 7, 0.006, 0.142), i % 2 ? a : c, [x - 0.107 + i * 0.0357, 0.222, s * 0.064], [s * 0.42, 0, 0])
+      M.fine(box(0.25 / 7, 0.02, 0.004), i % 2 ? a : c, [x - 0.107 + i * 0.0357, 0.184, s * 0.129])
+    }
+    M.fine(box(0.46, 0.008, 0.16), 'logLight', [0, 0.062, 0])
+    for (const x of [-0.2, 0, 0.2]) M.fine(box(0.012, 0.06, 0.14), 'logWood', [x, 0.03, 0])
+    for (let c = 0; c < 6; c += 1) for (let r = 0; r < 2; r += 1) {
+      const [x, z] = [-0.19 + c * 0.076, -0.038 + r * 0.076]
+      M.fine(box(0.068, 0.018, 0.066), 'logWood', [x, 0.075, z])
+      for (let i = 0; i < 9; i += 1) M.fine(ball(0.0105, 6, 5), i % 4 === 3 ? 'moss' : ['tulipOrange', 'moss', 'coralPink', 'parkButter', 'jacaranda', 'berrySoft', 'sage', 'monk'][(c * 3 + r) % 8], [x - 0.02 + (i % 3) * 0.02, 0.09, z - 0.02 + Math.floor(i / 3) * 0.02])
+    }
+    M.fine(ball(0.012, 8, 6), 'lamp', [-0.12, 0.168, 0])
+    M.fine(ball(0.012, 8, 6), 'lamp', [0.12, 0.168, 0])
+  })
+  for (const [x, z, a, n] of [[-0.74, 1.12, 0, 4], [-0.5, 1.24, 0.1, 5], [-0.18, 1.25, 0, 4]]) flowerBuckets(G, [x, z], 0, a, n)
+  // 店前的水果箱與花桶
+  const crates = [[-1.27, -0.68, HALF, 'tulipOrange'], [-1.27, -0.79, HALF, 'moss'], [-1.27, -0.9, HALF, 'coralPink'], [-1.27, -1.18, HALF, 'parkButter'], [-1.27, -1.28, HALF, 'berrySoft'], [0.5, -0.4, 0, 'tulipOrange'], [0.6, -0.4, 0, 'coralPink'], [0.7, -0.4, 0, 'moss'], [0.64, 1.52, 0, 'tulipOrange'], [0.74, 1.52, 0, 'parkButter'], [0.84, 1.52, 0, 'coralPink']]
+  crates.forEach(([x, z, a, t], i) => produceCrate(G, [x, z], 0, a, t, 0.035 + (i % 3) * 0.012))
+  flowerBuckets(G, [1.16, 1.53], 0, 0, 4)
+  flowerBuckets(G, [1.34, 1.52], 0, 0, 3)
+  flowerBuckets(G, [-0.98, -0.43], 0, 0, 3)
+  cityTree(G, [-1.46, -1.36], 1.7)
+  cityTree(G, [-1.0, 0.98], 1.45, 0, true)
+  cityTree(G, [1.6, 0.68], 1.2, 0, true)
+  for (const [x, z] of [[-1.42, -0.46], [-0.06, 1.5], [1.6, 1.5]]) placedLamp(G, [x, z])
+  for (const [x, z, a] of [[-1.4, 1.14, 0.2], [-1.24, 1.46, 0.7], [0.12, 0.76, 0.4]]) foldingTable(G, [x, z], 0, a)
+  // 欄杆、護柱、消防栓、餐牌
+  const barrier = tagged('prop', (from, to) => {
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1])
+    for (const h of [0.02, 0.068]) G.strut([from[0], h, from[1]], [to[0], h, to[1]], 0.0036, 'hkIron', false, 5)
+    const n = Math.round(len / 0.022)
+    for (let i = 0; i <= n; i += 1) G.fine(cyl(0.0024, 0.0024, 0.07, 5), 'hkIron', [from[0] + ((to[0] - from[0]) * i) / n, 0.035, from[1] + ((to[1] - from[1]) * i) / n])
+  })
+  barrier([-1.16, 0.545], [-0.86, 0.545])
+  barrier([-0.2, 0.545], [0.1, 0.545])
+  barrier([-1.66, -0.6], [-1.66, -0.92])
+  barrier([-1.66, -1.02], [-1.66, -1.3])
+  for (const x of [-1.6, -1.5]) withTag({ kind: 'prop' }, () => {
+    G.fine(cyl(0.01, 0.011, 0.062, 9), 'graphite', [x + 0.24, 0.031, 0.6])
+    G.fine(cyl(0.0112, 0.0112, 0.01, 9), 'parkButter', [x + 0.24, 0.05, 0.6])
+  })
+  withTag({ kind: 'prop' }, () => {
+    const H = placed(G, [-0.72, 0, 1.5])
+    H.fine(cyl(0.013, 0.016, 0.045, 10), 'carRed', [0, 0.023, 0])
+    H.fine(cap(0.0145, 10, 5), 'carRed', [0, 0.045, 0])
+    H.fine(cyl(0.006, 0.006, 0.042, 8).rotateZ(HALF), 'carRed', [0, 0.032, 0])
+    const B = placed(G, [0.36, 0, 1.52], -0.5)
+    for (const s of [-1, 1]) B.fine(box(0.058, 0.09, 0.005), 'cedar', [0, 0.046, s * 0.013], [s * -0.2, 0, 0])
+    B.fine(box(0.046, 0.066, 0.005), 'graphite', [0, 0.05, 0.0165], [-0.2, 0, 0])
+    for (let i = 0; i < 4; i += 1) B.fine(box(0.03 - (i % 2) * 0.008, 0.003, 0.002), 'linen', [-0.002, 0.068 - i * 0.012, 0.016 + i * 0.0024], [-0.2, 0, 0])
+  })
+  for (const [x, z, s] of [[0.36, 0.58, 1.1], [0.42, 1.47, 1.2], [-1.66, -0.4, 0.01]]) if (s > 0.1) pottedPlant(G, [x, z], s)
+
+  // ================= 街上的人 =================
+  passer(G, [-1.36, -0.62], 0, 0.6, ['parkSky', 'indigo', 'graphite', 'linen'])
+  passer(G, [-1.2, -0.36], 0, 0.3, ['rosePale', 'graphite', 'mane', 'coralPink'])
+  passer(G, [-0.84, -0.4], 0, 0.2, ['champagne', 'bark', 'graphite'])
+  passer(G, [0.24, -0.62], 0, 0.4, ['hkMintDeep', 'graphite', 'mane'])
+  passer(G, [0.3, -0.98], 0, 2.9, ['coralPink', 'indigo', 'graphite'])
+  passer(G, [0.18, -1.2], 0, 0.2, ['linen', 'bark', 'graphite'], [[0, 1], 0.1])
+  passer(G, [0.06, 1.02], 0, -HALF, ['champagne', 'graphite', 'mane', 'cedar'])
+  passer(G, [0.18, 1.3], 0, 0.5, ['rosMint', 'indigo', 'graphite', 'spruce'])
+  passer(G, [-1.02, 1.36], 0, 0.8, ['cedar', 'graphite', 'mane', 'carRed'])
+  passer(G, [-0.86, 1.42], 0, -0.4, ['parkButter', 'bark', 'graphite', 'coralPink'])
+  passer(G, [-0.4, 1.54], 0, HALF, ['rosePale', 'indigo', 'mane', 'linen'], [[1, 0], 0.12])
+  passer(G, [1.5, 1.54], 0, -0.3, ['jacaranda', 'graphite', 'graphite', 'linen'])
+  passer(G, [-0.5, 0.86], 0, 0, ['spruce', 'cedarDeep', 'graphite'])
+}
+// 大牌檔的摺檯與膠凳
+const foldingTable = tagged('prop', function foldingTable(L, [x, z], y, seed = 0) {
+  const T = placed(L, [x, y, z], seed)
+  T.fine(cyl(0.064, 0.064, 0.006, 22), 'hkCream', [0, 0.066, 0])
+  T.fine(ring(0.064, 0.003), 'mech', [0, 0.066, 0], [HALF, 0, 0])
+  for (const s of [-1, 1]) {
+    T.strut([s * 0.036, 0.002, -0.026], [-s * 0.036, 0.064, -0.026], 0.003, 'hkIron', false, 5)
+    T.strut([s * 0.036, 0.002, 0.026], [-s * 0.036, 0.064, 0.026], 0.003, 'hkIron', false, 5)
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const [px, pz] = [Math.cos(i * HALF + 0.5) * 0.112, Math.sin(i * HALF + 0.5) * 0.112]
+    const t = ['carRed', 'hkBlue', 'nepTeal', 'carRed'][(i + Math.round(seed * 3)) % 4]
+    T.fine(cyl(0.019, 0.026, 0.038, 8), t, [px, 0.019, pz])
+    T.fine(cyl(0.0215, 0.0215, 0.006, 12), t, [px, 0.041, pz])
+    T.fine(cyl(0.0115, 0.0075, 0.009, 10), i % 2 ? 'linen' : 'parkSky', [Math.cos(i * HALF + 0.5) * 0.04, 0.0735, Math.sin(i * HALF + 0.5) * 0.04])
+  }
+  T.fine(cyl(0.017, 0.012, 0.013, 12), 'linen', [0.004, 0.0755, 0.002])
+  for (let i = 0; i < 5; i += 1) T.fine(ball(0.005, 6, 4), i % 2 ? 'monk' : 'moss', [0.004 + Math.cos(i * 1.3) * 0.007, 0.083, 0.002 + Math.sin(i * 1.3) * 0.007])
+})
+// 彎頸路燈
+const placedLamp = tagged('prop', function placedLamp(L, [x, z], h = 0.44) {
+  L.fine(cyl(0.01, 0.014, 0.03, 8), 'hkIron', [x, 0.015, z])
+  L.fine(taperTube(smoothLine([[x, 0, z], [x, h * 0.86, z], [x + 0.014, h * 0.97, z], [x + 0.05, h, z], [x + 0.085, h * 0.985, z]], 14), (t) => 0.0068 - 0.003 * t, { sides: 7 }), 'hkIron')
+  L.fine(rbox(0.05, 0.012, 0.026, 0.005), 'hkIron', [x + 0.092, h * 0.985, z])
+  L.fine(rbox(0.04, 0.006, 0.02, 0.003), 'lamp', [x + 0.092, h * 0.966, z])
+})
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -17215,6 +17826,7 @@ export const DIORAMAS = {
   hotel_inca: incaTerraces,
   hotel_russian: snowTerem,
   hotel_himalaya: himalayaLodge,
+  hotel_hongkong: hongKongStreet,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
