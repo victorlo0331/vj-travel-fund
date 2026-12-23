@@ -171,7 +171,7 @@ export const SWATCHES = {
   stationBrick: ['#C98F84', 'matte'],
   slateRoof: ['#7F8799', 'matte'],
   slateRoofDeep: ['#656C7E', 'matte'],
-  // 歐式旅館：奶油色石灰岩、藍灰石板瓦、鋅皮屋頂與銅綠雨棚
+  // 歐式都市酒店：奶油色石灰岩、藍灰石板瓦、鋅皮屋頂與銅綠雨棚
   lutetia: ['#DDCBB0', 'matte'],
   lutetiaLight: ['#EFE5D3', 'matte'],
   lutetiaDeep: ['#C3AF92', 'matte'],
@@ -179,9 +179,9 @@ export const SWATCHES = {
   mansardDeep: ['#536882', 'matte'],
   zinc: ['#8FA4BC', 'satin'],
   zincDeep: ['#748AA4', 'satin'],
-  euroRail: ['#CDB393', 'satin'], // 歐式旅館陽台欄杆：香檳古銅，貼近石牆的暖色（不用黑色鑄鐵）
-  euroCrest: ['#B3BFCE', 'satin'], // 歐式旅館屋脊花邊：淺鋅灰
-  euroIron: ['#A08877', 'satin'], // 歐式旅館庭院圍欄、柵門與街燈：暖古銅
+  euroRail: ['#CDB393', 'satin'], // 歐式都市酒店陽台欄杆：香檳古銅，貼近石牆的暖色（不用黑色鑄鐵）
+  euroCrest: ['#B3BFCE', 'satin'], // 歐式都市酒店屋脊花邊：淺鋅灰
+  euroIron: ['#A08877', 'satin'], // 歐式都市酒店庭院圍欄、柵門與街燈：暖古銅
   // 美式都市酒店
   curtain: ['#8497AB', 'glaze'], // 玻璃帷幕（反射天色的藍灰玻璃）
   curtainSky: ['#A9BCCB', 'glaze'],

@@ -1,8 +1,10 @@
-// 住宿的微縮模型風格：依住宿所在的國家決定可選的款式，預設用當地風格，可在住宿卡片切換成都市飯店
-// - 中國（含港澳台）→ 中式旅館、日本 → 日式旅館、美國 → 美式旅館、歐洲各國（countries.js 的「歐洲」）→ 歐式旅館
+// 住宿的微縮模型風格：依住宿所在的國家決定可選的款式，預設用當地風格，可在住宿卡片切換成其他款式
+// - 中國（含港澳台）→ 中式旅館、日本 → 日式旅館、美國 → 美式旅館
 // - 其他國家只有都市飯店（原本的飯店模型 cat_hotel）
 // - 美洲各國（countries.js 的「美洲」）的都市飯店一律用美式都市酒店（使用者指定）：美國可選美式旅館／美式都市酒店，加拿大、墨西哥等預設美式都市酒店
+// - 歐洲各國（countries.js 的「歐洲」）的都市飯店一律用歐式都市酒店（使用者指定，預設；款式代號沿用 european）
 // - 美式特色住宿（山林木屋）是美洲各國都可以選的另一款（使用者指定）
+// - 歐式特色住宿（法式城堡）是歐洲各國都可以選的另一款（使用者指定）
 // - 住宿項目的 hotelStyle 存使用者選的款式；不在該國可選清單內（例如換了國家）時回到當地預設
 import { COUNTRIES } from './countries.js'
 
@@ -13,31 +15,35 @@ export const HOTEL_STYLES = {
   chinese: { label: '中式旅館', icon: '🏯', placeholder: 'hotel_chinese' },
   japanese: { label: '日式旅館', icon: '♨️', placeholder: 'hotel_japanese' },
   american: { label: '美式旅館', icon: '🌵', placeholder: 'hotel_american' },
-  european: { label: '歐式旅館', icon: '🏰', placeholder: 'hotel_european' },
+  european: { label: '歐式都市酒店', icon: '🏛️', placeholder: 'hotel_european' },
+  chateau: { label: '歐式特色住宿', icon: '🏰', placeholder: 'hotel_chateau' },
 }
 
 const BY_COUNTRY = { CN: 'chinese', HK: 'chinese', MO: 'chinese', TW: 'chinese', JP: 'japanese', US: 'american' }
 const codesOf = (name) => new Set(COUNTRIES.filter(({ region }) => region === name).map(({ code }) => code))
 const EUROPE = codesOf('歐洲')
 const AMERICAS = codesOf('美洲')
-const CITY_STYLES = ['city', 'americanCity']
+const CITY_STYLES = ['city', 'americanCity', 'european']
 
 // 這個國家的當地風格（沒有就是 null）
 export function regionStyleOf(countryCode) {
-  const code = String(countryCode ?? '').toUpperCase()
-  if (BY_COUNTRY[code]) return BY_COUNTRY[code]
-  return EUROPE.has(code) ? 'european' : null
+  return BY_COUNTRY[String(countryCode ?? '').toUpperCase()] ?? null
 }
 
-// 這個國家的都市飯店款式：美洲用美式都市酒店，其他地區用原本的都市飯店
-export const cityStyleOf = (countryCode) => (AMERICAS.has(String(countryCode ?? '').toUpperCase()) ? 'americanCity' : 'city')
+// 這個國家的都市飯店款式：美洲用美式都市酒店、歐洲用歐式都市酒店，其他地區用原本的都市飯店
+export function cityStyleOf(countryCode) {
+  const code = String(countryCode ?? '').toUpperCase()
+  if (AMERICAS.has(code)) return 'americanCity'
+  return EUROPE.has(code) ? 'european' : 'city'
+}
 
-// 可選的款式，第一個是預設：當地風格＋都市飯店，沒有當地風格時只有都市飯店；美洲各國再加上美式特色住宿
+// 可選的款式，第一個是預設：當地風格＋都市飯店，沒有當地風格時只有都市飯店；美洲各國再加上美式特色住宿、歐洲各國再加上歐式特色住宿
 export function hotelStylesFor(countryCode) {
   const regional = regionStyleOf(countryCode)
   const city = cityStyleOf(countryCode)
   const styles = regional ? [regional, city] : [city]
-  return city === 'americanCity' ? [...styles, 'lodge'] : styles
+  if (city === 'americanCity') return [...styles, 'lodge']
+  return city === 'european' ? [...styles, 'chateau'] : styles
 }
 
 // 這間住宿實際用的款式（以前選過「都市飯店」的，換成這個國家的都市飯店款式）

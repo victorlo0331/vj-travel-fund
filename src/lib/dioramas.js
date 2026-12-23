@@ -4336,7 +4336,7 @@ function hotel(b) {
   suitcase(T, [-0.06, -0.23], 'cinnabar', 0)
 }
 
-// ---------- 歐式旅館：奧斯曼風格的石砌大飯店 ----------
+// ---------- 歐式都市酒店：奧斯曼風格的石砌大飯店 ----------
 // 參考使用者提供的兩張等角插畫（前、後兩個方向）：主樓沿後方橫排、正面（+z）中央為山牆門廊與扇形雨棚，右翼（+x）往前後兩邊延伸；
 // 前庭（+z）為圓形噴水池迴車道與兩座柵門，右前方為露台餐座與兩座刺繡花壇；後院（−z）有第二座山牆門廊、噴水池、花壇與石牆柵門；
 // 四周鐵欄杆，外圈石板人行道有行道樹、街燈與長椅
@@ -4705,7 +4705,7 @@ const luggageCart = tagged('prop', function luggageCart(L, [x, z], angle, y) {
 })
 
 function europeanHotel(b) {
-  const L = plinth(b, '歐式旅館', 3.0, 1.5, { ornate: 0 })
+  const L = plinth(b, '歐式都市酒店', 3.0, 1.5, { ornate: 0 })
   b.outline = 'soft'
   const S = 0.014 // 鋪面頂端（人車站立高度）
   const E = 1.22 // 欄杆位置
@@ -7510,6 +7510,461 @@ const lodgeLantern = tagged('prop', function lodgeLantern(L, [x, z]) {
   L.fine(cone(0.018, 0.014, 6), 'cedarDeep', [x, 0.193, z])
 })
 
+// ── 歐式特色住宿：法式城堡飯店（hotelStyles.js 的 chateau，歐洲各國可選）：造型參考使用者提供的等角插畫 ──
+const CHATEAU_Q = 0.075 // 基座高度（一樓地面）
+const CHATEAU_FLOORS = [0.21, 0.165, 0.155, 0.14]
+const CHATEAU_H = CHATEAU_Q + CHATEAU_FLOORS.reduce((sum, h) => sum + h, 0)
+// 一面外牆：基座小窗、一樓拱窗、二～四樓落地窗與石縫；balcony 為二樓長陽台
+function chateauWall(F, w, bays, { ground = true, balcony = false, seed = 0 } = {}) {
+  const bay = w / bays
+  for (let k = 1; k < 8; k += 1) F.fine(box(w, 0.0035, 0.003), 'lutetiaDeep', [0, CHATEAU_Q + k * 0.026, 0])
+  for (let i = 0; i < bays; i += 1) {
+    const x = -w / 2 + bay * (i + 0.5)
+    if (ground) {
+      F.fine(box(0.042, 0.026, 0.01), 'graphite', [x, 0.036, 0])
+      F.fine(box(0.003, 0.026, 0.013), 'lutetiaDeep', [x, 0.036, 0])
+      archWindow(F, x, 0.056, 0.145, CHATEAU_Q + 0.022)
+    }
+    let y = CHATEAU_Q + CHATEAU_FLOORS[0]
+    CHATEAU_FLOORS.slice(1).forEach((h, f) => {
+      frenchWindow(F, x, y + 0.026, 0.044, h - 0.064, { hood: f === 0 ? (i % 2 ? 'hood' : 'pediment') : f === 1 ? 'hood' : null, lit: (i * 5 + f * 3 + seed) % 7 !== 2 })
+      F.fine(box(0.07, 0.007, 0.018), 'lutetiaLight', [x, y + 0.02, 0.004])
+      y += h
+    })
+  }
+  if (balcony) {
+    ironBalcony(F, 0, CHATEAU_Q + CHATEAU_FLOORS[0] + 0.022, w - 0.07, 0.036)
+    for (let i = 0; i <= bays; i += 1) F.fine(box(0.012, 0.026, 0.03), 'lutetiaLight', [(-0.5 + i / bays) * (w - 0.1), CHATEAU_Q + CHATEAU_FLOORS[0] + 0.004, 0.014])
+  }
+}
+// 一樓拱廊：石拱板、廊內透光的門、上方是帶石欄杆的長露台；[x0, x1] 為拱板範圍、out 為挑出深度
+function chateauArcade(F, [x0, x1], bays, out = 0.1) {
+  const h = CHATEAU_FLOORS[0]
+  const w = x1 - x0
+  const bay = w / bays
+  const front = new Shape([[x0, 0], [x1, 0], [x1, h], [x0, h]].map(([x, y]) => new Vector2(x, y)))
+  const r = Math.min(0.043, bay * 0.36)
+  for (let i = 0; i < bays; i += 1) {
+    const x = x0 + bay * (i + 0.5)
+    const hole = new Path()
+    hole.moveTo(x - r, 0.012)
+    hole.lineTo(x - r, h - 0.032 - r)
+    hole.absarc(x, h - 0.032 - r, r, Math.PI, 0, true)
+    hole.lineTo(x + r, 0.012)
+    hole.closePath()
+    front.holes.push(hole)
+    F.fine(archPane(r * 1.5, h - 0.05, 0.008), 'suiteLit', [x, CHATEAU_Q + 0.006, 0])
+    F.fine(box(0.004, h - 0.05, 0.012), 'cedarDeep', [x, CHATEAU_Q + (h - 0.04) / 2, 0.004])
+    F.fine(box(r * 1.5, 0.004, 0.012), 'cedarDeep', [x, CHATEAU_Q + 0.1, 0.004])
+    F.fine(box(0.014, 0.02, 0.012), 'lutetiaLight', [x, CHATEAU_Q + h - 0.027, out + 0.002])
+    stoneBalusters(F, [x - r, out - 0.01], [x + r, out - 0.01], CHATEAU_Q, 0.036)
+  }
+  F.fine(new ExtrudeGeometry(front, { depth: 0.022, bevelEnabled: false, curveSegments: 9 }), 'lutetia', [0, CHATEAU_Q, out - 0.022])
+  for (let i = 0; i <= bays; i += 1) {
+    const x = Math.min(x1 - 0.011, Math.max(x0 + 0.011, x0 + bay * i))
+    F.fine(box(0.02, h - 0.02, 0.012), 'lutetiaLight', [x, CHATEAU_Q + h / 2, out + 0.002])
+    F.fine(box(0.028, 0.01, 0.018), 'lutetiaLight', [x, CHATEAU_Q + h - 0.062, out + 0.002])
+  }
+  F.fine(box(w, CHATEAU_Q, out), 'lutetiaDeep', [(x0 + x1) / 2, CHATEAU_Q / 2, out / 2])
+  F.fine(box(w + 0.01, 0.014, out + 0.016), 'lutetiaLight', [(x0 + x1) / 2, CHATEAU_Q + h, out / 2 + 0.004])
+  const top = CHATEAU_Q + h + 0.007
+  stoneBalusters(F, [x0, out], [x1, out], top, 0.04)
+  for (let i = 1; i < bays; i += 1) stoneUrn(F, [x0 + bay * i, out], top + 0.04)
+}
+// 陡峭的藍瓦斜頂：四面內縮、一排排石板瓦與四條鋅皮斜脊；回傳平頂高度與半寬
+function chateauRoof(T, [x0, x1, z0, z1], y, h, inset) {
+  const [w, d, cx, cz] = [x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2]
+  T.fine(insetBlock(w, h, d, inset), 'mansard', [cx, y, cz])
+  const rows = Math.round(h / 0.021)
+  for (let k = 1; k < rows; k += 1) {
+    const t = k / rows
+    T.fine(box(w - inset * 2 * t + 0.003, 0.0024, d - inset * 2 * t + 0.003), 'mansardDeep', [cx, y + h * t, cz])
+    // 石板瓦的直縫，一排一排錯開
+    for (const [len, off, side] of [[w - inset * 2 * t, d / 2 - inset * t, 0], [d - inset * 2 * t, w / 2 - inset * t, 1]]) {
+      const count = Math.floor(len / 0.034)
+      for (let i = 0; i < count; i += 1) {
+        const a = (i - (count - 1) / 2 + (k % 2 ? 0.25 : -0.25)) * 0.034
+        for (const s of [-1, 1]) T.fine(box(side ? 0.0024 : 0.0016, h / rows, side ? 0.0016 : 0.0024), 'mansardDeep', side ? [cx + s * (off - 0.001), y + h * t + h / rows / 2, cz + a] : [cx + a, y + h * t + h / rows / 2, cz + s * (off - 0.001)], side ? [0, 0, s * Math.atan2(inset, h)] : [-s * Math.atan2(inset, h), 0, 0])
+      }
+    }
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.strut([cx + (sx * w) / 2, y, cz + (sz * d) / 2], [cx + sx * (w / 2 - inset), y + h, cz + sz * (d / 2 - inset)], 0.0052, 'zinc', false, 6)
+  const [tw, td] = [w - inset * 2, d - inset * 2]
+  T.fine(box(tw + 0.018, 0.012, td + 0.018), 'zinc', [cx, y + h + 0.003, cz])
+  cresting(T, [cx - tw / 2, cx + tw / 2, cz - td / 2, cz + td / 2], y + h + 0.008)
+  return [y + h + 0.01, tw, td]
+}
+// 屋脊的尖飾
+const chateauFinial = (T, [x, y, z], h = 0.09) => {
+  T.fine(cyl(0.0012, 0.0042, h, 6), 'zincDeep', [x, y + h / 2, z])
+  T.fine(ball(0.0062, 8, 6), 'zinc', [x, y + h * 0.32, z])
+  T.fine(ball(0.0035, 6, 5), 'gilt', [x, y + h, z])
+}
+// 石造老虎窗：窗框、兩側渦卷、弧形或三角山花與尖頂；F 的 z = 0 為窗面
+function stoneDormer(F, x, y, w, h, { grand = false } = {}) {
+  const D = placed(F, [x, y, 0])
+  D.fine(box(w, h, 0.13), 'lutetia', [0, h / 2, -0.065])
+  D.fine(box(w * 0.5, h * 0.7, 0.012), 'suiteLit', [0, h * 0.45, 0])
+  D.fine(box(0.003, h * 0.7, 0.016), 'lutetiaLight', [0, h * 0.45, 0])
+  D.fine(box(w * 0.5, 0.003, 0.016), 'lutetiaLight', [0, h * 0.58, 0])
+  for (const s of [-1, 1]) {
+    D.fine(box(w * 0.14, h, 0.014), 'lutetiaLight', [s * w * 0.4, h / 2, 0.001])
+    D.fine(ball(w * 0.13, 8, 6), 'lutetiaLight', [s * w * 0.56, h * 0.13, -0.008], [0, 0, 0], [0.8, 1.2, 0.8])
+    D.fine(cone(0.0055, grand ? 0.045 : 0.028, 5), 'lutetiaLight', [s * w * 0.46, h + (grand ? 0.034 : 0.024), -0.004])
+  }
+  D.fine(box(w * 1.16, 0.009, 0.026), 'lutetiaLight', [0, h + 0.003, 0])
+  D.fine(pedimentPlate(w * 1.06, w * (grand ? 0.62 : 0.56), 0.12), 'lutetiaLight', [0, h + 0.007, -0.115])
+  D.fine(pedimentPlate(w * 0.7, w * 0.36, 0.004), 'lutetiaDeep', [0, h + 0.012, 0.004])
+  D.fine(ball(w * 0.09, 8, 6), 'gilt', [0, h + 0.012 + w * 0.13, 0.008], [0, 0, 0], [1, 1, 0.5])
+  D.fine(ball(0.007, 8, 6), 'lutetiaLight', [0, h + 0.012 + w * (grand ? 0.62 : 0.56), -0.004])
+}
+// 圓塔：石縫、線腳、小窗與外張的尖錐屋頂
+const roundTower = (L, [x, z], r, h, roof) => {
+  const T = placed(L, [x, 0, z])
+  T.fine(cyl(r, r * 1.02, h, 28), 'lutetia', [0, h / 2, 0])
+  T.fine(cyl(r * 1.1, r * 1.12, CHATEAU_Q, 28), 'lutetiaDeep', [0, CHATEAU_Q / 2, 0])
+  for (let y = CHATEAU_Q + 0.034; y < h - 0.03; y += 0.034) T.fine(cyl(r + 0.0014, r + 0.0014, 0.0032, 28), 'lutetiaDeep', [0, y, 0])
+  for (const y of [CHATEAU_Q, CHATEAU_Q + 0.21, CHATEAU_Q + 0.53, h - 0.04]) T.fine(cyl(r * 1.07, r * 1.05, 0.012, 28), 'lutetiaLight', [0, y, 0])
+  for (let i = 0; i < 18; i += 1) {
+    const a = (i / 18) * Math.PI * 2
+    T.fine(box(0.011, 0.024, 0.016), 'lutetiaLight', [Math.sin(a) * r * 1.04, h - 0.016, Math.cos(a) * r * 1.04], [0, a, 0])
+  }
+  T.fine(cyl(r * 1.2, r * 1.1, 0.016, 28), 'lutetiaLight', [0, h + 0.004, 0])
+  for (const a of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    const F = placed(T, [Math.sin(a * HALF * 0.5) * r * 0.985, 0, Math.cos(a * HALF * 0.5) * r * 0.985], a * HALF * 0.5)
+    const y = CHATEAU_Q + [0.05, 0.27, 0.42, 0.57][(a * 3) % 4]
+    F.fine(box(0.038, 0.066, 0.012), 'lutetiaLight', [0, y + 0.028, 0])
+    F.fine(box(0.024, 0.05, 0.016), 'suiteLit', [0, y + 0.028, 0])
+    F.fine(box(0.0028, 0.05, 0.019), 'lutetiaLight', [0, y + 0.028, 0])
+  }
+  // 屋頂剖面：底部外張、往上收成尖錐
+  const at = (t) => r * (1.28 * (1 - t) ** 1.12 * (1 - 0.24 * Math.sin(Math.min(1, t * 2.2) * Math.PI) * (1 - t))) + 0.002
+  T.fine(new LatheGeometry(Array.from({ length: 21 }, (_, i) => new Vector2(at(i / 20), (i / 20) * roof)), 28), 'mansard', [0, h + 0.012, 0])
+  for (let i = 1; i < 17; i += 1) T.fine(cyl(at(i / 17) + 0.0018, at(i / 17) + 0.0018, 0.0024, 28), 'mansardDeep', [0, h + 0.012 + (i / 17) * roof, 0])
+  T.fine(cyl(r * 1.29, r * 1.29, 0.006, 28), 'zinc', [0, h + 0.012, 0])
+  chateauFinial(T, [0, h + roof - 0.006, 0], 0.11)
+}
+// 高聳的石煙囪
+function chateauChimney(T, [x, z], y, h) {
+  T.fine(box(0.078, h, 0.06), 'lutetia', [x, y + h / 2, z])
+  T.fine(box(0.09, 0.012, 0.072), 'lutetiaLight', [x, y + h * 0.62, z])
+  T.fine(box(0.094, 0.016, 0.076), 'lutetiaLight', [x, y + h, z])
+  T.fine(box(0.07, 0.018, 0.052), 'lutetia', [x, y + h + 0.014, z])
+  for (const dx of [-0.02, 0.02]) T.fine(cyl(0.0085, 0.0105, 0.026, 8), 'clay', [x + dx, y + h + 0.032, z])
+}
+// 斜插的旗幟：kind 為 'fr'（藍白紅直條）或 'eu'（深藍底金星）
+function chateauFlag(F, [x, y, z], lean, kind) {
+  const tip = [x + lean * 0.055, y + 0.115, z + 0.075]
+  F.strut([x, y, z], tip, 0.0024, 'gilt', false, 5)
+  F.fine(ball(0.0046, 6, 5), 'gilt', tip)
+  const G = placed(F, [tip[0] + lean * 0.004, tip[1] - 0.036, tip[2] - 0.004], lean * 0.5)
+  if (kind === 'fr') ['euroBlue', 'flagWhite', 'flagRed'].forEach((token, i) => G.fine(box(0.0215, 0.058, 0.0028), token, [(i - 1) * 0.0212 + 0.032, -0.002 - i * 0.0035, Math.sin(i * 1.4) * 0.003], [0, Math.cos(i * 1.4) * 0.22, 0]))
+  else {
+    G.fine(box(0.064, 0.056, 0.0028), 'euroBlue', [0.032, -0.004, 0])
+    for (let i = 0; i < 12; i += 1) for (const s of [-1, 1]) G.fine(ball(0.0021, 5, 4), 'gilt', [0.032 + Math.cos(i * 0.5236) * 0.016, -0.004 + Math.sin(i * 0.5236) * 0.016, s * 0.0016])
+  }
+}
+
+function chateauHotel(b) {
+  const L = plinth(b, '歐式特色住宿', 3.3, 1.4, { ornate: 0 })
+  b.outline = 'soft'
+  // 整體沿對角線對稱：城堡佔據左後方的 L 形，大門朝右前方（+x+z）的圓形前庭；兩座柵門開在 +z 與 +x 兩邊
+  const [E, S] = [1.45, 0.014]
+  const both = (draw) => [0, 1].forEach((k) => draw((x, z) => (k ? [z, x] : [x, z]), k))
+  const turnOf = (cx, cz, r, from, to, n = 8) => Array.from({ length: n + 1 }, (_, i) => {
+    const a = from + ((to - from) * i) / n
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]
+  })
+
+  // ---- 地面：外圈石板人行道、草地、圓形石磚前庭與車道 ----
+  L.fine(roundedSlab(3.18, 0.28, 0.01), 'flagstone')
+  for (let i = 0; i < 4; i += 1) {
+    const F = placed(L, [0, 0, 0], i * HALF)
+    F.fine(box(2.7, 0.002, 0.003), 'joint', [0, 0.0105, 1.52])
+    for (let k = 0; k <= 48; k += 1) F.fine(box(0.003, 0.002, 0.056), 'joint', [-1.32 + k * 0.055, 0.0105, k % 2 ? 1.49 : 1.548])
+  }
+  const [R1, R2] = [0.24, 0.5] // 一般轉角與街角（+x+z）的圓弧半徑
+  const lot = [
+    ...turnOf(-E + R1, -E + R1, R1, Math.PI, Math.PI * 1.5), ...turnOf(E - R1, -E + R1, R1, -HALF, 0),
+    ...turnOf(E - R2, E - R2, R2, 0, HALF, 12), ...turnOf(-E + R1, E - R1, R1, HALF, Math.PI),
+  ]
+  L.fine(flatSlab(lot, 0.012), 'parkLawn')
+  const GATE = -0.16 // 柵門中心
+  const RC = 0.68 // 前庭半徑
+  L.fine(cyl(RC, RC, S, 56), 'castleStoneLight', [0, S / 2, 0])
+  both((m, k) => {
+    L.fine(box(k ? 1.0 : 0.27, S, k ? 0.27 : 1.0), 'castleStoneLight', k ? [0.98, S / 2, GATE] : [GATE, S / 2, 0.98])
+    // 拱廊與大門前的石板步道
+    const path = [[-0.56, -0.98], [0.3, -0.98], [0.3, -0.6], [0.0, -0.55], [-0.3, -0.3]].map(([x, z]) => m(x, z))
+    L.fine(flatSlab(k ? path.reverse() : path, S - 0.001), 'promenade')
+    // 側翼前的步道連到尾端花園
+    L.fine(box(...(k ? [0.12, S - 0.002, 0.62] : [0.62, S - 0.002, 0.12])), 'promenade', [m(0.62, -0.68)[0], S / 2, m(0.62, -0.68)[1]])
+    L.fine(box(...(k ? [0.62, S - 0.002, 0.1] : [0.1, S - 0.002, 0.62])), 'promenade', [m(1.12, -0.98)[0], S / 2, m(1.12, -0.98)[1]])
+  })
+  const P = placed(L, [0, 0, 0], HALF / 2) // 對角線座標：+z 朝街角
+  P.fine(box(0.17, S, 1.0), 'promenade', [0, S / 2 - 0.0005, 1.12])
+  P.fine(cyl(0.17, 0.17, S, 32), 'promenade', [0, S / 2 - 0.0005, 1.4])
+  P.fine(box(0.62, S, 0.5), 'castleStoneLight', [0, S / 2 - 0.0005, -0.78])
+  // 同心圓石磚
+  for (let r = 0.29; r < RC; r += 0.042) {
+    const count = Math.round((Math.PI * 2 * r) / 0.05)
+    for (let i = 0; i < count; i += 1) {
+      const a = ((i + (Math.round(r / 0.042) % 2) * 0.5) / count) * Math.PI * 2
+      L.fine(box(0.034, 0.003, 0.042), (i * 7 + Math.round(r * 100)) % 5 < 2 ? 'castleStone' : 'flagstone', [Math.cos(a) * r, S, Math.sin(a) * r], [0, -a, 0])
+    }
+  }
+  both((m, k) => {
+    for (let r = 0; r < 18; r += 1) for (let i = 0; i < 5; i += 1) {
+      const [x, z] = m(GATE - 0.106 + i * 0.05 + (r % 2 ? 0.012 : 0), 0.71 + r * 0.043)
+      L.fine(box(k ? 0.034 : 0.042, 0.003, k ? 0.042 : 0.034), (i * 3 + r) % 5 < 2 ? 'castleStone' : 'flagstone', [x, S, z])
+    }
+  })
+
+  // ---- 城堡外牆：L 形主體、斜切的大門面與兩端凸出的樓閣 ----
+  const [B, D, C0, V0, V1, VF] = [-1.42, -1.0, -0.56, 0.3, 0.86, -0.76] // 外緣、側翼牆面、斜切起點、樓閣起訖、樓閣正面
+  const walls = [[B, B], [V1, B], [V1, VF], [V0, VF], [V0, D], [C0, D], [D, C0], [D, V0], [VF, V0], [VF, V1], [B, V1]]
+  L.fine(flatSlab(walls, CHATEAU_H), 'lutetia')
+  const band = (d, y, h, token = 'lutetiaLight') => L.fine(flatSlab(offsetPolygon(walls, d), h), token, [0, y, 0])
+  band(0.012, 0, CHATEAU_Q - 0.006, 'lutetiaDeep')
+  band(0.017, CHATEAU_Q - 0.008, 0.012)
+  let level = CHATEAU_Q
+  CHATEAU_FLOORS.forEach((h, f) => {
+    level += h
+    if (f < 3) band(f ? 0.008 : 0.014, level - 0.006, f ? 0.009 : 0.014)
+  })
+  band(0.02, CHATEAU_H - 0.024, 0.01)
+  band(0.036, CHATEAU_H - 0.012, 0.016)
+  const parapet = offsetPolygon(walls, 0.02)
+  parapet.forEach((p, i) => stoneBalusters(L, p, parapet[(i + 1) % parapet.length], CHATEAU_H + 0.004, 0.036))
+  for (const [x, z] of [parapet[2], parapet[3], parapet[8], parapet[9]]) {
+    L.fine(cone(0.0115, 0.05, 6), 'lutetiaLight', [x, CHATEAU_H + 0.068, z])
+    L.fine(box(0.024, 0.042, 0.024), 'lutetiaLight', [x, CHATEAU_H + 0.024, z])
+  }
+  const faces = { 0: [14, {}], 1: [4, { balcony: true, seed: 1 }], 2: [3, { balcony: true, seed: 3 }], 3: [1, { seed: 1 }], 4: [5, { ground: false, seed: 2 }], 6: [5, { ground: false, seed: 5 }], 7: [1, { seed: 4 }], 8: [3, { balcony: true, seed: 6 }], 9: [4, { balcony: true, seed: 2 }], 10: [14, { seed: 4 }] }
+  walls.forEach((p, i) => {
+    const [F, w] = wallOf(L, walls, i)
+    if (faces[i]) chateauWall(F, w, ...faces[i])
+    if (![1, 2, 8, 9].includes(i)) return
+    // 樓閣轉角的隅石
+    for (const s of [-1, 1]) for (let k = 0; k < 15; k += 1) {
+      const q = k % 2 ? 0.024 : 0.036
+      F.fine(box(q, 0.036, 0.013), 'lutetiaLight', [s * (w / 2 - q / 2 + 0.006), CHATEAU_Q + 0.026 + k * 0.0435, 0])
+    }
+  })
+  // 側翼一樓的拱廊與長露台
+  const CUT = 0.1 * Math.tan(Math.PI / 8)
+  chateauArcade(wallOf(L, walls, 4)[0], [-0.43 + CUT, 0.43], 5)
+  chateauArcade(wallOf(L, walls, 6)[0], [-0.43, 0.43 - CUT], 5)
+
+  // ---- 大門：斜面中央凸出的門樓、柱廊、露台與旗幟 ----
+  const [G, gw] = wallOf(L, walls, 5)
+  chateauArcade(G, [-gw / 2 + CUT, -0.13], 1)
+  chateauArcade(G, [0.13, gw / 2 - CUT], 1)
+  chateauWall(placed(G, [-0.225, 0, 0]), 0.15, 1, { ground: false, seed: 1 })
+  chateauWall(placed(G, [0.225, 0, 0]), 0.15, 1, { ground: false, seed: 5 })
+  const FY = CHATEAU_Q + CHATEAU_FLOORS[0]
+  const K = placed(G, [0, 0, 0.036])
+  K.fine(box(0.27, CHATEAU_H, 0.05), 'lutetia', [0, CHATEAU_H / 2, -0.025])
+  for (const y of [FY + CHATEAU_FLOORS[1], FY + CHATEAU_FLOORS[1] + CHATEAU_FLOORS[2]]) K.fine(box(0.284, 0.012, 0.06), 'lutetiaLight', [0, y, -0.022])
+  frenchWindow(K, 0, FY + 0.026, 0.074, 0.115, { hood: 'pediment' })
+  frenchWindow(K, 0, FY + CHATEAU_FLOORS[1] + 0.03, 0.06, 0.09, { hood: 'hood' })
+  frenchWindow(K, 0, FY + CHATEAU_FLOORS[1] + CHATEAU_FLOORS[2] + 0.026, 0.056, 0.074)
+  for (const x of [-0.115, -0.068, 0.068, 0.115]) {
+    K.fine(box(0.018, 0.29, 0.014), 'lutetiaLight', [x, FY + 0.17, 0.003])
+    K.fine(box(0.026, 0.012, 0.02), 'lutetiaLight', [x, FY + 0.31, 0.004])
+    K.fine(box(0.018, 0.11, 0.012), 'lutetiaLight', [x, CHATEAU_H - 0.08, 0.002])
+  }
+  K.fine(box(0.3, 0.018, 0.074), 'lutetiaLight', [0, CHATEAU_H - 0.004, -0.018])
+  // 中央石造山花大老虎窗
+  stoneDormer(placed(K, [0, CHATEAU_H + 0.006, 0]), 0, 0, 0.17, 0.12, { grand: true })
+  for (const s of [-1, 1]) {
+    K.fine(box(0.045, 0.07, 0.05), 'lutetia', [s * 0.11, CHATEAU_H + 0.04, -0.03])
+    K.fine(cone(0.012, 0.06, 6), 'lutetiaLight', [s * 0.115, CHATEAU_H + 0.105, -0.02])
+  }
+  // 柱廊與二樓露台
+  const OUT = 0.17
+  G.fine(box(0.262, CHATEAU_Q, OUT), 'lutetiaDeep', [0, CHATEAU_Q / 2, OUT / 2])
+  G.fine(box(0.274, 0.01, OUT + 0.008), 'lutetiaLight', [0, CHATEAU_Q - 0.004, OUT / 2])
+  for (const x of [-0.112, -0.07, 0.07, 0.112]) for (const z of [OUT - 0.02, 0.075]) {
+    G.fine(box(0.027, 0.02, 0.027), 'lutetiaLight', [x, CHATEAU_Q + 0.01, z])
+    G.fine(cyl(0.0095, 0.0115, CHATEAU_FLOORS[0] - 0.05, 12), 'lutetiaLight', [x, CHATEAU_Q + CHATEAU_FLOORS[0] / 2 - 0.004, z])
+    G.fine(box(0.027, 0.012, 0.027), 'lutetiaLight', [x, FY - 0.028, z])
+  }
+  G.fine(box(0.27, 0.026, OUT - 0.03), 'lutetia', [0, FY - 0.011, OUT / 2 + 0.018])
+  G.fine(box(0.286, 0.01, OUT - 0.01), 'lutetiaLight', [0, FY + 0.005, OUT / 2 + 0.014])
+  stoneBalusters(G, [-0.136, OUT], [0.136, OUT], FY + 0.01, 0.042)
+  for (const s of [-1, 1]) stoneBalusters(G, [s * 0.136, 0.105], [s * 0.136, OUT], FY + 0.01, 0.042)
+  G.fine(archPane(0.098, 0.168, 0.014), 'lutetiaLight', [0, CHATEAU_Q, 0.036])
+  G.fine(archPane(0.08, 0.156, 0.018), 'cedarDeep', [0, CHATEAU_Q, 0.036])
+  for (const s of [-1, 1]) {
+    G.fine(box(0.026, 0.096, 0.022), 'suiteLit', [s * 0.0185, CHATEAU_Q + 0.062, 0.045])
+    G.fine(ball(0.0034, 6, 4), 'gilt', [s * 0.004, CHATEAU_Q + 0.055, 0.058])
+    chateauFlag(G, [s * 0.128, FY + 0.045, OUT], s, s < 0 ? 'fr' : 'eu')
+    chateauFlag(G, [s * 0.05, FY + 0.045, OUT], s, 'fr')
+    wallLamp(placed(G, [0, 0, 0.034]), s * 0.066, CHATEAU_Q + 0.12)
+  }
+  G.fine(archPane(0.06, 0.03, 0.022), 'suiteLit', [0, CHATEAU_Q + 0.118, 0.036])
+  G.strut([0, FY - 0.024, 0.11], [0, FY - 0.045, 0.11], 0.0015, 'gilt', false, 4)
+  G.fine(cyl(0.013, 0.009, 0.026, 6), 'lamp', [0, FY - 0.058, 0.11])
+  // 中央的扇形石階、紅毯與兩側的弧形階梯
+  for (let k = 0; k < 6; k += 1) G.fine(new CylinderGeometry(0.235 - k * 0.021, 0.235 - k * 0.021, (CHATEAU_Q / 6) * (k + 1), 28, 1, false, -HALF, Math.PI), 'lutetiaLight', [0, (CHATEAU_Q / 12) * (k + 1), OUT - 0.006], [0, 0, 0], [0.84, 1, 1])
+  G.fine(box(0.074, 0.004, OUT - 0.05), 'cinnabar', [0, CHATEAU_Q + 0.002, OUT / 2 + 0.02])
+  for (let k = 0; k < 6; k += 1) G.fine(box(0.074, 0.004, 0.024), 'cinnabar', [0, (CHATEAU_Q / 6) * (k + 1) + 0.0015, OUT + 0.217 - k * 0.021])
+  for (const s of [-1, 1]) {
+    const at = (t) => [s * (0.2 + 0.125 * Math.sin(t * HALF * 0.9)), 0.1 + 0.25 * t]
+    const rails = [[], []]
+    for (let i = 0; i < 9; i += 1) {
+      const t = (i + 0.5) / 9
+      const [x, z] = at(t)
+      const [x2, z2] = at(t + 0.02)
+      const a = Math.atan2(x2 - x, z2 - z)
+      const h = CHATEAU_Q * (1 - i / 9.5)
+      G.fine(box(0.082, h, 0.036), 'lutetiaLight', [x, h / 2, z], [0, a, 0])
+      for (const [j, e] of [[0, -1], [1, 1]]) {
+        const [px, pz] = [x + Math.cos(a) * e * 0.04, z - Math.sin(a) * e * 0.04]
+        G.fine(cyl(0.0036, 0.0052, 0.04, 6), 'lutetiaLight', [px, h + 0.02, pz])
+        rails[j].push([px, h + 0.043, pz])
+      }
+    }
+    for (const line of rails) {
+      G.fine(taperTube(smoothLine(line, 14), () => 0.0068, { sides: 6 }), 'lutetiaLight')
+      const [x, y, z] = line[line.length - 1]
+      G.fine(box(0.02, y + 0.006, 0.02), 'lutetiaLight', [x, (y + 0.006) / 2, z + 0.006])
+      G.fine(ball(0.0115, 8, 6), 'lutetiaLight', [x, y + 0.016, z + 0.006])
+    }
+  }
+
+  // ---- 屋頂：側翼長屋頂、兩端高聳的樓閣、中央最高的方尖頂 ----
+  const RY = CHATEAU_H + 0.004
+  both((m, k) => {
+    const rect = (x0, x1, z0, z1) => (k ? [z0, z1, x0, x1] : [x0, x1, z0, z1])
+    const [wy] = chateauRoof(L, rect(-1.41, 0.42, B + 0.012, D - 0.012), RY, 0.25, 0.15)
+    const [vy, vw, vd] = chateauRoof(L, rect(V0 + 0.012, V1 - 0.012, B + 0.012, VF - 0.012), RY, 0.37, 0.19)
+    const [vx, vz] = m((V0 + V1) / 2, (B + VF) / 2)
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) chateauFinial(L, [vx + (sx * vw) / 2, vy, vz + (sz * vd) / 2], 0.085)
+    // 老虎窗：側翼四扇、樓閣每面一扇；上方圓形小天窗
+    const front = placed(L, [m(-0.13, D)[0], CHATEAU_H + 0.006, m(-0.13, D)[1]], k ? HALF : 0)
+    const rear = placed(L, [m(-0.28, B)[0], CHATEAU_H + 0.006, m(-0.28, B)[1]], k ? -HALF : Math.PI)
+    for (let i = 0; i < 4; i += 1) {
+      stoneDormer(front, (i - 1.5) * 0.2, 0, 0.074, 0.074)
+      if (i < 3) {
+        front.fine(cyl(0.017, 0.017, 0.05, 14), 'zinc', [(i - 1) * 0.2, 0.165, -0.105], [HALF, 0, 0])
+        front.fine(cyl(0.011, 0.011, 0.054, 12), 'suiteLit', [(i - 1) * 0.2, 0.165, -0.105], [HALF, 0, 0])
+      }
+    }
+    for (let i = 0; i < 5; i += 1) stoneDormer(rear, (i - 2) * 0.22, 0, 0.074, 0.074)
+    for (const [x, z, rot] of [[(V0 + V1) / 2, VF, 0], [V1, (B + VF) / 2, HALF], [(V0 + V1) / 2, B, Math.PI]]) {
+      const [px, pz] = m(x, z)
+      stoneDormer(placed(L, [px, CHATEAU_H + 0.006, pz], k ? HALF - rot : rot), 0, 0, 0.11, 0.105)
+    }
+    // 圓塔與煙囪
+    roundTower(L, m(V1 + 0.01, B + 0.01), 0.1, CHATEAU_H + 0.05, 0.36)
+    const [hx, hz] = m(V0 - 0.02, -1.16)
+    chateauChimney(k ? placed(L, [hx, 0, hz], HALF) : placed(L, [hx, 0, hz]), [0, 0], RY + 0.08, 0.31)
+    const [ex, ez] = m(-0.68, -1.23)
+    chateauChimney(k ? placed(L, [ex, 0, ez], HALF) : placed(L, [ex, 0, ez]), [0, 0], wy - 0.05, 0.2)
+  })
+  const [cy, cw, cd] = chateauRoof(placed(G, [0, 0, -0.27]), [-0.25, 0.25, -0.25, 0.25], RY, 0.46, 0.17)
+  const top = placed(G, [0, 0, -0.27])
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) chateauFinial(top, [(sx * cw) / 2, cy, (sz * cd) / 2], 0.1)
+
+  // ---- 前庭：三層噴水池與繞行的古董車 ----
+  grandFountain(L, [0, 0], 0.2)
+  const loop = new CatmullRomCurve3(Array.from({ length: 24 }, (_, i) => v3(Math.cos((i / 24) * Math.PI * 2) * 0.375, 0, -Math.sin((i / 24) * Math.PI * 2) * 0.375)), true, 'centripetal')
+  circlingCar(L, loop, 0.9, S + 0.002, 'champagne', true)
+  antiqueCar(L, [-0.44, 0.38], -HALF * 0.55, 'graphite', S + 0.002)
+  antiqueCar(L, [0.4, -0.42], HALF * 1.55, 'bronze', S + 0.002)
+  antiqueCar(L, [0.41, 0.41], HALF / 2, 'graphite', S + 0.002)
+  antiqueCar(L, [GATE + 0.05, 0.98], HALF, 'castleBlueDeep', S + 0.002)
+
+  // ---- 街角花園：兩座刺繡花壇、步道盡頭的小噴水池、花床與圓錐樹 ----
+  for (const s of [-1, 1]) {
+    broderie(placed(P, [0, 0.01, 0]), [s * 0.29, 0.9], 0.36, 0.34)
+    hedgeRow(P, [s * 0.2, 1.17], [s * 0.46, 1.17], 0.01, 0.034, 0.045)
+    hedgeRow(P, [s * 0.25, 1.27], [s * 0.36, 1.27], 0.01, 0.026, 0.06, 'blossom')
+    coneTree(P, [s * 0.135, 1.23], 1.6, 0.01)
+    coneTree(P, [s * 0.53, 0.94], 1.9, 0.01)
+    coneTree(P, [s * 0.51, 0.75], 1.3, 0.01)
+    azalea(P, [s * 0.5, 1.11], 0.5, 'petal')
+    azalea(P, [s * 0.22, 1.47], 0.5, 'blossom')
+    azalea(P, [s * 0.32, 1.4], 0.45, 'petal')
+    parkBench(placed(P, [0, S, 0]), [s * 0.135, 1.33], s * -HALF)
+  }
+  grandFountain(P, [0, 1.42], 0.075, false)
+
+  // ---- 兩側花園：柵門旁的花壇、尾端的小噴水池與大樹 ----
+  both((m, k) => {
+    const at = placed(L, [0, 0.01, 0])
+    broderie(at, m(-0.56, 1.14), k ? 0.34 : 0.4, k ? 0.4 : 0.34)
+    hedgeRow(L, m(-0.8, 1.38), m(-0.36, 1.38), 0.01, 0.034, 0.045, 'blossom')
+    grandFountain(L, m(-1.12, 1.2), 0.085)
+    broadTree(placed(L, [0, 0.01, 0]), m(-1.29, 1.3), 0.62)
+    coneTree(L, m(-0.9, 1.0), 1.5, 0.01)
+    coneTree(L, m(-0.88, 1.3), 1.7, 0.01)
+    coneTree(L, m(-0.34, 0.88), 1.4, 0.01)
+    coneTree(L, m(-1.32, 1.06), 1.2, 0.01)
+    for (const [x, z, c] of [[-1.05, 1.38, 'blossom'], [-0.98, 1.3, 'petal'], [-1.36, 1.18, 'petal'], [0.08, 1.36, 'blossom'], [0.1, 0.8, 'petal']]) azalea(L, m(x, z), 0.48, c)
+    // 樓閣牆腳的灌木
+    for (const z of [0.38, 0.5, 0.66, 0.78]) azalea(L, m(VF + 0.05, z), 0.38, z > 0.6 ? 'blossom' : null)
+    for (const x of [-0.42, -0.24, -0.05]) coneTree(L, m(-1.0 + 0.145, x + 0.02), 0.85, S, true)
+  })
+  // 左側露天咖啡座（樓閣與拱廊前）
+  for (const [x, z, a] of [[-0.56, 0.68, 0.3], [-0.6, 0.47, -0.4], [-0.62, 0.84, 1]]) parasolTable(L, [x, z], a, S - 0.002)
+  cafeTable(L, [-0.45, 0.8], 0.5, 0.012)
+  cafeTable(L, [-0.68, 0.3], 0.9, S)
+  for (const [x, z, c] of [[0.48, -0.6, 'blossom'], [0.62, -0.58, 'petal'], [0.76, -0.6, 'blossom']]) azalea(L, [x, z], 0.55, c)
+  hedgeRow(L, [0.46, -0.5], [0.84, -0.5], 0.01, 0.034, 0.045)
+
+  // ---- 石欄杆圍牆、兩座打開的柵門 ----
+  const wallLine = (points) => points.forEach((p, i) => {
+    if (!i) return
+    const q = points[i - 1]
+    const w = Math.hypot(p[0] - q[0], p[1] - q[1])
+    placed(L, [(p[0] + q[0]) / 2, 0, (p[1] + q[1]) / 2], -Math.atan2(p[1] - q[1], p[0] - q[0])).fine(box(w + 0.012, 0.034, 0.034), 'lutetia', [0, 0.017, 0])
+    stoneBalusters(L, q, p, 0.034, 0.058)
+  })
+  both((m, k) => {
+    wallLine([...turnOf(-E + R1, E - R1, R1, Math.PI, HALF, 5), [GATE - 0.2, E]].map(([x, z]) => m(x, z)))
+    wallLine([[GATE + 0.2, E], [0.5, E], [E - R2, E]].map(([x, z]) => m(x, z)))
+    wallLine([[-E, 1.0], [-E, E - R1]].map(([x, z]) => m(x, z)))
+    for (const s of [-1, 1]) {
+      const [x, z] = m(GATE + s * 0.17, E)
+      gatePier(L, [x, z], true, 0.19)
+      const [gx, gz] = m(GATE + s * 0.135, E - 0.02)
+      gateLeaf(L, [gx, gz], k ? Math.PI - s * 0.16 : HALF + s * 0.16, 0.11)
+      wallLamp(placed(L, [x + (k ? 0.028 : 0), 0, z + (k ? 0 : 0.028)], k ? HALF : 0), 0, 0.12)
+    }
+    for (const [x, z] of [[-0.74, E], [0.5, E], [E - R2, E], [-E, 1.0]]) gatePier(L, m(x, z), false, 0.12)
+  })
+  wallLine(turnOf(E - R2, E - R2, R2, 0, HALF, 9))
+  gatePier(L, [E - R2 + Math.cos(HALF / 2) * R2, E - R2 + Math.sin(HALF / 2) * R2], false, 0.12)
+
+  // ---- 人行道：街燈、行道樹與後側的樹籬 ----
+  both((m) => {
+    for (const [x, z] of [[-0.62, 1.525], [0.16, 1.525], [0.78, 1.525], [-1.2, 1.525]]) parisLamp(L, m(x, z))
+    for (const x of [-1.2, -0.7, -0.2, 0.3, 1.1]) cityTree(L, m(x, -1.53), 0.72)
+    hedgeRow(L, m(0.98, -1.38), m(1.08, -1.38), 0.01, 0.036, 0.045, 'blossom')
+  })
+
+  // ---- 旅客、門房與行李 ----
+  luggageCart(L, [-0.05, -0.62], 0.4, S)
+  suitcase(L, [-0.62, -0.02], 'bronze', S)
+  const door = (x, z) => [-0.78 + (x + z) * Math.SQRT1_2, -0.78 + (z - x) * Math.SQRT1_2]
+  withTag({ kind: 'prop' }, () => {
+    // 門口的兩位門房（站在柱廊平台上）
+    for (const s of [-1, 1]) {
+      const [x, z] = door(s * 0.052, OUT - 0.03)
+      L.fine(capsule(0.011, 0.028), 'cinnabar', [x, CHATEAU_Q + 0.027, z])
+      L.fine(ball(0.011, 8, 6), 'cream', [x, CHATEAU_Q + 0.062, z])
+      L.fine(cyl(0.0095, 0.0095, 0.009, 8), 'graphite', [x, CHATEAU_Q + 0.074, z])
+    }
+  })
+  people(L, [
+    [-0.28, -0.52, S, 'dusty'], [-0.52, -0.2, S, 'slate'], [0.56, 0.1, S, 'graphite'], [0.06, 0.58, S], [-0.6, 0.1, S, 'cinnabar'], [0.16, -0.6, S, 'slate'],
+    [0.77, 0.77, S, 'bronze'], [0.86, 0.8, S], [0.98, -0.15, S, 'dusty'], [0.6, 1.57, 0.01, 'slate'], [-0.34, 1.57, 0.01, 'graphite'], [1.57, 0.4, 0.01, 'cinnabar'], [1.57, -0.7, 0.01, 'slate'], [1.09, -0.86, S, 'dusty'], [-0.7, 0.91, S],
+  ])
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -7521,6 +7976,7 @@ export const DIORAMAS = {
   hotel_european: europeanHotel,
   hotel_american_city: americanCityHotel,
   hotel_lodge: lodgeHotel,
+  hotel_chateau: chateauHotel,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
