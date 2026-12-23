@@ -7,7 +7,7 @@
    cat_hotel.glb（住宿）、cat_food.glb（餐廳）、cat_park.glb（遊樂園）、cat_shop.glb（商圈・購物）、
    cat_transit.glb（交通站）、cat_luggage.glb（寄放行李）、cat_default.glb（其他）
 2. 地標模型：檔名為地標的 key，目前有
-   airport_pvg.glb（浦東機場）、airport.glb（其他機場）、yuyuan.glb（豫園）、oriental_pearl.glb（東方明珠）、lujiazui.glb（陸家嘴）、wukang.glb（武康大樓）
+   airport_pvg.glb（浦東機場）、airport.glb（其他機場）、yuyuan.glb（豫園）、oriental_pearl.glb（東方明珠）、lujiazui.glb（陸家嘴）、wukang.glb（武康大樓）、disneyland.glb（迪士尼樂園）
    新地標在 landmarks 補一行，例如 { key: 'bund', match: ['外灘'], placeholder: 'cat_default' }，再放 bund.glb
 3. 要指定某一張行程卡片，在 byId 填 { 項目 id: 'key' }
 4. 建置時會自動掃描這個資料夾，只讀取實際存在的檔案；開發時新增檔案後要重新啟動 npm run dev

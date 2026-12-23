@@ -24,6 +24,7 @@ export const modelRegistry = {
     { key: 'shantang', label: '七里山塘', match: ['七里山塘', '山塘街', '山塘', 'Shantang'], kinds: ['spot', 'food'], placeholder: 'shantang' },
     { key: 'xiyuan', label: '西園寺', match: ['西園寺', '西园寺', '戒幢律寺', 'Xiyuan'], placeholder: 'xiyuan' },
     { key: 'hanshan', label: '寒山寺', match: ['寒山寺', 'Hanshan'], placeholder: 'hanshan' },
+    { key: 'disneyland', label: '迪士尼樂園', icon: '🏰', match: ['迪士尼', '迪斯尼', '迪士尼樂園', 'Disney', 'Disneyland'], placeholder: 'disneyland' },
     { key: 'airport_pvg', label: '浦東機場', icon: '✈️', match: ['浦東機場', '浦東國際機場', 'PVG', 'Pudong'], kinds: ['airport', 'transport'], placeholder: 'airport_pvg' },
     { key: 'airport', label: '機場', icon: '✈️', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
   ],

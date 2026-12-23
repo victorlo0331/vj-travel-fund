@@ -218,6 +218,11 @@ export function applyMotion(node, motion, p, loop = false) {
       const rest = motion.curve.getPointAt(motion.at)
       node.position.set(px + point.x - rest.x, py + point.y - rest.y, pz + point.z - rest.z)
       const ahead = motion.curve.getTangentAt(u)
+      // tilt：車身跟著軌道上下坡抬頭低頭（先繞自己的 z 軸俯仰，再轉向）
+      if (motion.tilt) {
+        node.rotation.order = 'YZX'
+        node.rotation.z = Math.asin(clamp(Math.abs(ahead.y)) * Math.sign(ahead.y))
+      }
       node.rotation.y = Math.atan2(-ahead.z, ahead.x)
       break
     }
