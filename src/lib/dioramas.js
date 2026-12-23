@@ -13504,6 +13504,400 @@ function aegeanVillage(b) {
   gull(L, [-0.95, 0.95, 0.9], -0.7)
 }
 
+// ---------- 瑞士式特色住宿（阿爾卑斯雪山木屋） ----------
+// 把超出底座的點拉回底座邊緣（含圓角）
+const clampInto = (M, R) => (x, z) => {
+  const [cx, cz] = [Math.min(M - R, Math.max(R - M, x)), Math.min(M - R, Math.max(R - M, z))]
+  const d = Math.hypot(x - cx, z - cz)
+  return d <= R ? [x, z] : [cx + ((x - cx) * R) / d, cz + ((z - cz) * R) / d]
+}
+// 雪山：一圈圈往上收的斜切岩面，山頂與山腳積雪、中段露出岩石；inside 把山腳收在底座範圍內
+function snowPeak(L, [x, z], y, r, h, seed, inside, { snow = 'snowField', rocks = ['alpRock', 'alpRockLight', 'alpRockDeep'], line = 0.56 } = {}) {
+  const [N, K] = [34, 13]
+  const at = (i, k) => {
+    const a = ((i % N) / N) * Math.PI * 2
+    const t = k / K
+    const ridge = 0.17 * Math.sin(a * 3 + seed) + 0.12 * Math.sin(a * 5 + seed * 2.3 + t * 2.4) + 0.05 * Math.sin((i % N) * 12.9 + k * 7.7 + seed)
+    const q = r * (1 - t) ** 1.12 * (1 + ridge * (1 - t * 0.35)) + (k === K ? 0 : 0.012)
+    const [px, pz] = inside(x + Math.cos(a) * q, z + Math.sin(a) * q)
+    return v3(px, y + h * t + (k && k < K ? h * 0.022 * Math.sin((i % N) * 5.3 + k * 3.1 + seed) : 0), pz)
+  }
+  const groups = new Map()
+  const n = new Vector3()
+  for (let k = 0; k < K; k += 1) for (let i = 0; i < N; i += 1) for (const tri of [[at(i, k), at(i + 1, k + 1), at(i + 1, k)], [at(i, k), at(i, k + 1), at(i + 1, k + 1)]]) {
+    n.crossVectors(tri[1].clone().sub(tri[0]), tri[2].clone().sub(tri[0]))
+    if (n.length() < 1e-7) continue
+    n.normalize()
+    const t = (k + 0.5) / K
+    // 山頂的雪沿著溝谷往下延伸成一道道雪舌，山腳是連續的雪坡
+    const a = (i / N) * Math.PI * 2
+    const tongue = 0.2 * Math.max(0, Math.sin(a * 5 + seed * 1.7 + t * 1.5)) ** 2 + 0.03 * Math.sin(i * 2.1 + seed)
+    const white = t > line + 0.06 - tongue * 1.7 || t < 0.1 + tongue * 0.35
+    const token = white ? snow : rocks[n.y > 0.62 ? 1 : Math.sin(a * 7 + t * 5 + seed) > 0.35 ? 2 : 0]
+    if (!groups.has(token)) groups.set(token, [])
+    tri.forEach((p) => groups.get(token).push(p.x, p.y, p.z))
+  }
+  for (const [token, list] of groups) {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+    g.computeVertexNormals()
+    L.fine(g, token)
+  }
+}
+// 積雪的窗台花箱：雪、綠葉與天竺葵
+const alpFlowerBox = (F, x, y, w, z = 0.02) => {
+  F.fine(box(w, 0.018, 0.022), 'logDeep', [x, y, z])
+  const n = Math.round(w / 0.014)
+  for (let i = 0; i < n; i += 1) F.fine(ball(0.0085, 6, 5), ['moss', 'berrySoft', 'snow', 'moss', 'rosePale'][(i * 3) % 5], [x - w / 2 + (w / n) * (i + 0.5), y + 0.012 + (i % 2) * 0.004, z + ((i % 3) - 1) * 0.004], [i, i, 0], [1.1, 0.8, 1])
+}
+// 木陽台：雕花欄板、上緣積雪、花箱
+function alpBalcony(F, x, y, w, out = 0.1, { boxes = [] } = {}) {
+  F.fine(box(w, 0.014, out), 'logDeep', [x, y - 0.004, out / 2])
+  const n = Math.round(w / 0.022)
+  for (let i = 0; i < n; i += 1) F.fine(box(0.0165, 0.056, 0.006), i % 2 ? 'logWood' : 'logLight', [x - w / 2 + (w / n) * (i + 0.5), y + 0.034, out - 0.006])
+  for (const s of [-1, 1]) for (let k = 0; k < 4; k += 1) F.fine(box(0.006, 0.056, 0.0165), k % 2 ? 'logWood' : 'logLight', [x + s * (w / 2 - 0.004), y + 0.034, 0.012 + k * ((out - 0.02) / 3.5)])
+  F.fine(box(w + 0.012, 0.009, 0.016), 'logLight', [x, y + 0.066, out - 0.006])
+  F.fine(rbox(w + 0.008, 0.008, 0.013, 0.003), 'snow', [x, y + 0.073, out - 0.006])
+  for (const s of [-1, 1]) F.fine(box(0.014, 0.009, out), 'logLight', [x + s * (w / 2 - 0.004), y + 0.066, out / 2])
+  for (const s of [-1, 1]) F.strut([x + s * (w / 2 - 0.03), y - 0.07, 0.004], [x + s * (w / 2 - 0.03), y - 0.01, out - 0.02], 0.007, 'logDeep', false, 6)
+  boxes.forEach((c) => alpFlowerBox(F, x + c, y + 0.05, 0.11, out + 0.008))
+}
+// 木屋：石基、白灰泥一樓、原木二樓、木板山牆與厚雪大屋頂；山牆正面朝自己的 +z、屋脊沿 z
+function alpineChalet(L, [x, z], y, rotY, { w = 0.52, d = 0.54, h1 = 0.18, h2 = 0.18, rise = 0.17, attic = false, chimney = [0.12, -0.1], skis = true } = {}) {
+  const T = placed(L, [x, y, z], rotY)
+  const B = 0.035
+  T.fine(box(w + 0.024, B + 0.1, d + 0.024), 'castleStoneDeep', [0, B / 2 - 0.05, 0])
+  T.fine(box(w - 0.012, h1 + h2, d - 0.012), 'logDeep', [0, B + (h1 + h2) / 2, 0])
+  const sides = [[0, w, 0, d / 2], [Math.PI, w, 0, -d / 2], [HALF, d, w / 2, 0], [-HALF, d, -w / 2, 0]]
+  sides.forEach(([r, fw, px, pz]) => {
+    const F = placed(T, [px, 0, pz], r)
+    cobbleWall(placed(F, [0, -0.04, 0]), fw, B + 0.062, r)
+    F.fine(box(fw, h1 - 0.022, 0.014), 'poolCoping', [0, B + 0.022 + (h1 - 0.022) / 2, -0.004])
+    F.fine(box(fw + 0.02, 0.016, 0.022), 'logDeep', [0, B + h1, 0.002])
+    const U = placed(F, [0, B + h1 + 0.006, 0])
+    logWall(U, fw, h2 - 0.004)
+    const front = r === 0
+    const long = Math.abs(r) === HALF
+    const cols = long ? [-d * 0.28, d * 0.02, d * 0.3] : [-w * 0.3, 0, w * 0.3]
+    cols.forEach((c, i) => {
+      if (front && i === 1) return
+      lodgeWindow(F, c, B + 0.108, 0.062, 0.078)
+      if (!front) lodgeWindow(U, c, 0.098, 0.062, 0.08)
+      if (long) alpFlowerBox(U, c, 0.044, 0.09, 0.02)
+    })
+    if (long) return
+    boardGable(placed(U, [0, h2 - 0.004, 0]), w / 2, rise, { truss: false })
+    if (!front) return
+    // 正面：拱花木門、二樓整排陽台、山牆小陽台
+    F.fine(box(0.1, 0.152, 0.012), 'logLight', [0, B + 0.076, 0.004])
+    F.fine(box(0.08, 0.142, 0.016), 'logWood', [0, B + 0.071, 0.004])
+    F.fine(box(0.052, 0.045, 0.019), 'suiteLit', [0, B + 0.108, 0.004])
+    F.fine(box(0.003, 0.045, 0.022), 'logDeep', [0, B + 0.108, 0.004])
+    F.fine(ring(0.0165, 0.0055), 'moss', [0, B + 0.068, 0.016])
+    F.fine(ball(0.005, 6, 4), 'carRed', [0, B + 0.051, 0.021])
+    for (const s of [-1, 1]) F.fine(ball(0.0095, 8, 6), 'lamp', [s * 0.072, B + 0.13, 0.018])
+    for (const c of [-w * 0.32, 0, w * 0.32]) {
+      if (c) lodgeWindow(U, c, 0.1, 0.066, 0.088)
+      else {
+        U.fine(box(0.1, 0.145, 0.014), 'logDeep', [0, 0.078, 0.008])
+        for (const s of [-1, 1]) U.fine(box(0.038, 0.125, 0.017), 'suiteLit', [s * 0.022, 0.076, 0.008])
+        for (const s of [-1, 1]) U.fine(box(0.022, 0.14, 0.01), 'spruce', [s * 0.066, 0.078, 0.012])
+      }
+    }
+    alpBalcony(placed(U, [0, 0.002, 0]), 0, 0, w + 0.05, 0.1, { boxes: [-w * 0.3, 0, w * 0.3] })
+    const gy = B + h1 + h2
+    if (attic) {
+      for (const c of [-0.075, 0.075]) lodgeWindow(placed(F, [0, gy, 0]), c, 0.062, 0.062, 0.078)
+      alpBalcony(placed(F, [0, gy - 0.005, 0]), 0, 0, 0.32, 0.075, { boxes: [-0.07, 0.07] })
+    } else lodgeWindow(placed(F, [0, gy, 0]), 0, 0.064, 0.07, 0.066)
+  })
+  snowGable(placed(T, [0, B + h1 + h2 + 0.004, 0], HALF), [0, 0, 0], d, w, rise, { over: 0.105, eave: 0.095, snow: 0.05 })
+  for (const s of [-1, 1]) icicles(placed(T, [s * (w / 2 + 0.094), B + h1 + h2 - 0.05, 0], s * HALF), d * 0.9, 0, 0)
+  // 紅磚煙囪與炊煙
+  const [cx, cz] = chimney
+  const C = placed(T, [cx, B + h1 + h2 + rise * (1 - Math.abs(cx) / (w / 2)) - 0.02, cz])
+  C.fine(box(0.064, 0.16, 0.064), 'hanokBrick', [0, 0.07, 0])
+  for (let k = 0; k < 8; k += 1) C.fine(box(0.0665, 0.0022, 0.0665), 'jiufenBrickLight', [0, 0.004 + k * 0.018, 0])
+  C.fine(box(0.078, 0.014, 0.078), 'jiufenBrick', [0, 0.154, 0])
+  C.fine(rbox(0.076, 0.016, 0.076, 0.006), 'snow', [0, 0.167, 0])
+  chimneySmoke(C, [0, 0.19, 0])
+  if (skis) {
+    // 靠在門邊牆上的滑雪板與長椅
+    const S = placed(T, [w * 0.15, 0.012, d / 2 + 0.03])
+    for (const [dx, t] of [[0, 'rose'], [0.017, 'rose'], [0.045, 'aegeanBlue'], [0.062, 'aegeanBlue']]) S.fine(rbox(0.0105, 0.15, 0.004, 0.0018), t, [dx, 0.075, 0], [-0.13, 0, 0.04])
+  }
+  withTag({ kind: 'prop' }, () => {
+    const K = placed(T, [-w * 0.3, 0, d / 2 + 0.05])
+    K.fine(box(0.11, 0.007, 0.034), 'logLight', [0, 0.032, 0])
+    K.fine(box(0.11, 0.018, 0.006), 'logLight', [0, 0.056, -0.016])
+    for (const s of [-1, 1]) K.fine(box(0.007, 0.05, 0.03), 'logDeep', [s * 0.045, 0.02, 0])
+  })
+  return T
+}
+// 纜車車廂：吊臂掛在鋼索上，圓角車廂與一圈玻璃窗；沿 curve 繞行
+const alpGondola = tagged('prop', function alpGondola(L, curve, at, ms) {
+  const p = curve.getPointAt(at)
+  const V = L.rig([p.x, p.y, p.z], { type: 'track', curve, at, laps: 1, ms })
+  V.fine(rbox(0.05, 0.012, 0.014, 0.004), 'graphite', [0, 0.002, 0])
+  for (const dx of [-0.017, 0.017]) V.fine(cyl(0.007, 0.007, 0.008, 10).rotateX(HALF), 'steel', [dx, 0.007, 0])
+  V.strut([0, 0, 0], [0, -0.05, 0], 0.0042, 'graphite', false, 6)
+  V.fine(rbox(0.07, 0.008, 0.05, 0.003), 'graphite', [0, -0.052, 0])
+  V.fine(rbox(0.112, 0.085, 0.082, 0.016), 'rosePale', [0, -0.099, 0])
+  V.fine(rbox(0.104, 0.036, 0.086, 0.004), 'suiteLit', [0, -0.088, 0])
+  V.fine(rbox(0.1155, 0.036, 0.068, 0.004), 'suiteLit', [0, -0.088, 0])
+  for (const dx of [-0.053, -0.018, 0.018, 0.053]) V.fine(box(0.006, 0.04, 0.0885), 'rosePale', [dx, -0.088, 0])
+  for (const dz of [0, -0.036, 0.036]) V.fine(box(0.1175, 0.04, 0.006), 'rosePale', [0, -0.088, dz])
+  V.fine(box(0.116, 0.005, 0.0855), 'linen', [0, -0.122, 0])
+  V.fine(rbox(0.1, 0.012, 0.07, 0.005), 'snow', [0, -0.055, 0])
+})
+// 纜車塔架：錐形鋼柱、橫臂與兩側滑輪組；top 為鋼索高度，cz 為兩條鋼索離中心的距離
+function alpPylon(L, [x, z], y, top, cz) {
+  const T = placed(L, [x, y, z])
+  const h = top - y
+  T.fine(cyl(0.03, 0.036, 0.02, 12), 'castleStone', [0, 0.004, 0])
+  T.fine(cyl(0.0115, 0.0185, h - 0.02, 12), 'steel', [0, (h - 0.02) / 2, 0])
+  T.fine(rbox(0.022, 0.016, cz * 2 + 0.07, 0.004), 'steel', [0, h - 0.028, 0])
+  T.fine(rbox(0.03, 0.03, 0.03, 0.006), 'silver', [0, h - 0.026, 0])
+  for (const s of [-1, 1]) {
+    T.fine(rbox(0.09, 0.007, 0.01, 0.003), 'graphite', [0, h - 0.014, s * cz])
+    for (const dx of [-0.034, 0, 0.034]) T.fine(cyl(0.0068, 0.0068, 0.01, 10).rotateX(HALF), 'steel', [dx, h - 0.0065, s * cz])
+  }
+  T.fine(rbox(0.026, 0.008, cz * 2 + 0.07, 0.003), 'snow', [0, h - 0.018, 0])
+  for (let k = 0; k < 7; k += 1) T.fine(box(0.014, 0.003, 0.004), 'silver', [0.013, 0.05 + k * (h / 9), 0])
+}
+// 纜車站：架在木柱上的粉色站房，朝下坡的一面敞開讓車廂進出；車廂進出口朝自己的 −x
+function alpStation(L, [x, z], y, floor, cable, { w = 0.34, d = 0.36, back = true } = {}) {
+  const T = placed(L, [x, 0, z])
+  T.fine(box(w, floor - y + 0.06, d), 'castleStone', [0, (floor + y - 0.06) / 2, 0])
+  T.fine(box(w + 0.02, 0.014, d + 0.02), 'logWood', [0, floor, 0])
+  const H = cable - floor + 0.075
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.fine(box(0.022, H, 0.022), 'logDeep', [sx * (w / 2 - 0.012), floor + H / 2, sz * (d / 2 - 0.012)])
+  if (back) {
+    // 後牆與兩側窗牆
+    const wall = (F, fw) => {
+      boardWall(F, fw, H, 'riadPink', 'riadRose')
+      const n = Math.max(1, Math.round(fw / 0.11))
+      for (let i = 0; i < n; i += 1) cottageWindow(F, -fw / 2 + (fw / n) * (i + 0.5), H * 0.55, 0.055, 0.075, 'logDeep')
+    }
+    wall(placed(T, [w / 2, floor, 0], HALF), d)
+    wall(placed(T, [w * 0.12, floor, d / 2]), w * 0.7)
+    wall(placed(T, [w * 0.12, floor, -d / 2], Math.PI), w * 0.7)
+  }
+  snowGable(T, [0, floor + H, 0], w, d, 0.12, { over: 0.05, eave: 0.045, snow: 0.04 })
+  for (const s of [-1, 1]) T.fine(prism([[-d / 2, 0], [d / 2, 0], [0, 0.118]].map(([a, c]) => [a, -c]), 0.01).rotateX(HALF), 'riadPink', [s * (w / 2 - 0.006) - 0.004, floor + H, 0], [0, HALF, 0])
+  // 迴轉大輪
+  T.fine(cyl(0.062, 0.062, 0.008, 26), 'graphite', [w * 0.12, cable + 0.012, 0])
+  T.fine(cyl(0.05, 0.05, 0.01, 26), 'steel', [w * 0.12, cable + 0.012, 0])
+  T.fine(cyl(0.012, 0.012, 0.08, 10), 'graphite', [w * 0.12, cable + 0.045, 0])
+}
+// 登山路標：木柱上幾片箭頭牌，頂端積雪
+const alpSign = tagged('prop', function alpSign(L, [x, z], y, turn = 0) {
+  const S = placed(L, [x, y, z], turn)
+  S.fine(cyl(0.0085, 0.01, 0.2, 8), 'logDeep', [0, 0.09, 0])
+  for (const [dy, dir] of [[0.165, 1], [0.13, -1], [0.095, 1]]) {
+    const s = new Shape().moveTo(-0.045, -0.013).lineTo(0.045, -0.013).lineTo(0.062, 0).lineTo(0.045, 0.013).lineTo(-0.045, 0.013).closePath()
+    S.fine(new ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: false }), dir > 0 ? 'logLight' : 'bridgeWood', [dir * 0.014, dy, dir > 0 ? 0.008 : 0.016], [0, dir > 0 ? 0 : Math.PI, 0])
+    for (let k = 0; k < 3; k += 1) S.fine(box(0.018, 0.003, 0.002), 'logDeep', [dir * 0.014 + (k - 1) * 0.024, dy, 0.0172])
+  }
+  S.fine(ball(0.0135, 9, 6), 'snow', [0, 0.192, 0], [0, 0, 0], [1.1, 0.7, 1.1])
+})
+// 腳踩滑雪板、手拿雪杖的旅人
+function alpSkier(L, [x, z], y, rotY, colors) {
+  winterFolk(L, [x, z], y + 0.004, rotY, colors)
+  withTag({ kind: 'person' }, () => {
+    const P = placed(L, [x, y, z], rotY)
+    for (const s of [-1, 1]) {
+      P.fine(rbox(0.0095, 0.004, 0.14, 0.0015), colors[2], [s * 0.012, 0.004, 0.012])
+      P.fine(box(0.0095, 0.0035, 0.014), colors[2], [s * 0.012, 0.0085, 0.085], [-0.6, 0, 0])
+      P.strut([s * 0.034, 0.002, 0.014], [s * 0.029, 0.082, 0.008], 0.0017, 'graphite', false, 5)
+      P.fine(cyl(0.006, 0.006, 0.0015, 8), 'graphite', [s * 0.0335, 0.01, 0.0135])
+    }
+  })
+}
+// 插在雪地裡的一對雪鞋
+const snowshoes = tagged('prop', function snowshoes(L, [x, z], y, turn = 0) {
+  for (const s of [-1, 1]) {
+    const S = placed(L, [x, y, z], turn)
+    S.fine(new TorusGeometry(0.024, 0.0036, 6, 20), 'logWood', [s * 0.028, 0.06, 0], [-0.12, 0, s * 0.12], [1, 1.7, 1])
+    for (let k = -2; k <= 2; k += 1) S.fine(box(0.04 - Math.abs(k) * 0.006, 0.0018, 0.0018), 'straw', [s * 0.028, 0.06 + k * 0.012, 0], [0, 0, s * 0.12])
+    S.fine(box(0.0018, 0.066, 0.0018), 'straw', [s * 0.028, 0.06, 0], [0, 0, s * 0.12])
+  }
+})
+
+// 瑞士式特色住宿：雪山、纜車、原木小屋與結冰的溪流
+function alpineVillage(b) {
+  const L = unlined(plinth(b, '瑞士式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R, Y] = [1.74, 0.34, 0.15]
+  const river = smoothLine([[0.42, 0, -0.34], [0.32, 0, -0.08], [0.24, 0, 0.18], [0.36, 0, 0.5], [0.42, 0, 0.8], [0.34, 0, 1.08], [0.24, 0, 1.36], [0.3, 0, 1.78]], 70).map((p) => [p.x, p.z])
+  const roads = [
+    [[-0.62, 1.8], [-0.56, 1.4], [-0.36, 1.06], [-0.14, 0.84], [0.1, 0.8]],
+    [[0.72, 0.78], [0.86, 0.66], [0.84, 0.42], [0.72, 0.16], [0.66, -0.12]],
+    [[-0.36, 1.06], [-0.5, 0.72], [-0.72, 0.42], [-0.86, 0.28]],
+    [[0.86, 0.66], [0.84, 0.98]],
+  ].map((list) => smoothLine(list.map(([x, z]) => [x, 0, z]), 26).map((p) => [p.x, p.z]))
+  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
+  const nearRiver = dist(river)
+  const nearRoad = dist(roads.flat())
+  // [x, z, 半徑, 高度]：房子、塔架與橋頭的平地
+  const flats = [[-0.86, -0.42, 0.62, Y + 0.02], [0.12, -1.0, 0.44, 0.36], [1.24, 0.26, 0.36, 0.3], [1.2, 1.02, 0.42, 0.2], [1.46, -0.5, 0.25, 0.74], [-0.24, 0.44, 0.24, Y], [-0.1, -0.52, 0.17, 0.19]]
+  const slope = (x, z) => {
+    let y = Y + 0.02 * Math.sin(x * 2.3 + 0.4) * Math.cos(z * 2.1) + 0.01 * Math.sin(x * 5.1 - z * 4.3)
+    y += 0.3 * ramp(-0.35, -1.35, z) + 0.62 * ramp(0.42, 1.5, x) * ramp(0.2, -0.36, z) * (1 - 0.75 * ramp(-0.8, -1.3, z)) + 0.12 * ramp(0.7, 1.4, x) * ramp(1.5, 0.2, z)
+    return y
+  }
+  const towers = [0.5, 1.02].map((x) => [x, -0.52, 0.055, slope(x, -0.52)])
+  const height = (x, z) => {
+    let y = slope(x, z)
+    for (const [fx, fz, r, level] of [...flats, ...towers]) {
+      const k = 1 - ramp(r, r + 0.17, Math.hypot(x - fx, z - fz))
+      y = y * (1 - k) + level * k
+    }
+    const d = nearRoad(x, z)
+    y -= 0.01 * (1 - ramp(0.05, 0.11, d))
+    const w = nearRiver(x, z)
+    const bed = 0.045
+    const k = 1 - ramp(0.09, 0.2, w)
+    return y * (1 - k) + bed * k
+  }
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.01 + Math.sin(z * 57 - x * 23) * 0.009
+  const steep = (x, z) => Math.hypot(height(x + 0.025, z) - height(x - 0.025, z), height(x, z + 0.025) - height(x, z - 0.025)) / 0.05
+  terrain(L, { M, R, N: 116, height, base: 'snowField', zones: [
+    ['alpRock', (x, z) => (x > 0.75 && z < 0.7 ? steep(x, z) - 1.35 + speck(x, z) * 9 : -1)],
+    ['snowTrack', (x, z) => 0.009 - Math.abs(nearRoad(x, z) - 0.035) + speck(x, z) * 0.3],
+    ['snowPacked', (x, z) => 0.072 - nearRoad(x, z) + speck(x, z)],
+  ] })
+  terrainSides(L, { M, R, height, strata: [['snowShadow', (x, z, y, u) => y * 0.36 + Math.sin(u * 6) * 0.012], ['snowShade', (x, z, y, u) => y * 0.74 + Math.sin(u * 4 + 1) * 0.012], ['snowField', () => 9]] })
+  const O = (x, z, dy = 0) => height(x, z) + dy
+
+  // ---- 結冰的溪流：清淺溪水、岸邊浮冰與圓石 ----
+  const W = 0.092
+  const bank = (o) => river.map(([x, z], i) => {
+    const [a, c] = [river[Math.max(0, i - 1)], river[Math.min(river.length - 1, i + 1)]]
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1])
+    return [x + (-(c[1] - a[1]) / len) * o, Math.min(M - 0.002, z + ((c[0] - a[0]) / len) * o)]
+  })
+  L.fine(flatSlab([...bank(0.155), ...bank(-0.155).reverse()], W), 'basin')
+  river.forEach(([x, z], i) => {
+    if (i % 3 || z > 1.68 || i < 3) return
+    for (const s of [-1, 1]) {
+      const [px, pz] = bank(s * (0.1 + (i % 4) * 0.01))[i]
+      L.fine(polyPrism(6, 0.05 + (i % 5) * 0.008, 0.006), i % 2 ? 'iceBlue' : 'snow', [px, W, pz], [0, i, 0], [1, 1, 1.5])
+    }
+  })
+  for (const [i, o, r] of [[16, 0.07, 0.04], [19, -0.08, 0.034], [27, 0.09, 0.036], [48, -0.06, 0.046], [51, 0.05, 0.036], [55, -0.02, 0.03], [58, 0.09, 0.044]]) {
+    const [x, z] = bank(o)[i]
+    crag(L, [x, z], W - 0.02, r, i, ['alpRockLight', 'taihu', 'alpRock'])
+    L.fine(ball(r * 0.95, 12, 6), 'snow', [x, W - 0.02 + r * 0.98, z], [0, i, 0], [1.05, 0.34, 0.95])
+  }
+
+  // ---- 雪山 ----
+  const inside = clampInto(M - 0.004, R)
+  snowPeak(L, [-0.42, -1.4], 0.28, 0.46, 0.8, 1.4, inside)
+  snowPeak(L, [0.92, -1.36], 0.3, 0.68, 1.3, 4.2, inside)
+  snowPeak(L, [1.5, -1.12], 0.4, 0.42, 0.85, 7.7, inside)
+  snowPeak(L, [-1.3, -1.44], 0.3, 0.36, 0.34, 2.6, inside, { line: 0.5 })
+
+  // ---- 木屋 ----
+  const A = alpineChalet(L, [-0.84, -0.42], Y + 0.02, 0, { w: 0.68, d: 0.68, h1: 0.2, h2: 0.19, rise: 0.21, attic: true, chimney: [-0.17, -0.04] })
+  // 大木屋左側的石造側屋
+  const S = placed(A, [-0.44, 0, 0.1])
+  S.fine(box(0.2, 0.18, 0.36), 'castleStoneDeep', [0, 0.05, 0])
+  for (const [r, fw, px, pz] of [[0, 0.2, 0, 0.18], [Math.PI, 0.2, 0, -0.18], [-HALF, 0.36, -0.1, 0]]) cobbleWall(placed(S, [px, -0.03, pz], r), fw, 0.17, r + 2)
+  lodgeWindow(placed(S, [-0.1, 0, 0], -HALF), 0.07, 0.075, 0.06, 0.06, false)
+  lodgeDoor(placed(S, [0, 0, 0.184]), 0.0, 0.115)
+  const lean = new Shape().moveTo(-0.15, -0.016).lineTo(0.12, 0.092).lineTo(0.12, 0.106).lineTo(-0.15, -0.002).closePath()
+  S.fine(new ExtrudeGeometry(lean, { depth: 0.44, bevelEnabled: false }), 'logDeep', [0, 0.14, -0.22])
+  const cover = new Shape().moveTo(-0.15, -0.002).quadraticCurveTo(-0.16, 0.036, -0.12, 0.046).lineTo(0.11, 0.142).lineTo(0.11, 0.1).closePath()
+  S.fine(new ExtrudeGeometry(cover, { depth: 0.41, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.004, bevelSegments: 3 }), 'snow', [0, 0.14, -0.205])
+  alpineChalet(L, [0.12, -1.0], 0.355, 0.12, { w: 0.5, d: 0.44, h1: 0.16, h2: 0.16, rise: 0.15, chimney: [-0.1, 0.0] })
+  alpineChalet(L, [1.24, 0.26], 0.295, -0.95, { w: 0.44, d: 0.42, h1: 0.155, h2: 0.155, rise: 0.14, chimney: [0.1, -0.02] })
+  const D = alpineChalet(L, [1.2, 1.02], 0.195, -0.75, { w: 0.48, d: 0.46, h1: 0.16, h2: 0.16, rise: 0.15, chimney: [0.1, 0.02] })
+  // 右前木屋旁的柴房
+  const K = placed(D, [0.33, 0, 0.02])
+  K.fine(box(0.16, 0.16, 0.24), 'logDeep', [0, 0.05, 0])
+  for (const [r, fw, px, pz] of [[0, 0.16, 0, 0.12], [Math.PI, 0.16, 0, -0.12], [HALF, 0.24, 0.08, 0]]) boardWall(placed(K, [px, -0.03, pz], r), fw, 0.165, 'logWood', 'logDeep')
+  lodgeDoor(placed(K, [0, 0, 0.124]), 0, 0.105, 'logDeep')
+  snowGable(placed(K, [0, 0.135, 0], HALF), [0, 0, 0], 0.24, 0.17, 0.05, { over: 0.03, eave: 0.03, snow: 0.032 })
+
+  // ---- 纜車：兩座車站、兩座塔架、繞行的鋼索與四節車廂 ----
+  const CZ = 0.072
+  const cz0 = -0.52
+  const low = [-0.1, 0.5]
+  const high = [1.44, 1.0]
+  const yOf = (x) => low[1] + ((high[1] - low[1]) * (x - low[0])) / (high[0] - low[0])
+  const loop = []
+  for (let i = 0; i <= 12; i += 1) loop.push(v3(low[0] + ((high[0] - low[0]) * i) / 12, yOf(low[0] + ((high[0] - low[0]) * i) / 12), cz0 + CZ))
+  for (let i = 1; i < 6; i += 1) { const a = (i / 6) * Math.PI; loop.push(v3(high[0] + Math.sin(a) * CZ, high[1], cz0 + Math.cos(a) * CZ)) }
+  for (let i = 12; i >= 0; i -= 1) loop.push(v3(low[0] + ((high[0] - low[0]) * i) / 12, yOf(low[0] + ((high[0] - low[0]) * i) / 12), cz0 - CZ))
+  for (let i = 1; i < 6; i += 1) { const a = (i / 6) * Math.PI; loop.push(v3(low[0] - Math.sin(a) * CZ, low[1], cz0 - Math.cos(a) * CZ)) }
+  const cable = new CatmullRomCurve3(loop, true, 'centripetal')
+  L.fine(taperTube(cable.getSpacedPoints(110), () => 0.0032, { sides: 5 }), 'graphite')
+  for (const at of [0.09, 0.34, 0.59, 0.84]) alpGondola(L, cable, at, 46000)
+  for (const x of [0.5, 1.02]) alpPylon(L, [x, cz0], O(x, cz0), yOf(x), CZ)
+  alpStation(L, [1.44, cz0], 0.72, 0.79, high[1], { w: 0.32, d: 0.36 })
+  alpStation(L, [-0.1, cz0], 0.17, 0.27, low[1], { w: 0.28, d: 0.34, back: false })
+
+  // ---- 木拱橋 ----
+  taikoBridge(L, [0.41, 0.79], 0.52, 0.17, 0.145, 0.09)
+  for (const s of [-1, 1]) for (let i = 0; i < 9; i += 1) {
+    const t = (i + 0.5) / 9
+    L.fine(rbox(0.05, 0.007, 0.011, 0.003), 'snow', [0.41 - 0.26 + 0.52 * t, 0.145 + 0.36 * t * (1 - t) + 0.0745, 0.79 + s * 0.081], [0, 0, Math.atan2(0.36 * (1 - 2 * t), 0.52)])
+  }
+
+  // ---- 營火與木長椅 ----
+  const FY = Y
+  desertFire(L, [-0.22, 0.42], FY, 0)
+  for (let i = 0; i < 12; i += 1) L.fine(ball(0.018, 7, 5), i % 2 ? 'castleStone' : 'castleStoneDeep', [-0.22 + Math.cos(i * 0.5236) * 0.064, FY + 0.01, 0.42 + Math.sin(i * 0.5236) * 0.064], [i, i, 0], [1.1, 0.8, 1])
+  const settle = tagged('prop', (x, z, a) => {
+    const T = placed(L, [x, O(x, z, -0.002), z], a)
+    T.fine(box(0.15, 0.008, 0.042), 'logLight', [0, 0.035, 0])
+    for (const dy of [0.052, 0.07]) T.fine(box(0.15, 0.012, 0.007), 'logWood', [0, dy, -0.024], [-0.1, 0, 0])
+    for (const s of [-1, 1]) T.fine(box(0.009, 0.076, 0.04), 'logDeep', [s * 0.066, 0.034, -0.008])
+    T.fine(rbox(0.05, 0.008, 0.04, 0.003), 'rosePale', [0.02, 0.042, 0])
+  })
+  settle(-0.22, 0.24, 0)
+  settle(-0.04, 0.44, -HALF)
+  settle(-0.4, 0.46, HALF)
+  settle(-0.24, 0.62, Math.PI)
+
+  // ---- 圍欄、石矮牆、路標、滑雪客 ----
+  railFence(L, [[-1.5, 0.56], [-1.3, 0.78], [-1.0, 0.92], [-0.7, 0.98]], height, { h: 0.1, gap: 0.16 })
+  railFence(L, [[0.02, 0.02], [0.06, 0.3], [0.1, 0.56]], height, { h: 0.09, gap: 0.14 })
+  railFence(L, [[0.02, 1.0], [0.02, 1.26]], height, { h: 0.09, gap: 0.13 })
+  railFence(L, [[0.52, 0.1], [0.56, 0.34], [0.62, 0.56]], height, { h: 0.09, gap: 0.13 })
+  railFence(L, [[-0.24, -0.84], [-0.2, -0.72], [0.08, -0.7]], height, { h: 0.08, gap: 0.12 })
+  railFence(L, [[0.76, 1.56], [1.1, 1.62], [1.4, 1.54]], height, { h: 0.1, gap: 0.16 })
+  const wall = (points, h) => points.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const F = placed(L, [(x1 + x2) / 2, Math.min(O(x1, z1), O(x2, z2)) - 0.02, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    F.fine(box(w, h, 0.05), 'castleStoneDeep', [0, h / 2, -0.03])
+    cobbleWall(F, w + 0.01, h, x1 * 9)
+    F.fine(rbox(w + 0.03, 0.022, 0.072, 0.009), 'snow', [0, h + 0.004, -0.024])
+  })
+  wall([[-1.34, 0.98], [-1.06, 1.12], [-0.76, 1.16]], 0.085)
+  wall([[0.62, 0.0], [0.62, 0.2]], 0.07)
+  alpSign(L, [-0.88, 1.42], O(-0.88, 1.42), 0.2)
+  alpSign(L, [0.68, 1.24], O(0.68, 1.24), -0.25)
+  alpSkier(L, [-1.06, 0.4], O(-1.06, 0.4), 0.3, ['kayakPink', 'indigo', 'truckTeal'])
+  alpSkier(L, [-0.9, 0.52], O(-0.9, 0.52), -0.3, ['truckBlue', 'graphite', 'rose'])
+  snowshoes(L, [-0.62, 0.76], O(-0.62, 0.76, -0.012), 0.2)
+  winterFolk(L, [-0.3, 0.98], O(-0.3, 0.98, 0.004), 0.9, ['ginkgo', 'graphite', 'carRed'])
+  winterFolk(L, [0.8, 0.72], O(0.8, 0.72, 0.004), -0.9, ['spruce', 'indigo', 'linen'])
+  woodenSled(L, [-1.32, 0.36], O(-1.32, 0.36, 0.002), 0.5)
+  woodPile(placed(L, [0, O(0.4, -0.72, -0.004), 0]), [0.4, -0.72], 0.1)
+  for (const [x, z, h] of [[-0.42, 0.84, 0.19], [0.7, 0.62, 0.19]]) parkLamp(retoken(placed(L, [0, O(x, z), 0]), { parkIron: 'logDeep' }), [x, z], h)
+
+  // ---- 積雪雲杉、雪岩、枯枝、雪堆 ----
+  for (const [x, z, s] of [[-1.6, -0.98, 0.95], [-1.42, -1.14, 1.1], [-1.62, -0.6, 0.85], [-1.6, -0.16, 1.05], [-1.62, 0.2, 0.75], [-1.0, -0.94, 0.6], [-0.36, -0.92, 0.5], [0.58, -0.7, 0.42], [0.74, -0.62, 0.45], [0.72, -0.34, 0.45], [0.76, -0.2, 0.6], [0.92, 0.0, 0.52], [1.6, 0.6, 0.95], [1.6, 0.76, 0.7], [1.62, 1.36, 0.9], [-0.24, 1.32, 0.72], [-1.56, 1.22, 0.7]]) snowFir(L, [x, z], O(x, z, -0.01), s)
+  for (const [x, z, r, k] of [[-0.96, 1.28, 0.06, 1], [-0.68, 1.3, 0.042, 2], [0.62, 1.4, 0.06, 3], [0.72, 1.44, 0.04, 4], [-1.5, 0.98, 0.05, 5], [0.9, -0.36, 0.05, 6], [1.62, -0.12, 0.07, 7], [1.5, -0.02, 0.05, 8]]) {
+    crag(L, [x, z], O(x, z, -0.012), r, k, ['alpRockLight', 'taihu', 'alpRock'])
+    L.fine(ball(r * 0.95, 12, 6), 'snow', [x, O(x, z, r * 0.94), z], [0, k, 0], [1.05, 0.36, 0.95])
+  }
+  for (const [x, z, s] of [[-1.46, 0.7, 0.9], [-0.06, 1.5, 1], [0.8, 1.38, 0.9], [-0.52, 1.52, 0.8], [0.66, 0.92, 0.7], [-1.2, 1.42, 1]]) bareShrub(L, [x, z], O(x, z, -0.004), s)
+  for (const [x, z, r] of [[-1.3, 1.56, 0.09], [-0.32, 1.6, 0.08], [0.94, 1.44, 0.07], [-0.48, -0.86, 0.07], [0.5, -0.5, 0.07]]) L.fine(ball(r, 14, 8), 'snow', [x, O(x, z, -r * 0.1), z], [0, r * 90, 0], [1.35, 0.42, 1])
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -13520,6 +13914,7 @@ export const DIORAMAS = {
   hotel_taiwan: taiwanInn,
   hotel_nordic: nordicCamp,
   hotel_aegean: aegeanVillage,
+  hotel_alpine: alpineVillage,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
