@@ -12107,6 +12107,533 @@ function savannaCamp(b) {
   people(L, [[FX + 0.1, FZ + 0.09, Y + 0.017]].map(([x, z, y]) => [x + 0.13, z + 0.2, y - 0.016]))
 }
 
+// ---------- 台灣式特色住宿（山城茶樓） ----------
+const HILL_STONE = ['hillStone', 'hillStoneLight', 'hillStoneDeep', 'hillStone', 'taihu']
+// 石砌平台：實心石台，四面露出地面的部分砌上一塊塊石頭；outside(x, z) 為外側地面高度
+function masonry(L, [x0, x1, z0, z1], top, outside, { pave = 0.1 } = {}) {
+  L.fine(box(x1 - x0 - 0.008, top - 0.004, z1 - z0 - 0.008), 'hillStoneDeep', [(x0 + x1) / 2, (top - 0.004) / 2, (z0 + z1) / 2])
+  const rh = 0.038
+  for (const [w, at, turn] of [[x1 - x0, (l) => [l, z1], 0], [x1 - x0, (l) => [l, z0], 0], [z1 - z0, (l) => [x0, l], HALF], [z1 - z0, (l) => [x1, l], HALF]]) {
+    const from = turn ? z0 : x0
+    const [mx, mz] = at(from + w / 2)
+    const [ox, oz] = turn ? [Math.sign(mx - (x0 + x1) / 2) * 0.03, 0] : [0, Math.sign(mz - (z0 + z1) / 2) * 0.03]
+    for (let r = 0; top - rh * r > 0.02; r += 1) {
+      let l = 0
+      for (let i = 0; l < w - 0.004; i += 1) {
+        const sw = Math.min(w - l, 0.05 + ((r * 7 + i * 5) % 6) * 0.009)
+        const [px, pz] = at(from + l + sw / 2)
+        const y = top - 0.004 - rh * (r + 0.5)
+        if (y + rh > outside(px + ox, pz + oz)) L.fine(box(sw - 0.005, rh - 0.005, 0.012), HILL_STONE[(r * 3 + i * 2) % 5], [px, y, pz], [0, turn, 0])
+        l += sw
+      }
+    }
+  }
+  if (pave) stonePaving(L, [x0 + 0.004, x1 - 0.004, z0 + 0.004, z1 - 0.004], top - 0.003, pave, ['flagstone', 'hillStoneLight', 'rockLight', 'hillStoneLight'])
+}
+// 石階：dir 為往上爬的方向（單位向量），from 為最低處的中點 [x, y, z]，run 為水平長度、rise 為高度；兩側有斜面石護欄
+function stoneFlight(L, [x, y, z], [dx, dz], run, rise, w, { curbs = [-1, 1], curb = 0.045 } = {}) {
+  const S = placed(L, [x, 0, z], Math.atan2(-dx, -dz)) // 自己的 −z 為往上
+  withTag({ kind: 'steps' }, () => {
+    const n = Math.round(rise / 0.024)
+    for (let i = 0; i < n; i += 1) {
+      const top = y + (rise * (i + 1)) / n
+      S.fine(box(w, top, run / n - 0.0015), 'hillStoneDeep', [0, top / 2 - 0.004, -(run / n) * (i + 0.5)])
+      for (let k = 0; k < 3; k += 1) S.fine(box(w / 3 - 0.004, 0.007, run / n + 0.004), HILL_STONE[(i * 2 + k) % 2], [(k - 1) * (w / 3), top - 0.003, -(run / n) * (i + 0.5) + 0.002])
+    }
+    for (const s of curbs) {
+      const shape = new Shape().moveTo(0, 0).lineTo(0, y + curb).lineTo(run, y + rise + curb).lineTo(run, 0).closePath()
+      S.fine(new ExtrudeGeometry(shape, { depth: 0.026, bevelEnabled: false }).rotateY(HALF), 'hillStone', [s * (w / 2 + 0.012) - 0.013, 0, 0])
+      const cope = new Shape().moveTo(-0.006, y + curb).lineTo(run + 0.006, y + rise + curb).lineTo(run + 0.006, y + rise + curb + 0.01).lineTo(-0.006, y + curb + 0.01).closePath()
+      S.fine(new ExtrudeGeometry(cope, { depth: 0.036, bevelEnabled: false }).rotateY(HALF), 'hillStoneLight', [s * (w / 2 + 0.012) - 0.018, 0, 0])
+    }
+  })
+}
+// 沿任意多邊形牆面的一圈披簷（茶樓切角）：pts 為牆面、depth 為出挑，屋瓦一片疊一片
+function polySkirt(L, pts, y, depth, h, { skip = [] } = {}) {
+  const outer = offsetPolygon(pts, depth)
+  pts.forEach((p, i) => {
+    const j = (i + 1) % pts.length
+    if (skip.includes(i)) return
+    const [F, w] = wallOf(L, pts, i, y)
+    const [ux, uz] = [(p[0] - pts[j][0]) / w, (p[1] - pts[j][1]) / w]
+    const e1 = (outer[i][0] - p[0]) * ux + (outer[i][1] - p[1]) * uz
+    const e2 = -((outer[j][0] - pts[j][0]) * ux + (outer[j][1] - pts[j][1]) * uz)
+    const [A, B, C, D] = [[-w / 2, h, 0], [w / 2, h, 0], [w / 2 + e1, 0, depth], [-w / 2 - e2, 0, depth]]
+    const down = ([a, b, c]) => [a, b - 0.014, c]
+    const faces = [[A, D, C, B], [down(A), down(B), down(C), down(D)], [D, down(D), down(C), C]]
+    faces.forEach(([a, b, c, d], k) => {
+      const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3))
+      g.computeVertexNormals()
+      F.fine(g, k ? RIDGE : ROOF)
+    })
+    const total = w + e1 + e2
+    const n = Math.round(total / 0.036)
+    for (let k = 0; k < n; k += 1) {
+      const l = -w / 2 - e2 + (total / n) * (k + 0.5)
+      const s0 = l > w / 2 ? (l - w / 2) / e1 : l < -w / 2 ? (-w / 2 - l) / e2 : 0
+      const parts = Math.max(1, Math.round((1 - s0) * 3))
+      for (let q = 0; q < parts; q += 1) {
+        const [t0, t1] = [s0 + ((1 - s0) * q) / parts, s0 + ((1 - s0) * (q + 1)) / parts]
+        F.strut([l, h * (1 - t0) + 0.001, depth * t0], [l, h * (1 - t1) + 0.005, depth * t1 + 0.004], 0.0105, ROOF, false, 7)
+      }
+      F.fine(box(0.009, 0.01, 0.035), 'cedarDeep', [l, -0.016, depth - 0.022])
+    }
+    F.fine(rbox(w + 0.01, 0.024, 0.024, 0.008), RIDGE, [0, h + 0.004, 0.006])
+  })
+  pts.forEach((p, i) => {
+    if (skip.includes(i) && skip.includes((i + pts.length - 1) % pts.length)) return
+    const o = outer[i]
+    const [vx, vz] = [o[0] - p[0], o[1] - p[1]]
+    const line = [[1.08, 0.03], [1.02, 0.012], [0.9, 0.012], [0.6, h * 0.4 + 0.008], [0.3, h * 0.7 + 0.008], [0, h + 0.008]].map(([t, dy]) => v3(p[0] + vx * t, y + dy, p[1] + vz * t))
+    L.fine(taperTube(line, (t) => 0.0125 * Math.min(1, 0.45 + t * 4), { sides: 7, tall: 1.2 }), RIDGE)
+  })
+}
+// 沿折線等距掛一排紅燈籠
+function lanternRow(L, pts, y, { gap = 0.105, size = 1.3, closed = false, skip = [] } = {}) {
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length]
+    if ((!closed && i === pts.length - 1) || skip.includes(i)) return
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+    const n = Math.max(1, Math.round(len / gap))
+    for (let k = 0; k < n; k += 1) {
+      const t = (k + 0.5) / n
+      silkLantern(L, [p[0] + (q[0] - p[0]) * t, y, p[1] + (q[1] - p[1]) * t], size)
+    }
+  })
+}
+// 雕花木欄杆：上下橫木、立柱，每格一個回字紋
+function fretRail(F, w, h = 0.07) {
+  for (const [y, t] of [[0.006, 0.008], [h, 0.011]]) F.fine(box(w + 0.006, t, 0.013), 'cedar', [0, y, 0])
+  const n = Math.max(1, Math.round(w / 0.1))
+  const pw = w / n
+  for (let i = 0; i <= n; i += 1) {
+    F.fine(box(0.011, h + 0.016, 0.014), 'cedarDeep', [-w / 2 + pw * i, h / 2 + 0.006, 0])
+    if (i === n) continue
+    const c = -w / 2 + pw * (i + 0.5)
+    for (const s of [-1, 1]) {
+      F.fine(box(0.004, h - 0.01, 0.007), 'cedar', [c + s * pw * 0.3, h / 2, 0])
+      F.fine(box(0.004, h * 0.42, 0.007), 'cedar', [c + s * pw * 0.13, h / 2, 0])
+      F.fine(box(pw * 0.6, 0.004, 0.007), 'cedar', [c, h / 2 + s * h * 0.3, 0])
+      F.fine(box(pw * 0.26, 0.004, 0.007), 'cedar', [c, h / 2 + s * h * 0.2, 0])
+      F.fine(box(pw * 0.2, 0.004, 0.007), 'cedar', [c + s * pw * 0.38, h / 2, 0])
+    }
+  }
+}
+// 亮著暖光的木格窗
+function glowLattice(F, x, y, w, h, panels = 2) {
+  cedarLattice(retoken(F, { window: 'suiteLit' }), [x, y, 0.002], w, h, panels)
+}
+// 木門：兩扇板門、門楣與紅春聯
+function hillDoor(F, x, h = 0.15, w = 0.09, couplets = true) {
+  F.fine(box(w + 0.022, h + 0.012, 0.012), 'cedarDeep', [x, (h + 0.012) / 2, 0.001])
+  for (const s of [-1, 1]) {
+    F.fine(box(w / 2 - 0.003, h - 0.004, 0.016), 'cedar', [x + s * w * 0.25, h / 2, 0.002])
+    F.fine(box(w / 2 - 0.018, h * 0.36, 0.0185), 'suiteLit', [x + s * w * 0.25, h * 0.7, 0.002])
+    F.fine(box(0.003, h * 0.36, 0.02), 'cedarDeep', [x + s * w * 0.25, h * 0.7, 0.002])
+    F.fine(ball(0.004, 6, 4), 'gold', [x + s * 0.007, h * 0.42, 0.012])
+    if (couplets) {
+      F.fine(box(0.013, h * 0.72, 0.004), 'gerRed', [x + s * (w / 2 + 0.021), h * 0.55, 0.004])
+      for (let k = 0; k < 4; k += 1) F.fine(box(0.006, 0.008, 0.002), 'gilt', [x + s * (w / 2 + 0.021), h * (0.32 + k * 0.155), 0.0066])
+    }
+  }
+  if (couplets) F.fine(box(w * 0.7, 0.013, 0.004), 'gerRed', [x, h + 0.02, 0.004])
+}
+// 紅磚牆面（框架內）：磚色底與橫向灰縫、錯開的直縫
+function brickPanel(F, x, y, w, h) {
+  F.fine(box(w, h, 0.01), 'jiufenBrick', [x, y + h / 2, 0])
+  const rows = Math.max(1, Math.round(h / 0.02))
+  for (let r = 0; r < rows; r += 1) {
+    const by = y + (h / rows) * (r + 0.5)
+    const n = Math.max(1, Math.round(w / 0.046))
+    for (let i = 0; i < n; i += 1) if ((r * 3 + i * 5) % 4 !== 1) F.fine(box(w / n - 0.004, h / rows - 0.003, 0.0125), (r + i * 2) % 3 ? 'hanokBrick' : 'jiufenBrickLight', [x - w / 2 + (w / n) * (i + (r % 2 ? 0.62 : 0.5) - (r % 2 && i === n - 1 ? 0.12 : 0)), by, 0])
+  }
+}
+// 山城小屋的牆：wall 為 plaster／wood／brick，items 為 [種類, 位置, 寬, 高, 底]
+function hillWall(F, w, h, wall, items = []) {
+  if (wall === 'wood') {
+    F.fine(box(w, h, 0.01), 'cedarDeep', [0, h / 2, -0.005])
+    const n = Math.round(w / 0.022)
+    for (let i = 0; i < n; i += 1) F.fine(box(w / n - 0.002, h, 0.006), i % 4 === 1 ? 'jiufenWood' : 'cedar', [-w / 2 + (w / n) * (i + 0.5), h / 2, 0])
+  } else if (wall === 'brick') brickPanel(F, 0, 0, w, h)
+  else {
+    F.fine(box(w, h, 0.01), 'jiufenPlaster', [0, h / 2, -0.003])
+    for (let i = 0; i < Math.round(w / 0.055); i += 1) F.fine(box(0.05, 0.026, 0.014), HILL_STONE[(i * 3) % 5], [-w / 2 + (w / Math.round(w / 0.055)) * (i + 0.5), 0.013, -0.002])
+  }
+  for (const s of [-1, 1]) F.fine(box(0.014, h, 0.02), 'cedarDeep', [s * (w / 2 - 0.004), h / 2, 0])
+  F.fine(box(w + 0.006, 0.013, 0.02), 'cedarDeep', [0, h - 0.006, 0])
+  for (const [kind, x, iw = 0.09, ih = 0.09, y = h * 0.4] of items) {
+    if (kind === 'door') hillDoor(F, x, ih > 0.1 ? ih : 0.15, iw)
+    else {
+      glowLattice(placed(F, [0, 0, 0.003]), x, y, iw, ih, iw > 0.13 ? 3 : 2)
+      if (kind === 'hood') pentRoof(placed(F, [x, y + ih + 0.014, 0.004]), [0, 0, 0], iw + 0.05, 0.05, 0.032)
+    }
+  }
+}
+function hillHouse(T, { w, d, h, wall = 'plaster', front = [], back = [], left = [], right = [], rise = 0.17, alongX = true, gable = 'jiufenPlaster', roof = true }) {
+  T.fine(box(w - 0.012, h, d - 0.012), wall === 'plaster' ? 'jiufenPlaster' : 'cedarDeep', [0, h / 2, 0])
+  hillWall(placed(T, [0, 0, d / 2]), w, h, wall, front)
+  hillWall(placed(T, [0, 0, -d / 2], Math.PI), w, h, wall, back)
+  hillWall(placed(T, [-w / 2, 0, 0], -HALF), d, h, wall, left)
+  hillWall(placed(T, [w / 2, 0, 0], HALF), d, h, wall, right)
+  if (!roof) return
+  const R = placed(T, [0, h, 0], alongX ? 0 : HALF)
+  inkRoof(retoken(R, { templeWall: gable }), [0, 0, 0], alongX ? w : d, alongX ? d : w, rise, { over: 0.07, side: 0.05 })
+}
+// 木桌、四張方凳與一套茶具
+const teaTable = tagged('prop', function teaTable(L, [x, z], y, rotY = 0) {
+  const T = placed(L, [x, y, z], rotY)
+  T.fine(rbox(0.1, 0.01, 0.074, 0.003), 'jiufenWood', [0, 0.05, 0])
+  for (const a of [-1, 1]) for (const c of [-1, 1]) T.fine(box(0.008, 0.046, 0.008), 'cedarDeep', [a * 0.042, 0.023, c * 0.029])
+  for (const [a, c] of [[-0.03, -0.062], [0.03, -0.062], [-0.03, 0.062], [0.03, 0.062]]) {
+    T.fine(box(0.034, 0.007, 0.03), 'cedar', [a, 0.031, c])
+    for (const e of [-1, 1]) T.fine(box(0.006, 0.028, 0.026), 'cedarDeep', [a + e * 0.012, 0.014, c])
+  }
+  T.fine(ball(0.0105, 9, 7), 'onggi', [0, 0.064, 0], [0, 0, 0], [1.1, 0.85, 1])
+  T.fine(ball(0.003, 5, 4), 'onggi', [0, 0.075, 0])
+  T.strut([0.009, 0.062, 0], [0.019, 0.07, 0], 0.0022, 'onggi', false, 5)
+  for (const [a, c] of [[-0.03, -0.022], [0.032, -0.02], [-0.03, 0.022], [0.032, 0.022]]) {
+    T.fine(cyl(0.006, 0.006, 0.0015, 10), 'linen', [a, 0.0565, c])
+    T.fine(cyl(0.0042, 0.003, 0.006, 9), 'white', [a, 0.06, c])
+  }
+})
+// 撐粉色紙傘的旅客
+const parasolLady = tagged('person', function parasolLady(L, [x, z], y, rotY) {
+  const P = placed(L, [x, y, z], rotY)
+  P.fine(cyl(0.011, 0.02, 0.05, 12), 'carRed', [0, 0.034, 0])
+  for (const s of [-1, 1]) P.fine(cyl(0.004, 0.004, 0.02, 6), 'cream', [s * 0.006, 0.009, 0])
+  P.fine(capsule(0.0135, 0.022), 'petal', [0, 0.072, 0], [0, 0, 0], [1, 1, 0.8])
+  P.fine(ball(0.0132, 10, 8), 'cream', [0, 0.105, 0.001])
+  P.fine(ball(0.0142, 10, 7), 'bark', [0, 0.108, -0.003], [0, 0, 0], [1, 0.95, 1])
+  P.strut([0.02, 0.075, 0.01], [0.024, 0.16, 0], 0.0018, 'cedarDeep', false, 5)
+  P.fine(capsule(0.0045, 0.028), 'petal', [0.018, 0.077, 0.006], [0.3, 0, -0.2])
+  P.fine(cone(0.056, 0.024, 14), 'petal', [0.024, 0.162, 0], [0, 0, 0])
+  P.fine(cone(0.02, 0.0095, 14), 'rose', [0.024, 0.171, 0])
+})
+// 矮院牆：灰泥牆與紅瓦壓頂
+function tileCopedWall(L, [x1, z1], [x2, z2], y, h = 0.12) {
+  const w = Math.hypot(x2 - x1, z2 - z1)
+  const F = placed(L, [(x1 + x2) / 2, y, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+  F.fine(box(w, h, 0.03), 'jiufenPlaster', [0, h / 2, 0])
+  F.fine(box(w + 0.004, 0.03, 0.036), 'hillStone', [0, 0.015, 0])
+  tiledGable(F, [0, h, 0], w + 0.03, 0.085, 0.032, 0.03)
+}
+// 三層茶樓：切角平面、兩圈披簷、頂樓環繞陽台與歇山大屋頂；座標沿用場景 x／z，y 由木平台算起
+function hillTeahouse(L, F0) {
+  const T = placed(L, [0, F0, 0])
+  const P = [[1.5, 0.86], [0.66, 0.86], [0.42, 0.62], [0.42, -0.62], [1.5, -0.62]]
+  const [Y2, Y3] = [0.31, 0.6]
+  T.fine(flatSlab(P, Y3), 'cedarDeep', [0, 0, 0])
+  const storey = (y, h, first) => P.forEach((_, i) => {
+    const [W, w] = wallOf(T, P, i, y)
+    const n = Math.max(1, Math.round(w / 0.17))
+    const bw = w / n
+    const base = first ? 0.075 : 0.06
+    for (let k = 0; k < n; k += 1) {
+      const c = -w / 2 + bw * (k + 0.5)
+      const door = first && ((i === 1) || (i === 2 && (k === 2 || k === 5)) || (i === 0 && k === 3))
+      const solid = (i === 2 && k >= n - 2) || (i === 4 && k % 2) || i === 3
+      if (door) {
+        W.fine(box(bw - 0.03, 0.2, 0.012), 'suiteLit', [c, 0.1, 0.002])
+        const leaf = i === 1 ? 0.055 : 0.036
+        for (const s of [-1, 1]) {
+          W.fine(box(leaf, 0.2, 0.018), 'cedar', [c + s * (bw / 2 - 0.018 - leaf / 2), 0.1, 0.004])
+          W.fine(box(leaf - 0.014, 0.11, 0.021), 'suiteLit', [c + s * (bw / 2 - 0.018 - leaf / 2), 0.125, 0.004])
+          for (const q of [-0.03, 0, 0.03]) W.fine(box(leaf - 0.012, 0.003, 0.023), 'cedarDeep', [c + s * (bw / 2 - 0.018 - leaf / 2), 0.125 + q, 0.004])
+        }
+        continue
+      }
+      if (solid) {
+        brickPanel(W, c, 0, bw - 0.012, h - 0.03)
+        if (i !== 3 || k % 2) glowLattice(placed(W, [0, 0, 0.006]), c, base + 0.02, bw * 0.55, 0.11, 2)
+        continue
+      }
+      if (first && i === 0) for (let r = 0; r < 3; r += 1) for (let q = 0; q < 3; q += 1) W.fine(box(bw / 3 - 0.004, base / 3 - 0.003, 0.014), HILL_STONE[(r * 2 + q + k) % 5], [c + (q - 1) * (bw / 3), (base / 3) * (r + 0.5), 0])
+      else brickPanel(W, c, 0, bw - 0.012, base)
+      glowLattice(W, c, base, bw - 0.018, h - base - 0.05, 3)
+    }
+    for (let k = 0; k <= n; k += 1) W.fine(box(0.018, h, 0.026), 'cedarDeep', [-w / 2 + bw * k, h / 2, 0])
+    W.fine(box(w + 0.01, 0.03, 0.024), 'cedar', [0, h - 0.03, 0])
+    if (first || i === 3) return
+    // 二樓窗下的花台：綠葉往下垂
+    for (let k = 0; k < n; k += 1) {
+      const c = -w / 2 + bw * (k + 0.5)
+      if (i === 4 && k % 2) continue
+      W.fine(box(bw * 0.62, 0.018, 0.026), 'clay', [c, base + 0.002, 0.022])
+      for (let q = 0; q < 9; q += 1) W.fine(ball(0.0105 + (q % 3) * 0.002, 6, 5), LEAVES[(q + k) % 4], [c + (q / 8 - 0.5) * bw * 0.6, base + 0.013 - (q % 2) * 0.017, 0.029 + (q % 3) * 0.004], [q, q, 0], [1.1, 0.8, 1])
+    }
+  })
+  storey(0, Y2, true)
+  storey(Y2, Y3 - Y2, false)
+  polySkirt(T, P, 0.245, 0.135, 0.075)
+  polySkirt(T, P, 0.52, 0.125, 0.07)
+  lanternRow(T, offsetPolygon(P, 0.122), 0.238, { closed: true, skip: [3] })
+  lanternRow(T, offsetPolygon(P, 0.112), 0.513, { closed: true, skip: [3] })
+  // 三樓：環繞陽台、內縮的茶室
+  T.fine(flatSlab(offsetPolygon(P, 0.03), 0.014), 'jiufenWood', [0, Y3, 0])
+  offsetPolygon(P, 0.018).forEach((_, i, ring) => {
+    const [W, w] = wallOf(T, ring, i, Y3 + 0.014)
+    fretRail(W, w)
+  })
+  const Q = [[1.42, 0.62], [0.76, 0.62], [0.76, -0.54], [1.42, -0.54]]
+  const [y3, h3] = [Y3 + 0.014, 0.235]
+  T.fine(flatSlab(Q, h3), 'cedarDeep', [0, y3, 0])
+  Q.forEach((_, i) => {
+    const [W, w] = wallOf(T, Q, i, y3)
+    const n = Math.round(w / 0.16)
+    const bw = w / n
+    for (let k = 0; k < n; k += 1) {
+      const c = -w / 2 + bw * (k + 0.5)
+      if ((i === 1 && (k === 2 || k === 5)) || (i === 0 && k === 1)) {
+        W.fine(box(bw - 0.03, 0.17, 0.012), 'suiteLit', [c, 0.085, 0.002])
+        for (const s of [-1, 1]) W.fine(box(0.03, 0.17, 0.02), 'cedar', [c + s * (bw / 2 - 0.028), 0.085, 0.004])
+      } else {
+        brickPanel(W, c, 0, bw - 0.012, 0.06)
+        glowLattice(W, c, 0.06, bw - 0.018, 0.125, 3)
+      }
+    }
+    for (let k = 0; k <= n; k += 1) W.fine(box(0.017, h3, 0.024), 'cedarDeep', [-w / 2 + bw * k, h3 / 2, 0])
+    W.fine(box(w + 0.02, 0.034, 0.028), 'cedar', [0, h3 - 0.02, 0])
+  })
+  // 撐住屋簷的廊柱
+  for (const [x, z] of [[0.44, -0.6], [0.44, -0.2], [0.44, 0.2], [0.44, 0.6], [0.68, 0.84], [1.08, 0.84], [1.48, 0.84]]) T.fine(cyl(0.0095, 0.011, h3 + 0.03, 8), 'cedarDeep', [x, y3 + (h3 + 0.03) / 2, z])
+  const eave = y3 + h3 - 0.012
+  const rose = retoken(T, { hanokTile: ROOF, hanokRidge: RIDGE, hanokDark: 'cedarDeep', hanokBrick: 'jiufenPlaster', hanokWood: 'cedar', castleTrim: RIDGE })
+  hanokRoof(placed(rose, [0.97, eave, 0.12], HALF), [0, 0, 0], 1.72, 1.24, 0.36, { skirt: 0.5, lift: 0.055, out: 0.03, pitch: 0.044, courses: 0.06, curve: 0.36 })
+  lanternRow(T, [[1.52, 0.955], [0.375, 0.955], [0.375, -0.7]], eave - 0.004, { gap: 0.125, size: 1.35 })
+  for (const [x, z, r] of [[0.59, 0.36, 0], [0.59, -0.02, 0], [0.59, -0.4, 0], [0.94, 0.75, 0], [1.24, 0.75, 0]]) teaTable(placed(T, [0, 0, 0]), [x, z], y3, r)
+}
+
+// 台灣式特色住宿：依山而建的石階茶樓、紅燈籠與觀景露台
+function taiwanInn(b) {
+  withTiles('jiufenTile', 'jiufenRidge', () => taiwanInnScene(b))
+}
+function taiwanInnScene(b) {
+  const L = unlined(plinth(b, '台灣式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.74, 0.34]
+  // 各層平台：[x0, x1, z0, z1, 高度]
+  const PADS = [
+    [-1.42, -0.1, 0.54, 1.2, 0.2], [-1.1, -0.46, -0.06, 0.56, 0.2], // 山腳廣場、木造小店
+    [-1.66, -1.06, -0.94, -0.06, 0.56], [-0.7, -0.46, -0.42, -0.1, 0.78], // 茶攤、石階轉角
+    [-1.52, -0.8, -1.64, -1.12, 1.04], [-1.04, -0.4, -1.14, -0.86, 1.04], // 小屋、上層平台
+    [-0.2, 1.06, -1.64, -0.88, 1.16], // 山頂院落
+    [-0.46, 0.38, -0.88, 0.42, 0.56], [0.36, 1.58, -0.7, 0.92, 0.56], // 茶樓前巷、茶樓地基
+  ]
+  const FLIGHTS = [[-1.42, -1.16, -0.06, 0.54, 'z', 0.56, 0.2], [-1.06, -0.7, -0.39, -0.13, 'x', 0.56, 0.78], [-0.7, -0.46, -0.86, -0.42, 'z', 1.04, 0.78], [-0.4, -0.2, -1.13, -0.89, 'x', 1.04, 1.16], [-0.42, -0.14, 0.42, 1.0, 'z', 0.56, 0.2], [-1.14, -0.76, 1.2, 1.6, 'z', 0.2, 0.05]]
+  const natural = (x, z) => {
+    const s = ramp(1.28, -1.5, z)
+    return 0.05 + 0.95 * s + 0.36 * ramp(-0.2, 1.65, x) * (1 - s) + 0.012 * Math.sin(x * 7 + z * 4) + 0.012 * Math.sin(z * 9 - x * 5)
+  }
+  const height = (x, z) => {
+    let inside = 9
+    let y = natural(x, z)
+    for (const [x0, x1, z0, z1, level] of PADS) {
+      const d = Math.hypot(Math.max(x0 - x, x - x1, 0), Math.max(z0 - z, z - z1, 0))
+      if (d === 0) inside = Math.min(inside, level - 0.03)
+      else if (d < 0.16 && y > level - 0.02) y = Math.min(y, level - 0.02 + (y - level + 0.02) * ramp(0, 0.16, d))
+    }
+    for (const [x0, x1, z0, z1, axis, a, c] of FLIGHTS) {
+      const d = Math.hypot(Math.max(x0 - x, x - x1, 0), Math.max(z0 - z, z - z1, 0))
+      const t = axis === 'z' ? (z - z0) / (z1 - z0) : (x - x0) / (x1 - x0)
+      const level = a + (c - a) * Math.min(1, Math.max(0, t)) - 0.02
+      if (d < 0.14 && y > level) y = Math.min(y, level + (y - level) * ramp(0.03, 0.14, d))
+    }
+    return Math.max(0.03, Math.min(y, inside))
+  }
+  const O = (x, z, dy = 0) => height(x, z) + dy
+  const speck = (x, z) => Math.sin(x * 41 + z * 19) * 0.03 + Math.sin(z * 53 - x * 27) * 0.03
+  const steep = (x, z) => Math.hypot(height(x + 0.03, z) - height(x - 0.03, z), height(x, z + 0.03) - height(x, z - 0.03)) / 0.06
+  terrain(L, { M, R, N: 116, height, base: 'hillGrass', zones: [['hillRock', (x, z) => steep(x, z) - 1.25 + speck(x, z) * 4], ['hillGrassDeep', (x, z) => Math.sin(x * 5.3 + 1) * Math.cos(z * 4.7) - 0.62 + speck(x, z)]] })
+  terrainSides(L, { M, R, height, strata: [['hillEarthDeep', (x, z, y, u) => y * 0.3 + Math.sin(u * 7) * 0.018], ['hillEarth', (x, z, y, u) => y * 0.68 + Math.sin(u * 4.3 + 1) * 0.022], ['hillEarthLight', (x, z, y) => y - 0.022], ['hillGrassDeep', () => 9]] })
+  const inside = insetOf(M, R)
+  PADS.forEach(([x0, x1, z0, z1, y]) => masonry(L, [x0, x1, z0, z1], y, height))
+
+  // ---- 石階 ----
+  stoneFlight(L, [-0.95, 0.05, 1.6], [0, -1], 0.4, 0.15, 0.32)
+  stoneFlight(L, [-1.29, 0.2, 0.54], [0, -1], 0.6, 0.36, 0.24)
+  stoneFlight(L, [-1.06, 0.56, -0.26], [1, 0], 0.36, 0.22, 0.24)
+  stoneFlight(L, [-0.58, 0.78, -0.42], [0, -1], 0.44, 0.26, 0.2)
+  stoneFlight(L, [-0.4, 1.04, -1.01], [1, 0], 0.2, 0.12, 0.2)
+  stoneFlight(L, [-0.28, 0.2, 1.0], [0, -1], 0.58, 0.36, 0.23)
+
+  // ---- 茶樓與懸空木平台 ----
+  const DY = 0.578
+  const left = (z) => (z < 0.98 ? 0.02 : 0.02 + (z - 0.98))
+  for (let i = 0; i < 38; i += 1) {
+    const z = 0.38 + 0.0235 * i
+    if (z > 1.26) break
+    const [x0, x1] = [left(z), 1.66]
+    L.fine(box(x1 - x0, 0.014, 0.021), ['jiufenWood', 'cedar', 'jiufenWood', 'logLight'][(i * 3) % 4], [(x0 + x1) / 2, DY - 0.007, z])
+  }
+  const edge = [[0.36, 0.44], [0.028, 0.44], [0.028, 0.978], [0.3, 1.25], [1.652, 1.25], [1.652, 0.9]]
+  edge.slice(2).forEach((q, i) => {
+    const p = edge[i + 1]
+    const w = Math.hypot(q[0] - p[0], q[1] - p[1])
+    const F = placed(L, [(p[0] + q[0]) / 2, DY, (p[1] + q[1]) / 2], -Math.atan2(q[1] - p[1], q[0] - p[0]))
+    fretRail(F, w, 0.075)
+    F.fine(box(w, 0.03, 0.016), 'cedarDeep', [0, -0.022, 0])
+  })
+  for (const [x, z] of [[0.05, 0.62], [0.05, 0.94], [0.32, 1.21], [0.66, 1.21], [1.0, 1.21], [1.34, 1.21], [1.62, 1.18], [0.4, 1.0], [0.85, 1.02], [1.3, 1.02]]) L.fine(cyl(0.013, 0.015, DY - 0.02 - O(x, z, -0.03), 8), 'cedarDeep', [x, (DY - 0.02 + O(x, z, -0.03)) / 2, z])
+  for (const z of [0.98, 1.2]) L.fine(box(1.3, 0.02, 0.02), 'cedarDeep', [1.0, DY - 0.026, z])
+  hillTeahouse(L, DY)
+  for (const [x, z, r] of [[0.21, 0.72, 0], [0.5, 1.09, 0], [0.82, 1.1, 0], [1.14, 1.1, 0], [1.46, 1.09, 0]]) teaTable(L, [x, z], DY, r)
+  const pots = (list, y) => list.forEach(([x, z, s, f]) => pottedPlant(placed(L, [0, y, 0]), [x, z], s, f))
+  pots([[0.62, 0.97, 0.85, null], [0.33, 0.7, 0.85, null], [1.56, 0.94, 0.8, 'blossom']], DY)
+  withTag({ kind: 'prop' }, () => {
+    // 門口的菜單黑板
+    const S = placed(L, [0.2, 0.56, 0.24], -0.5)
+    S.fine(box(0.05, 0.075, 0.006), 'cedar', [0, 0.05, 0], [-0.16, 0, 0])
+    S.fine(box(0.04, 0.06, 0.008), 'graphite', [0, 0.052, 0], [-0.16, 0, 0])
+    for (let k = 0; k < 4; k += 1) S.fine(box(0.022 + (k % 2) * 0.006, 0.0025, 0.002), 'linen', [0, 0.034 + k * 0.012, 0.0065 + 0.0], [-0.16, 0, 0])
+  })
+
+  // ---- 茶樓旁的磚造小樓：二樓陽台、屋頂花園 ----
+  const B = placed(L, [-0.04, 0.56, -0.66])
+  hillHouse(B, { w: 0.76, d: 0.42, h: 0.6, wall: 'brick', roof: false, left: [['window', 0, 0.1, 0.09, 0.44]] })
+  const BF = placed(B, [0, 0, 0.21])
+  hillDoor(placed(BF, [0, 0, 0.006]), -0.26, 0.155, 0.085)
+  glowLattice(placed(BF, [0, 0, 0.006]), 0.02, 0.07, 0.14, 0.1, 3)
+  pentRoof(BF, [0.02, 0.2, 0.006], 0.22, 0.09, 0.05)
+  for (const x of [-0.05, 0.09]) silkLantern(BF, [x, 0.196, 0.075], 1.25)
+  BF.fine(box(0.44, 0.014, 0.13), 'jiufenWood', [-0.13, 0.31, 0.07])
+  for (const x of [-0.33, 0.07]) BF.strut([x, 0.23, 0.008], [x, 0.304, 0.12], 0.007, 'cedarDeep', false, 6)
+  fretRail(placed(BF, [-0.13, 0.317, 0.128]), 0.43, 0.066)
+  for (const s of [-1, 1]) fretRail(placed(BF, [-0.13 + s * 0.215, 0.317, 0.068], HALF), 0.11, 0.066)
+  glowLattice(placed(BF, [0, 0, 0.006]), -0.13, 0.325, 0.26, 0.14, 4)
+  glowLattice(placed(BF, [0, 0, 0.006]), 0.22, 0.37, 0.12, 0.1, 2)
+  pentRoof(BF, [-0.13, 0.49, 0.006], 0.5, 0.15, 0.07)
+  for (const x of [-0.34, 0.08]) BF.fine(cyl(0.007, 0.008, 0.18, 7), 'cedarDeep', [x, 0.407, 0.125])
+  for (const x of [-0.3, -0.13, 0.04]) silkLantern(BF, [x, 0.486, 0.135], 1.25)
+  B.fine(box(0.8, 0.03, 0.46), 'hillStoneLight', [0, 0.59, 0])
+  // 牆上垂下的爬藤
+  for (const [x, y0, len] of [[0.13, 0.58, 0.2], [0.17, 0.58, 0.31], [0.31, 0.58, 0.36], [0.35, 0.58, 0.25]]) for (let k = 0; k < len / 0.012; k += 1) BF.fine(ball(0.0105 + (k % 3) * 0.002, 6, 5), LEAVES[(k * 3 + Math.round(x * 50)) % 4], [x + Math.sin(k * 1.7) * 0.014, y0 - k * 0.012, 0.022], [k, k, 0], [1.2, 0.8, 0.8])
+
+  // ---- 山腳的木造小店 ----
+  const S = placed(L, [-0.78, 0.2, 0.24])
+  hillHouse(S, { w: 0.5, d: 0.48, h: 0.42, wall: 'wood', alongX: false, gable: 'cedar', rise: 0.17, left: [['window', -0.12, 0.1, 0.09, 0.09], ['window', 0.1, 0.1, 0.09, 0.09], ['window', -0.12, 0.1, 0.09, 0.27], ['window', 0.1, 0.1, 0.09, 0.27]], right: [['window', 0, 0.12, 0.09, 0.27]], back: [['window', 0, 0.12, 0.09, 0.27]] })
+  const SF = placed(S, [0, 0, 0.246])
+  hillDoor(SF, -0.13, 0.155, 0.1, false)
+  glowLattice(SF, 0.09, 0.055, 0.2, 0.1, 4)
+  SF.fine(box(0.22, 0.05, 0.03), 'jiufenWood', [0.09, 0.025, 0.01])
+  pentRoof(SF, [0, 0.185, 0], 0.54, 0.105, 0.055)
+  glowLattice(SF, 0, 0.275, 0.26, 0.095, 5)
+  pentRoof(SF, [0, 0.385, 0], 0.34, 0.06, 0.035)
+  for (const x of [-0.22, 0.0, 0.22]) silkLantern(SF, [x, 0.182, 0.092], 1.2)
+  for (const x of [-0.252, 0.252]) {
+    SF.fine(box(0.034, 0.12, 0.01), x < 0 ? 'jiufenPlaster' : 'gerRed', [x, 0.31, 0.03])
+    for (let k = 0; k < 4; k += 1) SF.fine(box(0.015, 0.013, 0.013), x < 0 ? 'cedarDeep' : 'gilt', [x, 0.27 + k * 0.026, 0.03])
+  }
+
+  // ---- 石階旁的茶攤：屋頂是石欄杆露台 ----
+  const K = placed(L, [-1.37, 0.56, -0.68])
+  hillHouse(K, { w: 0.52, d: 0.44, h: 0.28, roof: false, left: [['hood', 0, 0.1, 0.09, 0.12]], right: [['window', 0, 0.1, 0.09, 0.12]], back: [] })
+  const KF = placed(K, [0, 0, 0.224])
+  hillDoor(KF, 0.13, 0.16, 0.12, false)
+  glowLattice(KF, -0.1, 0.07, 0.16, 0.1, 3)
+  KF.fine(box(0.18, 0.05, 0.036), 'jiufenWood', [-0.1, 0.03, 0.012])
+  pentRoof(KF, [0.0, 0.2, 0], 0.5, 0.11, 0.06)
+  for (const x of [-0.2, 0.0, 0.2]) silkLantern(KF, [x, 0.197, 0.094], 1.2)
+  K.fine(box(0.56, 0.026, 0.48), 'hillStoneLight', [0, 0.289, 0])
+  const KR = placed(K, [0, 0.302, 0])
+  for (const [p, q] of [[[-0.265, 0.225], [0.265, 0.225]], [[-0.265, -0.225], [0.265, -0.225]], [[-0.265, -0.225], [-0.265, 0.225]], [[0.265, -0.225], [0.265, 0.225]]]) stoneBalusters(KR, p, q, 0, 0.062)
+  teaTable(KR, [0.0, 0.01], 0, 0)
+  pottedPlant(KR, [-0.19, -0.15], 0.8, 'blossom')
+  pottedPlant(KR, [0.19, -0.15], 0.9)
+
+  // ---- 半山腰的灰泥小屋 ----
+  const C = placed(L, [-1.18, 1.04, -1.4])
+  hillHouse(C, { w: 0.58, d: 0.4, h: 0.23, front: [['door', 0.15, 0.1, 0.16], ['hood', -0.13, 0.12, 0.08, 0.062]], left: [['hood', 0, 0.1, 0.08, 0.062]], right: [['window', 0, 0.1, 0.08, 0.09]], back: [['window', -0.12, 0.1, 0.08, 0.09], ['window', 0.12, 0.1, 0.08, 0.09]], rise: 0.18 })
+  for (const x of [0.03, 0.26]) silkLantern(C, [x, 0.208, 0.252], 1.25)
+
+  // ---- 山頂的院落：瓦頂院門與客房 ----
+  const G = placed(L, [-0.16, 1.16, -1.01], -HALF)
+  for (const s of [-1, 1]) {
+    G.fine(box(0.03, 0.2, 0.034), 'cedarDeep', [s * 0.115, 0.1, 0])
+    silkLantern(G, [s * 0.135, 0.192, 0.075], 1.3)
+  }
+  G.fine(box(0.29, 0.022, 0.03), 'cedar', [0, 0.198, 0])
+  G.fine(box(0.1, 0.034, 0.012), 'gerRed', [0, 0.176, 0.016])
+  for (const x of [-0.028, 0, 0.028]) G.fine(box(0.015, 0.018, 0.004), 'gilt', [x, 0.176, 0.024])
+  for (const s of [-1, 1]) G.fine(box(0.09, 0.15, 0.01), 'jiufenWood', [s * 0.1, 0.078, -0.05], [0, s * 1.25, 0])
+  inkRoof(retoken(G, { templeWall: 'cedar' }), [0, 0.21, 0], 0.3, 0.12, 0.085, { over: 0.045, side: 0.03 })
+  tileCopedWall(L, [-0.17, -1.62], [-0.17, -1.17], 1.16)
+  tileCopedWall(L, [-0.04, -0.87], [0.34, -0.87], 1.16, 0.09)
+  const H = placed(L, [0.5, 1.2, -1.34], -HALF)
+  L.fine(box(0.96, 0.04, 0.54), 'hillStone', [0.5, 1.18, -1.34])
+  hillHouse(H, { w: 0.44, d: 0.76, h: 0.24, alongX: false, rise: 0.2, front: [['door', 0, 0.11, 0.16], ['window', -0.145, 0.09, 0.09, 0.08], ['window', 0.145, 0.09, 0.09, 0.08]], right: [], left: [['window', -0.24, 0.13, 0.09, 0.08], ['window', 0, 0.13, 0.09, 0.08], ['window', 0.24, 0.13, 0.09, 0.08]], back: [['window', 0, 0.13, 0.09, 0.08]] })
+  const HS = placed(H, [0.22, 0, 0], HALF) // 朝前院（+z）的長邊
+  for (const x of [-0.24, 0, 0.24]) glowLattice(placed(HS, [0, 0, 0.006]), x, 0.07, 0.16, 0.11, 3)
+  pentRoof(H, [0, 0.19, 0.386], 0.24, 0.08, 0.045)
+  for (const x of [-0.1, 0.1]) silkLantern(H, [x, 0.186, 0.45], 1.25)
+  for (const [p, q] of [[[0.02, -1.08], [0.98, -1.08]], [[0.98, -1.6], [0.98, -1.08]]]) {
+    const w = Math.hypot(q[0] - p[0], q[1] - p[1])
+    fretRail(placed(L, [(p[0] + q[0]) / 2, 1.2, (p[1] + q[1]) / 2], -Math.atan2(q[1] - p[1], q[0] - p[0])), w, 0.06)
+  }
+
+  // ---- 街燈與沿石階的燈籠串 ----
+  const post = (x, z, y) => parkLamp(retoken(placed(L, [x, y, z]), { parkIron: 'bronzeDeep' }), [0, 0], 0.24)
+  post(-1.36, 1.14, 0.2)
+  post(-0.52, 1.14, 0.2)
+  post(-1.6, -0.1, 0.56)
+  post(-0.5, -0.92, 1.04)
+  post(-0.4, 0.36, 0.56)
+  withTag({ kind: 'prop' }, () => {
+    const [p, q] = [[-1.47, 0.47, 0.66], [-1.47, 0.78, -0.02]]
+    for (const [x, y, z] of [p, q]) L.fine(cyl(0.006, 0.008, 0.3, 7), 'cedarDeep', [x, y - 0.14, z])
+    let last = null
+    for (let k = 0; k <= 12; k += 1) {
+      const t = k / 12
+      const at = [p[0], p[1] + (q[1] - p[1]) * t - 0.06 * Math.sin(t * Math.PI), p[2] + (q[2] - p[2]) * t]
+      if (last) L.strut(last, at, 0.0018, 'cedarDeep', false, 4)
+      if (k % 2 && k < 12) silkLantern(L, at, 1.2)
+      last = at
+    }
+  })
+  railFence(L, [[-1.4, 0.6], [-1.4, 1.0]], () => 0.2, { h: 0.075, gap: 0.13 })
+  railFence(L, [[-1.24, 1.18], [-1.18, 1.18]], () => 0.2, { h: 0.075, gap: 0.13 })
+  railFence(L, [[-0.7, 1.18], [-0.12, 1.18]], () => 0.2, { h: 0.075, gap: 0.13 })
+
+  // ---- 盆栽、花木、岩石與人 ----
+  pots([[-0.55, 0.62, 0.9, null], [-0.56, 0.73, 0.75, 'blossom'], [-1.06, 0.62, 0.8, null], [-1.0, 0.72, 0.65, 'coralPink']], 0.2)
+  pots([[-0.4, -0.36, 0.85, null], [-0.17, -0.38, 0.8, 'blossom'], [0.3, 0.0, 0.9, null], [-0.4, 0.2, 0.8, 'coralPink']], 0.56)
+  pots([[-1.6, -0.36, 0.8, 'blossom'], [-1.14, -0.36, 0.7, null]], 0.56)
+  pots([[-0.85, -1.1, 0.8, null], [-1.42, -1.15, 0.7, 'blossom']], 1.04)
+  pots([[-0.1, -1.2, 0.85, null], [0.62, -0.95, 0.8, 'blossom'], [0.86, -0.96, 0.9, null]], 1.16)
+  pots([[0.16, -0.76, 0.9, null], [0.27, -0.66, 0.8, 'blossom'], [-0.3, -0.72, 0.9, 'coralPink']], 1.166)
+  fernBush(L, [-0.02, -0.3], 1.25, 0.56)
+  withTag({ kind: 'prop' }, () => {
+    // 巷子裡的茶座與紙傘
+    const U = placed(L, [0.12, 0.56, -0.08])
+    U.fine(cyl(0.005, 0.005, 0.24, 7), 'cedarDeep', [0, 0.12, 0])
+    U.fine(cone(0.105, 0.045, 12), 'petal', [0, 0.235, 0])
+    U.fine(ball(0.007, 7, 5), 'cedarDeep', [0, 0.26, 0])
+    U.fine(cyl(0.05, 0.05, 0.007, 16), 'jiufenWood', [0, 0.056, 0])
+    for (const a of [0.4, 2.5, 4.6]) {
+      U.fine(cyl(0.016, 0.014, 0.03, 10), 'cedar', [Math.cos(a) * 0.075, 0.016, Math.sin(a) * 0.075])
+      U.fine(cyl(0.004, 0.003, 0.006, 8), 'white', [Math.cos(a) * 0.03, 0.063, Math.sin(a) * 0.03])
+    }
+  })
+  const TREE = ['jiufenLeaf', 'jiufenLeafLight', 'sage', 'jiufenLeafLight']
+  for (const [x, z, s] of [[-1.6, 1.1, 0.9], [1.6, -1.02, 0.85], [-0.62, -1.5, 1.15], [1.42, -1.3, 1.2], [0.02, 1.5, 0.75], [1.2, -0.95, 0.9]]) blossomTree(L, [x, z], s, TREE, O(x, z, -0.012))
+  const free = (x, z, pad) => inside(x, z) > pad && PADS.every(([x0, x1, z0, z1]) => Math.max(x0 - x, x - x1, z0 - z, z - z1) > pad) && FLIGHTS.every(([x0, x1, z0, z1]) => Math.max(x0 - x, x - x1, z0 - z, z - z1) > pad + 0.03) && !(x > -0.02 && z > 0.38 && z < 1.3)
+  for (const [x, z, s, f] of [[-1.6, 0.72, 0.85, 'blossom'], [-1.62, 0.12, 0.8, null], [-1.4, 1.36, 0.85, 'petal'], [-1.62, -1.06, 0.8, null], [-0.52, 1.36, 0.8, 'petal'], [0.36, 1.44, 1, null], [0.74, 1.42, 0.85, 'blossom'], [1.08, 1.46, 0.95, null], [1.4, 1.42, 0.85, 'petal'], [1.68, -0.24, 0.75, null], [1.67, -0.5, 0.8, 'blossom'], [1.18, -1.2, 0.8, 'blossom'], [1.24, -1.52, 0.85, null], [1.68, 0.1, 0.7, null], [-0.3, -1.5, 0.75, null], [-0.05, 1.32, 0.7, null], [-0.06, 0.55, 0.7, 'petal'], [-0.04, 0.8, 0.75, null]]) {
+    const y = Math.max(...[[-0.05, 0], [0.05, 0], [0, -0.05], [0, 0.05]].map(([a, c]) => O(x + a, z + c)))
+    azalea(placed(L, [0, y - 0.012, 0]), [x, z], s, f)
+  }
+  for (const [x, z, r, k] of [[-1.32, 1.5, 0.07, 1], [-1.18, 1.58, 0.05, 2], [-0.62, 1.54, 0.065, 3], [-0.46, 1.6, 0.045, 4], [0.2, 1.4, 0.1, 5], [0.34, 1.28, 0.08, 6], [0.62, 1.3, 0.09, 7], [0.9, 1.34, 0.075, 8], [1.22, 1.32, 0.09, 9], [-1.56, 1.24, 0.06, 10], [-1.62, 0.28, 0.06, 11], [1.68, 0.62, 0.07, 12], [0.22, 1.1, 0.09, 13], [0.1, 0.98, 0.07, 14], [1.5, 1.5, 0.06, 15], [1.36, -0.82, 0.08, 16], [1.6, -1.44, 0.07, 17], [-0.6, -1.3, 0.05, 18]]) crag(L, [x, z], O(x, z, -0.02), r, k, ['hillRock', 'hillStoneLight', 'hillStone'])
+  for (let i = 0; i < 1150; i += 1) {
+    const [x, z] = [(((i * 0.754877) % 1) * 2 - 1) * 1.71, (((i * 0.569841) % 1) * 2 - 1) * 1.71]
+    if (!free(x, z, 0.02)) continue
+    for (let k = 0; k < 3; k += 1) L.fine(leafBlade(0.036 + (i % 4) * 0.005, 0.0066, { rise: 2, droop: 0.95, segments: 2 }), ['hillGrassDeep', 'hillGrass', 'gumLight', 'gumLeaf'][(i + k) % 4], [x, O(x, z, -0.003), z], [0, i + k * 2.1, 0])
+    if (i % 9 === 0) L.fine(ball(0.008, 6, 5), i % 2 ? 'petal' : 'blossom', [x, O(x, z, 0.022), z])
+  }
+  parasolLady(L, [-0.98, 0.93], 0.2, 0.3)
+  traveler(L, [-0.86, 1.0], 0.2, -0.5, ['linen', 'indigo', 'straw'], null)
+  traveler(L, [-0.64, 0.9], 0.2, 2.6, ['parkButter', 'sage', 'clay'], null)
+  traveler(L, [-0.24, 0.24], 0.56, 0.4, ['parkSky', 'graphite', 'camel'], null)
+  people(L, [[-0.2, 0.06, 0.56], [-1.34, -0.24, 0.56]])
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -12120,6 +12647,7 @@ export const DIORAMAS = {
   hotel_lodge: lodgeHotel,
   hotel_chateau: chateauHotel,
   hotel_tropical: tropicalHotel, hotel_korean: koreanHotel, hotel_overwater: overwaterHotel, hotel_moorish: moorishHotel, hotel_tasman: tasmanHotel, hotel_rajasthan: rajasthanHotel, hotel_mongolian: mongolianCamp, hotel_savanna: savannaCamp,
+  hotel_taiwan: taiwanInn,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
