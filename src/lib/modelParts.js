@@ -331,6 +331,10 @@ export const SWATCHES = {
   olive: ['#8E9C74', 'matte'],
   oliveLight: ['#AAB58E', 'matte'],
   oliveDeep: ['#73825C', 'matte'],
+  // 瑞士式特色住宿：粉灰岩山
+  alpRock: ['#B39B95', 'matte'],
+  alpRockLight: ['#C7B2AB', 'matte'],
+  alpRockDeep: ['#9A827E', 'matte'],
   // 台灣式特色住宿：山城茶樓的紅瓦、磚牆、石階與山坡
   jiufenTile: ['#9C655F', 'matte'],
   jiufenRidge: ['#7A4B4B', 'matte'],
