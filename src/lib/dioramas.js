@@ -15357,7 +15357,7 @@ function keepTower(L, [x, y, z], r, h, { crown = true, windows = [], spire = 0, 
   T.fine(cyl(0.001, 0.002, 0.034, 5), 'gilt', [0, h + spire + 0.034, 0])
 }
 // 茅草屋頂：厚實圓潤的草面，屋簷在窗戶上方拱起，屋脊有扇貝形壓邊
-function cottageThatch(T, w, d, y, rise, { brows = [], over = 0.07 } = {}) {
+function cottageThatch(T, w, d, y, rise, { brows = [], over = 0.07, trim = true } = {}) {
   const N = Math.round(w / 0.0085)
   const run = d / 2 + over
   const drop = (rise * over) / (d / 2)
@@ -15391,9 +15391,12 @@ function cottageThatch(T, w, d, y, rise, { brows = [], over = 0.07 } = {}) {
     const pts = []
     for (let k = 13; k >= 0; k -= 1) pts.push(at(e, k, -1))
     for (let k = 1; k <= 13; k += 1) pts.push(at(e, k, 1))
-    const shape = new Shape(pts.map(([, py, pz]) => new Vector2(e ? -pz : pz, py)))
+    // 只畫草的厚度，下方露出山牆
+    const inner = Array.from({ length: 21 }, (_, i) => at(e, Math.abs(i - 10), i < 10 ? 1 : -1)).map(([px, py, pz]) => [px, py - 0.05, pz * 0.96])
+    const shape = new Shape([...pts, ...inner].map(([, py, pz]) => new Vector2(e ? -pz : pz, py)))
     T.fine(new ExtrudeGeometry(shape, { depth: 0.004, bevelEnabled: false }).rotateY(e ? HALF : -HALF), 'britThatchDeep', [e ? w / 2 - 0.003 : -w / 2 + 0.003, 0, 0])
   }
+  if (!trim) return
   // 屋脊壓邊：扇貝形下緣、交叉的榛木條
   for (const s of [-1, 1]) {
     const tilt = Math.atan2(rise, run)
@@ -15737,6 +15740,326 @@ function britishManor(b) {
   for (let i = 0; i < 5; i += 1) foliage(L, [0.52 + i * 0.09, CY + 0.098, 0.125 + (i % 3) * 0.01], [0.036, 0.018, 0.022], 9, 0.0125, rose, i * 4)
 }
 
+// ---------- 秘魯式特色住宿 ----------
+// 馬丘比丘：雲霧中的山峰、層層梯田、無頂的石造遺跡、茅草石屋與羊駝
+const INCA_STONES = ['incaStone', 'incaStoneLight', 'incaStone', 'incaStoneDeep', 'incaStoneLight']
+// 沿曲線砌的梯田擋土牆：一塊塊石頭，頂上是壓邊石
+function incaWall(L, points, y0, y1, seed = 0, both = false) {
+  const curve = new CatmullRomCurve3(points.map(([x, z]) => v3(x, 0, z)), false, 'centripetal')
+  const len = curve.getLength()
+  const rows = Math.max(1, Math.round((y1 - y0) / 0.027))
+  const rh = (y1 - y0) / rows
+  const n = Math.max(1, Math.round(len / 0.044))
+  for (let r = 0; r < rows; r += 1) for (let i = 0; i < n + (r % 2); i += 1) {
+    const u = Math.min(1, Math.max(0, (i + 0.5 - (r % 2) / 2) / n))
+    const [p, t] = [curve.getPointAt(u), curve.getTangentAt(u)]
+    const k = hash2(i + seed, r * 3.1)
+    L.fine(box((len / n) * (0.9 + k * 0.08), rh - 0.003, both ? 0.04 : 0.02 + k * 0.01), INCA_STONES[Math.floor(hash2(r + seed, i * 1.7) * 5)], [p.x, y0 + rh * (r + 0.5), p.z], [0, -Math.atan2(t.z, t.x), 0])
+  }
+}
+// 一階梯田：土石台體、草皮、外露面的石牆（faces 為要砌石的邊）
+function andenes(L, [x0, x1, z0, z1], top, faces, grass = 'incaGrass', from = 0.12) {
+  L.fine(box(x1 - x0, top - 0.006, z1 - z0), 'incaEarth', [(x0 + x1) / 2, (top - 0.006) / 2, (z0 + z1) / 2])
+  L.fine(rbox(x1 - x0 - 0.02, 0.014, z1 - z0 - 0.02, 0.005), grass, [(x0 + x1) / 2, top - 0.003, (z0 + z1) / 2])
+  const line = { s: [[x0, z1], [x1, z1]], n: [[x0, z0], [x1, z0]], w: [[x0, z0], [x0, z1]], e: [[x1, z0], [x1, z1]] }
+  for (const [side, low] of Object.entries(faces)) incaWall(L, line[side], low ?? from, top + 0.006, x0 * 7 + z0 * 3 + top)
+}
+// 無頂的石屋遺跡：四面石牆、梯形門洞與壁龕；gable 為兩端留著三角山牆
+function ruinRoom(L, [x, z], y, w, d, h, { door = 's', gable = false, seed = 0, broken = true } = {}) {
+  const T = placed(L, [x, y, z])
+  const th = 0.032
+  const wall = (px, pz, rot, len, side) => {
+    const F = placed(T, [px, 0, pz], rot)
+    const tall = (l) => {
+      const base = h * (broken ? 0.78 + 0.22 * hash2(Math.round(l * 24) + seed, side) : 1)
+      return gable && (side === 0 || side === 1) ? base + (len / 2 - Math.abs(l)) * 0.62 : base
+    }
+    const n = Math.max(2, Math.round(len / 0.036))
+    const open = (l, py) => (side === { s: 0, n: 1, e: 2, w: 3 }[door] && Math.abs(l) < 0.034 - py * 0.05 && py < h * 0.8)
+    for (let i = 0; i < n; i += 1) {
+      const l = -len / 2 + (len / n) * (i + 0.5)
+      const H = tall(l)
+      const rows = Math.max(1, Math.round(H / 0.026))
+      for (let r = 0; r < rows; r += 1) {
+        const py = (H / rows) * (r + 0.5)
+        if (open(l, py)) continue
+        const niche = !open(l, py) && len > 0.18 && i % 3 === 1 && r === Math.floor(rows * 0.55)
+        F.fine(box(len / n - 0.0025, H / rows - 0.0025, niche ? th * 0.45 : th + hash2(i, r + seed) * 0.006), niche ? 'incaStoneDeep' : INCA_STONES[Math.floor(hash2(i + seed * 3, r + side) * 5)], [l, py, 0])
+      }
+    }
+    if (side === { s: 0, n: 1, e: 2, w: 3 }[door]) F.fine(rbox(0.09, 0.016, th + 0.008, 0.003), 'incaStoneLight', [0, h * 0.84, 0])
+  }
+  wall(0, d / 2 - th / 2, 0, w, 0)
+  wall(0, -d / 2 + th / 2, Math.PI, w, 1)
+  wall(w / 2 - th / 2, 0, HALF, d - th * 2, 2)
+  wall(-w / 2 + th / 2, 0, -HALF, d - th * 2, 3)
+  T.fine(box(w - th, 0.005, d - th), hash2(seed, 3) > 0.5 ? 'incaGrassLight' : 'incaEarth', [0, 0.003, 0])
+}
+// 陡峭山峰：直立的岩壁溝谷，凹處與緩坡長滿雲霧林
+function andesPeak(L, [x, z], y, [rx, rz], h, seed, inside, { N = 84, K = 26, power = 0.72 } = {}) {
+  const at = (i, k) => {
+    const n = i % N
+    const a = (n / N) * Math.PI * 2
+    const t = k / K
+    const b1 = a + 0.35 * Math.sin(t * 3 + seed) // 山稜往上慢慢扭轉，不會像錐子一樣筆直
+    const flute = 0.17 * Math.sin(b1 * 3 + seed) + 0.1 * Math.sin(b1 * 5 + seed * 2.1 + t * 2) + 0.055 * Math.sin(b1 * 11 + seed + t * 4) + 0.03 * Math.sin(n * 12.9 + k * 7.7)
+    const ledge = 1 + 0.07 * Math.sin(t * 13 + Math.sin(a * 2 + seed) * 2)
+    const q = k === K ? 0 : ((1 - t) ** power * ledge + 0.03 * (1 - t)) * (1 + flute * (1 - t * 0.35))
+    const lean = [Math.sin(seed * 1.7) * 0.12 * t * rx, Math.cos(seed * 2.3) * 0.08 * t * rz]
+    const [px, pz] = inside(x + lean[0] + Math.cos(a) * q * rx, z + lean[1] + Math.sin(a) * q * rz)
+    return v3(px, y + h * t + (k && k < K ? h * 0.012 * Math.sin(n * 5.3 + k * 3.1 + seed) : 0), pz)
+  }
+  const groups = new Map()
+  const m = new Vector3()
+  for (let k = 0; k < K; k += 1) for (let i = 0; i < N; i += 1) for (const tri of [[at(i, k), at(i + 1, k + 1), at(i + 1, k)], [at(i, k), at(i, k + 1), at(i + 1, k + 1)]]) {
+    m.crossVectors(tri[1].clone().sub(tri[0]), tri[2].clone().sub(tri[0]))
+    if (m.length() < 1e-7) continue
+    m.normalize()
+    const a = (i / N) * Math.PI * 2
+    const t = (k + 0.5) / K
+    const b1 = a + 0.35 * Math.sin(t * 3 + seed)
+    const cover = Math.sin(b1 * 5 + seed * 2.1 + t * 2) + 0.8 * Math.sin(b1 * 9 - t * 7 + seed) + 0.6 * Math.sin(t * 15 + a * 3) + (hash2(i, k) - 0.5) * 0.9
+    const green = m.y > 0.5 || t > 0.9 || t < 0.16 || cover > -0.25
+    const token = green ? (cover > 1 || hash2(i, Math.floor(k / 2)) > 0.6 ? 'andesGreenDeep' : 'andesGreen') : cover < -1.3 ? 'andesRockLight' : hash2(Math.floor(i / 2), 3) > 0.5 ? 'andesRock' : 'andesRockDeep'
+    if (green && t < 0.93 && hash2(i * 1.3, k * 2.7) > 0.88) {
+      const c = tri[0]
+      L.fine(ball(0.026 * (0.7 + hash2(k, i) * 0.6), 5, 3), hash2(i, k * 3) > 0.5 ? 'andesGreenDeep' : 'andesGreen', [c.x, c.y, c.z], [i, k, 0], [1.1, 0.85, 1.1])
+    }
+    if (!groups.has(token)) groups.set(token, [])
+    tri.forEach((p) => groups.get(token).push(p.x, p.y, p.z))
+  }
+  for (const [token, list] of groups) {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+    g.computeVertexNormals()
+    L.fine(g, token)
+  }
+}
+// 印加石屋：不規則石牆、梯形門窗、厚茅草屋頂（山牆朝 +z）
+function incaHut(L, [x, z], y, { w = 0.38, d = 0.5, h = 0.19, rise = 0.17, side = -1 }) {
+  const H = placed(L, [x, y, z])
+  H.fine(box(w - 0.006, h, d - 0.006), 'incaStoneDeep', [0, h / 2, 0])
+  const stones = retoken(H, { britStone: 'incaStone', britStoneLight: 'incaStoneLight', britStoneDeep: 'incaStoneDeep', britStoneGray: 'incaStone' })
+  for (const s of [1, -1]) {
+    H.fine(new ExtrudeGeometry(new Shape().moveTo(-w / 2, 0).lineTo(w / 2, 0).lineTo(0, rise).closePath(), { depth: 0.02, bevelEnabled: false }), 'incaStoneDeep', [0, h, s * (d / 2 - 0.012) - 0.01])
+    const F = placed(stones, [0, 0, s * d / 2], s > 0 ? 0 : Math.PI)
+    rubbleFace(F, -w / 2, w / 2, 0, h + rise - 0.015, (px, py) => Math.abs(px) < (w / 2) * Math.min(1, (h + rise - py) / rise) - 0.012 && !(s > 0 && Math.abs(px) < 0.052 && py < 0.165) && !(Math.abs(px) < 0.026 && py > h + 0.02 && py < h + 0.075), 0.026, x * 9 + s)
+    F.fine(box(0.034, 0.042, 0.012), 'cedarDeep', [0, h + 0.046, 0])
+    F.fine(box(0.05, 0.01, 0.018), 'incaStoneLight', [0, h + 0.072, 0.002])
+    if (s < 0) continue
+    F.fine(new ExtrudeGeometry(new Shape().moveTo(-0.046, 0).lineTo(0.046, 0).lineTo(0.037, 0.14).lineTo(-0.037, 0.14).closePath(), { depth: 0.012, bevelEnabled: false }), 'cedarDeep', [0, 0, -0.004])
+    F.fine(new ExtrudeGeometry(new Shape().moveTo(-0.034, 0).lineTo(0.034, 0).lineTo(0.027, 0.126).lineTo(-0.027, 0.126).closePath(), { depth: 0.012, bevelEnabled: false }), 'suiteLit', [0, 0.004, -0.0025])
+    F.fine(rbox(0.12, 0.018, 0.024, 0.004), 'incaStoneLight', [0, 0.152, 0.002])
+  }
+  for (const s of [-1, 1]) {
+    const F = placed(stones, [s * w / 2, 0, 0], s * HALF)
+    const holes = [-0.13, 0.03, 0.17].map((a) => a * (d / 0.5))
+    rubbleFace(F, -d / 2, d / 2, 0, h, (px, py) => !holes.some((a) => Math.abs(px - a) < 0.034 && py > 0.066 && py < 0.142), 0.026, x * 5 + s + side)
+    for (const a of holes) {
+      F.fine(box(0.05, 0.062, 0.012), 'cedarDeep', [a, 0.1, 0.001])
+      F.fine(box(0.038, 0.05, 0.0135), 'suiteLit', [a, 0.1, 0.001])
+      F.fine(rbox(0.07, 0.012, 0.018, 0.003), 'incaStoneLight', [a, 0.138, 0.002])
+    }
+  }
+  const T = retoken(placed(L, [x, y, z], HALF), { britThatch: 'incaThatch', britThatchLight: 'incaThatchLight', britThatchDeep: 'incaThatchDeep' })
+  cottageThatch(T, d + 0.13, w, h - 0.004, rise, { over: 0.06, trim: false })
+  T.fine(capsule(0.024, d + 0.04).rotateZ(HALF), 'incaThatchDeep', [0, h + rise + 0.03, 0])
+  for (let i = 0; i < 7; i += 1) T.fine(new TorusGeometry(0.0255, 0.0034, 5, 14).rotateY(HALF), 'incaThatchLight', [-d / 2 + (d / 6) * i, h + rise + 0.03, 0])
+}
+// 羊駝：蓬鬆的身體、長脖子、豎耳朵；pose 為 'graze' 低頭吃草、'lie' 趴著
+const alpaca = tagged('prop', function alpaca(L, [x, z], y, angle, wool = 'linen', pose = 'stand') {
+  const T = placed(L, [x, y, z], angle)
+  const lift = pose === 'lie' ? 0.026 : 0.066
+  T.fine(ball(0.034, 10, 8), wool, [0, lift, 0], [0, 0, 0], [1.42, 0.92, 0.88])
+  for (let i = 0; i < 24; i += 1) {
+    const [a, b] = [i * 2.4, Math.acos(1 - (i + 0.5) / 14)]
+    T.fine(ball(0.0105, 5, 4), i % 4 ? wool : wool === 'linen' ? 'cream' : 'incaThatchLight', [Math.cos(a) * Math.sin(b) * 0.044, lift + Math.cos(b) * 0.028, Math.sin(a) * Math.sin(b) * 0.028])
+  }
+  if (pose !== 'lie') for (const [lx, lz] of [[-0.03, -0.014], [-0.03, 0.014], [0.03, -0.014], [0.03, 0.014]]) {
+    T.fine(cyl(0.0085, 0.0058, 0.034, 7), wool, [lx, 0.036, lz])
+    T.fine(cyl(0.0046, 0.0052, 0.022, 6), wool, [lx, 0.011, lz])
+  }
+  const head = pose === 'graze' ? [0.082, 0.022] : [0.06, lift + 0.082]
+  T.fine(taperTube(smoothLine([[0.034, lift + 0.008, 0], pose === 'graze' ? [0.07, lift + 0.004, 0] : [0.056, lift + 0.036, 0], [head[0], head[1], 0]], 6), (t) => 0.0165 - 0.005 * t, { sides: 8 }), wool)
+  T.fine(ball(0.0135, 9, 7), wool, [head[0] + 0.002, head[1] + 0.004, 0], [0, 0, 0], [1.15, 1, 1])
+  T.fine(ball(0.0078, 7, 5), 'cream', [head[0] + (pose === 'graze' ? 0.008 : 0.015), head[1] - (pose === 'graze' ? 0.01 : 0.001), 0], [0, 0, 0], [1.2, 0.85, 0.9])
+  for (const s of [-1, 1]) {
+    T.fine(cone(0.0042, 0.017, 5), wool, [head[0] - 0.003, head[1] + 0.02, s * 0.0075], [s * 0.2, 0, 0])
+    T.fine(ball(0.0018, 5, 4), 'cedarDeep', [head[0] + 0.0125, head[1] + 0.006, s * 0.0085])
+  }
+  T.fine(ball(0.0115, 6, 5), wool, [-0.05, lift + 0.008, 0])
+})
+function incaTerraces(b) {
+  const L = unlined(plinth(b, '秘魯式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.74, 0.34]
+  const inside = clampInto(M - 0.004, R)
+  const G = 0.17
+  const height = (x, z) => G + 0.2 * ramp(1.2, 1.7, x) * ramp(1.2, 0.2, z) + 0.12 * ramp(-0.8, -1.5, z) + 0.05 * ramp(-1.3, -1.7, x) * ramp(0.4, -0.6, z) + 0.008 * Math.sin(x * 4.1) * Math.cos(z * 3.7)
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.014 + Math.sin(z * 57 - x * 23) * 0.012
+  terrain(L, { M, R, N: 90, height, base: 'incaGrass', zones: [
+    ['incaGrassDeep', (x, z) => Math.sin(x * 3.9 + 1) * Math.cos(z * 4.3 + 0.4) - 0.3 + speck(x, z) * 5 + 0.7 * ramp(1.1, 1.5, x)],
+    ['incaGrassLight', (x, z) => Math.sin(x * 5.1 - 1) * Math.cos(z * 3.1 + 1.4) - 0.55 + speck(x, z) * 4],
+  ] })
+  terrainSides(L, { M, R, height, strata: [['incaEarthDeep', (x, z, y, u) => y * 0.42 + Math.sin(u * 6) * 0.012], ['incaEarth', (x, z, y) => y - 0.028], ['incaGrassDeep', () => 9]] })
+  const O = (x, z, dy = 0) => height(x, z) + dy
+
+  // ---- 左前方的弧形梯田：以石屋平台為中心，一階階往下 ----
+  const P = 0.66
+  const TIERS = 5
+  const step = (P - G) / TIERS
+  const [CX, CZ, XR] = [-0.62, -0.28, 0.03]
+  const arc = (k) => {
+    const r = 0.62 + 0.185 * k
+    const list = []
+    for (let i = 0; i <= 44; i += 1) {
+      const a = Math.PI * 1.04 - (i / 44) * Math.PI * 1.04 // 從左側（−x）繞過前方到右側（+x）
+      const [x, z] = inside(CX + Math.cos(a) * r * (k ? 1.02 : 1.05), CZ + Math.sin(a) * r * (k ? 1.02 : 1.05))
+      list.push([Math.min(x, XR), z])
+    }
+    return list
+  }
+  for (let k = TIERS - 1; k >= 0; k -= 1) {
+    const top = P - step * k
+    const line = arc(k)
+    const [first, last] = [line[0], line[line.length - 1]]
+    L.fine(flatSlab([...line, [last[0], -1.0], [first[0], -1.0]], top - 0.004), 'incaEarth')
+    L.fine(flatSlab([...line.map(([x, z]) => [CX + (x - CX) * 0.985, CZ + (z - CZ) * 0.985]), [last[0], -1.0], [first[0], -1.0]], 0.006), k % 2 ? 'incaGrassLight' : 'incaGrass', [0, top - 0.004, 0])
+    // 靠底座邊緣被切平的地方是土層，不砌石
+    const wallPts = line.filter(([x, z]) => insetOf(M, R)(x, z) > 0.02 && x < XR - 0.001)
+    incaWall(L, wallPts, k === TIERS - 1 ? 0.14 : top - step - 0.004, top + 0.012, k * 5)
+    for (let i = 0; i < 26; i += 1) { // 牆頭的草叢與小花
+      const [x, z] = wallPts[Math.floor(hash2(i, k) * wallPts.length)]
+      const q = 1 + 0.05 + hash2(k, i) * 0.06
+      const [gx, gz] = [CX + (x - CX) * q, CZ + (z - CZ) * q]
+      if (insetOf(M, R)(gx, gz) < 0.05 || gx > XR - 0.03) continue
+      L.fine(cone(0.0085, 0.026, 4), i % 3 ? 'incaGrassDeep' : 'andesGreen', [gx, top - step + 0.01, gz], [0, i, 0.15])
+      if (i % 4 === 0) L.fine(ball(0.0055, 5, 4), i % 8 ? 'tulipYellow' : 'britRose', [gx + 0.012, top - step + 0.014, gz])
+    }
+  }
+  // 平台鋪石與木欄杆
+  const patio = arc(0).map(([x, z]) => [CX + (x - CX) * 0.95, CZ + (z - CZ) * 0.95])
+  flagstones(retoken(L, { flagstone: 'incaStoneLight', taihu: 'incaStone', rockLight: 'britTrim' }), (x, z) => insideOf([...patio, [patio[44][0], -0.9], [patio[0][0], -0.9]])(x, z) && z > -0.34 && x > -0.98, [-1, 0.02, -0.34, 0.4], P + 0.006, 0.055)
+  const flat = (y) => () => y
+  railFence(L, [[-0.78, 0.29], [-0.6, 0.31], [-0.38, 0.28], [-0.18, 0.17], [-0.06, 0.03]], flat(P), { h: 0.085, gap: 0.12 })
+  // 左側較低的石屋平台
+  const LP = 0.52
+  andenes(L, [-1.62, -1.06, -0.86, 0.12], LP, { s: 0.3, w: 0.2 }, 'incaGrassLight')
+  incaHut(L, [-1.35, -0.32], LP, { w: 0.36, d: 0.5, h: 0.18, rise: 0.17 })
+  incaHut(L, [-0.62, -0.5], P, { w: 0.42, d: 0.56, h: 0.21, rise: 0.19 })
+  // 石階：左側一路往下、兩座小屋之間、右前方
+  const S = retoken(L, { hillStone: 'incaStone', hillStoneLight: 'incaStoneLight', hillStoneDeep: 'incaStoneDeep' })
+  for (let k = 0; k < TIERS; k += 1) {
+    const z = CZ + Math.sin(Math.acos(Math.max(-1, (-1.0 - CX) / (0.632 + 0.189 * k)))) * (0.632 + 0.189 * k)
+    stoneFlight(S, [-1.0, P - step * (k + 1), z + 0.13], [0, -1], 0.15, step, 0.13, { curbs: [-1, 1], curb: 0.02 })
+    if (k < 1) continue
+    const zr = CZ + Math.sin(Math.acos(Math.min(1, (-0.12 - CX) / (0.632 + 0.189 * k)))) * (0.632 + 0.189 * k)
+    stoneFlight(S, [-0.1, P - step * (k + 1), zr + 0.13], [0, -1], 0.15, step, 0.11, { curbs: [-1, 1], curb: 0.02 })
+  }
+  // ---- 中央廣場與往上的梯田 ----
+  const Q = 0.52
+  andenes(L, [XR, 0.62, -0.62, 0.7], Q, { s: 0.38, w: null }, 'incaGrassLight')
+  andenes(L, [XR, 0.62, -0.86, -0.62], Q + 0.06, { s: Q })
+  andenes(L, [XR - 0.3, 0.62, -1.08, -0.84], Q + 0.12, { s: Q + 0.05 }, 'incaGrassLight')
+  andenes(L, [XR + 0.1, 0.7, 0.68, 1.02], 0.4, { s: 0.28, w: 0.16 })
+  andenes(L, [XR + 0.1, 0.8, 1.0, 1.32], 0.29, { s: 0.16, w: 0.16 }, 'incaGrassLight')
+  // ---- 右側遺跡區：一階階平台與無頂石屋 ----
+  andenes(L, [0.62, 1.14, -1.0, -0.42], 0.72, { s: 0.62, w: 0.5, e: 0.6 })
+  andenes(L, [0.6, 1.18, -0.42, 0.14], 0.64, { s: 0.52, w: 0.5, e: 0.54 }, 'incaGrassLight')
+  andenes(L, [0.62, 1.2, 0.14, 0.66], 0.54, { s: 0.42, w: 0.46, e: 0.42 })
+  andenes(L, [0.7, 1.22, 0.64, 1.06], 0.42, { s: 0.3, w: 0.3, e: 0.32 }, 'incaGrassLight')
+  andenes(L, [0.8, 1.24, 1.04, 1.36], 0.3, { s: 0.16, w: 0.2, e: 0.2 })
+  ;[0.54, 0.44, 0.34].forEach((top, i) => andenes(L, [1.14 + i * 0.11, 1.27 + i * 0.11, -0.9 + i * 0.12, 0.9 - i * 0.14], top, { e: top - 0.11, s: top - 0.14 }, i % 2 ? 'incaGrass' : 'incaGrassLight'))
+  const rooms = [
+    [0.74, -0.86, 0.72, 0.2, 0.2, 0.13, { gable: true }], [0.98, -0.86, 0.72, 0.22, 0.2, 0.12, { door: 'w' }], [0.76, -0.58, 0.72, 0.24, 0.22, 0.12, { door: 's' }], [1.02, -0.58, 0.72, 0.18, 0.24, 0.13, { gable: true }],
+    [0.74, -0.27, 0.64, 0.22, 0.24, 0.12, { gable: true }], [1.0, -0.28, 0.64, 0.24, 0.2, 0.11, { door: 'e' }], [0.76, 0.01, 0.64, 0.24, 0.2, 0.1, { door: 's' }], [1.03, 0.0, 0.64, 0.2, 0.22, 0.13, { gable: true }],
+    [0.76, 0.29, 0.54, 0.22, 0.2, 0.11, { door: 'w' }], [1.02, 0.29, 0.54, 0.24, 0.22, 0.12, { gable: true }], [0.8, 0.53, 0.54, 0.26, 0.18, 0.1, { door: 'n' }], [1.08, 0.54, 0.54, 0.18, 0.18, 0.1, {}],
+    [0.84, 0.8, 0.42, 0.2, 0.22, 0.11, { gable: true }], [1.09, 0.82, 0.42, 0.2, 0.2, 0.1, { door: 'w' }], [0.96, 1.2, 0.3, 0.2, 0.18, 0.09, { door: 'n' }],
+    [0.24, 0.55, 0.52, 0.24, 0.2, 0.12, { gable: true }], [0.5, 0.56, 0.52, 0.18, 0.18, 0.1, { door: 'w' }], [0.3, 0.86, 0.4, 0.22, 0.2, 0.11, { door: 's' }], [0.56, 0.85, 0.4, 0.2, 0.2, 0.12, { gable: true }], [0.42, 1.16, 0.29, 0.24, 0.18, 0.1, {}],
+    [0.16, -0.97, 0.64, 0.2, 0.16, 0.1, {}], [0.44, -0.97, 0.64, 0.18, 0.16, 0.11, { gable: true }],
+  ]
+  rooms.forEach(([x, z, y, w, d, h, opt], i) => ruinRoom(L, [x, z], y + 0.004, w, d, h, { ...opt, seed: i + 1 }))
+  // 太陽神廟的弧形石牆與拴日石
+  incaWall(L, Array.from({ length: 9 }, (_, i) => [0.3 + Math.cos(Math.PI * (0.05 + i * 0.113)) * 0.11, -0.7 - Math.sin(Math.PI * (0.05 + i * 0.113)) * 0.09]), Q + 0.06, Q + 0.19, 3, true)
+  L.fine(polyPrism(6, 0.05, 0.026), 'incaStoneDeep', [0.5, Q + 0.075, -0.74])
+  L.fine(polyPrism(4, 0.018, 0.07, 0.012), 'incaStoneLight', [0.5, Q + 0.12, -0.74], [0, 0.4, 0])
+  // 廣場間的步道、階梯
+  stoneFlight(S, [0.52, Q, -0.52], [0, -1], 0.1, 0.06, 0.1, { curbs: [] })
+  stoneFlight(S, [0.52, Q + 0.06, -0.76], [0, -1], 0.08, 0.06, 0.1, { curbs: [] })
+  stoneFlight(S, [0.44, Q, 0.02], [1, 0], 0.17, 0.12, 0.1, { curbs: [] })
+  // 引水道：從廣場旁一路流到前緣
+  for (const [z0, z1, y] of [[0.7, 0.98, 0.42], [0.98, 1.3, 0.31], [1.3, 1.735, 0.205]]) {
+    L.fine(box(0.13, y, z1 - z0), 'incaEarth', [0.085, y / 2, (z0 + z1) / 2])
+    for (const s of [-1, 1]) for (let i = 0; i < Math.round((z1 - z0) / 0.05); i += 1) L.fine(box(0.028, 0.034, 0.047), INCA_STONES[(i * 3 + (s > 0 ? 1 : 0)) % 5], [0.085 + s * 0.052, y + 0.008, z0 + 0.025 + i * 0.05])
+    L.fine(box(0.078, 0.006, z1 - z0), 'canal', [0.085, y + 0.006, (z0 + z1) / 2])
+    L.fine(box(0.076, 0.11, 0.01), 'basin', [0.085, y - 0.05, z1 + 0.002])
+  }
+
+  // ---- 後方的梯田小丘與守望者小屋 ----
+  for (let k = 0; k < 6; k += 1) {
+    const [r, top] = [0.52 - k * 0.07, 0.5 + k * 0.066]
+    const line = Array.from({ length: 25 }, (_, i) => { const a = Math.PI * (1.12 - (i / 24) * 1.2); return inside(-0.7 + Math.cos(a) * r * 1.15, -1.2 + Math.sin(a) * r * 0.8) })
+    L.fine(flatSlab([...line, inside(-0.7 + r, -1.6), inside(-0.7 - r, -1.6)], top - 0.004), k % 2 ? 'incaGrassLight' : 'incaGrass')
+    incaWall(L, line, top - 0.075, top + 0.008, k * 9)
+  }
+  incaHut(L, [-0.7, -1.24], 0.83, { w: 0.15, d: 0.17, h: 0.11, rise: 0.08 })
+
+  // ---- 山峰 ----
+  andesPeak(L, [0.72, -1.36], 0.2, [0.66, 0.42], 1.36, 1.1, inside)
+  andesPeak(L, [1.5, -0.86], 0.2, [0.34, 0.6], 1.0, 4.3, inside, { power: 0.5 })
+  andesPeak(L, [1.24, -1.36], 0.2, [0.46, 0.4], 1.12, 6.2, inside, { power: 0.6 })
+  andesPeak(L, [-1.38, -1.3], 0.2, [0.36, 0.42], 1.0, 2.6, inside)
+  andesPeak(L, [-0.1, -1.5], 0.2, [0.36, 0.26], 0.82, 7.4, inside, { power: 0.62, N: 60, K: 18 })
+
+  // ---- 雲霧林 ----
+  const leafs = ['andesGreen', 'andesGreenDeep', 'moss', 'incaGrassDeep', 'parkLeafDeep']
+  const forest = (x, z, y, r, seed) => {
+    for (let i = 0; i < 9; i += 1) {
+      const [a, t] = [i * 2.4 + seed, Math.sqrt((i + 0.5) / 9)]
+      const [px, pz] = inside(x + Math.cos(a) * r * t, z + Math.sin(a) * r * t)
+      L.fine(ball(r * (0.42 + hash2(i, seed) * 0.16), 6, 4), leafs[Math.floor(hash2(seed, i) * 5)], [px, y + r * 0.5 * (1.1 - t * t), pz], [i, a, 0], [1.1, 0.9, 1.1])
+    }
+  }
+  for (let i = 0; i < 460; i += 1) {
+    const [x, z] = [-1.68 + hash2(i, 11) * 3.36, -1.62 + hash2(i, 12) * 3.2]
+    const right = x > 1.46 - Math.max(0, z - 0.7) * 0.2 && z > -0.5 && z < 1.42
+    const left = x < -1.6 && z < 0.1 && z > -1.0
+    const back = x > -1.15 && x < 0.3 && z < -1.44
+    if ((!right && !left && !back) || insetOf(M, R)(x, z) < 0.045) continue
+    forest(x, z, O(x, z) + (back ? 0.32 : 0), 0.055 + hash2(i, 13) * 0.03, i)
+  }
+  for (const [x, z, y, r] of [[-1.08, -0.98, 0.42, 0.1], [-1.2, -0.92, 0.44, 0.08], [-0.24, -1.16, 0.62, 0.09], [-0.12, -1.24, 0.62, 0.1], [0.08, -1.2, 0.62, 0.08], [0.5, -1.16, 0.6, 0.08], [1.28, -0.5, 0.5, 0.09], [1.34, -0.3, 0.46, 0.08], [1.36, 0.6, 0.32, 0.09], [1.3, 0.98, 0.28, 0.09], [1.34, 1.16, 0.22, 0.08], [0.58, -0.44, Q, 0.04], [0.57, 0.34, Q, 0.035], [0.08, -0.5, Q, 0.036], [0.62, 1.24, 0.29, 0.034], [-0.1, -0.7, P, 0.05], [-0.92, -0.74, P, 0.05]]) forest(x, z, y, r, x * 13 + z * 7)
+  // 山腰的雲霧
+  for (const [x, y, z, s, t] of [[-1.5, 0.52, -0.66, 0.8, 0], [-1.6, 0.44, -0.9, 0.7, 1], [1.62, 0.58, -0.2, 0.8, 0], [1.56, 0.5, 0.06, 0.7, 1], [0.16, 0.98, -1.4, 0.7, 2]]) for (let i = 0; i < 4; i += 1) L.rig([x + (i - 1.5) * 0.06 * s, y + (i % 2) * 0.026, z + Math.sin(i * 2 + t) * 0.05], { type: 'float', height: 0.012, phase: i * 0.25 + t * 0.2, ms: 12000 }).fine(ball((0.055 + (i % 2) * 0.016) * s, 10, 7), 'steam', [0, 0, 0], [0, 0, 0], [1.5, 0.62, 1])
+
+  // ---- 羊駝、旅客、長椅與花草 ----
+  alpaca(L, [-1.32, 1.24], G + 0.006, 0.4, 'alpacaTan', 'graze')
+  alpaca(L, [-0.92, 1.42], G + 0.006, 2.7, 'linen')
+  alpaca(L, [-0.46, 0.7], P - step * 2 + 0.004, 0.2, 'linen', 'lie')
+  alpaca(L, [-0.36, 0.5], P - step + 0.004, 2.8, 'alpacaTan')
+  alpaca(L, [-1.5, 0.03], LP + 0.004, 0.5, 'linen', 'graze')
+  alpaca(L, [0.62, 1.52], O(0.62, 1.52, 0.004), 2.9, 'alpacaTan', 'lie')
+  alpaca(L, [0.3, 0.12], Q + 0.004, -0.6, 'linen', 'graze')
+  traveler(L, [-0.42, 0.02], P + 0.01, 0.3, ['kilimRed', 'indigo', 'straw'])
+  traveler(L, [-0.92, 0.06], P + 0.01, -1.2, ['truckBlue', 'cedarDeep', 'tulipOrange'])
+  traveler(L, [0.32, -0.2], Q + 0.004, 0.6, ['tulipYellow', 'graphite', 'kilimBlue'])
+  traveler(L, [0.44, 0.3], Q + 0.004, -0.8, ['spruce', 'indigo', 'rose'])
+  traveler(L, [-0.62, 1.5], G + 0.008, 2.9, ['tulipRose', 'linen', 'cedar'])
+  const seat = tagged('prop', (x, z, y, a) => {
+    const T = placed(L, [x, y, z], a)
+    for (const dz of [-0.012, 0.004]) T.fine(box(0.13, 0.007, 0.013), 'logLight', [0, 0.034, dz])
+    for (const dy of [0.05, 0.064]) T.fine(box(0.13, 0.01, 0.005), 'logLight', [0, dy, -0.022], [-0.15, 0, 0])
+    for (const s of [-1, 1]) T.fine(box(0.008, 0.066, 0.03), 'cedarDeep', [s * 0.052, 0.033, -0.008])
+  })
+  seat(-0.28, 0.14, P + 0.008, 2.6)
+  seat(-0.62, 0.23, P + 0.008, Math.PI)
+  const pots = (list, y) => list.forEach(([x, z, s, f]) => pottedPlant(placed(L, [0, y, 0]), [x, z], s, f))
+  pots([[-0.47, -0.17, 1, 'tulipRose'], [-0.77, -0.17, 1, 'tulipYellow']], P + 0.008)
+  onggiJar(L, [-0.38, -0.26], 0.5, 'clay', P + 0.008)
+  for (const [x, z, s, y] of [[-1.5, 0.9, 0.7, G], [-0.28, 1.6, 0.6, G], [0.3, 1.5, 0.6, G], [1.1, 1.52, 0.6, G]]) bigAgave(L, [x, z], O(x, z, 0.002), s)
+  for (const [x, z, r, k] of [[-1.12, 1.52, 0.03, 1], [-1.46, 1.32, 0.026, 2], [0.82, 1.6, 0.034, 3], [1.28, 1.44, 0.036, 4], [0.24, 1.62, 0.026, 5]]) crag(L, [x, z], O(x, z, -0.008), r, k, ['incaStoneLight', 'incaStone', 'incaStoneDeep'])
+  railFence(L, [[0.96, 1.5], [1.16, 1.46], [1.32, 1.34]], height, { h: 0.075, gap: 0.1 })
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -15758,6 +16081,7 @@ export const DIORAMAS = {
   hotel_cappadocia: cappadociaCave,
   hotel_dutch: dutchCanal,
   hotel_british: britishManor,
+  hotel_inca: incaTerraces,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
