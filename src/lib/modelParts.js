@@ -31,6 +31,7 @@ const FINISHES = {
   shade: { roughness: 1, transparent: true, opacity: 0.12, depthWrite: false }, // 橋洞與岸邊的柔和陰影（半透明深色遮罩）
   awning: { roughness: 0.12, transparent: true, opacity: 0.72, depthWrite: false }, // 雨棚玻璃：比欄杆厚實
   pane: { roughness: 0.08, transparent: true, opacity: 0.38, depthWrite: false }, // 半透明玻璃欄杆
+  lagoon: { roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.2, transparent: true, opacity: 0.46, depthWrite: false }, // 清澈潟湖：看得見海底
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
 
@@ -258,6 +259,7 @@ export const SWATCHES = {
   poolCoping: ['#F3E6D6', 'matte'],
   poolMid: ['#A9DEDF', 'matte'],
   poolShallow: ['#8FD3D3', 'matte'],
+  thatchDeep: ['#AE8D66', 'matte'],
   thatchGold: ['#C6A373', 'matte'],
   // 韓式特色住宿：玫瑰紫瓦、赤松木作、韓紙窗、醬缸與圓石院牆
   hanokTile: ['#8E686F', 'matte'],
@@ -274,6 +276,16 @@ export const SWATCHES = {
   gravelDeep: ['#D3C2B2', 'matte'],
   onggi: ['#70463C', 'glaze'],
   onggiLight: ['#AD7C60', 'glaze'],
+  // 海島水上屋：清澈潟湖、海底與珊瑚
+  reefWater: ['#3FB4BE', 'lagoon'], // 半透明海水（RIPPLES.reef）
+  reefBed: ['#CFE3D3', 'matte'],
+  reefBedDeep: ['#A9D3C9', 'matte'],
+  coralPink: ['#D9676E', 'matte'],
+  coralPlum: ['#96567F', 'matte'],
+  coralTeal: ['#3F8478', 'matte'],
+  coralGold: ['#D99E4E', 'matte'],
+  kayakPink: ['#D9727C', 'glaze'],
+  kayakOrange: ['#E09A5E', 'glaze'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -301,7 +313,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -332,6 +344,18 @@ RIPPLES.tiles = `float ripple() {
   vec2 g = abs(fract(p / 0.05) - 0.5);
   return smoothstep(0.42, 0.49, max(g.x, g.y)) * 0.9;
 }`
+// 清澈淺海：陽光在水面折射出的網狀光紋
+RIPPLES.reef = `float ripple() {
+  vec2 p = vRipple * 7.5;
+  float t = uRippleTime * 0.35;
+  float c = 1.0;
+  for (int i = 1; i < 4; i++) {
+    float k = float(i);
+    p += vec2(sin(p.y * 1.3 + t + k * 1.7), cos(p.x * 1.5 - t * 0.8 + k * 2.3)) * 0.62;
+    c = min(c, abs(sin(p.x) * cos(p.y)));
+  }
+  return pow(1.0 - c, 9.0) * 1.1;
+}`
 function rippleShader(material, pattern) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRippleTime = RIPPLE_TIME
@@ -356,7 +380,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
