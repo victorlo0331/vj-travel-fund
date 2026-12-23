@@ -4,6 +4,7 @@
 // - spin：繞軸旋轉 turns 圈（摩天輪、旋轉木馬），轉的圈數要符合模型的對稱，播完看起來和原本一樣
 // - orbit：跟著 spin 一起繞圓心公轉、自己不轉（摩天輪座艙保持直立）
 // - track：沿著封閉曲線跑 laps 圈（雲霄飛車）
+// - float：緩緩上下漂浮（熱氣球）
 // - train：開出月台、漸漸淡出，再從另一側淡入滑進來停好（列車進站離站）
 // - plane：依關鍵影格移動的機場飛機。node.userData.leg 由微縮導覽依站點決定：
 //   入境的起點機場為 'arrive'（從跑道降落、滑回停機位），回程的機場站為 'depart'（滑出停機位、起飛離開）
@@ -281,6 +282,12 @@ export function applyMotion(node, motion, p, loop = false) {
     }
     case 'bob': {
       node.position.y = py + Math.abs(Math.sin(TAU * motion.times * p)) * motion.height
+      break
+    }
+    case 'float': {
+      // 熱氣球：緩緩上下漂浮、微微左右晃動（一輪頭尾相接）
+      const u = TAU * (p + (motion.phase ?? 0))
+      node.position.set(px + Math.cos(u) * motion.height * 0.35, py + Math.sin(u) * motion.height, pz)
       break
     }
     case 'drift': {
