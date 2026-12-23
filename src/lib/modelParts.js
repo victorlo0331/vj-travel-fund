@@ -181,6 +181,26 @@ export const SWATCHES = {
   euroRail: ['#CDB393', 'satin'], // 歐式旅館陽台欄杆：香檳古銅，貼近石牆的暖色（不用黑色鑄鐵）
   euroCrest: ['#B3BFCE', 'satin'], // 歐式旅館屋脊花邊：淺鋅灰
   euroIron: ['#A08877', 'satin'], // 歐式旅館庭院圍欄、柵門與街燈：暖古銅
+  // 日式旅館
+  kawara: ['#7A8798', 'matte'], // 灰瓦
+  kawaraDeep: ['#5F6B7C', 'matte'],
+  juraku: ['#DEC49C', 'matte'], // 聚樂土牆
+  ryokanWood: ['#9C6F50', 'matte'],
+  ryokanDark: ['#6F4C3C', 'matte'],
+  bridgeWood: ['#BD8A5E', 'matte'],
+  shoji: ['#FBEFD8', 'satin'], // 障子紙：入夜透光（GLOWS）
+  tatami: ['#D9CC94', 'matte'],
+  indigo: ['#3F4E73', 'matte'], // 藍染暖簾
+  bamboo: ['#D3B26E', 'satin'],
+  bambooDeep: ['#A98650', 'matte'],
+  maple: ['#D2504A', 'matte'], // 紅葉
+  mapleLight: ['#E67366', 'matte'],
+  mapleDeep: ['#B23E40', 'matte'],
+  mossGround: ['#A3AC78', 'matte'],
+  mossDeep: ['#87955E', 'matte'],
+  pineNeedle: ['#7C935F', 'matte'],
+  whiteSand: ['#EFE6DA', 'matte'], // 枯山水白砂
+  sandLine: ['#DCCFC0', 'matte'],
   verdigris: ['#A9AD93', 'satin'],
   basin: ['#A3D3CF', 'glass'], // 噴水池淺水
   euroBlue: ['#3F5DA8', 'satin'],

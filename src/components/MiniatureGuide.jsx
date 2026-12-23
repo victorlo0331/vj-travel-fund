@@ -425,7 +425,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
 
   // ---------- 日夜天色（daylight.js）：依目前站點的時間決定太陽、光色、背景天空與開燈 ----------
   // 窗戶、玻璃與路燈是共用材質，夜裡加上暖黃自發光（換天時由新場景重新設定）
-  const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, suiteDim: 0.12 }
+  const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12 }
   const frameElement = host.parentElement
   let sun = daylightAt(clocks[start])
   let clock = clocks[start]
