@@ -173,8 +173,8 @@ function createStage(host, onFail) {
   const queue = Object.keys(PLACEHOLDERS)
   let idleId = null
   const warm = () => {
-    // 分頁左右滑動時先不烘焙，滑動才不會頓一下
-    if (isPageMoving()) {
+    // 分頁左右滑動，或旅行頁收在背後（inert）時先不烘焙，滑動才不會頓一下
+    if (isPageMoving() || host.closest('[inert]')) {
       idleId = setTimeout(() => (idleId = idle(warm)), 400)
       return
     }
