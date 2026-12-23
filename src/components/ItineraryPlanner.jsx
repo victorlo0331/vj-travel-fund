@@ -715,12 +715,12 @@ function StayCard({ items, day, engine, onRun, onUpdate, country }) {
 }
 
 // 住宿的微縮模型款式：依住宿所在國家只列出當地風格與都市飯店兩種（例如在中國只能選中式旅館或都市飯店），
-// 沒有當地風格的國家只有都市飯店；續住的天數改的是同一筆住宿
+// 沒有當地風格的國家只有都市飯店（美洲為美式都市酒店）；續住的天數改的是同一筆住宿
 function HotelStylePicker({ stay, country, onUpdate }) {
   const choices = hotelStylesFor(country)
   const value = hotelStyleOf(stay, country)
   if (choices.length < 2)
-    return <p className="mt-1.5 text-[11px] text-ink-soft">🧸 微縮模型：{HOTEL_STYLES.city.icon} {HOTEL_STYLES.city.label}（這個地區只有這一款）</p>
+    return <p className="mt-1.5 text-[11px] text-ink-soft">🧸 微縮模型：{HOTEL_STYLES[value].icon} {HOTEL_STYLES[value].label}（這個地區只有這一款）</p>
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       <span className="text-[11px] font-medium text-ink-soft">🧸 微縮模型</span>
@@ -2192,7 +2192,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 最後是晚上回到的當晚住宿（與時間軸結尾一致，含待確認的住宿；回程搭飛機的最後一天沒有）
   const guideOrigin = airportOut ?? startStay
   const guideEnd = !(lastDay && backFlight) && !endsAtStay ? stay : null
-  // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換回都市飯店（hotelStyles.js）
+  // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換成都市飯店，美洲的都市飯店為美式都市酒店（hotelStyles.js）
   const guideStations = useMemo(
     () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(item?.kind === 'stay' ? item : luggageHome(items, item), hotelCountry), guideEnd),
     [guideOrigin, guideEnd, places, items, hotelCountry],
