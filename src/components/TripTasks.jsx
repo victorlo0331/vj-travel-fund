@@ -234,13 +234,15 @@ function DeleteCardModal({ card, onClose }) {
 }
 
 // chosenGoalId 是使用者選的旅程（存在 Dashboard，切換分頁後保留），沒選時自動決定
-export default function TripTasks({ goals, spans, chosenGoalId, onChoose, onGoHome }) {
+// opens 改變代表從回憶區按了「回看行程」，切回行程規劃
+export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose, onGoHome }) {
   const { offline } = useOffline()
   const [cards, setCards] = useState(null)
   const [failed, setFailed] = useState(false)
   const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete' | 'suggest', card? }
   const [error, setError] = useState('')
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務
+  useEffect(() => setView('plan'), [opens])
   const [guideSlot, setGuideSlot] = useState(null) // 3D 導覽框的位置（行程規劃器以 portal 畫進來）
 
   useEffect(
