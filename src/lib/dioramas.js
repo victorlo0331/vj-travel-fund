@@ -15223,6 +15223,520 @@ function dutchCanal(b) {
   traveler(L, [-0.98, -0.78], Y + 0.006, 2.7, ['dutchGreen', 'linen', 'clay'])
 }
 
+// ---------- 英式特色住宿 ----------
+// 英國鄉間：石造城堡莊園、茅草屋頂農舍、碎石小路、池塘石橋與羊群
+const BRIT_STONES = ['britStone', 'britStoneLight', 'britStone', 'britStoneDeep', 'britStoneGray', 'britStoneLight']
+const hash2 = (a, b) => Math.abs(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1
+// 大小不一的石塊牆（面向 +z）：keep(x, y) 為 false 的地方不砌
+function rubbleFace(F, x0, x1, y0, y1, keep = () => true, bh = 0.024, seed = 0) {
+  const rows = Math.max(1, Math.round((y1 - y0) / bh))
+  const rh = (y1 - y0) / rows
+  for (let r = 0; r < rows; r += 1) for (let i = 0, l = x0; l < x1 - 0.004; i += 1) {
+    const n = hash2(r + seed, i * 3.7)
+    const w = Math.min(x1 - l, (0.026 + n * 0.034) * (i || r % 2 ? 1 : 0.6))
+    const [px, py] = [l + w / 2, y0 + rh * (r + 0.5)]
+    l += w
+    if (w > 0.008 && keep(px, py)) F.fine(box(w - 0.003, rh - 0.003, 0.009 + n * 0.004), BRIT_STONES[Math.floor(hash2(i + seed, r * 5.1) * 6)], [px, py, 0.001])
+  }
+}
+// 石框豎格窗
+function mullionWindow(F, x, y, w, h, { cols = 2, arch = false } = {}) {
+  F.fine(box(w + 0.024, h + 0.02, 0.012), 'britTrim', [x, y + h / 2, 0.004])
+  F.fine(box(w + 0.034, 0.008, 0.02), 'britTrim', [x, y - 0.012, 0.007])
+  if (arch) F.fine(box(w + 0.038, 0.009, 0.02), 'britTrim', [x, y + h + 0.013, 0.007])
+  F.fine(box(w, h, 0.0145), 'suiteLit', [x, y + h / 2, 0.004])
+  for (let i = 1; i < cols; i += 1) F.fine(box(0.006, h, 0.018), 'britTrim', [x - w / 2 + (w / cols) * i, y + h / 2, 0.004])
+  F.fine(box(w, 0.005, 0.018), 'britTrim', [x, y + h * 0.62, 0.004])
+  for (let i = 0; i < cols; i += 1) for (const t of [0.22, 0.42, 0.82]) F.fine(box(w / cols, 0.0016, 0.0155), 'dutchIron', [x - w / 2 + (w / cols) * (i + 0.5), y + h * t, 0.004])
+}
+function britDoor(F, x, w, h) {
+  F.fine(archPane(w + 0.034, h + 0.02, 0.014), 'britTrim', [x, 0, 0])
+  F.fine(archPane(w, h, 0.018), 'cedar', [x, 0, 0])
+  for (let i = -2; i <= 2; i += 1) F.fine(box(0.0022, h - w * 0.34, 0.002), 'cedarDeep', [x + i * (w / 5.4), (h - w * 0.34) / 2, 0.0185])
+  for (const dy of [0.03, 0.09]) F.fine(box(w - 0.01, 0.005, 0.003), 'bronzeDeep', [x, dy, 0.0185])
+  F.fine(ball(0.004, 6, 4), 'gilt', [x + w * 0.3, 0.06, 0.021])
+}
+const SLATE = { shake: 'britSlate', shakeLight: 'britSlateLight', shakeDeep: 'britSlateDeep', logDeep: 'britSlateDeep' }
+// 階梯狀山牆的石屋：屋脊沿自己的 x；fronts 為要砌石塊與開窗的牆
+function manorBlock(L, [x, z], y, rot, { w, d, h, rise, front = [], back = [], left = [], right = [], doors = [], gables = [1, 1], dormers = [], seed = 1 }) {
+  const T = placed(L, [x, y, z], rot)
+  T.fine(box(w - 0.008, h, d - 0.008), 'britStoneDeep', [0, h / 2, 0])
+  const wall = (F, len, list, ends = null) => {
+    const holes = [...list.map(([a, b, c, e]) => [a, b, c, e]), ...(ends ? [] : [])]
+    const inHole = (px, py) => holes.some(([a, b, c, e]) => Math.abs(px - a) < c / 2 + 0.016 && py > b - 0.014 && py < b + e + 0.018)
+    rubbleFace(F, -len / 2, len / 2, 0, h, (px, py) => !inHole(px, py) && !(ends === null && F.doors?.some(([a, dw, dh]) => Math.abs(px - a) < dw / 2 + 0.014 && py < dh + 0.016)), 0.0245, seed + len)
+    list.forEach(([a, b, c, e, cols = 2]) => mullionWindow(F, a, b, c, e, { cols, arch: b < 0.2 }))
+  }
+  const face = (px, pz, r, len, list, door = []) => {
+    const F = placed(T, [px, 0, pz], r)
+    F.doors = door
+    wall(F, len, list)
+    door.forEach(([a, dw, dh]) => britDoor(F, a, dw, dh))
+    for (const s of [-1, 1]) for (let i = 0; i < Math.round(h / 0.036); i += 1) F.fine(box(i % 2 ? 0.034 : 0.024, 0.032, 0.013), 'britTrim', [s * (len / 2 - (i % 2 ? 0.016 : 0.011)), 0.018 + i * 0.036, 0.0015])
+    return F
+  }
+  face(0, d / 2, 0, w, front, doors)
+  face(0, -d / 2, Math.PI, w, back)
+  const L1 = face(-w / 2, 0, -HALF, d, left)
+  const R1 = face(w / 2, 0, HALF, d, right)
+  // 石板屋頂
+  const S = retoken(placed(T, [0, h + rise, 0]), SLATE)
+  for (const s of [-1, 1]) shakeSlope(S, 0, s, d / 2 + 0.018, rise + 0.012, [-w / 2 + 0.02, w / 2 - 0.02], [-w / 2 + 0.02, w / 2 - 0.02], seed)
+  T.fine(rbox(w - 0.03, 0.016, 0.026, 0.006), 'britSlateDeep', [0, h + rise + 0.006, 0])
+  // 階梯山牆
+  ;[L1, R1].forEach((F, i) => {
+    if (!gables[i]) return
+    const n = 7
+    for (let k = 0; k < n; k += 1) {
+      const half = (d / 2 + 0.012) * (1 - k / n)
+      const y0 = h + (rise * k) / n - 0.004
+      F.fine(box(half * 2, rise / n + 0.024, 0.044), 'britStoneDeep', [0, y0 + rise / n / 2 + 0.006, -0.02])
+      rubbleFace(F, -half, half, y0, y0 + rise / n + 0.004, () => true, 0.022, seed + k)
+      for (const s of [-1, 1]) F.fine(box(d / 2 / n + 0.014, 0.01, 0.056), 'britTrim', [s * (half - d / 4 / n), y0 + rise / n + 0.022, -0.02])
+    }
+    F.fine(box(0.05, 0.03, 0.05), 'britTrim', [0, h + rise + 0.03, -0.02])
+  })
+  dormers.forEach(([dx, side]) => {
+    const D = placed(T, [dx, h + rise * 0.16, side * (d / 2) * 0.86], side > 0 ? 0 : Math.PI)
+    D.fine(box(0.094, 0.11, 0.14), 'britStone', [0, 0.05, -0.06])
+    mullionWindow(D, 0, 0.022, 0.05, 0.062)
+    D.fine(new ExtrudeGeometry(new Shape().moveTo(-0.047, 0).lineTo(0.047, 0).lineTo(0, 0.05).closePath(), { depth: 0.13, bevelEnabled: false }), 'britStoneLight', [0, 0.105, -0.122])
+    const Q = retoken(placed(D, [0, 0.163, -0.052], HALF), SLATE)
+    for (const s of [-1, 1]) shakeSlope(Q, 0, s, 0.062, 0.062, [-0.08, 0.08], [-0.08, 0.08], seed + dx)
+  })
+  return T
+}
+function britChimney(L, [x, y, z], h, pots = 2, token = null) {
+  const T = placed(L, [x, y, z])
+  T.fine(box(0.075, h, 0.06), token ?? 'britStoneDeep', [0, h / 2, 0])
+  for (const [r, w, off] of [[0, 0.075, 0.03], [Math.PI, 0.075, 0.03], [HALF, 0.06, 0.0375], [-HALF, 0.06, 0.0375]]) {
+    const F = placed(T, [Math.sin(r) * off, 0, Math.cos(r) * off], r)
+    if (token) brickFace(F, -w / 2, w / 2, 0, h, DUTCH_BRICKS.red, () => true, 0.024, 0.012)
+    else rubbleFace(F, -w / 2, w / 2, 0, h, () => true, 0.02, x * 9 + r)
+  }
+  T.fine(box(0.092, 0.012, 0.076), 'britTrim', [0, h + 0.004, 0])
+  for (let i = 0; i < pots; i += 1) T.fine(cyl(0.0095, 0.012, 0.036, 10), 'terra', [(i - (pots - 1) / 2) * 0.034, h + 0.026, 0])
+}
+// 圓塔：一圈圈石塊、狹窗、挑出的垛口
+function keepTower(L, [x, y, z], r, h, { crown = true, windows = [], spire = 0, corbel = 0 } = {}) {
+  const T = placed(L, [x, y, z])
+  T.fine(cyl(r - 0.003, r - 0.001, h, 28), 'britStoneDeep', [0, h / 2, 0])
+  if (corbel) T.fine(new LatheGeometry([[0.001, -corbel], [r * 0.3, -corbel * 0.8], [r * 0.7, -corbel * 0.35], [r + 0.004, 0], [0.001, 0]].map(([a, b]) => new Vector2(a, b)), 20), 'britStone')
+  const rows = Math.round(h / 0.0245)
+  const count = Math.round((r * Math.PI * 2) / 0.044)
+  for (let i = 0; i < rows; i += 1) for (let k = 0; k < count; k += 1) {
+    const a = ((k + (i % 2) * 0.5) / count) * Math.PI * 2
+    const cy = (h / rows) * (i + 0.5)
+    if (windows.some(([wa, wy, ww, wh]) => Math.abs(Math.atan2(Math.sin(a - wa), Math.cos(a - wa))) * r < ww / 2 + 0.024 && cy > wy - 0.016 && cy < wy + wh + 0.02)) continue
+    T.fine(box(((r * Math.PI * 2) / count) * (0.86 + hash2(i, k) * 0.1), h / rows - 0.003, 0.01), BRIT_STONES[Math.floor(hash2(k * 1.7, i) * 6)], [Math.sin(a) * r, cy, Math.cos(a) * r], [0, a, 0])
+  }
+  windows.forEach(([a, wy, ww, wh, door]) => {
+    const F = placed(T, [Math.sin(a) * (r - 0.004), wy, Math.cos(a) * (r - 0.004)], a)
+    if (door) britDoor(F, 0, ww, wh)
+    else mullionWindow(F, 0, 0, ww, wh, { cols: ww > 0.05 ? 2 : 1 })
+  })
+  if (crown) {
+    T.fine(new LatheGeometry([[r - 0.01, -0.03], [r + 0.022, 0.004], [r + 0.024, 0.04], [r + 0.004, 0.04], [r + 0.004, 0.012], [0.001, 0.012]].map(([a, b]) => new Vector2(a, b)), 28), 'britStoneLight', [0, h, 0])
+    const n = 12
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2
+      T.fine(box(0.034, 0.036, 0.022), 'britStone', [Math.sin(a) * (r + 0.014), h + 0.056, Math.cos(a) * (r + 0.014)], [0, a, 0])
+      T.fine(box(0.038, 0.007, 0.028), 'britTrim', [Math.sin(a) * (r + 0.014), h + 0.077, Math.cos(a) * (r + 0.014)], [0, a, 0])
+      T.fine(box(0.014, 0.026, 0.018), 'britTrim', [Math.sin(a + 0.26) * (r + 0.006), h - 0.012, Math.cos(a + 0.26) * (r + 0.006)], [0, a + 0.26, 0])
+    }
+  }
+  if (!spire) return
+  T.fine(cyl(r + 0.012, r + 0.004, 0.014, 24), 'britTrim', [0, h + 0.004, 0])
+  const rings = Math.round(spire / 0.022)
+  for (let i = 0; i < rings; i += 1) {
+    const t = i / rings
+    const q = (r + 0.022) * (1 - t) + 0.003
+    T.fine(cyl(q - (r + 0.022) / rings - 0.001, q, spire / rings + 0.003, 18), ['britSlate', 'britSlateLight', 'britSlateDeep'][i % 3], [0, h + 0.012 + spire * (t + 0.5 / rings), 0])
+  }
+  T.fine(ball(0.006, 8, 6), 'gilt', [0, h + spire + 0.016, 0])
+  T.fine(cyl(0.001, 0.002, 0.034, 5), 'gilt', [0, h + spire + 0.034, 0])
+}
+// 茅草屋頂：厚實圓潤的草面，屋簷在窗戶上方拱起，屋脊有扇貝形壓邊
+function cottageThatch(T, w, d, y, rise, { brows = [], over = 0.07 } = {}) {
+  const N = Math.round(w / 0.0085)
+  const run = d / 2 + over
+  const drop = (rise * over) / (d / 2)
+  const brow = (x, t, s) => (s > 0 ? brows.reduce((m, [bx, bw, bh]) => Math.max(m, bh * Math.exp(-(((x - bx) / bw) ** 4))), 0) : 0) * t ** 2.4
+  const at = (i, k, s) => {
+    const x = -w / 2 + (w * i) / N
+    const wob = 0.004 * Math.sin(i * 0.9) + 0.003 * Math.sin(i * 2.7 + 1)
+    const end = 1 - 0.05 * Math.max(0, 1 - Math.min(i, N - i) / 7) ** 2
+    if (k <= 10) {
+      const t = k / 10
+      return [x, y + rise + 0.035 - (rise + drop) * t ** 1.08 * end + brow(x, t, s) + wob * t, s * run * (t + 0.05 * Math.sin(t * Math.PI))]
+    }
+    const [dy, dz] = [[-0.022, 0.0], [-0.04, -0.02], [-0.044, -0.06]][k - 11]
+    return [x, y + 0.035 - drop + brow(x, 1, s) + dy + wob, s * (run + dz)]
+  }
+  const groups = new Map()
+  for (const s of [-1, 1]) for (let i = 0; i < N; i += 1) for (let k = 0; k < 13; k += 1) {
+    const n = hash2(i, s + Math.floor(k / 4) * 0.7)
+    const token = k > 9 ? 'britThatchDeep' : n < 0.42 ? 'britThatch' : n < 0.76 ? 'britThatchLight' : 'britThatchDeep'
+    if (!groups.has(token)) groups.set(token, [])
+    const [a, b, c, e] = [at(i, k, s), at(i + 1, k, s), at(i + 1, k + 1, s), at(i, k + 1, s)]
+    groups.get(token).push(...(s > 0 ? [...a, ...e, ...c, ...a, ...c, ...b] : [...a, ...c, ...e, ...a, ...b, ...c]))
+  }
+  for (const [token, list] of groups) {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+    g.computeVertexNormals()
+    T.fine(g, token)
+  }
+  // 兩端的草束斷面
+  for (const e of [0, N]) {
+    const pts = []
+    for (let k = 13; k >= 0; k -= 1) pts.push(at(e, k, -1))
+    for (let k = 1; k <= 13; k += 1) pts.push(at(e, k, 1))
+    const shape = new Shape(pts.map(([, py, pz]) => new Vector2(e ? -pz : pz, py)))
+    T.fine(new ExtrudeGeometry(shape, { depth: 0.004, bevelEnabled: false }).rotateY(e ? HALF : -HALF), 'britThatchDeep', [e ? w / 2 - 0.003 : -w / 2 + 0.003, 0, 0])
+  }
+  // 屋脊壓邊：扇貝形下緣、交叉的榛木條
+  for (const s of [-1, 1]) {
+    const tilt = Math.atan2(rise, run)
+    const n = Math.round(w / 0.07)
+    for (let i = 0; i < n; i += 1) {
+      const cx = -w / 2 + (w / n) * (i + 0.5)
+      const C = (o, lift) => [cx, y + rise + 0.035 - o * Math.sin(tilt) + lift * Math.cos(tilt), s * (o * Math.cos(tilt) + lift * Math.sin(tilt) + 0.012)]
+      T.fine(box(w / n - 0.001, 0.012, 0.085), 'britThatchLight', C(0.042, 0.008), [s * tilt, 0, 0])
+      T.fine(cyl(w / n / 2, w / n / 2, 0.012, 14), 'britThatchLight', C(0.084, 0.008), [s * tilt, 0, 0])
+      for (const a of [-1, 1]) T.fine(box(0.05, 0.003, 0.004), 'britThatchDeep', C(0.052, 0.0155), [s * tilt, a * 0.7, 0])
+      T.fine(box(w / n, 0.003, 0.004), 'britThatchDeep', C(0.074, 0.0155), [s * tilt, 0, 0])
+    }
+  }
+  T.fine(capsule(0.021, w - 0.05).rotateZ(HALF), 'britThatchLight', [0, y + rise + 0.036, 0])
+}
+// 毛地黃、羽扇豆：高高一串的鐘形花
+const foxgloves = tagged('prop', function foxgloves(L, [x, z], y, n = 4, token = 'foxglove', s = 1) {
+  for (let i = 0; i < n; i += 1) {
+    const [px, pz, h] = [x + Math.cos(i * 2.4) * 0.024 * s, z + Math.sin(i * 2.4) * 0.024 * s, (0.1 + (i % 3) * 0.018) * s]
+    L.fine(cyl(0.0014, 0.002, h, 4), 'parkLeaf', [px, y + h / 2, pz])
+    for (let k = 0; k < 7; k += 1) L.fine(ball((0.0088 - k * 0.0009) * s, 6, 4), k % 3 === 2 ? 'petal' : token, [px + Math.cos(k * 2.1) * 0.0045, y + h * (0.42 + k * 0.095), pz + Math.sin(k * 2.1) * 0.0045])
+  }
+  foliage(L, [x, y + 0.014, z], [0.036 * s, 0.012, 0.036 * s], 9, 0.014 * s, ['moss', 'parkLeaf', 'parkLeafDeep'], x * 9)
+})
+const sheep = tagged('prop', function sheep(L, [x, z], y, angle, graze = true) {
+  const T = placed(L, [x, y, z], angle)
+  T.fine(ball(0.03, 10, 8), 'linen', [0, 0.042, 0], [0, 0, 0], [1.3, 0.92, 0.9])
+  for (let i = 0; i < 22; i += 1) {
+    const [a, b] = [i * 2.4, Math.acos(1 - (i + 0.5) / 13)]
+    T.fine(ball(0.0095, 6, 4), i % 3 ? 'linen' : 'cream', [Math.cos(a) * Math.sin(b) * 0.036, 0.042 + Math.cos(b) * 0.025, Math.sin(a) * Math.sin(b) * 0.026])
+  }
+  for (const [lx, lz] of [[-0.022, -0.012], [-0.022, 0.012], [0.022, -0.012], [0.022, 0.012]]) T.fine(cyl(0.0036, 0.003, 0.026, 6), 'jiufenWood', [lx, 0.012, lz])
+  const hy = graze ? 0.022 : 0.058
+  T.strut([0.03, 0.046, 0], [0.05, hy + 0.004, 0], 0.0095, 'linen', false, 7)
+  T.fine(ball(0.0105, 8, 6), 'jiufenWood', [0.056, hy, 0], [0, 0, graze ? -0.9 : -0.3], [1.35, 0.85, 0.85])
+  for (const s of [-1, 1]) T.fine(ball(0.005, 6, 4), 'jiufenWood', [0.049, hy + 0.008, s * 0.012], [0, 0, 0], [0.7, 0.6, 1.4])
+})
+const mallard = tagged('prop', function mallard(L, [x, y, z], angle, white = false) {
+  const T = placed(L, [x, y, z], angle)
+  T.fine(ball(0.013, 8, 6), white ? 'tulipWhite' : 'bark', [0, 0.007, 0], [0, 0, 0], [1.5, 0.75, 0.95])
+  T.fine(cone(0.006, 0.014, 6), white ? 'tulipWhite' : 'cedarDeep', [-0.02, 0.011, 0], [0, 0, 1])
+  T.fine(cyl(0.004, 0.005, 0.014, 6), 'tulipWhite', [0.013, 0.017, 0])
+  T.fine(ball(0.0066, 8, 6), white ? 'tulipWhite' : 'pine', [0.015, 0.027, 0])
+  T.fine(box(0.008, 0.0025, 0.005), 'gilt', [0.023, 0.026, 0])
+})
+// 乾砌石牆：沿折線，頂上一排立石
+function dryWall(L, points, height, h = 0.07) {
+  points.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const y = Math.min(height(x1, z1), height(x2, z2)) - 0.012
+    const F = placed(L, [(x1 + x2) / 2, y, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    const hh = h + Math.abs(height(x1, z1) - height(x2, z2)) + 0.012
+    F.fine(box(w + 0.006, hh, 0.032), 'britStoneDeep', [0, hh / 2, 0])
+    for (const s of [0, Math.PI]) rubbleFace(placed(F, [0, 0, s ? -0.016 : 0.016], s), -w / 2, w / 2, 0, hh, () => true, 0.019, i * 7 + s)
+    const n = Math.max(1, Math.round(w / 0.022))
+    for (let k = 0; k < n; k += 1) F.fine(rbox(w / n - 0.002, 0.02 + (k % 3) * 0.003, 0.042, 0.004), BRIT_STONES[(k * 5 + i) % 6], [-w / 2 + (w / n) * (k + 0.5), hh + 0.008, 0], [0, 0, 0.1])
+  })
+}
+function britishManor(b) {
+  const L = unlined(plinth(b, '英式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R, Y] = [1.74, 0.34, 0.16]
+  const CY = 0.34 // 城堡平台
+  const W = 0.095 // 池塘水面
+  const RZ = 0.5 // 橫過中間的碎石路
+  const lines = (list) => list.map((l) => smoothLine(l.map(([x, z]) => [x, 0, z]), 30).map((p) => [p.x, p.z]))
+  const lane = lines([[[-1.8, RZ], [0, RZ], [1.8, RZ]]])[0]
+  const drive = lines([[[0.02, 0.5], [0.0, 0.22], [0.04, -0.02], [0.16, -0.2]], [[0.0, 0.2], [-0.12, -0.2], [-0.16, -0.6], [-0.1, -0.86]]]).flat()
+  const path = lines([[[0.52, 0.6], [0.52, 0.9]], [[0.52, 1.42], [0.56, 1.62], [0.6, 1.8]]]).flat()
+  const stream = lines([[[-0.3, 1.2], [0.0, 1.16], [0.3, 1.17], [0.6, 1.17], [0.86, 1.24], [1.0, 1.46], [1.04, 1.82]]])[0]
+  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
+  const [nearLane, nearDrive, nearPath, nearStream] = [lane, drive, path, stream].map(dist)
+  const pond = (x, z) => Math.hypot((x + 0.22) / 0.42, (z - 1.2) / 0.25) - 1
+  const water = (x, z) => Math.min(pond(x, z) * 0.28, nearStream(x, z) - 0.075)
+  const height = (x, z) => {
+    let y = Y + 0.014 * Math.sin(x * 2.7 + 0.5) * Math.cos(z * 2.3)
+    y += (CY - Y) * ramp(-0.44, -0.24, x) * ramp(0.3, 0.02, z)
+    y += 0.2 * ramp(-0.92, -1.5, z) * ramp(-0.1, -0.7, x) + 0.05 * ramp(1.1, 1.6, x) * ramp(0.7, 1.0, z)
+    const k = 1 - ramp(0.12, 0.26, nearLane(x, z))
+    y = y * (1 - k) + (Y - 0.006) * k
+    const c = 1 - ramp(0.4, 0.5, Math.hypot((x + 0.9) / 1.25, z + 0.62)) // 農舍的平地
+    y = y * (1 - c) + Y * c
+    const d = ramp(-0.05, 0.075, water(x, z))
+    return 0.05 + (y - 0.05) * d
+  }
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.012 + Math.sin(z * 57 - x * 23) * 0.01
+  terrain(L, { M, R, N: 128, height, base: 'britGrass', zones: [
+    ['britLaneDeep', (x, z) => 0.012 - Math.min(Math.abs(nearLane(x, z) - 0.055), 9) + speck(x, z) * 0.4],
+    ['britLane', (x, z) => 0.125 - nearLane(x, z) + speck(x, z)],
+    ['britLane', (x, z) => 0.05 - nearPath(x, z) + speck(x, z) * 0.6],
+    ['britGrassDeep', (x, z) => Math.sin(x * 3.7 + 1) * Math.cos(z * 4.1 + 0.4) - 0.45 + speck(x, z) * 5],
+  ] })
+  terrainSides(L, { M, R, height, strata: [['cedarDeep', (x, z, y, u) => y * 0.4 + Math.sin(u * 6) * 0.01], ['bark', (x, z, y) => y - 0.03], ['britGrass', () => 9]] })
+  const O = (x, z, dy = 0) => height(x, z) + dy
+  // 池塘與小溪
+  const edge = Array.from({ length: 48 }, (_, i) => [-0.22 + Math.cos((i / 48) * Math.PI * 2) * 0.45, 1.2 + Math.sin((i / 48) * Math.PI * 2) * 0.28])
+  L.fine(flatSlab(edge, W), 'jadePond')
+  const bank = (o) => stream.map(([x, z], i) => {
+    const [a, c] = [stream[Math.max(0, i - 1)], stream[Math.min(stream.length - 1, i + 1)]]
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1])
+    return [x - ((c[1] - a[1]) / len) * o, Math.min(M - 0.002, z + ((c[0] - a[0]) / len) * o)]
+  })
+  L.fine(flatSlab([...bank(0.11), ...bank(-0.11).reverse()], W + 0.0006), 'jadePond')
+
+  // ---- 城堡：石板庭院、L 形主屋、圓塔、角樓 ----
+  const cobble = (test, [x0, x1, z0, z1], y) => flagstones(retoken(L, { flagstone: 'britStoneLight', taihu: 'britStoneGray', rockLight: 'britTrim' }), test, [x0, x1, z0, z1], y, 0.05)
+  const yard = [[0.12, -1.0], [1.02, -1.0], [1.02, 0.02], [0.84, 0.1], [0.6, 0.1], [0.42, 0.02], [0.26, -0.18], [0.12, -0.36]]
+  L.fine(flatSlab(yard, 0.02), 'britStoneDeep', [0, CY - 0.012, 0])
+  cobble(insideOf(yard), [0.08, 1.04, -1.0, 0.14], CY + 0.008)
+  for (let r = 0; r < 46; r += 1) for (let c = 0; c < 22; c += 1) {
+    const [x, z] = [-0.3 + c * 0.032 + (r % 2) * 0.016, -0.92 + r * 0.029]
+    if (nearDrive(x, z) > 0.1 || nearLane(x, z) < 0.13 || insideOf(yard)(x, z)) continue
+    L.fine(polyPrism(6, 0.0165, 0.008), BRIT_STONES[Math.floor(hash2(r, c) * 6)], [x, O(x, z, 0.001), z + (c % 2) * 0.012], [0, r + c, 0])
+  }
+  manorBlock(L, [0.8, -1.28], CY - 0.02, 0, { w: 1.44, d: 0.5, h: 0.5, rise: 0.26, seed: 2, dormers: [[-0.4, 1], [-0.22, 1]],
+    front: [[-0.58, 0.1, 0.07, 0.11], [-0.42, 0.1, 0.07, 0.11], [-0.24, 0.1, 0.07, 0.11], [-0.58, 0.31, 0.066, 0.1], [-0.42, 0.31, 0.066, 0.1], [-0.24, 0.31, 0.066, 0.1]],
+    back: [[-0.5, 0.31, 0.066, 0.1], [-0.2, 0.31, 0.066, 0.1], [0.2, 0.31, 0.066, 0.1], [0.5, 0.31, 0.066, 0.1]],
+    left: [[-0.1, 0.31, 0.066, 0.1], [0.1, 0.31, 0.066, 0.1]], right: [[-0.1, 0.31, 0.066, 0.1], [0.1, 0.31, 0.066, 0.1], [0, 0.1, 0.08, 0.11]] })
+  // 右翼：正面朝庭院（−x）、山牆朝前（+z）
+  manorBlock(L, [1.28, -0.54], CY - 0.02, -HALF, { w: 1.0, d: 0.5, h: 0.48, rise: 0.26, seed: 5, gables: [0, 1], dormers: [[0.0, 1], [0.2, 1], [0.4, 1]],
+    front: [[0.02, 0.31, 0.066, 0.1], [0.2, 0.31, 0.066, 0.1], [0.4, 0.31, 0.066, 0.1], [0.36, 0.1, 0.07, 0.11], [-0.02, 0.1, 0.066, 0.11]], doors: [[0.18, 0.09, 0.18]],
+    back: [[-0.3, 0.31, 0.066, 0.1], [0, 0.31, 0.066, 0.1], [0.3, 0.31, 0.066, 0.1], [-0.3, 0.1, 0.066, 0.1], [0.3, 0.1, 0.066, 0.1]],
+    right: [[-0.12, 0.33, 0.066, 0.1], [0.1, 0.33, 0.066, 0.1]] })
+  // 山牆前的石砌凸窗
+  const bay = placed(L, [1.28, CY - 0.02, -0.02])
+  bay.fine(polyPrism(8, 0.13, 0.25), 'britStoneDeep', [0, 0.125, 0])
+  for (const k of [-1, 0, 1]) {
+    const F = placed(bay, [Math.sin(k * 0.7854) * 0.129, 0, Math.cos(k * 0.7854) * 0.129], k * 0.7854)
+    rubbleFace(F, -0.054, 0.054, 0, 0.09, () => true, 0.022, k + 4)
+    mullionWindow(F, 0, 0.1, 0.074, 0.12)
+  }
+  bay.fine(polyPrism(8, 0.146, 0.016), 'britTrim', [0, 0.254, 0])
+  for (let k = -2; k <= 2; k += 1) bay.fine(box(0.03, 0.026, 0.02), 'britStoneLight', [Math.sin(k * 0.6) * 0.132, 0.274, Math.cos(k * 0.6) * 0.132], [0, k * 0.6, 0])
+  // 圓塔與螺旋梯塔
+  keepTower(L, [0.96, CY - 0.02, -0.98], 0.165, 0.86, { windows: [[-0.55, 0.02, 0.1, 0.2, 1], [-0.55, 0.36, 0.045, 0.09], [-0.55, 0.62, 0.05, 0.09], [0.1, 0.72, 0.03, 0.07], [-1.3, 0.5, 0.03, 0.08]] })
+  keepTower(L, [1.13, CY + 0.4, -1.1], 0.075, 0.58, { crown: false, spire: 0.2, windows: [[-0.3, 0.42, 0.03, 0.07]] })
+  // 角樓
+  keepTower(L, [1.03, CY + 0.24, -0.05], 0.062, 0.3, { crown: false, spire: 0.17, corbel: 0.09, windows: [[-0.7, 0.15, 0.03, 0.07]] })
+  keepTower(L, [1.53, CY + 0.24, -0.05], 0.062, 0.3, { crown: false, spire: 0.17, corbel: 0.09, windows: [[0.4, 0.15, 0.03, 0.07]] })
+  britChimney(L, [0.14, CY + 0.66, -1.28], 0.18)
+  britChimney(L, [0.62, CY + 0.7, -1.28], 0.14, 3)
+  britChimney(L, [1.28, CY + 0.68, -0.13], 0.16)
+  // 左側的石造馬房
+  manorBlock(L, [-0.08, -1.06], CY - 0.1, 0, { w: 0.34, d: 0.32, h: 0.24, rise: 0.15, seed: 8, gables: [0, 0], doors: [[-0.075, 0.09, 0.15], [0.075, 0.09, 0.15]], left: [[0, 0.1, 0.06, 0.08]] })
+  for (const s of [-1, 1]) L.fine(new ExtrudeGeometry(new Shape().moveTo(-0.16, 0).lineTo(0.16, 0).lineTo(0, 0.146).closePath(), { depth: 0.012, bevelEnabled: false }).rotateY(HALF), 'britStoneLight', [-0.08 + s * 0.158 - 0.006, CY + 0.138, -1.06])
+
+  // 庭院圍牆與拱門
+  const top = () => CY - 0.1
+  const wallPts = [[0.44, 0.03], [0.52, 0.1], [0.64, 0.14], [0.78, 0.14], [0.9, 0.1]]
+  dryWall(L, wallPts, top, 0.2)
+  dryWall(L, [[0.12, -0.92], [0.09, -0.62], [0.09, -0.4]], top, 0.2)
+  const G = placed(L, [0.25, CY - 0.04, -0.16], -0.72)
+  tuffArcade(retoken(G, { tuffStone: 'britStone', tuffStoneLight: 'britStoneLight', tuffStoneWarm: 'britStoneGray', tuffStoneDeep: 'britStoneDeep' }), 0.34, 0.33, [[0, 0.17, 0.24]], { depth: 0.07 })
+  for (let i = 0; i < 5; i += 1) G.fine(box(0.042, 0.04, 0.076), 'britStoneLight', [-0.15 + i * 0.075, 0.352, -0.035])
+  G.fine(box(0.36, 0.012, 0.084), 'britTrim', [0, 0.332, -0.035])
+  const iron = { euroIron: 'dutchIron' }
+  gateLeaf(retoken(placed(G, [0, 0.03, -0.06]), iron), [-0.09, 0], -1.9, 0.075)
+  gateLeaf(retoken(placed(G, [0, 0.03, -0.06]), iron), [0.09, 0], -1.24, 0.075)
+
+  // ---- 茅草農舍 ----
+  const [HX, HZ] = [-0.92, -0.62]
+  const H = placed(L, [HX, Y - 0.01, HZ])
+  const [hw, hd, hh, rise] = [0.86, 0.46, 0.27, 0.34]
+  H.fine(box(hw, hh, hd), 'britStoneDeep', [0, hh / 2, 0])
+  for (const s of [-1, 1]) {
+    const face = new Shape().moveTo(-hd / 2, 0).lineTo(hd / 2, 0).lineTo(0, rise).closePath()
+    H.fine(new ExtrudeGeometry(face, { depth: 0.02, bevelEnabled: false }).rotateY(HALF), 'britStoneDeep', [s * (hw / 2 - 0.01) - 0.01, hh, 0])
+    const F = placed(H, [s * hw / 2, 0, 0], s * HALF)
+    const list = s > 0 ? [[-0.1, 0.09, 0.07, 0.1], [0.1, 0.09, 0.07, 0.1], [0, 0.31, 0.07, 0.09]] : [[0, 0.33, 0.06, 0.08]]
+    rubbleFace(F, -hd / 2, hd / 2, 0, hh + rise - 0.02, (px, py) => Math.abs(px) < (hd / 2) * Math.min(1, (hh + rise - py) / rise) - 0.02 && !list.some(([a, c, e, g]) => Math.abs(px - a) < e / 2 + 0.016 && py > c - 0.012 && py < c + g + 0.014), 0.024, 3 + s)
+    list.forEach(([a, c, e, g]) => mullionWindow(F, a, c, e, g))
+  }
+  const HF = placed(H, [0, 0, hd / 2])
+  const cw = [[-0.27, 0.07, 0.1, 0.11, 3], [0.3, 0.07, 0.1, 0.11, 3], [-0.27, 0.245, 0.08, 0.085, 2], [0.3, 0.245, 0.08, 0.085, 2]]
+  rubbleFace(HF, -hw / 2, hw / 2, 0, hh, (px, py) => !cw.some(([a, c, e, g]) => Math.abs(px - a) < e / 2 + 0.016 && py > c - 0.012 && py < c + g + 0.014) && !(Math.abs(px - 0.02) < 0.066 && py < 0.19), 0.024, 9)
+  for (const cx of [-0.27, 0.3]) {
+    HF.fine(box(0.15, 0.11, 0.03), 'britStone', [cx, hh + 0.05, -0.014])
+    rubbleFace(placed(HF, [cx, 0, 0.001]), -0.075, 0.075, hh, hh + 0.1, (px) => Math.abs(px) > 0.05, 0.022, cx)
+  }
+  cw.forEach(([a, c, e, g, n]) => mullionWindow(HF, a, c, e, g, { cols: n }))
+  for (const [cx, w] of [[-0.27, 0.1], [0.3, 0.1]]) for (const s of [-1, 1]) HF.fine(box(0.034, 0.12, 0.009), 'dutchLawn', [cx + s * (w / 2 + 0.03), 0.125, 0.012])
+  britDoor(HF, 0.02, 0.085, 0.17)
+  rubbleFace(placed(H, [0, 0, -hd / 2], Math.PI), -hw / 2, hw / 2, 0, hh, () => true, 0.026, 12)
+  cottageThatch(H, hw + 0.14, hd, hh, rise, { brows: [[-0.27, 0.085, 0.16], [0.3, 0.085, 0.16]] })
+  // 門廊
+  const porch = placed(HF, [0.02, 0, 0.075], HALF)
+  const pr = new Shape().moveTo(-0.1, 0).quadraticCurveTo(-0.05, 0.05, 0, 0.085).quadraticCurveTo(0.05, 0.05, 0.1, 0).lineTo(0.092, -0.024).lineTo(0, 0.052).lineTo(-0.092, -0.024).closePath()
+  porch.fine(new ExtrudeGeometry(pr, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 2 }).rotateY(-HALF), 'britThatch', [0.075, 0.205, 0])
+  for (let i = 0; i < 13; i += 1) for (const s of [-1, 1]) HF.fine(box(0.108, 0.003, 0.003), 'britThatchDeep', [0.02 + s * 0.05, 0.249, 0.0 + i * 0.0125], [0, 0, -s * 0.72])
+  for (const s of [-1, 1]) HF.fine(box(0.012, 0.19, 0.012), 'cedar', [0.02 + s * 0.076, 0.095, 0.135])
+  // 左側的矮棚
+  const K = placed(L, [-1.46, Y - 0.01, -0.58])
+  K.fine(box(0.24, 0.19, 0.34), 'britStoneDeep', [0, 0.095, 0])
+  rubbleFace(placed(K, [0, 0, 0.17]), -0.12, 0.12, 0, 0.19, (px, py) => !(Math.abs(px + 0.02) < 0.05 && py > 0.06 && py < 0.15), 0.024, 21)
+  mullionWindow(placed(K, [0, 0, 0.17]), -0.02, 0.075, 0.066, 0.066)
+  rubbleFace(placed(K, [-0.12, 0, 0], -HALF), -0.17, 0.17, 0, 0.17, (px, py) => !(Math.abs(px) < 0.05 && py > 0.06 && py < 0.15), 0.024, 22)
+  mullionWindow(placed(K, [-0.12, 0, 0], -HALF), 0, 0.075, 0.066, 0.066)
+  rubbleFace(placed(K, [0, 0, -0.17], Math.PI), -0.12, 0.12, 0, 0.19, () => true, 0.024, 23)
+  const slab = new Shape().moveTo(-0.17, 0).lineTo(0.13, 0.13).lineTo(0.13, 0.18).quadraticCurveTo(-0.02, 0.12, -0.18, 0.034).closePath()
+  K.fine(new ExtrudeGeometry(slab, { depth: 0.4, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.006, bevelSegments: 2 }), 'britThatch', [0, 0.17, -0.2])
+  for (let i = 0; i < 30; i += 1) K.strut([-0.182, 0.206, -0.2 + i * 0.0138], [0.128, 0.352, -0.2 + i * 0.0138], 0.0042, i % 3 ? 'britThatchLight' : 'britThatchDeep', false, 4)
+  britChimney(L, [-1.27, Y + 0.44, -0.62], 0.34, 1, 'dutchMortar')
+  chimneySmoke(L, [-1.27, Y + 0.84, -0.62], 0.9)
+
+  // ---- 前院：樹籬、石牆、木柵門、步道 ----
+  const hedge = (p, q, h = 0.075) => hedgeRow(retoken(L, { limestone: 'soil' }), p, q, Math.max(O(...p), O(...q), O((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)) + 0.002, h, 0.056)
+  hedge([-1.52, 0.2], [-1.24, 0.2])
+  hedge([-1.06, 0.2], [-0.6, 0.2])
+  hedge([-0.36, 0.14], [-0.32, -0.08])
+  hedge([-0.32, -0.1], [-0.36, -0.3])
+  dryWall(L, [[-1.6, 0.28], [-1.24, 0.29]], height, 0.055)
+  dryWall(L, [[-1.06, 0.29], [-0.62, 0.29]], height, 0.055)
+  dryWall(L, [[-0.44, 0.28], [-0.32, 0.23], [-0.25, 0.1], [-0.25, -0.1], [-0.29, -0.3]], height, 0.055)
+  const wicket = (x, z, w) => {
+    const F = placed(L, [x, O(x, z), z])
+    for (const s of [-1, 1]) F.fine(rbox(0.014, 0.12, 0.014, 0.003), 'logLight', [s * (w / 2 + 0.004), 0.06, 0])
+    const n = Math.round(w / 0.022)
+    for (let i = 0; i < n; i += 1) F.fine(box(0.013, 0.07 + 0.02 * Math.sin(((i + 0.5) / n) * Math.PI), 0.006), 'straw', [-w / 2 + (w / n) * (i + 0.5), 0.052, 0])
+    for (const dy of [0.034, 0.07]) F.fine(box(w, 0.008, 0.009), 'logLight', [0, dy, -0.004])
+  }
+  wicket(-1.15, 0.27, 0.14)
+  wicket(-0.53, 0.29, 0.14)
+  const walk = lines([[[-0.9, -0.32], [-0.9, -0.12], [-0.7, 0.04], [-0.53, 0.18], [-0.53, 0.4]], [[-0.9, -0.12], [-1.1, 0.02], [-1.15, 0.22], [-1.15, 0.4]]]).flat()
+  cobble((x, z) => walk.some(([a, c]) => Math.hypot(a - x, c - z) < 0.075), [-1.3, -0.4, -0.34, 0.42], O(-0.8, 0) + 0.003)
+
+  // ---- 石橋、碎石路旁 ----
+  const bridge = retoken(L, { stone: 'britStone', white: 'britStoneLight', creamDeep: 'britStoneDeep' })
+  archBridge(bridge, [0.52, 1.17], 0.6, 0.2, HALF, Y - 0.04, 0.13, 0.17)
+  for (const s of [-1, 1]) {
+    const F = placed(L, [0.52 + s * 0.101, 0, 1.17], s * HALF)
+    const deck = (l) => Y - 0.02 + 0.13 * (1 - (l / 0.3) ** 2)
+    rubbleFace(F, -0.3, 0.3, 0.06, 0.34, (px, py) => py < deck(px) + 0.05 && (px / 0.185) ** 2 + (py / 0.245) ** 2 > 1, 0.021, s + 30)
+    for (let i = 0; i <= 12; i += 1) {
+      const a = (i / 12) * Math.PI
+      F.fine(box(0.03, 0.036, 0.013), i % 2 ? 'britTrim' : 'britStoneLight', [Math.cos(a) * 0.182, Math.sin(a) * 0.238, 0.002], [0, 0, a])
+    }
+    for (let i = 0; i < 14; i += 1) {
+      const l = -0.29 + i * 0.0446
+      F.fine(rbox(0.042, 0.014, 0.03, 0.004), 'britTrim', [l, deck(l) + 0.056, -0.009], [0, 0, Math.atan((-0.26 * l) / 0.09)])
+    }
+  }
+  for (let i = 0; i < 12; i += 1) for (let k = 0; k < 4; k += 1) {
+    const l = -0.28 + i * 0.05
+    L.fine(rbox(0.036, 0.007, 0.043, 0.003), BRIT_STONES[(i * 5 + k * 3) % 6], [0.52 + (k - 1.5) * 0.04, Y - 0.017 + 0.13 * (1 - (l / 0.3) ** 2), 1.17 + l], [Math.atan((0.26 * l) / 0.09), 0, 0])
+  }
+  mallard(L, [-0.3, W, 1.14], 0.5)
+  mallard(L, [-0.2, W, 1.22], 0.2)
+  mallard(L, [-0.06, W, 1.12], 2.6, true)
+  for (const [x, z, r, k] of [[-0.62, 1.12, 0.04, 1], [-0.58, 1.34, 0.034, 2], [0.16, 1.0, 0.036, 3], [0.12, 1.36, 0.036, 4], [-0.36, 0.95, 0.03, 5], [0.74, 1.36, 0.036, 6], [1.08, 1.22, 0.03, 7]]) crag(L, [x, z], O(x, z, -0.012), r, k, ['britStoneGray', 'britStoneLight', 'britStone'])
+
+  // ---- 左前花園與右側羊群牧場 ----
+  dryWall(L, [[-1.3, 1.08], [-1.24, 1.28], [-1.08, 1.42], [-0.84, 1.48], [-0.6, 1.5]], height, 0.065)
+  dryWall(L, [[0.72, 0.76], [1.0, 0.78], [1.3, 0.78], [1.68, 0.76]], height, 0.055)
+  railFence(L, [[1.12, 1.62], [1.4, 1.58], [1.6, 1.42], [1.67, 1.16], [1.67, 0.86]], height, { h: 0.075, gap: 0.13 })
+  sheep(L, [1.16, 0.96], O(1.16, 0.96), 0.4)
+  sheep(L, [1.36, 1.1], O(1.36, 1.1), 2.6)
+  sheep(L, [1.28, 1.36], O(1.28, 1.36), -0.5, false)
+  sheep(L, [1.5, 0.94], O(1.5, 0.94), 3.6)
+  sheep(L, [1.48, 1.32], O(1.48, 1.32), 1.4)
+  parisLamp(retoken(placed(L, [0, O(-0.76, 0.86), 0]), iron), [-0.76, 0.86], 0.25)
+  parisLamp(retoken(placed(L, [0, O(0.3, 0.72), 0]), iron), [0.3, 0.74], 0.25)
+
+  // ---- 車、旅客 ----
+  const car = tagged('vehicle', (x, z, a, token, drive) => {
+    const base = drive ? L.rig([x, O(x, z, 0.004), z], driving(a, drive)) : placed(L, [x, O(x, z, 0.004), z])
+    drawAntiqueCar(retoken(placed(base, [0, 0, 0], a), { bronzeDeep: 'dutchIron', autoGlass: 'slateRoofDeep' }), token)
+  })
+  car(0, 0.43, 0, 'taihu', [-1.5, 1.5])
+  car(-0.14, -0.62, -1.4, 'britStoneGray')
+  traveler(L, [0.34, 0.66], O(0.34, 0.66, 0.003), 0.7, ['truckBlue', 'cedarDeep', 'straw'], 'cedar')
+  traveler(L, [-0.3, 0.66], O(-0.3, 0.66, 0.003), -1.2, ['kilimRed', 'indigo', 'straw'], 'bark')
+  traveler(L, [0.06, 0.12], O(0.06, 0.12, 0.004), 2.8, ['tulipYellow', 'linen', 'rose'])
+  traveler(L, [0.6, -0.46], CY + 0.014, 2.6, ['britRose', 'linen', 'cedar'])
+  traveler(L, [0.68, -0.4], CY + 0.014, 2.2, ['truckBlue', 'graphite', 'cedar'])
+  traveler(L, [-0.98, 0.06], O(-0.98, 0.06, 0.006), 0.4, ['foxglove', 'indigo', 'straw'])
+  const seat = (x, z, a, y) => slatBench(retoken(placed(L, [0, y, 0]), { hanokDark: 'cedarDeep' }), [x, z], a)
+  seat(-0.52, -0.1, -1.0, O(-0.52, -0.1, 0.004))
+  seat(0.92, -0.34, -HALF, CY + 0.012)
+
+  // ---- 樹與花 ----
+  broadTree(placed(L, [0, O(-1.5, -1.12), 0]), [-1.5, -1.12], 1.05)
+  broadTree(placed(L, [0, O(-0.96, -1.36), 0]), [-0.96, -1.36], 1.1)
+  spruce(placed(L, [0, O(-0.5, -1.3), 0]), [-0.5, -1.3], 2.1)
+  ponderosa(placed(L, [0, O(-0.34, -1.56), 0]), [-0.34, -1.56], 1.1)
+  ponderosa(placed(L, [0, O(1.64, 0.26), 0]), [1.62, 0.26], 0.9)
+  cityTree(retoken(L, { limestone: 'britGrass' }), [-1.52, 1.12], 1.4, O(-1.52, 1.12, 0.006))
+  const shrubs = (list) => list.forEach(([x, z, s, f, y]) => azalea(placed(L, [0, (y ?? O(x, z)) - 0.004, 0]), [x, z], s, f))
+  shrubs([[-1.28, -0.27, 0.7, 'britRose'], [-1.12, -0.29, 0.62, null], [-0.76, -0.28, 0.6, 'britRose'], [-1.5, -0.32, 0.6, 'foxglove'], [-0.7, 0.12, 0.5, 'tulipYellow'], 
+    [0.2, -0.8, 0.7, null, CY + 0.012], [0.4, -0.94, 0.66, 'britRose', CY + 0.012], [0.74, -0.86, 0.5, null, CY + 0.012], 
+    [-1.16, 1.12, 0.7, 'britRose'], [-1.0, 1.26, 0.7, 'tulipWhite'], [-0.8, 1.34, 0.66, 'britRose'], [-0.6, 1.0, 0.6, null], [-1.0, 1.6, 0.66, 'britRose'], [-0.72, 1.62, 0.6, 'tulipYellow'], [-0.4, 1.6, 0.66, null], [0.3, 1.5, 0.6, 'tulipWhite'], [0.78, 0.92, 0.6, null], [0.3, 0.94, 0.55, 'britRose'], [-0.44, -0.62, 0.6, 'foxglove']])
+  for (const [x, z, n, t, s] of [[-1.62, -0.24, 4, 'foxglove', 1], [-1.18, 1.58, 5, 'foxglove', 1.1], [-1.42, 1.36, 5, 'foxglove', 1.2], [-1.0, 1.1, 4, 'tulipLilac', 1], [-1.36, 0.94, 4, 'foxglove', 1.1], [0.86, 1.62, 4, 'foxglove', 1], [-1.02, -0.29, 3, 'tulipLilac', 0.9], [-0.66, -0.29, 3, 'foxglove', 0.9]]) foxgloves(L, [x, z], O(x, z), n, t, s)
+  for (const [x, z, s] of [[0.24, 1.36, 0.7], [-0.74, 1.2, 0.7], [0.86, 1.1, 0.6], [-0.14, 1.5, 0.7]]) tussock(L, [x, z], O(x, z), s)
+  // 沿牆的花境：順著地面起伏種滿
+  const clump = ([x, y, z], [rx, ry, rz], count, r0, tokens, seed) => { // 面數較少的葉叢，成片種也不拖慢手機
+    for (let i = 0; i < count; i += 1) {
+      const [a, t] = [i * 2.4 + seed, Math.sqrt((i + 0.5) / count)]
+      L.fine(ball(r0 * (0.8 + ((i * 7 + seed * 5) % 5) * 0.11), 5, 3), tokens[(i * 3 + seed) % tokens.length], [x + Math.cos(a) * rx * t, y + ry * (1 - t * t), z + Math.sin(a) * rz * t], [i, a, 0], [1.1, 0.85, 1.1])
+    }
+  }
+  const border = (points, w = 0.05, flowers) => {
+    const curve = new CatmullRomCurve3(points.map(([x, z]) => v3(x, 0, z)), false, 'centripetal')
+    const n = Math.max(1, Math.round(curve.getLength() / 0.044))
+    curve.getSpacedPoints(n).forEach((p, i) => {
+      const [x, z] = [p.x + Math.sin(i * 2.7) * w * 0.25, p.z + Math.cos(i * 1.9) * w * 0.25]
+      const y = O(x, z, 0.012 + (i % 3) * 0.007)
+      clump([x, y, z], [w * 0.6, 0.018, w * 0.6], 9, 0.018, ['parkLeaf', 'moss', 'parkLeafDeep', 'palmLeaf'], i * 3 + 1)
+      clump([x, y + 0.02, z], [w * 0.55, 0.012, w * 0.55], 6, 0.0105, [flowers[i % flowers.length], 'moss', flowers[(i * 3 + 1) % flowers.length], flowers[i % flowers.length]], i * 5 + 2)
+    })
+  }
+  const mix = ['britRose', 'tulipWhite', 'foxglove', 'tulipYellow', 'tulipLilac']
+  border([[0.36, 0.16], [0.5, 0.2], [0.66, 0.23], [0.82, 0.22], [0.98, 0.16]], 0.07, mix)
+  border([[0.4, 0.25], [0.66, 0.31], [0.94, 0.27]], 0.06, mix)
+  border([[1.06, 0.14], [1.2, 0.2], [1.36, 0.2], [1.5, 0.12]], 0.07, mix)
+  border([[-1.28, -0.31], [-1.06, -0.33]], 0.05, mix)
+  border([[-0.76, -0.33], [-0.5, -0.33]], 0.05, mix)
+  border([[-1.5, 0.13], [-1.24, 0.13]], 0.05, mix)
+  border([[-1.02, 0.12], [-0.66, 0.12]], 0.05, mix)
+  border([[-1.24, 1.02], [-1.16, 1.24], [-1.02, 1.34], [-0.82, 1.4], [-0.62, 1.42]], 0.07, mix)
+  border([[-1.36, 1.24], [-1.24, 1.42], [-1.06, 1.52], [-0.82, 1.57], [-0.58, 1.58]], 0.06, mix)
+  border([[-0.7, 0.9], [-0.5, 0.92], [-0.1, 0.88], [0.16, 0.9]], 0.05, ['tulipWhite', 'moss', 'tulipYellow'])
+  border([[0.78, 0.7], [1.1, 0.71], [1.6, 0.7]], 0.035, ['tulipWhite', 'moss', 'foxglove'])
+  border([[-0.18, 0.06], [-0.19, -0.14], [-0.22, -0.32]], 0.04, mix)
+  border([[1.62, -0.2], [1.66, -0.7], [1.64, -1.2]], 0.06, ['moss', 'tulipWhite', 'britRose'])
+  border([[-1.66, -0.7], [-1.64, -0.3], [-1.62, 0.1]], 0.05, mix)
+  // 草地上的小野花
+  for (let i = 0; i < 190; i += 1) {
+    const [x, z] = [-1.66 + hash2(i, 1) * 3.32, -1.66 + hash2(i, 2) * 3.32]
+    if (insetOf(M, R)(x, z) < 0.05 || (x > -0.4 && z < 0.12) || (x < -0.3 && z > -1 && z < 0.32) || nearLane(x, z) < 0.17 || nearPath(x, z) < 0.09 || nearDrive(x, z) < 0.12 || water(x, z) < 0.08) continue
+    L.fine(ball(0.0058, 5, 4), ['tulipWhite', 'tulipYellow', 'tulipWhite', 'britRose'][i % 4], [x, O(x, z, 0.012), z])
+    L.fine(cone(0.007, 0.018, 4), 'britGrassDeep', [x + 0.006, O(x, z, 0.006), z])
+  }
+  // 爬滿牆面的玫瑰與常春藤
+  const rose = ['moss', 'parkLeaf', 'britRose', 'moss', 'tulipWhite', 'parkLeafDeep']
+  const ivy = ['moss', 'parkLeaf', 'parkLeafDeep', 'moss']
+  for (let i = 0; i < 12; i += 1) foliage(L, [HX - 0.13 + Math.sin(i) * 0.012, Y + 0.02 + i * 0.022, HZ + hd / 2 + 0.014], [0.026, 0.014, 0.008], 8, 0.0115, rose, i * 3)
+  for (let i = 0; i < 9; i += 1) foliage(L, [HX - 0.36 + i * 0.03, Y + 0.225, HZ + hd / 2 + 0.014], [0.024, 0.012, 0.008], 7, 0.0105, rose, i * 5)
+  for (let i = 0; i < 9; i += 1) foliage(L, [HX + 0.18 + Math.sin(i * 1.4) * 0.01, Y + 0.02 + i * 0.024, HZ + hd / 2 + 0.014], [0.022, 0.014, 0.008], 7, 0.011, rose, i * 7 + 1)
+  for (let i = 0; i < 14; i += 1) foliage(L, [1.018, CY + 0.03 + i * 0.026, -0.2 + Math.sin(i * 0.8) * 0.02], [0.01, 0.016, 0.034], 8, 0.0125, ivy, i * 3)
+  for (let i = 0; i < 9; i += 1) foliage(L, [0.3 + Math.sin(i) * 0.012, CY + 0.02 + i * 0.03, -1.018], [0.03, 0.016, 0.008], 8, 0.0125, ivy, i * 5)
+  for (let i = 0; i < 5; i += 1) foliage(L, [0.52 + i * 0.09, CY + 0.098, 0.125 + (i % 3) * 0.01], [0.036, 0.018, 0.022], 9, 0.0125, rose, i * 4)
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -15243,6 +15757,7 @@ export const DIORAMAS = {
   hotel_andean: andeanHacienda,
   hotel_cappadocia: cappadociaCave,
   hotel_dutch: dutchCanal,
+  hotel_british: britishManor,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
