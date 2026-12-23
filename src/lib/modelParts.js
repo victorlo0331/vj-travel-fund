@@ -248,7 +248,15 @@ export const SWATCHES = {
   palmDeep: ['#5F8553', 'matte'],
   bananaLeaf: ['#8DB565', 'matte'],
   balineseStone: ['#918A88', 'matte'],
-  infinityPool: ['#4FB3B8', 'glass'], // 無邊際泳池
+  resortPool: ['#4DBFD0', 'glass'], // 度假村泳池：看得見池底方格磁磚（RIPPLES.tiles）
+  seaShallow: ['#A5E0DA', 'glass'], // 海水由淺到深（RIPPLES.waves）
+  seaMid: ['#6CC6CF', 'glass'],
+  seaDeep: ['#4AA3BD', 'glass'],
+  beachSand: ['#F5E3CB', 'matte'],
+  wetSand: ['#E3C9AB', 'matte'],
+  poolTile: ['#D9F1F0', 'matte'],
+  poolCoping: ['#F3E6D6', 'matte'],
+  poolMid: ['#A9DEDF', 'matte'],
   poolShallow: ['#8FD3D3', 'matte'],
   thatchGold: ['#C6A373', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
@@ -278,7 +286,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'infinityPool', 'basin'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -295,6 +303,20 @@ const RIPPLES = {
   return smoothstep(0.82, 1.0, a) * patch_ * 0.55 + smoothstep(0.2, 1.0, b) * 0.22;
 }`,
 }
+// 海面：一道道平行海岸、慢慢往岸邊推的細浪
+RIPPLES.waves = `float ripple() {
+  vec2 p = vRipple;
+  p.y += sin(p.x * 4.0 + uRippleTime * 0.3) * 0.03 + sin(p.x * 11.0 - uRippleTime * 0.4) * 0.008;
+  float a = sin(p.y * 46.0 + uRippleTime * 0.8);
+  float broken = 0.5 + 0.5 * sin(p.x * 9.0 + p.y * 7.0) * sin(p.x * 3.7 - p.y * 12.0);
+  return smoothstep(0.86, 1.0, a) * broken * 0.8;
+}`
+// 泳池：透過水面看見、微微晃動的池底方格磁磚
+RIPPLES.tiles = `float ripple() {
+  vec2 p = vRipple + vec2(sin(vRipple.y * 30.0 + uRippleTime * 0.9), sin(vRipple.x * 26.0 - uRippleTime * 0.8)) * 0.0022;
+  vec2 g = abs(fract(p / 0.05) - 0.5);
+  return smoothstep(0.42, 0.49, max(g.x, g.y)) * 0.9;
+}`
 function rippleShader(material, pattern) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRippleTime = RIPPLE_TIME
@@ -319,7 +341,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, ['canal', 'jadePond', 'infinityPool'].includes(token) ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
