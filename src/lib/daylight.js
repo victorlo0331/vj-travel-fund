@@ -116,11 +116,12 @@ export function skyIcon(minutes) {
 }
 
 // 入夜後會亮的共用材質與亮度：窗戶、玻璃與燈具加上暖黃自發光（新模型有會發光的材質時加在這裡，微縮導覽與收藏櫃一起生效）
-const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12, neonRed: 0.6 }
+const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12, neonRed: 0.6, neonPink: 0.95, neonGreen: 0.8, neonViolet: 0.85 }
+const NEON_GLOW = { neonRed: '#FF4A3C', neonPink: '#FF8E86', neonGreen: '#4FDDB4', neonViolet: '#8C82FF' } // 霓虹燈維持自己的顏色，其他為暖黃光
 export function applyGlow(kit, glow) {
   for (const [token, strength] of Object.entries(GLOWS)) {
     const material = kit.material(token)
-    material.emissive.set(token === 'neonRed' ? '#FF4A3C' : '#FFC27F') // 霓虹燈帶維持紅色
+    material.emissive.set(NEON_GLOW[token] ?? '#FFC27F')
     material.emissiveIntensity = glow * strength
   }
   kit.material('lamp').emissiveIntensity = 0.55 + glow * 1.8
