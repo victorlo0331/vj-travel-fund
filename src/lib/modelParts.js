@@ -1,7 +1,7 @@
 // 微縮模型的共用零件：材質色票、幾何零件、組裝器（builder）與依材質合併（bake）
 // placeholders.js（簡易占位模型）與 dioramas.js（粉色等角微縮場景）共用
 import {
-  BackSide,
+  BackSide, DoubleSide,
   CapsuleGeometry,
   Color,
   ConeGeometry,
@@ -31,6 +31,7 @@ const FINISHES = {
   shade: { roughness: 1, transparent: true, opacity: 0.12, depthWrite: false }, // 橋洞與岸邊的柔和陰影（半透明深色遮罩）
   awning: { roughness: 0.12, transparent: true, opacity: 0.72, depthWrite: false }, // 雨棚玻璃：比欄杆厚實
   pane: { roughness: 0.08, transparent: true, opacity: 0.38, depthWrite: false }, // 半透明玻璃欄杆
+  aurora: { roughness: 1, transparent: true, opacity: 0.8, depthWrite: false, side: DoubleSide }, // 極光
   lagoon: { roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.2, transparent: true, opacity: 0.46, depthWrite: false }, // 清澈潟湖：看得見海底
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
@@ -301,6 +302,20 @@ export const SWATCHES = {
   duneDeep: ['#D6B887', 'matte'],
   camel: ['#C79465', 'matte'],
   camelDeep: ['#A67449', 'matte'],
+  // 北歐式特色住宿：紅木屋、玻璃圓頂屋、雪地與極光
+  nordicRed: ['#A64B4F', 'matte'],
+  nordicRedDeep: ['#85383E', 'matte'],
+  iglooStone: ['#C3BFBC', 'matte'],
+  iglooFrame: ['#9DB5AA', 'satin'],
+  iglooGlass: ['#EBDCC4', 'pane'],
+  frostFir: ['#C9D6CB', 'matte'],
+  iceBlue: ['#DCEBF2', 'satin'],
+  snowField: ['#EDEEF3', 'matte'],
+  snowPacked: ['#DFD9DC', 'matte'],
+  snowTrack: ['#CFC7CC', 'matte'],
+  snowShade: ['#D3D7E2', 'matte'],
+  snowShadow: ['#BCC3D3', 'matte'],
+  aurora: ['#A9EBD2', 'aurora'], // 極光（auroraShader）：入夜更亮
   // 台灣式特色住宿：山城茶樓的紅瓦、磚牆、石階與山坡
   jiufenTile: ['#9C655F', 'matte'],
   jiufenRidge: ['#7A4B4B', 'matte'],
@@ -454,6 +469,34 @@ function rippleShader(material, pattern) {
   return material
 }
 
+// 極光：下緣翠綠、往上漸變成淡紫，一束束直條光慢慢流動，上緣與兩端淡出
+// 頂點法線借來存光帶上的位置（dioramas.js 的 auroraRibbon）：x／z 為由下到上、y／z 為由左到右；不受燈光影響
+function auroraShader(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRippleTime = RIPPLE_TIME
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRibbon;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRibbon = normal.yx / normal.z;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRibbon;\nuniform float uRippleTime;')
+      .replace('#include <opaque_fragment>', `float t = uRippleTime * 0.22;
+  float u = vRibbon.x;
+  float v = clamp(vRibbon.y, 0.0, 1.0);
+  float rays = 0.505 + 0.495 * sin(u * 46.0 + sin(u * 13.0 + t) * 2.4 + t * 1.7);
+  float beam = pow(rays, 5.0) * (1.0 - smoothstep(0.1, 0.8, v));
+  vec3 low = vec3(0.36, 0.94, 0.70);
+  vec3 high = vec3(0.77, 0.62, 0.93);
+  vec3 tone = mix(low, high, smoothstep(0.2, 0.85, v + 0.12 * sin(u * 9.0 - t)));
+  float ends = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.84, 1.0, u));
+  float body = 0.42 + 0.2 * sin(u * 17.0 + t * 1.3);
+  float edge = 0.4 * (1.0 - smoothstep(0.0, 0.06, v));
+  float alpha = (body * (1.0 - smoothstep(0.55, 1.0, v)) + beam * 0.6 + edge) * ends;
+  gl_FragColor = vec4(tone + beam * 0.25, clamp(alpha, 0.0, 1.0) * opacity);`)
+  }
+  material.customProgramCacheKey = () => 'aurora'
+  return material
+}
+
 export function createKit() {
   const materials = new Map()
   const baked = new Map()
@@ -463,7 +506,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
