@@ -22,6 +22,7 @@
 // - 荷蘭：預設仍為歐式都市酒店，多一款荷蘭特色住宿可選（使用者指定；歐式特色住宿保留）
 // - 英國：預設仍為歐式都市酒店，多一款英式特色住宿可選（使用者指定；歐式特色住宿保留）
 // - 秘魯：預設仍為美式都市酒店，中南美式特色住宿保留，再多一款秘魯式特色住宿（馬丘比丘）可選（使用者指定）
+// - 俄羅斯：預設仍為歐式都市酒店，歐式特色住宿照舊，再多一款俄式特色住宿可選（使用者指定）
 // - 住宿項目的 hotelStyle 存使用者選的款式；不在該國可選清單內（例如換了國家）時回到當地預設
 import { COUNTRIES } from './countries.js'
 
@@ -51,6 +52,7 @@ export const HOTEL_STYLES = {
   dutch: { label: '荷蘭特色住宿', icon: '🌷', placeholder: 'hotel_dutch' },
   british: { label: '英式特色住宿', icon: '🐑', placeholder: 'hotel_british' },
   inca: { label: '秘魯式特色住宿', icon: '🦙', placeholder: 'hotel_inca' },
+  russian: { label: '俄式特色住宿', icon: '🪆', placeholder: 'hotel_russian' },
 }
 
 const BY_COUNTRY = { CN: 'chinese', HK: 'chinese', MO: 'chinese', TW: 'chinese', JP: 'japanese', US: 'american' }
@@ -79,6 +81,7 @@ const SPECIAL_STYLES = [
   ['dutch', new Set(['NL'])],
   ['british', new Set(['GB'])],
   ['inca', new Set(['PE'])],
+  ['russian', new Set(['RU'])],
 ]
 const CITY_STYLES = ['city', 'americanCity', 'european']
 

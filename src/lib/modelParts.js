@@ -354,6 +354,12 @@ export const SWATCHES = {
   jacarandaDeep: ['#7F69B5', 'matte'],
   agaveBlue: ['#8FAE9E', 'matte'],
   agaveLight: ['#AFC7B4', 'matte'],
+  // 俄式特色住宿：圓頂與帳篷尖塔的粉紅、薄荷綠
+  rosPink: ['#E3AEB0', 'matte'],
+  rosPinkDeep: ['#C98588', 'matte'],
+  rosTrim: ['#CF9A97', 'matte'],
+  rosMint: ['#AFC3AE', 'matte'],
+  rosMintDeep: ['#8CA693', 'matte'],
   // 秘魯式特色住宿：馬丘比丘的花崗岩、梯田與雲霧山林
   incaStone: ['#B3A595', 'matte'],
   incaStoneLight: ['#C9BCAB', 'matte'],
