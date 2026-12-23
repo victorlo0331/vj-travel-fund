@@ -11341,6 +11341,349 @@ function rajasthanHotel(b) {
   people(L, [[-0.85, -0.4, C, 'kayakOrange'], [0.78, -0.72, C, 'berrySoft'], [0.2, 0.6, C, 'peacockTail'], [-0.7, 0.62, C, 'linen'], [0.78, 0.1, C]])
 }
 
+// ---- 蒙古式特色住宿 ----
+// 蒙古包：羊毛氈圓牆與穹頂、繩索、紅色天窗木圈（toono）與繡花紋樣，門朝自己的 +z
+function ger(L, [x, z], y, r, wall, rise, rotY, { stove = false, n = 12 } = {}) {
+  const T = placed(L, [x, y, z], rotY)
+  const R0 = r * 1.035
+  const R1 = r * 0.21
+  // 屋頂剖面：由屋簷到天窗微微鼓起
+  const roof = (t) => [R0 + (R1 - R0) * t, wall + rise * (t + 0.16 * Math.sin(t * Math.PI))]
+  const on = (a, t, lift = 0) => {
+    const [d, h] = roof(t)
+    return [Math.sin(a) * d, h + lift, Math.cos(a) * d]
+  }
+  T.fine(cyl(r * 1.05, r * 1.07, 0.02, 40), 'hanokDark', [0, 0.006, 0])
+  T.fine(cyl(r * 0.985, r, wall, 48), 'felt', [0, wall / 2, 0])
+  T.fine(cyl(r * 1.006, r * 1.012, wall * 0.2, 48), 'feltDeep', [0, wall * 0.1 + 0.012, 0])
+  // 氈片重疊的直縫與三道圍繩
+  for (let i = 0; i < n; i += 1) {
+    const a = ((i + 0.5) / n) * Math.PI * 2
+    T.fine(box(0.004, wall * 0.96, 0.004), 'feltDeep', [Math.sin(a) * r * 0.998, wall / 2, Math.cos(a) * r * 0.998], [0, a, 0])
+  }
+  for (const [k, w] of [[0.3, 0.0046], [0.62, 0.0046], [0.93, 0.0036]]) T.fine(new TorusGeometry(r * (1.004 - k * 0.012), w, 5, 56).rotateX(HALF), 'feltRope', [0, wall * k, 0])
+  // 屋頂氈面、垂下的簷邊
+  const line = Array.from({ length: 13 }, (_, i) => new Vector2(...roof(i / 12)))
+  T.fine(new LatheGeometry([new Vector2(R0 - 0.012, wall - 0.022), new Vector2(R0 + 0.003, wall - 0.022), ...line, new Vector2(0.0005, wall + rise * 0.98)], 56), 'felt')
+  T.fine(new TorusGeometry(R0 + 0.002, 0.0034, 5, 56).rotateX(HALF), 'gerPink', [0, wall - 0.016, 0])
+  for (let i = 0; i < n; i += 1) {
+    const a = ((i + 0.5) / n) * Math.PI * 2
+    T.fine(taperTube([0, 0.2, 0.4, 0.6, 0.8, 0.98].map((t) => v3(...on(a, t, 0.002))), () => 0.0032, { sides: 5 }), 'feltRope')
+  }
+  // 天窗：紅木圈、放射木條、透光的內裡與四角繡花披布
+  const top = wall + rise
+  T.fine(cyl(R1 * 0.9, R1 * 0.9, 0.006, 28), 'suiteLit', [0, top + 0.002, 0])
+  T.fine(new TorusGeometry(R1 * 0.98, 0.0095, 7, 32).rotateX(HALF), 'gerRed', [0, top + 0.004, 0])
+  T.fine(new TorusGeometry(R1 * 0.4, 0.005, 6, 20).rotateX(HALF), 'gerRed', [0, top + R1 * 0.36, 0])
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2
+    T.fine(taperTube(smoothLine([[Math.sin(a) * R1 * 0.96, top + 0.004, Math.cos(a) * R1 * 0.96], [Math.sin(a) * R1 * 0.72, top + R1 * 0.26, Math.cos(a) * R1 * 0.72], [Math.sin(a) * R1 * 0.4, top + R1 * 0.36, Math.cos(a) * R1 * 0.4]], 5), () => 0.0042, { sides: 5 }), 'gerRed')
+  }
+  const star = (a) => {
+    const q = Math.abs(((a / HALF) % 1) - 0.5) * 2 // 0 為四角、1 為凹處
+    return 0.95 - 0.4 * (1 - q) ** 1.4
+  }
+  for (const [scale, w, token] of [[1, 0.0042, 'gerPink'], [1.045, 0.0024, 'gerRed']]) {
+    const loop = Array.from({ length: 81 }, (_, i) => {
+      const a = (i / 80) * Math.PI * 2
+      return v3(...on(a, Math.min(0.97, star(a) * scale), 0.0035))
+    })
+    T.fine(taperTube(loop, () => w, { sides: 5 }), token)
+  }
+  // 屋頂上的卷草紋：兩個對稱的渦卷加中央菱形
+  const motif = (a0, t0, s, token) => {
+    const span = roof(t0)[0]
+    const put = (u, v) => v3(...on(a0 + (u * s) / span, t0 + (v * s) / Math.hypot(R0 - R1, rise), 0.0032))
+    for (const e of [-1, 1]) {
+      const curl = Array.from({ length: 20 }, (_, i) => {
+        const [k, q] = [i / 19, (i / 19) * 4.6]
+        return put(e * (0.36 + Math.cos(q + 2.6) * 0.3 * (1 - k * 0.68)), 0.02 + Math.sin(q + 2.6) * 0.34 * (1 - k * 0.68))
+      })
+      T.fine(taperTube(curl, () => 0.0026, { sides: 4 }), token)
+      for (const [p, q] of [[[0, -0.42], [0.36, -0.46]], [[0.36, -0.46], [0.74, -0.3]], [[0, 0.52], [0.17, 0.2]], [[0.17, 0.2], [0, -0.12]]]) T.strut(put(e * p[0], p[1]).toArray(), put(e * q[0], q[1]).toArray(), 0.0026, token, false, 5)
+      T.fine(ball(0.0042, 6, 4), token, put(e * 0.74, -0.3).toArray())
+    }
+  }
+  for (let i = 0; i < 4; i += 1) motif(i * HALF + HALF / 2, 0.4, r * 0.17, 'gerPink')
+  motif(0, 0.2, r * 0.26, 'gerRed')
+  // 木門：門框、雙扇雕花門、小窗與門檻台階
+  const [dw, dh] = [Math.max(0.12, r * 0.36), wall * 0.93]
+  const E = placed(T, [0, 0, r * 0.97])
+  E.fine(box(dw + 0.034, dh + 0.018, 0.034), 'gerRed', [0, dh / 2 + 0.004, 0.006])
+  E.fine(box(dw + 0.05, 0.012, 0.046), 'gerRed', [0, dh + 0.014, 0.008])
+  for (const s of [-1, 1]) {
+    E.fine(box(dw / 2 - 0.003, dh - 0.012, 0.01), 'gerPink', [s * dw * 0.25, dh / 2, 0.022])
+    for (const [k, h, token] of [[0.2, 0.26, 'gerRed'], [0.47, 0.16, 'gerRed'], [0.78, 0.3, 'suiteLit']]) {
+      E.fine(box(dw / 2 - 0.018, dh * h, 0.005), token, [s * dw * 0.25, dh * k, 0.0265])
+      E.fine(box(dw / 2 - 0.03, dh * h * 0.55, 0.0055), token === 'gerRed' ? 'gerPink' : 'suiteLit', [s * dw * 0.25, dh * k, 0.028])
+    }
+    E.fine(ball(0.0042, 6, 5), 'gilt', [s * 0.01, dh * 0.47, 0.031])
+    E.fine(box(0.007, dh, 0.008), 'gilt', [s * (dw / 2 + 0.009), dh / 2, 0.024])
+  }
+  withTag({ kind: 'steps' }, () => {
+    E.fine(box(dw + 0.05, 0.014, 0.05), 'hanokWood', [0, 0.007, 0.05])
+    E.fine(box(dw + 0.02, 0.022, 0.026), 'logLight', [0, 0.011, 0.034])
+  })
+  if (!stove) return
+  const [sx, sy] = [-R1 * 0.36, top + R1 * 0.1]
+  T.fine(cyl(0.011, 0.011, 0.19, 9), 'graphite', [sx, sy + 0.09, 0])
+  T.fine(cyl(0.0145, 0.0145, 0.012, 9), 'graphite', [sx, sy + 0.18, 0])
+  T.fine(cone(0.019, 0.013, 9), 'graphite', [sx, sy + 0.2, 0])
+  for (const [dx, laps] of [[0, 2], [0.008, 3]]) T.rig([sx + dx, sy + 0.22, 0], { type: 'drift', height: 0.24, laps, grow: 1.1 }).fine(ball(0.013, 8, 6), 'steam', [0, 0, 0])
+}
+
+// 蒙古馬：短腿壯碩；graze 時低頭吃草
+const steppeHorse = tagged('prop', function steppeHorse(L, [x, z], y, rotY, token = 'horseBay', graze = false, s = 1) {
+  const T = placed(L, [x, y, z], rotY)
+  const k = (...p) => p.map((v) => v * s)
+  const dark = token === 'horseWhite' ? 'feltDeep' : 'mane'
+  T.fine(ball(0.034 * s, 14, 10), token, k(-0.002, 0.092, 0), [0, 0, 0], [1.65, 0.92, 0.82])
+  T.fine(ball(0.0305 * s, 12, 9), token, k(-0.04, 0.096, 0), [0, 0, 0], [0.95, 1, 0.88])
+  T.fine(ball(0.029 * s, 12, 9), token, k(0.036, 0.096, 0), [0, 0, 0], [0.9, 1.05, 0.82])
+  for (const a of [-1, 1]) for (const [lx, bend] of [[-0.046, -0.006], [0.04, 0.004]]) {
+    T.fine(taperTube(smoothLine([k(lx, 0.084, a * 0.014), k(lx + bend, 0.044, a * 0.015), k(lx, 0.01, a * 0.015)], 6), (t) => (0.0115 - 0.0065 * t) * s, { sides: 7 }), token)
+    T.fine(cyl(0.0056 * s, 0.0072 * s, 0.012 * s, 8), dark, k(lx + 0.001, 0.006, a * 0.015))
+  }
+  const [neck, head, tilt] = graze ? [[[0.048, 0.106, 0], [0.078, 0.088, 0], [0.098, 0.054, 0]], [0.112, 0.032, 0], -1.05] : [[[0.046, 0.108, 0], [0.07, 0.136, 0], [0.084, 0.162, 0]], [0.103, 0.163, 0], -0.55]
+  const line = smoothLine(neck.map((p) => k(...p)), 9)
+  T.fine(taperTube(line, (t) => (0.0215 - 0.0095 * t) * s, { sides: 9 }), token)
+  const H = placed(T, k(...head))
+  H.fine(capsule(0.0105 * s, 0.026 * s).rotateZ(-HALF), token, [0, 0, 0], [0, 0, tilt], [1, 1, 0.85])
+  H.fine(ball(0.0088 * s, 8, 6), dark, [Math.cos(tilt) * 0.02 * s, Math.sin(tilt) * 0.02 * s, 0])
+  for (const a of [-1, 1]) {
+    H.fine(cone(0.0035 * s, 0.013 * s, 5), token, [-0.012 * s, 0.014 * s, a * 0.006 * s], [0, 0, graze ? -0.7 : 0.1])
+    H.fine(ball(0.0018 * s, 5, 4), 'graphite', [-0.001, 0.004 * s, a * 0.0092 * s])
+  }
+  line.forEach((p, i) => {
+    if (i % 2) return
+    T.fine(ball(0.0085 * s, 6, 5), dark, [p.x - (graze ? -0.006 : 0.012) * s, p.y + 0.014 * s, 0], [0, 0, 0], [1, 1.25, 0.6])
+  })
+  T.fine(taperTube(smoothLine([k(-0.066, 0.108, 0), k(-0.084, 0.088, 0), k(-0.083, 0.042, 0)], 7), (t) => (0.006 + 0.004 * Math.sin(t * 3)) * s, { sides: 6 }), dark)
+})
+
+// 木輪大車：兩個輻條輪、車斗與落地的車轅；cargo 為 'logs'／'sacks'／null
+const oxCart = tagged('prop', function oxCart(L, [x, z], y, rotY, cargo = null) {
+  const T = placed(L, [x, y, z], rotY)
+  const C = placed(T, [0, 0.062, 0])
+  const S = placed(C, [0, 0, 0])
+  S.fine(box(0.15, 0.008, 0.088), 'hanokWood', [0, 0, 0])
+  for (const s of [-1, 1]) {
+    for (const h of [0.014, 0.034]) S.fine(box(0.156, 0.014, 0.006), h > 0.02 ? 'logLight' : 'hanokWood', [0, h, s * 0.044])
+    for (const e of [-0.07, 0, 0.07]) S.fine(box(0.007, 0.05, 0.008), 'hanokDark', [e, 0.022, s * 0.047])
+    S.fine(box(0.006, 0.04, 0.088), 'hanokWood', [s * 0.075, 0.022, 0])
+    S.strut([0.07, -0.004, s * 0.036], [0.215, -0.052, s * 0.03], 0.0052, 'hanokDark', false, 6)
+    const W = placed(T, [-0.012, 0.053, s * 0.064])
+    W.fine(new TorusGeometry(0.047, 0.0058, 6, 24), 'hanokDark')
+    W.fine(cyl(0.011, 0.011, 0.016, 10).rotateX(HALF), 'hanokDark')
+    for (let i = 0; i < 10; i += 1) W.fine(box(0.0048, 0.094, 0.005), 'logLight', [0, 0, 0], [0, 0, (i * Math.PI) / 10])
+  }
+  T.fine(cyl(0.0046, 0.0046, 0.14, 6).rotateX(HALF), 'hanokDark', [-0.012, 0.053, 0])
+  T.fine(box(0.006, 0.006, 0.07), 'hanokDark', [0.208, 0.014, 0])
+  if (cargo === 'logs') for (let i = 0; i < 7; i += 1) S.fine(cyl(0.0095, 0.0095, 0.13, 8).rotateZ(HALF), i % 2 ? 'logLight' : 'bark', [0, 0.014 + Math.floor(i / 4) * 0.016, -0.028 + (i % 4) * 0.018 + Math.floor(i / 4) * 0.009])
+  if (cargo === 'sacks') for (const [sx, sz, t] of [[-0.04, -0.016, 'linen'], [-0.035, 0.022, 'feltDeep'], [0.015, 0, 'straw'], [0.05, 0.016, 'linen']]) S.fine(ball(0.022, 9, 7), t, [sx, 0.024, sz], [0, sx * 20, 0], [1.1, 0.9, 0.85])
+})
+
+// 木桶與奶桶
+const cask = tagged('prop', function cask(L, [x, z], y, s = 1, lid = true) {
+  L.fine(new LatheGeometry([[0.001, 0], [0.02, 0], [0.0245, 0.022], [0.0205, 0.046], [lid ? 0.001 : 0.017, lid ? 0.047 : 0.046], [0.001, lid ? 0.047 : 0.036]].map(([a, h]) => new Vector2(a * s, h * s)), 14), 'hanokWood', [x, y, z])
+  for (const h of [0.01, 0.036]) L.fine(cyl(0.0236 * s, 0.0232 * s, 0.0045 * s, 14, 1, true), 'graphite', [x, y + h * s, z])
+})
+
+// 劈木圍欄：沿折線立樁，兩道橫木順著地面起伏
+function railFence(L, points, height, { h = 0.11, gap = 0.2 } = {}) {
+  const posts = []
+  points.slice(1).forEach(([x1, z1], i) => {
+    const [x0, z0] = points[i]
+    const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / gap))
+    for (let k = i ? 1 : 0; k <= n; k += 1) posts.push([x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n])
+  })
+  posts.forEach(([x, z], i) => {
+    const y = height(x, z)
+    L.fine(cyl(0.0082, 0.0098, h + 0.03, 7), 'hanokDark', [x, y + h / 2 - 0.012, z])
+    if (!i) return
+    const [px, pz] = posts[i - 1]
+    for (const k of [0.42, 0.8]) L.strut([px, height(px, pz) + h * k, pz], [x, y + h * k, z], 0.0056, i % 2 ? 'hanokWood' : 'logLight', false, 6)
+  })
+}
+
+// 穿蒙古袍的牧民
+const herder = (L, [x, z], y, robe, amp = 0.07, dir = [1, 0]) => withTag({ kind: 'person' }, () => {
+  const P = L.rig([x, y, z], { type: 'walk', dir, amp, laps: 1, steps: 14 })
+  P.fine(cyl(0.012, 0.022, 0.07, 12), robe, [0, 0.043, 0])
+  P.fine(cyl(0.0158, 0.0165, 0.009, 12), 'parkButter', [0, 0.053, 0])
+  for (const s of [-1, 1]) {
+    P.fine(rbox(0.012, 0.01, 0.022, 0.003), 'mane', [s * 0.009, 0.005, 0.003])
+    P.fine(capsule(0.0062, 0.026), robe, [s * 0.0175, 0.062, 0.003], [0.2, 0, s * 0.35])
+  }
+  P.fine(ball(0.0135, 10, 8), 'cream', [0, 0.092, 0])
+  P.fine(cyl(0.0145, 0.0165, 0.009, 12), 'mane', [0, 0.101, 0])
+  P.fine(cone(0.0125, 0.02, 10), 'gerRed', [0, 0.115, 0])
+})
+
+// 蒙古式特色住宿：草原上的六座蒙古包、馬欄、小溪與營火
+function mongolianCamp(b) {
+  const L = unlined(plinth(b, '蒙古式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.74, 0.34]
+  const GERS = [ // [x, z, 半徑, 牆高, 屋頂高, 門的方向, 煙囪]
+    [0.02, -0.26, 0.48, 0.27, 0.23, 0.1, true],
+    [1.2, -1.16, 0.32, 0.21, 0.155, -0.95, false],
+    [-0.86, -1.18, 0.33, 0.21, 0.16, 0.25, false],
+    [1.32, 0.02, 0.32, 0.21, 0.155, -1.35, false],
+    [1.18, 1.02, 0.32, 0.21, 0.155, -1.3, false],
+    [-0.9, 0.72, 0.34, 0.215, 0.165, 0.15, true],
+  ]
+  // 泥土小徑：由營火廣場分向每座蒙古包與左前、右前的出口
+  const PATHS = [
+    [[-1.8, 0.02], [-1.3, -0.06], [-0.85, 0.12], [-0.4, 0.42], [0.1, 0.56]], [[-1.0, 0.0], [-0.72, -0.36], [-0.66, -0.78], [-0.3, -1.1], [0.1, -1.3]], [[0.1, 0.56], [0.55, 0.36], [0.72, -0.1], [0.72, -0.5], [0.86, -0.86]],
+    [[0.72, 0.05], [0.9, 0.06]], [[0.3, 0.6], [0.6, 0.86], [0.78, 1.08]], [[0.3, 0.62], [0.34, 1.0], [0.42, 1.4], [0.46, 1.8]], [[-0.4, 0.5], [-0.62, 0.92], [-0.76, 1.16]],
+  ].map((line) => smoothLine(line.map(([x, z]) => [x, 0, z]), 26).map((p) => [p.x, p.z]))
+  const nearPath = (x, z) => Math.min(Math.hypot((x - 0.16) / 1.35, z - 0.62) - 0.27, ...PATHS.map((line) => line.reduce((m, [px, pz], i) => Math.min(m, Math.hypot(px - x, pz - z) - 0.062 - 0.014 * Math.sin(i * 1.3)), 9)))
+  const brook = smoothLine([[1.82, 0, -0.62], [1.52, 0, -0.6], [1.2, 0, -0.66], [0.94, 0, -0.62], [0.74, 0, -0.74], [0.6, 0, -0.96], [0.52, 0, -1.3], [0.56, 0, -1.8]], 60).map((p) => [p.x, p.z])
+  const nearBrook = (x, z) => brook.reduce((m, [px, pz], i) => Math.min(m, Math.hypot(px - x, pz - z) - 0.052 - 0.01 * Math.sin(i * 0.9)), 9)
+  const Y = 0.1
+  const height = (x, z) => {
+    let y = Y + 0.028 * Math.sin(x * 2.1 + 0.6) * Math.cos(z * 1.9 - 0.4) + 0.016 * Math.sin(x * 4.7 + z * 3.1) + 0.05 * ramp(0.9, 1.7, z * -0.7 + x * 0.35)
+    for (const [gx, gz, r] of GERS) {
+      const k = 1 - ramp(r + 0.05, r + 0.24, Math.hypot(x - gx, z - gz))
+      y = y * (1 - k) + (Y + 0.012) * k
+    }
+    const c = 1 - ramp(0.3, 0.55, Math.hypot((x - 0.2) / 1.6, z - 0.66))
+    y = y * (1 - c) + Y * c
+    const p = 1 - ramp(-0.05, 0.03, nearPath(x, z))
+    const w = 1 - ramp(-0.05, 0.06, nearBrook(x, z))
+    return y - p * 0.008 - w * 0.045
+  }
+  const speck = (x, z) => Math.sin(x * 47 + z * 13) * 0.007 + Math.sin(z * 53 - x * 21) * 0.006
+  terrain(L, {
+    M, R, N: 110, height, base: 'steppe',
+    zones: [
+      ['gravel', (x, z) => 0.012 - nearBrook(x, z)],
+      ['dirtPath', (x, z) => -nearPath(x, z) + speck(x, z)],
+    ],
+  })
+  terrainSides(L, { M, R, height, strata: [['soilDeep', (x, z, y, u) => y * 0.4 + Math.sin(u * 6) * 0.006], ['soil', (x, z, y) => y - 0.02], ['steppeDeep', () => 9]] })
+  // 小溪的水面、溪石
+  const bank = (s) => brook.map(([x, z], i) => {
+    const [a, c] = [brook[Math.max(0, i - 1)], brook[Math.min(brook.length - 1, i + 1)]]
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1])
+    return [x - (s * (c[1] - a[1]) * 0.052) / l, z + (s * (c[0] - a[0]) * 0.052) / l]
+  })
+  const [bl, br] = [bank(1), bank(-1)]
+  const inside = insetOf(M, R)
+  const water = []
+  for (let i = 0; i < brook.length - 1; i += 1) {
+    const q = [bl[i], bl[i + 1], br[i + 1], br[i]]
+    if (q.some(([x, z]) => inside(x, z) < 0.004)) continue
+    const p = q.map(([x, z]) => [x, height(...brook[i]) * 0.5 + height(...brook[Math.min(brook.length - 1, i + 1)]) * 0.5 + 0.014, z])
+    water.push(...p[0], ...p[1], ...p[2], ...p[0], ...p[2], ...p[3])
+  }
+  const stream = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(water, 3))
+  stream.computeVertexNormals()
+  L.fine(stream, 'basin')
+  brook.forEach(([x, z], i) => {
+    if (i % 2 || inside(x, z) < 0.06) return
+    for (const [side, s] of [[bl, 1], [br, -1]]) {
+      const [px, pz] = side[i]
+      L.fine(ball(0.012 + ((i * 7 + s) % 4) * 0.004, 6, 5), ['taihu', 'rockLight', 'parkRock'][(i + s + 3) % 3], [px, height(px, pz) + 0.008, pz], [i, i * 2, 0], [1.3, 0.75, 1])
+    }
+  })
+  const O = (x, z, dy = 0) => height(x, z) + dy
+  for (const [x, z, r, w, h, a, stove] of GERS) ger(L, [x, z], Y + 0.01, r, w, h, a, { stove, n: r > 0.4 ? 16 : 12 })
+
+  // ---- 馬欄、拴馬繩與圍籬 ----
+  railFence(L, [[0.38, -1.62], [-0.18, -1.62], [-0.22, -1.24]], height)
+  railFence(L, [[0.12, -1.02], [0.42, -1.08], [0.44, -1.2]], height)
+  steppeHorse(L, [0.04, -1.42], O(0.04, -1.42), 0.5, 'horseBay', true, 1.08)
+  steppeHorse(L, [0.26, -1.24], O(0.26, -1.24), 0.2, 'horseWhite', true, 1.02)
+  steppeHorse(L, [-0.42, -0.84], O(-0.42, -0.84), -0.5, 'horseBay', false, 1.08)
+  withTag({ kind: 'prop' }, () => {
+    for (const x of [-0.5, -0.24]) {
+      L.fine(cyl(0.0085, 0.0105, 0.23, 8), 'hanokDark', [x, O(x, -1.0, 0.1), -1.0])
+      L.fine(ball(0.0125, 8, 6), 'hanokDark', [x, O(x, -1.0, 0.216), -1.0])
+      L.fine(cyl(0.0112, 0.0112, 0.022, 8), 'coralTeal', [x, O(x, -1.0, 0.17), -1.0])
+    }
+    const [y0, y1] = [O(-0.5, -1.0, 0.195), O(-0.24, -1.0, 0.195)]
+    L.fine(taperTube(smoothLine([[-0.5, y0, -1.0], [-0.37, (y0 + y1) / 2 - 0.02, -1.0], [-0.24, y1, -1.0]], 9), () => 0.0034, { sides: 5 }), 'feltRope')
+    for (let i = 1; i < 5; i += 1) L.fine(box(0.012, 0.045, 0.003), ['coralTeal', 'parkButter', 'gerRed', 'linen'][i - 1], [-0.5 + i * 0.052, (y0 + y1) / 2 - 0.036, -1.0], [0, 0, 0.1])
+  })
+  railFence(L, [[-0.42, -1.64], [-1.36, -1.64], [-1.56, -1.52], [-1.64, -1.3], [-1.64, -0.36]], height)
+  railFence(L, [[-1.6, 0.4], [-1.62, 1.26], [-1.5, 1.52], [-1.24, 1.64], [0.2, 1.64]], height)
+  railFence(L, [[0.72, 1.64], [1.24, 1.64], [1.52, 1.5], [1.64, 1.24], [1.64, 0.5]], height)
+
+  // ---- 營火廣場：篝火、野餐桌、長凳與聊天的人 ----
+  const CY = Y - 0.007
+  desertFire(L, [0.12, 0.72], CY, 0)
+  withTag({ kind: 'prop' }, () => {
+    for (let i = 0; i < 13; i += 1) L.fine(ball(0.015 + (i % 3) * 0.002, 7, 5), ['taihu', 'parkRock', 'rockLight'][i % 3], [0.12 + Math.cos(i * 0.483) * 0.068, CY + 0.007, 0.72 + Math.sin(i * 0.483) * 0.068], [i, i, 0], [1.1, 0.8, 1])
+    for (let i = 0; i < 3; i += 1) L.strut([0.12 + Math.cos(i * 2.094) * 0.09, CY, 0.72 + Math.sin(i * 2.094) * 0.09], [0.12, CY + 0.17, 0.72], 0.0036, 'hanokDark', false, 5)
+    L.fine(cyl(0.001, 0.001, 0.05, 4), 'graphite', [0.12, CY + 0.143, 0.72])
+    L.fine(ball(0.022, 12, 8), 'graphite', [0.12, CY + 0.106, 0.72], [0, 0, 0], [1, 0.78, 1])
+  })
+  for (const [dx, laps] of [[0, 2], [0.012, 3], [-0.01, 4]]) L.rig([0.12 + dx, CY + 0.2, 0.72], { type: 'drift', height: 0.3, laps, grow: 1.3 }).fine(ball(0.014, 8, 6), 'steam', [0, 0, 0])
+  withTag({ kind: 'prop' }, () => {
+    const T = placed(L, [0.6, CY, 0.6], 0.25)
+    for (let i = 0; i < 4; i += 1) T.fine(box(0.23, 0.009, 0.026), i % 2 ? 'hanokWood' : 'logLight', [0, 0.072, -0.042 + i * 0.028])
+    for (const e of [-1, 1]) {
+      for (const s of [-1, 1]) T.strut([e * 0.085, 0.002, s * 0.055], [e * 0.085, 0.068, s * 0.02], 0.0058, 'hanokDark', false, 6)
+      T.fine(box(0.009, 0.009, 0.21), 'hanokDark', [e * 0.085, 0.032, 0])
+      T.fine(box(0.23, 0.009, 0.036), 'logLight', [0, 0.041, e * 0.098])
+    }
+    for (const [x, z, t] of [[-0.07, -0.01, 'linen'], [0.0, 0.018, 'felt'], [0.075, -0.014, 'linen']]) {
+      T.fine(cyl(0.017, 0.012, 0.008, 12), t, [x, 0.081, z])
+      T.fine(ball(0.009, 7, 5), x ? 'monk' : 'berrySoft', [x, 0.086, z], [0, 0, 0], [1.2, 0.7, 1.2])
+    }
+    T.fine(new LatheGeometry([[0.001, 0], [0.011, 0], [0.013, 0.014], [0.006, 0.026], [0.007, 0.032], [0.001, 0.032]].map(([a, h]) => new Vector2(a, h)), 12), 'steel', [0.036, 0.077, -0.022])
+    const B = placed(L, [0.36, CY, 0.9], -0.75)
+    B.fine(box(0.16, 0.01, 0.036), 'logLight', [0, 0.04, 0])
+    for (const e of [-1, 1]) B.fine(box(0.012, 0.038, 0.032), 'hanokDark', [e * 0.058, 0.019, 0])
+  })
+  herder(L, [-0.1, 0.6], CY, 'gerRed', 0.03, [0, 1])
+  herder(L, [-0.17, 0.76], CY, 'gerPink', 0.03, [0, 1])
+  herder(L, [-1.26, -0.06], O(-1.26, -0.06, 0.003), 'horseBay', 0.05, [1, 0])
+  herder(L, [0.62, 0.36], CY + 0.004, 'zelligeTeal', 0.05, [1, 0])
+
+  // ---- 蒙古包旁的柴堆、木桶、馬鞍架與大車 ----
+  withTag({ kind: 'prop' }, () => {
+    const W = placed(L, [-0.46, Y + 0.004, 0.13], -0.82)
+    for (let i = 0; i < 15; i += 1) {
+      const [row, k] = i < 6 ? [0, i] : i < 11 ? [1, i - 6] : [2, i - 11]
+      W.fine(cyl(0.0125, 0.0125, 0.15, 8).rotateX(HALF), i % 3 ? 'logLight' : 'bark', [-0.066 + (k + row / 2) * 0.026, 0.013 + row * 0.0225, 0])
+      W.fine(cyl(0.009, 0.009, 0.152, 8).rotateX(HALF), 'straw', [-0.066 + (k + row / 2) * 0.026, 0.013 + row * 0.0225, 0])
+    }
+  })
+  withTag({ kind: 'prop' }, () => {
+    const B = placed(L, [-0.14, Y + 0.004, 0.31], -0.28)
+    B.fine(rbox(0.09, 0.045, 0.05, 0.004), 'hanokWood', [0, 0.024, 0])
+    B.fine(rbox(0.094, 0.012, 0.054, 0.004), 'gerRed', [0, 0.05, 0])
+    for (const e of [-1, 1]) B.fine(box(0.006, 0.05, 0.053), 'gilt', [e * 0.03, 0.026, 0])
+  })
+  for (const [x, z, s, lid] of [[0.46, 0.2, 1.2, true], [0.53, 0.12, 0.95, false], [0.98, 0.27, 1.15, true], [0.86, 1.28, 1.1, true], [-0.52, 0.98, 1.05, true], [-0.47, -1.02, 0.9, false], [0.89, -0.23, 1, true]]) cask(L, [x, z], O(x, z, 0.001), s, lid)
+  withTag({ kind: 'prop' }, () => {
+    const [x, z] = [0.6, -0.16]
+    const y = O(x, z)
+    for (const s of [-1, 1]) L.strut([x, y, z + s * 0.045], [x, y + 0.075, z], 0.005, 'hanokDark', false, 6)
+    L.strut([x - 0.05, y + 0.074, z], [x + 0.05, y + 0.074, z], 0.0065, 'hanokDark', false, 6)
+    L.fine(cyl(0.024, 0.024, 0.056, 12, 1, false, 0, Math.PI).rotateZ(HALF).rotateX(-HALF), 'horseBay', [x, y + 0.071, z])
+    L.fine(cyl(0.0255, 0.0255, 0.028, 12, 1, false, 0, Math.PI).rotateZ(HALF).rotateX(-HALF), 'gerRed', [x, y + 0.071, z])
+  })
+  oxCart(L, [1.5, -0.42], O(1.5, -0.42), 2.7, 'logs')
+  oxCart(L, [0.72, 1.36], O(0.72, 1.36), 0.5, null)
+  oxCart(L, [-0.26, 1.22], O(-0.26, 1.22), 0.35, 'sacks')
+
+  // ---- 石頭、草叢與野花 ----
+  for (const [x, z, r, s] of [[-1.3, -0.62, 0.075, 1], [-1.14, -0.52, 0.045, 3], [1.56, -0.86, 0.07, 5], [1.44, -0.76, 0.04, 6], [-1.42, -1.42, 0.05, 8], [0.8, -1.5, 0.05, 9], [1.5, 0.52, 0.045, 11], [-1.4, 1.36, 0.05, 12], [-0.1, 1.44, 0.04, 14], [0.86, 0.6, 0.03, 15], [-0.36, -1.44, 0.035, 17]]) crag(L, [x, z], O(x, z, -0.01), r, s)
+  const free = (x, z, pad) => inside(x, z) > 0.03 && nearPath(x, z) > pad && nearBrook(x, z) > 0.03 && GERS.every(([gx, gz, r]) => Math.hypot(x - gx, z - gz) > r + 0.03)
+  for (let i = 0; i < 2600; i += 1) {
+    const [x, z] = [(((i * 0.754877) % 1) * 2 - 1) * 1.71, (((i * 0.569841) % 1) * 2 - 1) * 1.71]
+    if (!free(x, z, 0.02)) continue
+    const s = 0.8 + ((i * 7) % 5) * 0.14
+    for (let k = 0; k < 4; k += 1) L.fine(leafBlade(0.036 * s, 0.0062, { rise: 1.9, droop: 1.0, segments: 2 }), ['steppeDeep', 'gumLight', 'steppe', 'tussock', 'steppeDeep'][(i + k) % 5], [x, O(x, z, -0.003), z], [0, i + k * 1.6, 0])
+    if (i % 9 === 0) L.fine(ball(0.0062, 5, 4), ['linen', 'peacock', 'gerPink', 'linen', 'parkButter'][(i / 9) % 5], [x + 0.008, O(x, z, 0.026 * s), z])
+  }
+  for (const [x, z, s] of [[-1.5, -0.9, 1], [-1.36, -0.24, 0.9], [-0.46, 1.44, 1], [-1.36, 1.1, 1], [0.16, 1.34, 0.9], [1.0, 1.52, 1], [1.56, 1.36, 0.9], [1.58, -1.5, 1], [0.76, -1.24, 0.9], [-0.42, -1.5, 0.9], [-1.3, 0.3, 1], [1.62, 0.36, 0.9], [0.6, -1.58, 0.9]]) tussock(L, [x, z], O(x, z), s, 'tussock')
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -11353,7 +11696,7 @@ export const DIORAMAS = {
   hotel_american_city: americanCityHotel,
   hotel_lodge: lodgeHotel,
   hotel_chateau: chateauHotel,
-  hotel_tropical: tropicalHotel, hotel_korean: koreanHotel, hotel_overwater: overwaterHotel, hotel_moorish: moorishHotel, hotel_tasman: tasmanHotel, hotel_rajasthan: rajasthanHotel,
+  hotel_tropical: tropicalHotel, hotel_korean: koreanHotel, hotel_overwater: overwaterHotel, hotel_moorish: moorishHotel, hotel_tasman: tasmanHotel, hotel_rajasthan: rajasthanHotel, hotel_mongolian: mongolianCamp,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
