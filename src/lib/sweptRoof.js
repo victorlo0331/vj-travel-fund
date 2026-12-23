@@ -2,6 +2,7 @@
 // 屋頂由幾片坡面（slope）組成，每片坡面以「離簷口的水平距離 s」與「沿簷口的比例 u（−1～1）」表示：
 // - angle：坡面朝外的方向（0 為朝 +z）；dist：簷口離屋頂中心的距離；a：簷口的一半寬
 // - k：每往上 1、兩側往內收多少（矩形屋頂的戧脊 1、正 n 邊形 tan(π/n)、懸山 0）；sg 以上不再往內收（歇山的山花）
+// - courses（選填）：每一片筒瓦的長度，坡面上會出現一片疊一片的橫向瓦紋
 // - smax：坡面到哪裡為止（正脊、寶頂，或重簷下層屋簷接到牆身的位置）
 // 相鄰兩片坡面在戧脊上的 s 與翹角量都相同，接縫自然對齊
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'
@@ -101,9 +102,20 @@ export function roofGeometry(spec) {
         const m = normal(slope, s, u)
         return { p, m, top: p.clone().addScaledVector(m, step * 0.3) }
       })
+      if (spec.courses) {
+        // 一片片疊上去的筒瓦（韓屋）：每一片下緣較高、上緣壓在上一片底下，坡面上看得出橫向瓦紋
+        const pieces = Math.max(1, Math.round(end / spec.courses))
+        const at = (s, rise) => {
+          const u = Math.min(Math.max(l / width(slope, s), -1), 1)
+          const [p, m] = [point(slope, s, u), normal(slope, s, u)]
+          return { p, m, top: p.clone().addScaledVector(m, step * rise) }
+        }
+        line.length = 0
+        for (let j = 0; j < pieces; j += 1) line.push(at((j / pieces) * end, 0.42), at(((j + 1) / pieces) * end, 0.25))
+      }
       const edgeOf = ({ p }, sign) => p.clone().addScaledVector(side, sign * half)
       const lean = ({ m }, sign) => m.clone().multiplyScalar(0.35).addScaledVector(side, sign).normalize()
-      for (let j = 0; j < n; j += 1) for (const sign of [-1, 1]) {
+      for (let j = 0; j < line.length - 1; j += 1) for (const sign of [-1, 1]) {
         const [a, b] = [line[j], line[j + 1]]
         tiles.quad(edgeOf(a, sign), edgeOf(b, sign), b.top, a.top, lean(a, sign), lean(b, sign), b.m, a.m)
       }
