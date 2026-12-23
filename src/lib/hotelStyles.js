@@ -19,6 +19,7 @@
 // - 瑞士、奧地利：預設仍為歐式都市酒店，多一款瑞士式特色住宿可選（使用者指定）
 // - 中南美（墨西哥、巴西、阿根廷、秘魯、智利）：預設仍為美式都市酒店，多一款中南美式特色住宿可選（使用者指定；美國、加拿大不加）
 // - 土耳其：預設不變，多一款土耳其式特色住宿可選（使用者指定；中東北非特色住宿保留）
+// - 荷蘭：預設仍為歐式都市酒店，多一款荷蘭特色住宿可選（使用者指定；歐式特色住宿保留）
 // - 住宿項目的 hotelStyle 存使用者選的款式；不在該國可選清單內（例如換了國家）時回到當地預設
 import { COUNTRIES } from './countries.js'
 
@@ -45,6 +46,7 @@ export const HOTEL_STYLES = {
   alpine: { label: '瑞士式特色住宿', icon: '🏔️', placeholder: 'hotel_alpine' },
   andean: { label: '中南美式特色住宿', icon: '🌺', placeholder: 'hotel_andean' },
   cappadocia: { label: '土耳其式特色住宿', icon: '🎈', placeholder: 'hotel_cappadocia' },
+  dutch: { label: '荷蘭特色住宿', icon: '🌷', placeholder: 'hotel_dutch' },
 }
 
 const BY_COUNTRY = { CN: 'chinese', HK: 'chinese', MO: 'chinese', TW: 'chinese', JP: 'japanese', US: 'american' }
@@ -70,6 +72,7 @@ const SPECIAL_STYLES = [
   ['alpine', new Set(['CH', 'AT'])],
   ['andean', new Set(['MX', 'BR', 'AR', 'PE', 'CL'])],
   ['cappadocia', new Set(['TR'])],
+  ['dutch', new Set(['NL'])],
 ]
 const CITY_STYLES = ['city', 'americanCity', 'european']
 

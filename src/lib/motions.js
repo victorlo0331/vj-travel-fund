@@ -198,7 +198,10 @@ export function applyMotion(node, motion, p, loop = false) {
   const ease = loop ? (t) => t : smoother
   switch (motion.type) {
     case 'spin': {
-      node.rotation[motion.axis ?? 'y'] = ease(p) * TAU * motion.turns * (motion.dir ?? 1)
+      const angle = ease(p) * TAU * motion.turns * (motion.dir ?? 1)
+      // yaw：轉軸是水平的、朝向 yaw 這個方位（風車的扇葉）
+      if (motion.yaw === undefined) node.rotation[motion.axis ?? 'y'] = angle
+      else node.quaternion.set(Math.sin(motion.yaw) * Math.sin(angle / 2), 0, Math.cos(motion.yaw) * Math.sin(angle / 2), Math.cos(angle / 2))
       break
     }
     case 'swim': {
