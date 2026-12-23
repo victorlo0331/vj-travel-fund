@@ -4650,11 +4650,10 @@ function insetBlock(w, h, d, inset) {
 // 鑄鐵小陽台：石板、欄杆與上下橫桿
 function ironBalcony(F, x, y, w, out = 0.026) {
   F.fine(box(w + 0.006, 0.007, out), 'lutetiaLight', [x, y - 0.003, out / 2])
-  for (const dy of [0.006, 0.036]) F.fine(box(w, 0.003, 0.003), 'parkIron', [x, y + dy, out - 0.002])
+  for (const dy of [0.006, 0.036]) F.fine(box(w, 0.003, 0.003), 'euroRail', [x, y + dy, out - 0.002])
   const count = Math.round(w / 0.0105)
-  for (let i = 0; i <= count; i += 1) F.fine(box(0.0022, 0.034, 0.0022), 'parkIron', [x - w / 2 + (w / count) * i, y + 0.02, out - 0.002])
-  for (const s of [-1, 1]) F.fine(box(0.0025, 0.036, out), 'parkIron', [x + (s * w) / 2, y + 0.02, out / 2])
-  F.fine(box(w * 0.8, 0.007, 0.002), 'parkIron', [x, y + 0.021, out - 0.002])
+  for (let i = 0; i <= count; i += 1) F.fine(box(0.0022, 0.034, 0.0022), 'euroRail', [x - w / 2 + (w / count) * i, y + 0.02, out - 0.002])
+  for (const s of [-1, 1]) F.fine(box(0.0025, 0.036, out), 'euroRail', [x + (s * w) / 2, y + 0.02, out / 2])
 }
 // 一扇落地窗：石框、透光窗、窗簾與窗櫺；hood：'pediment' 三角楣、'hood' 平楣
 function frenchWindow(F, x, y, w, h, { hood = null, lit = true } = {}) {
@@ -4675,9 +4674,9 @@ function archWindow(F, x, w, h, y = 0.03) {
   F.fine(box(0.012, 0.018, 0.02), 'lutetiaLight', [x, y + h + 0.008, 0.004]) // 拱心石
 }
 const wallLamp = (F, x, y) => {
-  F.fine(box(0.005, 0.005, 0.02), 'parkIron', [x, y + 0.012, 0.012])
+  F.fine(box(0.005, 0.005, 0.02), 'euroIron', [x, y + 0.012, 0.012])
   F.fine(cyl(0.0065, 0.0045, 0.016, 6), 'lamp', [x, y, 0.022])
-  F.fine(cone(0.008, 0.007, 6), 'parkIron', [x, y + 0.011, 0.022])
+  F.fine(cone(0.008, 0.007, 6), 'euroIron', [x, y + 0.011, 0.022])
 }
 // 一整面外牆（F 的原點在牆腳中央、面向 +z）；ground 為 false 時不畫一樓；long 為二樓連續長陽台的窗格 [起, 迄]
 function parisWall(F, w, bays, { ground = true, long = null, seed = 0, lamps = false } = {}) {
@@ -4728,9 +4727,9 @@ function cresting(T, [x0, x1, z0, z1], y) {
   for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]) {
     const w = Math.hypot(bx - ax, bz - az)
     const F = placed(T, [(ax + bx) / 2, y, (az + bz) / 2], -Math.atan2(bz - az, bx - ax))
-    for (const dy of [0.004, 0.02]) F.fine(box(w, 0.0025, 0.0025), 'parkIron', [0, dy, 0])
+    for (const dy of [0.004, 0.02]) F.fine(box(w, 0.0025, 0.0025), 'euroCrest', [0, dy, 0])
     const count = Math.round(w / 0.016)
-    for (let i = 0; i <= count; i += 1) F.fine(box(0.002, i % 2 ? 0.024 : 0.034, 0.002), 'parkIron', [-w / 2 + (w / count) * i, i % 2 ? 0.012 : 0.017, 0])
+    for (let i = 0; i <= count; i += 1) F.fine(box(0.002, i % 2 ? 0.024 : 0.034, 0.002), 'euroCrest', [-w / 2 + (w / count) * i, i % 2 ? 0.012 : 0.017, 0])
   }
 }
 // 孟莎屋頂：陡峭的石板瓦坡（一排排瓦線）、鋅皮平頂與立縫
@@ -4848,12 +4847,12 @@ function ironFence(L, points, h = 0.115) {
     const w = Math.hypot(x2 - x1, z2 - z1)
     const F = placed(L, [(x1 + x2) / 2, 0, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
     F.fine(box(w + 0.004, 0.03, 0.026), 'lutetia', [0, 0.015, 0])
-    for (const y of [0.042, h - 0.012]) F.fine(box(w, 0.0035, 0.0035), 'parkIron', [0, y, 0])
+    for (const y of [0.042, h - 0.012]) F.fine(box(w, 0.0035, 0.0035), 'euroIron', [0, y, 0])
     const count = Math.max(1, Math.round(w / 0.021))
     for (let k = 0; k < count; k += 1) {
       const x = -w / 2 + (w / count) * (k + 0.5)
-      F.fine(box(0.0026, h - 0.03, 0.0026), 'parkIron', [x, 0.03 + (h - 0.03) / 2, 0])
-      F.fine(cone(0.0035, 0.01, 4), 'parkIron', [x, h + 0.004, 0])
+      F.fine(box(0.0026, h - 0.03, 0.0026), 'euroIron', [x, 0.03 + (h - 0.03) / 2, 0])
+      F.fine(cone(0.0035, 0.01, 4), 'euroIron', [x, h + 0.004, 0])
     }
   }
 }
@@ -4879,10 +4878,10 @@ function gatePier(L, [x, z], lantern = true, h = 0.16) {
     L.fine(ball(0.018, 10, 7), 'lutetiaLight', [x, h + 0.026, z])
     return
   }
-  L.fine(cyl(0.007, 0.011, 0.014, 8), 'parkIron', [x, h + 0.016, z])
+  L.fine(cyl(0.007, 0.011, 0.014, 8), 'euroIron', [x, h + 0.016, z])
   L.fine(cyl(0.0135, 0.0095, 0.03, 6), 'lamp', [x, h + 0.037, z])
-  L.fine(cone(0.0175, 0.014, 6), 'parkIron', [x, h + 0.059, z])
-  L.fine(ball(0.003, 6, 4), 'parkIron', [x, h + 0.068, z])
+  L.fine(cone(0.0175, 0.014, 6), 'euroIron', [x, h + 0.059, z])
+  L.fine(ball(0.003, 6, 4), 'euroIron', [x, h + 0.068, z])
 }
 // 打開的柵門扇：從鉸鏈 (x, z) 往 angle 方向伸出，頂緣是往門柱揚起的弧線
 function gateLeaf(L, [x, z], angle, w = 0.13) {
@@ -4891,20 +4890,20 @@ function gateLeaf(L, [x, z], angle, w = 0.13) {
   for (let i = 0; i <= count; i += 1) {
     const t = i / count
     const h = 0.105 + 0.045 * (1 - t) ** 2
-    F.fine(box(0.003, h, 0.003), 'parkIron', [0.012 + w * t, 0.012 + h / 2, 0])
-    F.fine(cone(0.0035, 0.009, 4), 'parkIron', [0.012 + w * t, 0.016 + h, 0])
+    F.fine(box(0.003, h, 0.003), 'euroIron', [0.012 + w * t, 0.012 + h / 2, 0])
+    F.fine(cone(0.0035, 0.009, 4), 'euroIron', [0.012 + w * t, 0.016 + h, 0])
   }
-  for (const y of [0.02, 0.06, 0.105]) F.fine(box(w, 0.0035, 0.0035), 'parkIron', [0.012 + w / 2, y, 0])
-  for (const t of [0.28, 0.72]) F.fine(ring(0.015, 0.002), 'parkIron', [0.012 + w * t, 0.083, 0])
+  for (const y of [0.02, 0.06, 0.105]) F.fine(box(w, 0.0035, 0.0035), 'euroIron', [0.012 + w / 2, y, 0])
+  for (const t of [0.28, 0.72]) F.fine(ring(0.015, 0.002), 'euroIron', [0.012 + w * t, 0.083, 0])
 }
 // 巴黎街燈：鑄鐵燈柱與六角燈籠
 const parisLamp = tagged('prop', function parisLamp(L, [x, z], h = 0.21) {
-  L.fine(cyl(0.009, 0.013, 0.026, 8), 'parkIron', [x, 0.013, z])
-  L.fine(cyl(0.0036, 0.0058, h, 8), 'parkIron', [x, h / 2, z])
-  L.fine(cyl(0.007, 0.007, 0.005, 8), 'parkIron', [x, h * 0.42, z])
+  L.fine(cyl(0.009, 0.013, 0.026, 8), 'euroIron', [x, 0.013, z])
+  L.fine(cyl(0.0036, 0.0058, h, 8), 'euroIron', [x, h / 2, z])
+  L.fine(cyl(0.007, 0.007, 0.005, 8), 'euroIron', [x, h * 0.42, z])
   L.fine(cyl(0.0125, 0.008, 0.028, 6), 'lamp', [x, h + 0.013, z])
-  L.fine(cone(0.0165, 0.013, 6), 'parkIron', [x, h + 0.034, z])
-  L.fine(ball(0.0028, 6, 4), 'parkIron', [x, h + 0.043, z])
+  L.fine(cone(0.0165, 0.013, 6), 'euroIron', [x, h + 0.034, z])
+  L.fine(ball(0.0028, 6, 4), 'euroIron', [x, h + 0.043, z])
 })
 // 圓錐樹：修剪整齊的黃楊；pot 為真時種在石盆裡
 const coneTree = tagged('prop', function coneTree(L, [x, z], size = 1, y = 0, pot = false) {
@@ -5101,7 +5100,7 @@ function europeanHotel(b) {
   L.fine(box(cw + 0.03, 0.014, cd + 0.03), 'zinc', [-0.32, dy + 0.004, dz])
   L.fine(insetBlock(cw, 0.055, cd, cw / 2 - 0.004), 'zinc', [-0.32, dy + 0.01, dz])
   cresting(L, [-0.32 - cw / 2 - 0.008, -0.32 + cw / 2 + 0.008, dz - cd / 2 - 0.008, dz + cd / 2 + 0.008], dy + 0.01)
-  L.fine(cyl(0.0015, 0.004, 0.075, 6), 'parkIron', [-0.32, dy + 0.1, dz])
+  L.fine(cyl(0.0015, 0.004, 0.075, 6), 'euroIron', [-0.32, dy + 0.1, dz])
   L.fine(ball(0.006, 8, 6), 'gilt', [-0.32, dy + 0.068, dz])
   for (const s of [-1, 1]) for (const oz of [-0.13, 0, 0.13]) {
     const O = placed(L, [-0.32 + s * (dw / 2 - 0.025), HOTEL_H + 0.17, dz + oz], s * HALF)
@@ -5155,7 +5154,7 @@ function europeanHotel(b) {
   }
   for (const s of [-1, 1]) {
     front.fine(cyl(0.005, 0.006, 0.18, 10), 'bronze', [s * 0.2, S + 0.088, 0.135])
-    front.strut([s * 0.1, 0.27, 0.02], [s * 0.14, 0.37, 0.12], 0.0026, 'parkIron', false, 5)
+    front.strut([s * 0.1, 0.27, 0.02], [s * 0.14, 0.37, 0.12], 0.0026, 'euroIron', false, 5)
     front.fine(ball(0.005, 6, 4), 'gilt', [s * 0.14, 0.372, 0.12])
     // 旗幟：左邊深藍底金星、右邊白底徽章
     const flag = placed(front, [s * 0.128, 0.31, 0.092], s * 0.35)
@@ -5266,7 +5265,7 @@ function europeanHotel(b) {
   hotelWall(L, [[REAR[0] + 0.17, -E], [0.24, -E]])
   hotelWall(L, [[0.34, -E], ...br])
   for (const x of [0.24, 0.34]) gatePier(L, [x, -E], false, 0.14)
-  L.fine(archPane(0.05, 0.115, 0.012), 'parkIron', [0.29, 0.01, -E - 0.006])
+  L.fine(archPane(0.05, 0.115, 0.012), 'euroIron', [0.29, 0.01, -E - 0.006])
   const [gx, gz] = [-0.28, 0.58]
   for (const s of [-1, 1]) {
     gatePier(L, [gx + s * 0.2, E])

@@ -178,6 +178,9 @@ export const SWATCHES = {
   mansardDeep: ['#536882', 'matte'],
   zinc: ['#8FA4BC', 'satin'],
   zincDeep: ['#748AA4', 'satin'],
+  euroRail: ['#CDB393', 'satin'], // 歐式旅館陽台欄杆：香檳古銅，貼近石牆的暖色（不用黑色鑄鐵）
+  euroCrest: ['#B3BFCE', 'satin'], // 歐式旅館屋脊花邊：淺鋅灰
+  euroIron: ['#A08877', 'satin'], // 歐式旅館庭院圍欄、柵門與街燈：暖古銅
   verdigris: ['#A9AD93', 'satin'],
   basin: ['#A3D3CF', 'glass'], // 噴水池淺水
   euroBlue: ['#3F5DA8', 'satin'],
