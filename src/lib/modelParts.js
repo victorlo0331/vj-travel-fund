@@ -316,6 +316,21 @@ export const SWATCHES = {
   snowShade: ['#D3D7E2', 'matte'],
   snowShadow: ['#BCC3D3', 'matte'],
   aurora: ['#A9EBD2', 'aurora'], // 極光（auroraShader）：入夜更亮
+  // 希臘式特色住宿：白灰泥、愛琴海藍、粉褐岩壁、九重葛與橄欖樹
+  cyclad: ['#F8F3EC', 'matte'],
+  cycladShade: ['#E3DBD3', 'matte'],
+  cycladJoint: ['#D9CBBB', 'matte'],
+  aegeanBlue: ['#5088BE', 'satin'],
+  aegeanBlueDeep: ['#3A6A9C', 'satin'],
+  santoRock: ['#C08E80', 'matte'],
+  santoRockLight: ['#D3A897', 'matte'],
+  santoRockDeep: ['#A9766A', 'matte'],
+  bougain: ['#C74E87', 'matte'],
+  bougainLight: ['#E081A9', 'matte'],
+  bougainDeep: ['#A63A70', 'matte'],
+  olive: ['#8E9C74', 'matte'],
+  oliveLight: ['#AAB58E', 'matte'],
+  oliveDeep: ['#73825C', 'matte'],
   // 台灣式特色住宿：山城茶樓的紅瓦、磚牆、石階與山坡
   jiufenTile: ['#9C655F', 'matte'],
   jiufenRidge: ['#7A4B4B', 'matte'],
