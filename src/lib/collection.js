@@ -37,7 +37,7 @@ function build() {
   const hotels = Object.entries(HOTEL_STYLES).map(([style, { label, icon, placeholder }]) => ({ key: placeholder, title: label, icon, ...hotelPlace(style) }))
   const sights = []
   const transport = []
-  for (const { key, label, icon, place, placeholder, kinds } of modelRegistry.landmarks) {
+  for (const { label, icon, place, placeholder, kinds } of modelRegistry.landmarks) {
     const airport = kinds?.includes('airport')
     const model = { key: placeholder, title: label, icon: icon ?? (airport ? '✈️' : '🏯'), shelf: airport ? '' : (place ?? EVERYWHERE), place: place ?? (airport ? '各地機場' : EVERYWHERE) }
     ;(airport ? transport : sights).push(model)

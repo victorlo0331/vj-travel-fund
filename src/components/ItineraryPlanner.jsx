@@ -47,7 +47,6 @@ import {
   reorderDay,
   routeUrl,
   startStayOf,
-  styleStayOf,
   stationsOfCity,
   needsDepartureStation,
   withStationBefore,
