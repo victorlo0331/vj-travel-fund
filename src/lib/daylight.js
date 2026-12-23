@@ -124,6 +124,7 @@ export function applyGlow(kit, glow) {
     material.emissiveIntensity = glow * strength
   }
   kit.material('lamp').emissiveIntensity = 0.55 + glow * 1.8
+  kit.material('aurora').opacity = 0.6 + glow * 0.4 // 極光：白天淡淡的，入夜才明亮
 }
 // 煙火只在天黑後出現（約 18:30 起淡入）：0～1
 export const fireworksAt = (glow) => Math.min(Math.max((glow - 0.72) / 0.2, 0), 1)
