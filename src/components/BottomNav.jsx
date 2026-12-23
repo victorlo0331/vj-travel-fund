@@ -8,7 +8,7 @@ function NavIcon({ children }) {
   )
 }
 
-// 由左至右的順序就是畫面順序；main 為正中間的主頁，畫成浮起的圓形按鈕，和其他分頁區分
+// 由左至右的順序就是畫面順序；main 為正中間的主頁，常駐一顆同材質的玻璃水珠，和其他分頁區分
 export const TABS = [
   {
     key: 'dev1',
@@ -38,7 +38,7 @@ export const TABS = [
     main: true,
     icon: (
       <NavIcon>
-        <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+        <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="currentColor" fillOpacity="0.18" />
       </NavIcon>
     ),
   },
@@ -68,6 +68,7 @@ export const TABS = [
 ]
 
 const COUNT = TABS.length
+export const MAIN_INDEX = TABS.findIndex(({ main }) => main)
 
 // iOS 液態玻璃風格的懸浮膠囊導覽列；選中的分頁背後有一顆會滑動的透光水滴。
 // 按住導覽列左右滑動時，水滴 1:1 跟著手指（或游標）移動並微微膨脹，經過的圖示像被透鏡放大；
@@ -134,6 +135,10 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
   }
 
   const pressing = lens != null
+  // 水滴與主頁水珠融合的程度（0～1）：越靠近主頁就脹得越高，停在主頁時兩顆剛好重合。
+  // 輕點切換時由 TabPager 在滑動一開始就改 --main，滑過去的途中就開始融合
+  const spot = pressing ? lens : (landing ?? index)
+  const merge = Math.max(0, 1 - Math.abs(spot - MAIN_INDEX))
 
   return (
     <>
@@ -156,6 +161,14 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
         onPointerCancel={handlePointerCancel}
         onContextMenu={(event) => event.preventDefault()}
       >
+        {/* 主頁常駐的玻璃水珠：上下比導覽列各多出約 3px；不可再高，否則會碰到固定在導覽列上方的按鈕列 */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-y-2.5 w-1/5 rounded-full border border-white bg-linear-to-b from-white/90 via-blush-100/80 to-blush-200/80 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-3px_8px_rgba(219,112,147,0.18),0_4px_14px_rgba(219,112,147,0.2)]"
+          style={{ left: `${MAIN_INDEX * (100 / COUNT)}%` }}
+        >
+          <span className="absolute inset-x-4 top-1 h-1/4 rounded-full bg-linear-to-b from-white to-transparent" />
+        </span>
         {/* 外層負責左右位置（按住時零延遲跟手，放手後柔和吸附），內層負責膨脹與玻璃質感 */}
         <span
           ref={indicatorRef}
@@ -163,12 +176,13 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
           // 放手後的吸附動畫寫在 class；TabPager 拖曳時會暫時改 inline 的 transition，結束後清掉就回到這裡
           className="pointer-events-none absolute inset-y-0 left-0 w-1/5 transition-transform duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{
-            transform: `translateX(${(pressing ? lens : (landing ?? index)) * 100}%)`,
+            transform: `translateX(${spot * 100}%)`,
+            '--main': merge,
             transition: pressing ? 'none' : undefined,
           }}
         >
           <span
-            className={`block size-full rounded-full border backdrop-blur-md transition-[transform,background-color,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute inset-x-0 inset-y-[calc(var(--main)*-0.625rem)] rounded-full border backdrop-blur-[2px] ${pressing ? 'transition-[transform,background-color,box-shadow,border-color]' : 'transition-[top,bottom,transform,background-color,box-shadow,border-color]'} duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               pressing
                 ? 'scale-x-[1.12] scale-y-[1.08] border-white bg-rose-300/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-2px_6px_rgba(219,112,147,0.18),0_6px_20px_rgba(219,112,147,0.35)]'
                 : 'border-white/70 bg-rose-400/20 shadow-inner'
@@ -191,24 +205,15 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
               key={key}
               type="button"
               aria-current={selected ? 'page' : undefined}
-              className={`relative flex min-h-13 min-w-0 flex-col items-center ${main ? 'justify-end pb-1' : 'justify-center gap-0.5'} rounded-full px-0.5 transition-colors duration-200 sm:px-2 ${
+              className={`relative flex min-h-13 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full px-0.5 transition-colors duration-200 sm:px-2 ${
                 lit ? 'text-rose-deeper' : main ? 'text-rose-deep' : 'text-ink-soft hover:text-rose-deep'
               }`}
               // 滑鼠與觸控由上面的按住滑動處理；這裡只處理鍵盤（Enter／空白鍵的 click 沒有點擊次數）
               onClick={(event) => event.detail === 0 && onChange(key)}
             >
-              {/* 主頁的圓形按鈕往上浮出導覽列約 8px；不可再高，否則會碰到固定在導覽列上方的按鈕列 */}
               <span
-                className={
-                  main
-                    ? `absolute -top-3.5 left-1/2 -ml-6 grid size-12 place-items-center rounded-full border-2 border-white transition-[background-color,color,box-shadow] duration-300 ${
-                        lit
-                          ? 'bg-rose-deep text-white shadow-[0_4px_14px_rgba(177,70,96,0.45)]'
-                          : 'bg-blush-200 text-rose-deeper shadow-[0_3px_10px_rgba(219,112,147,0.3)]'
-                      }`
-                    : `relative ${pressing ? '' : 'transition-transform duration-300'}`
-                }
-                style={main ? undefined : { transform: `scale(${scale}) translateY(${pressing ? -2 * near : 0}px)` }}
+                className={`relative ${pressing ? '' : 'transition-transform duration-300'}`}
+                style={{ transform: `scale(${main ? scale * 1.12 : scale}) translateY(${pressing ? -2 * near : 0}px)` }}
               >
                 {icon}
                 {building && (

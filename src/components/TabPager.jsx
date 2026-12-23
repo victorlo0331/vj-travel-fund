@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { TABS } from './BottomNav.jsx'
+import { MAIN_INDEX, TABS } from './BottomNav.jsx'
 
 // 分頁軌道：每個分頁在軌道上有自己的格子（相對目前分頁的位置 k，間隔一個畫面寬加 --pager-gap），
 // 整條軌道用 translate3d 平移。只有底部導覽列能切換分頁（主內容不攔截左右滑動，避免操作天數列、地圖時誤觸）：
@@ -80,6 +80,7 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
       if (indicator) {
         indicator.style.transition = `transform ${SETTLE_MS}ms ${EASE}`
         indicator.style.transform = `translateX(${to * 100}%)`
+        indicator.style.setProperty('--main', to === MAIN_INDEX ? 1 : 0)
       }
       finish(to, top, true)
     },
