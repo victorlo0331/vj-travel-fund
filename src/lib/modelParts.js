@@ -29,6 +29,7 @@ const FINISHES = {
   glass: { roughness: 0.06, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.5 },
   mist: { roughness: 0.9, transparent: true, opacity: 0.4, depthWrite: false }, // 溫泉蒸氣：半透明的霧
   shade: { roughness: 1, transparent: true, opacity: 0.12, depthWrite: false }, // 橋洞與岸邊的柔和陰影（半透明深色遮罩）
+  awning: { roughness: 0.12, transparent: true, opacity: 0.72, depthWrite: false }, // 雨棚玻璃：比欄杆厚實
   pane: { roughness: 0.08, transparent: true, opacity: 0.38, depthWrite: false }, // 半透明玻璃欄杆
   glow: { roughness: 0.45, emissive: new Color('#FFE3BD'), emissiveIntensity: 0.55 }, // 路燈燈罩：暖白微光
 }
@@ -181,6 +182,17 @@ export const SWATCHES = {
   euroRail: ['#CDB393', 'satin'], // 歐式旅館陽台欄杆：香檳古銅，貼近石牆的暖色（不用黑色鑄鐵）
   euroCrest: ['#B3BFCE', 'satin'], // 歐式旅館屋脊花邊：淺鋅灰
   euroIron: ['#A08877', 'satin'], // 歐式旅館庭院圍欄、柵門與街燈：暖古銅
+  // 美式都市酒店
+  curtain: ['#8497AB', 'glaze'], // 玻璃帷幕（反射天色的藍灰玻璃）
+  curtainSky: ['#A9BCCB', 'glaze'],
+  curtainDeep: ['#65768A', 'satin'], // 樓板線與暗處玻璃
+  mullion: ['#AEBBC7', 'satin'],
+  steel: ['#CBD1D6', 'satin'],
+  canopyGlass: ['#EFD6B4', 'awning'], // 大門雨棚：透著暖光的玻璃
+  mech: ['#B3B8BD', 'matte'],
+  limestoneDeep: ['#CDBDAB', 'matte'],
+  taxi: ['#F0BE4E', 'glaze'],
+  carRed: ['#B5525A', 'glaze'],
   // 日式旅館
   kawara: ['#7A8798', 'matte'], // 灰瓦
   kawaraDeep: ['#5F6B7C', 'matte'],
