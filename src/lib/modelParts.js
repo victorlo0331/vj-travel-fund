@@ -199,6 +199,8 @@ export const SWATCHES = {
   mossGround: ['#A3AC78', 'matte'],
   mossDeep: ['#87955E', 'matte'],
   pineNeedle: ['#7C935F', 'matte'],
+  flagWhite: ['#FFFFFF', 'matte'],
+  hinomaru: ['#C8102E', 'matte'], // 日本國旗的紅日
   whiteSand: ['#EFE6DA', 'matte'], // 枯山水白砂
   sandLine: ['#DCCFC0', 'matte'],
   verdigris: ['#A9AD93', 'satin'],
