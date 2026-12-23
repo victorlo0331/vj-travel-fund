@@ -109,7 +109,7 @@ function entryOf(key) {
   return null
 }
 
-// 住宿的地區風格（hotelStyles.js）：中式／日式／美式／歐式旅館與美式都市酒店各自一個模型，檔名為 {placeholder}.glb；都市飯店就是 cat_hotel
+// 住宿的地區風格（hotelStyles.js）：中式／日式／美式／歐式旅館與美式都市酒店、美式特色住宿各自一個模型，檔名為 {placeholder}.glb；都市飯店就是 cat_hotel
 function styledHotel(style) {
   if (!style || style === 'city' || !HOTEL_STYLES[style]) return null
   const { label, placeholder } = HOTEL_STYLES[style]
