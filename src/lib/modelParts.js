@@ -121,6 +121,13 @@ export const SWATCHES = {
   straw: ['#D9BC8C', 'matte'],
   lanternRed: ['#E5776C', 'satin'],
   clay: ['#B9785F', 'matte'],
+  // 中式旅館：青瓦、朱漆木作與玫瑰色門框
+  azureTile: ['#6D889F', 'matte'],
+  azureRidge: ['#4F6A82', 'matte'],
+  cinnabar: ['#9E4C3F', 'matte'],
+  cinnabarDeep: ['#74382F', 'matte'],
+  gateRose: ['#D08A84', 'matte'],
+  jadePond: ['#5E9C8C', 'glass'], // 曲池：翠綠池水，和七里山塘河道同款細長水波
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -148,7 +155,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond', 'lake'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond', 'lake', 'jadePond'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -189,7 +196,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, RIPPLES[token] ?? RIPPLES.spots) : made))
+      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
