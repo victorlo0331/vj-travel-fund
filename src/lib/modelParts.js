@@ -85,11 +85,7 @@ export const SWATCHES = {
   hedge: ['#A3B07C', 'matte'], // 修剪樹籬
   steam: ['#FFFFFF', 'mist'], // 溫泉蒸氣
   jade: ['#A7C4BA', 'satin'], // 中式樑枋彩畫
-  pond: ['#B8C7C4', 'satin'],
-  roofMatte: ['#CF8580', 'matte'], // 寒山寺屋頂：同色霧面，減少屋頂亮帶反光
-  roofDeepMatte: ['#AF6B6C', 'matte'], // 寒山寺水池：柔和低飽和的霧面青灰
-  // 寒山寺山門（使用者指定的色號）：霧面粉彩屋頂、奶油白圍牆、粉玫瑰圓柱
-  templeRoof: ['#E8B4B8', 'matte'],
+  // 寺院與旅館共用：奶油白牆、粉玫瑰圓柱
   templeWall: ['#F5EFEA', 'matte'],
   pillar: ['#C97B84', 'matte'],
   // 西園寺：霧玫瑰瓦頂、草地、灰石鋪面、湖石、青綠池水、樹木與僧袍
@@ -126,6 +122,7 @@ export const SWATCHES = {
   azureRidge: ['#4F6A82', 'matte'],
   cinnabar: ['#9E4C3F', 'matte'],
   cinnabarDeep: ['#74382F', 'matte'],
+  templeOchre: ['#D9A65E', 'matte'], // 寒山寺：江南黃牆
   gateRose: ['#D08A84', 'matte'],
   jadePond: ['#5E9C8C', 'glass'], // 曲池：翠綠池水，和七里山塘河道同款細長水波
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
@@ -148,14 +145,14 @@ function outlineMaterial(color = OUTLINE_COLOR, width = OUTLINE_WIDTH) {
   }
   return material
 }
-// 柔和描邊（寒山寺，使用者指定）：極細、低對比的同色系線條，立體感交給陰影
+// 柔和描邊（b.outline = 'soft'，使用者指定）：極細、低對比的同色系線條，立體感交給陰影
 const SOFT_OUTLINE_COLOR = '#E7C3C2'
 const SOFT_OUTLINE_WIDTH = 0.0045
 
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'pond', 'lake', 'jadePond'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
