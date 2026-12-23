@@ -86,6 +86,8 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
   const gridRef = useRef(null)
   const pointer = useRef(null)
   const press = useRef(null)
+  const frame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
   const hovered = lens == null ? null : Math.round(lens)
 
   function lensAt(clientX) {
@@ -95,10 +97,15 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
     return center / width - 0.5
   }
 
+  function stopFrame() {
+    cancelAnimationFrame(frame.current)
+    frame.current = 0
+  }
+
   function handlePointerDown(event) {
     if (event.button !== 0 || pointer.current != null) return
     pointer.current = event.pointerId
-    press.current = { x: event.clientX, previewing: false }
+    press.current = { x: event.clientX, previewing: false, hovered: Math.round(lensAt(event.clientX)) }
     // 手指滑出按鈕也持續收到移動事件
     gridRef.current.setPointerCapture(event.pointerId)
     setLens(lensAt(event.clientX))
@@ -113,14 +120,21 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
       p.previewing = Boolean(onPreviewStart?.())
     }
     if (p.previewing) onPreview?.(next)
-    // 換到另一個分頁時輕輕震動一下（支援的裝置才有）
-    if (Math.round(next) !== hovered) navigator.vibrate?.(6)
-    setLens(next)
+    // 手指一幀內可能回報好幾次位置，水滴每幀只畫最新的一次
+    p.next = next
+    frame.current ||= requestAnimationFrame(() => {
+      frame.current = 0
+      // 換到另一個分頁時輕輕震動一下（支援的裝置才有）
+      if (Math.round(p.next) !== p.hovered) navigator.vibrate?.(6)
+      p.hovered = Math.round(p.next)
+      setLens(p.next)
+    })
   }
   function handlePointerUp(event) {
     if (event.pointerId !== pointer.current) return
     pointer.current = null
     const to = Math.round(lensAt(event.clientX))
+    stopFrame()
     setLens(null)
     if (press.current.previewing) {
       if (to !== index) setLanding(to)
@@ -130,6 +144,7 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
   function handlePointerCancel(event) {
     if (event.pointerId !== pointer.current) return
     pointer.current = null
+    stopFrame()
     setLens(null)
     if (press.current.previewing) onPreviewEnd?.(index)
   }
@@ -182,7 +197,7 @@ export default function BottomNav({ active, onChange, indicatorRef, onPreviewSta
           }}
         >
           <span
-            className={`absolute inset-x-0 inset-y-[calc(var(--main)*-0.625rem)] rounded-full border backdrop-blur-[2px] ${pressing ? 'transition-[transform,background-color,box-shadow,border-color]' : 'transition-[top,bottom,transform,background-color,box-shadow,border-color]'} duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`absolute inset-x-0 inset-y-[calc(var(--main)*-0.625rem)] rounded-full border ${pressing ? 'transition-[transform,background-color,box-shadow,border-color]' : 'transition-[top,bottom,transform,background-color,box-shadow,border-color]'} duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               pressing
                 ? 'scale-x-[1.12] scale-y-[1.08] border-white bg-rose-300/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-2px_6px_rgba(219,112,147,0.18),0_6px_20px_rgba(219,112,147,0.35)]'
                 : 'border-white/70 bg-rose-400/20 shadow-inner'

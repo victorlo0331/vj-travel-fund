@@ -66,6 +66,8 @@ export default function Dashboard({ user, role }) {
   const [direction, setDirection] = useState(0)
   // 旅行頁選中的旅程；離開分頁再回來時保留
   const [tripGoalId, setTripGoalId] = useState(null)
+  // 每次按「回看行程」加一，讓旅行頁切回行程規劃（旅行頁不會卸載，可能停在行前任務）
+  const [tripOpens, setTripOpens] = useState(0)
   const indicatorRef = useRef(null)
   const pagerRef = useRef(null)
   const [installed] = useState(isStandalone)
@@ -170,6 +172,7 @@ export default function Dashboard({ user, role }) {
   // 從回憶區的明信片打開那趟旅程的行程
   function openTrip(goalId) {
     setTripGoalId(goalId)
+    setTripOpens((count) => count + 1)
     changeTab('tasks')
   }
 
@@ -203,7 +206,7 @@ export default function Dashboard({ user, role }) {
   // 分頁內容；TabPager 會畫出目前分頁，拖曳時另外畫出左右相鄰的分頁
   const renderPage = (key) =>
     key === 'tasks' ? (
-      <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} onChoose={setTripGoalId} onGoHome={goHome} />
+      <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
     ) : key !== 'home' ? (
       <ComingSoon tab={key} onGoHome={goHome} />
     ) : (

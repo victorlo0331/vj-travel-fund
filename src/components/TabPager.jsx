@@ -1,15 +1,18 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { startTransition, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { setPageMoving } from '../lib/pageMotion.js'
 import { MAIN_INDEX, TABS } from './BottomNav.jsx'
 
 // 分頁軌道：每個分頁在軌道上有自己的格子（相對目前分頁的位置 k，間隔一個畫面寬加 --pager-gap），
 // 整條軌道用 translate3d 平移。只有底部導覽列能切換分頁（主內容不攔截左右滑動，避免操作天數列、地圖時誤觸）：
 // 1. 按住導覽列滑動（beginPreview／preview／endPreview）：軌道跟著水滴的連續進度移動，放手吸附到最近的分頁。
 // 2. 輕點導覽列（slideTo）：目標分頁畫在對應的一側，整頁滑過去。
-// 平時只畫目前分頁，操作時才畫出需要的分頁。direction 只在第一次進入時為 0（播淡入）。
+// 分頁準備好之後就不卸載：沒在看的收成高度 0（版面仍保留），滑動時直接露出來，不必當下重建整頁與 3D。
+// 還沒看過的分頁在進入網站後趁空檔先準備好。direction 只在第一次進入時為 0（播淡入）。
 
 const KEYS = TABS.map(({ key }) => key)
 const SETTLE_MS = 320
+const PREPARE_MS = 1500 // 進入網站多久後開始準備其他分頁
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 const ENTER = {
@@ -26,6 +29,8 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
   const [peek, setPeek] = useState(null)
   // 按住導覽列滑動時的狀態：current 是軌道目前的連續進度，target 是水滴的進度
   const lens = useRef(null)
+  // 已經準備好、之後不再卸載的分頁
+  const [ready, setReady] = useState(() => new Set([active]))
   const trackRef = useRef(null)
   const frameRef = useRef(null)
   const busy = useRef(false)
@@ -53,6 +58,7 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
   function finish(to, top, home) {
     window.setTimeout(() => {
       busy.current = false
+      setPageMoving(false)
       const { index: from, onSwitch: switchTo } = latest.current
       if (to !== from) {
         pendingScroll.current = top
@@ -72,6 +78,7 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
       const { distance, top } = measure()
       const side = Math.sign(to - from)
       busy.current = true
+      setPageMoving(true)
       flushSync(() => setPeek({ top, slots: { [key]: side } }))
       moveTrack(0, false)
       trackRef.current.getBoundingClientRect()
@@ -90,6 +97,7 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
       if (busy.current || !trackRef.current) return false
       const { distance, top } = measure()
       busy.current = true
+      setPageMoving(true)
       lens.current = { current: latest.current.index, target: latest.current.index, distance, top, frame: 0 }
       flushSync(() => setPeek({ top, slots: {} }))
       moveTrack(0, false)
@@ -141,7 +149,23 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
     state.frame = state.current === state.target ? 0 : requestAnimationFrame(step)
   }
 
-  useEffect(() => () => lens.current && cancelAnimationFrame(lens.current.frame), [])
+  useEffect(
+    () => () => {
+      if (lens.current) cancelAnimationFrame(lens.current.frame)
+      setPageMoving(false)
+    },
+    [],
+  )
+
+  // 還沒輪到準備就先滑到的分頁，也留著不卸載
+  const shownKeys = [active, ...Object.keys(peek?.slots ?? {})]
+  if (shownKeys.some((key) => !ready.has(key))) setReady(new Set([...ready, ...shownKeys]))
+
+  // 趁空檔準備其他分頁（低優先、可中斷），第一次滑過去也不用等
+  useEffect(() => {
+    const timer = setTimeout(() => startTransition(() => setReady(new Set(KEYS))), PREPARE_MS)
+    return () => clearTimeout(timer)
+  }, [])
 
   // 分頁換好（或回彈完）後，在畫面更新前把拖曳用的樣式清掉
   useLayoutEffect(() => {
@@ -167,6 +191,12 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
   }, [active, peek, indicatorRef])
 
   const slots = peek?.slots ?? {}
+  // 滑動中只有軌道在動，分頁內容沿用同一份元素，不跟著重新渲染
+  const pages = useMemo(() => new Map(), [renderPage])
+  const pageOf = (key) => {
+    if (!pages.has(key)) pages.set(key, renderPage(key))
+    return pages.get(key)
+  }
 
   return (
     // 外框往左右延伸到容器內距，卡片陰影不會被裁掉；超出的其他分頁則裁在外框外。
@@ -177,20 +207,21 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
           if (key === active) {
             return (
               <div key={key} className={`w-full min-w-0 ${direction == null ? '' : ENTER[direction]}`}>
-                {renderPage(key)}
+                {pageOf(key)}
               </div>
             )
           }
-          if (!(key in slots)) return null
+          const shown = key in slots
+          if (!shown && !ready.has(key)) return null
           return (
             <div
               key={key}
               aria-hidden="true"
               inert
-              className="absolute w-full min-w-0"
-              style={{ top: peek.top, left: `calc(${slots[key]} * (100% + var(--pager-gap)))` }}
+              className={`absolute w-full min-w-0 ${shown ? '' : 'h-0 overflow-hidden'}`}
+              style={shown ? { top: peek.top, left: `calc(${slots[key]} * (100% + var(--pager-gap)))` } : { top: 0, left: 0 }}
             >
-              {renderPage(key)}
+              {pageOf(key)}
             </div>
           )
         })}

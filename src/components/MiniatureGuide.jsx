@@ -31,6 +31,7 @@ import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, footprintOf, puck } from '../lib/placeholders.js'
 import { RIPPLE_TIME } from '../lib/modelParts.js'
+import { isPageMoving, onPageMotion } from '../lib/pageMotion.js'
 import { applyMotion, motionMs } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
 import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans, railRoute } from '../lib/railway.js'
@@ -172,6 +173,11 @@ function createStage(host, onFail) {
   const queue = Object.keys(PLACEHOLDERS)
   let idleId = null
   const warm = () => {
+    // 分頁左右滑動，或旅行頁收在背後（inert）時先不烘焙，滑動才不會頓一下
+    if (isPageMoving() || host.closest('[inert]')) {
+      idleId = setTimeout(() => (idleId = idle(warm)), 400)
+      return
+    }
     const next = queue.shift()
     if (!next) return
     buildPlaceholder(kit, next)
@@ -186,6 +192,7 @@ function createStage(host, onFail) {
     dispose() {
       canvas.removeEventListener('webglcontextlost', onContextLost)
       cancelIdle(idleId)
+      clearTimeout(idleId)
       kit.dispose()
       environment.dispose()
       renderer.dispose()
@@ -542,6 +549,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   }
   function frame(now) {
     frameId = 0
+    // 分頁左右滑動時停在目前的畫面，停下後由 onPageMotion 接著動
+    if (isPageMoving()) return
     const live = ambientOn && visible && !document.hidden
     if (live) ambient(now)
     for (const task of [...tasks]) {
@@ -890,6 +899,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 切回分頁時接著動（切走時瀏覽器本來就會暫停 requestAnimationFrame）
   const onVisibility = () => document.hidden || kick()
   document.addEventListener('visibilitychange', onVisibility)
+  const offMotion = onPageMotion((moving) => moving || kick())
 
   onLabel(start)
   kick()
@@ -905,6 +915,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       timers.forEach(clearTimeout)
       resize.disconnect()
       seen.disconnect()
+      offMotion()
       document.removeEventListener('visibilitychange', onVisibility)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
@@ -960,6 +971,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
   const resetRef = useRef(resetKey)
   const latest = useRef({ stations, onActive, resetKey })
   const [stage, setStage] = useState(null)
+  const [ready, setReady] = useState(false) // 導覽框真的出現在畫面上、分頁也停好了，才建立 3D
   const [label, setLabel] = useState(null) // 站名徽章顯示的站
   const [failed, setFailed] = useState(false)
   const [dragged, setDragged] = useState(false)
@@ -977,10 +989,28 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
     targetRef.current = target
   })
 
+  // 旅行頁會先在背景準備好；3D 等到看得見而且沒有在左右滑動時才建立，不會卡住滑動
+  useEffect(() => {
+    const host = hostRef.current
+    if (ready || failed || !host) return
+    let seen = false
+    const check = () => seen && !isPageMoving() && setReady(true)
+    const observer = new IntersectionObserver((entries) => {
+      seen = entries.at(-1).isIntersecting
+      check()
+    })
+    observer.observe(host)
+    const offMotion = onPageMotion(check)
+    return () => {
+      observer.disconnect()
+      offMotion()
+    }
+  }, [ready, failed])
+
   // 舞台：每次掛載只建立一次
   useEffect(() => {
     const host = hostRef.current
-    if (failed || !host) return
+    if (!ready || failed || !host) return
     const created = createStage(host, () => setFailed(true))
     if (!created) {
       setFailed(true)
@@ -991,7 +1021,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
       created.dispose()
       setStage(null)
     }
-  }, [failed])
+  }, [ready, failed])
 
   // 開發時在 console 列出每站命中的層級與模型，方便確認設定表
   useEffect(() => {
