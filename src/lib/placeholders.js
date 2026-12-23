@@ -5,6 +5,7 @@
 // - 機場、豫園、東方明珠、陸家嘴、飯店、遊樂園為自帶底座與名牌的微縮場景（dioramas.js）
 import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
 import { DIORAMAS } from './dioramas.js'
+import { createFireworks } from './fireworks.js'
 import { awning, bake, ball, builder, cone, cyl, ring, rbox, tree } from './modelParts.js'
 export { SWATCHES, createKit, puck } from './modelParts.js'
 
@@ -134,9 +135,9 @@ export function buildPlaceholder(kit, type) {
     const b = builder()
     PLACEHOLDERS[key](b)
     const rigs = b.rigs.map(({ pivot, motion, parts }) => ({ pivot, motion, ...bake(kit, parts) }))
-    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1, size: b.size ?? PAD_SIZE, soft: b.outline === 'soft' })
+    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1, size: b.size ?? PAD_SIZE, soft: b.outline === 'soft', fireworks: b.fireworks })
   }
-  const { meshes, outline, rigs, plate, ownBase, fit, size, soft } = kit.baked.get(key)
+  const { meshes, outline, rigs, plate, ownBase, fit, size, soft, fireworks } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
     for (const { geometry, material, token } of list) {
@@ -162,6 +163,13 @@ export function buildPlaceholder(kit, type) {
     group.add(node)
     return { node, motion }
   })
+  // 夜間煙火：由微縮導覽依天色開關
+  if (fireworks) {
+    const show = createFireworks(kit, fireworks.key, fireworks)
+    show.points.position.y = fireworks.lift
+    group.add(show.points)
+    group.userData.fireworks = show
+  }
   if (plate) {
     const label = new Mesh(plate.geometry, plate.material)
     label.position.set(...plate.position)

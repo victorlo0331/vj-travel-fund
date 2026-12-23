@@ -5313,6 +5313,26 @@ function railPair(L, curve, { half, radius, tie, tieEvery, tokens: [rail, sleepe
 
 function disneyland(b) {
   const ground = plinth(b, '迪士尼樂園', 3.0, 1.5, { ornate: 0 })
+  // 晚上在城堡兩側與後方的天空放煙火（fireworks.js；座標相對底座頂面，radius 為綻放半徑）
+  b.fireworks = {
+    key: 'disneyland',
+    lift: PLINTH_TOP / 1.5,
+    launch: [-0.8, 0.3, -1.2],
+    loop: 14,
+    shells: [
+      { at: 0, center: [-1.22, 1.02, -1.05], radius: 0.34, colors: ['#FF5C93', '#FFA3C0'] },
+      { at: 0.9, center: [-0.2, 1.08, -1.1], radius: 0.36, kind: 'double', colors: ['#FFB13D', '#FF5C8D'] },
+      { at: 2.3, center: [-1.14, 1.16, -1.2], radius: 0.32, kind: 'double', colors: ['#4DA8FF', '#E8F4FF'] },
+      { at: 3.2, center: [-0.24, 0.98, -1.15], radius: 0.32, colors: ['#B27CFF', '#FF9BDC'] },
+      { at: 4.5, center: [-1.2, 1.12, -1.1], radius: 0.38, kind: 'willow', colors: ['#FFC25C', '#FFE0A0'] },
+      { at: 5.6, center: [-0.18, 1.1, -1.0], radius: 0.3, kind: 'heart', colors: ['#FF4D86', '#FF86AC'] },
+      { at: 7.4, center: [-1.26, 0.98, -1.1], radius: 0.32, colors: ['#3FD6C0', '#B8FFF0'] },
+      { at: 8.4, center: [-0.72, 1.24, -1.35], radius: 0.42, kind: 'willow', colors: ['#FFC25C', '#FFE0A0'] },
+      { at: 9.2, center: [-0.16, 1.04, -1.1], radius: 0.36, colors: ['#FF5C93', '#FFC25C', '#4DA8FF'] },
+      { at: 9.6, center: [-1.24, 1.1, -1.15], radius: 0.34, kind: 'double', colors: ['#FF5C93', '#FFD27A'] },
+      { at: 11.2, center: [-0.3, 1.14, -1.2], radius: 0.36, kind: 'willow', colors: ['#FFC25C', '#FFB3C9'] },
+    ],
+  }
   b.outline = 'soft'
   const L = { ...ground, add: ground.fine, strut: (from, to, radius, token, _outline, segments) => ground.strut(from, to, radius, token, false, segments) }
   const G = PARK_Y

@@ -438,6 +438,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       material.emissiveIntensity = sun.glow * strength
     }
     shared.material('lamp').emissiveIntensity = 0.55 + sun.glow * 1.8
+    // 煙火只在天黑後出現（約 18:30 起淡入）；減少動態效果時不放
+    const dark = reduced ? 0 : Math.min(Math.max((sun.glow - 0.72) / 0.2, 0), 1)
+    for (const { model } of slots) model.userData.fireworks?.setStrength(dark)
     if (frameElement) frameElement.style.background = `linear-gradient(160deg, ${sun.skyTop} 0%, ${sun.skyBottom} 100%)`
   }
   applySky(clock)
@@ -505,6 +508,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     RIPPLE_TIME.value = (now / 1000) % 10000
     for (const trains of branchTrains) trains.update(now)
     slots.forEach(({ model }, index) => {
+      model.userData.fireworks?.update(now)
       for (const { node, motion } of model.userData.motions ?? []) {
         if (motion.type === 'train') {
           if (linked.has(index)) continue
