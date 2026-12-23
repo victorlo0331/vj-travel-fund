@@ -1,3 +1,4 @@
+import { toSimplified } from './address.js'
 import { cityOptions, sameCity } from './cities.js'
 
 // 行程規劃器：每個旅遊目標一份分天行程，存在 tripItineraries/{goalId}.items（上限需與 firestore.rules 一致）。
@@ -183,6 +184,22 @@ export function luggageHome(items, place) {
   if (LUGGAGE_AT_STATION.test(place.name ?? '')) return null
   const home = stayOfDay(items, place.day).stay ?? stayOfDay(items, place.day - 1).stay
   return home && !home.pending ? home : null
+}
+
+// 飯店模型的款式跟著哪一筆住宿（微縮導覽用）：住宿本身 → 綁定的住宿 → 名稱相同的住宿（今晚、昨晚優先）→ 今晚或昨晚的住宿。
+// 名稱就是飯店的卡片（「上海宜必思酒店」「返回酒店休息」）也會畫成飯店，切換款式時要一起換；只決定款式，不影響定位
+const plainName = (name) => toSimplified(String(name ?? '')).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+export function styleStayOf(items, place) {
+  if (!place || place.kind === 'stay') return place ?? null
+  if (!place.day) return null
+  const stays = items.filter((item) => item.kind === 'stay' && item.day)
+  const pinned = place.stayId && stays.find(({ id }) => id === place.stayId)
+  if (pinned) return pinned
+  const tonight = stayOfDay(items, place.day).stay
+  const before = stayOfDay(items, place.day - 1).stay
+  const name = plainName(place.name)
+  const named = [tonight, before, ...stays].find((stay) => stay && !stay.pending && plainName(stay.name) && name.includes(plainName(stay.name)))
+  return named ?? tonight ?? before
 }
 
 // 中途飯店停靠：在時間軸中間加一張「到飯店寄放行李／辦理入住」卡片（stayId 綁定住宿，位置沿用飯店）。

@@ -4,6 +4,7 @@ import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
 import { stationsOf } from '../lib/miniature.js'
 import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
+import { categoryOf } from '../lib/modelRegistry.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
@@ -46,6 +47,7 @@ import {
   reorderDay,
   routeUrl,
   startStayOf,
+  styleStayOf,
   stationsOfCity,
   needsDepartureStation,
   withStationBefore,
@@ -74,7 +76,7 @@ import {
   optimizeDay,
   planSchedule,
 } from '../lib/aiPlanner.js'
-import { changeItems, removeItem, saveStopPoint, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
+import { applyChanges, changeItems, removeItem, saveStopPoint, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
@@ -503,7 +505,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
 }
 
 // ---- 住宿卡片 ----
-function StayCard({ items, day, engine, onRun, onUpdate, country }) {
+function StayCard({ items, day, engine, onRun, onUpdate, onStyle, country }) {
   const { stay, carried } = stayOfDay(items, day)
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
@@ -652,7 +654,7 @@ function StayCard({ items, day, engine, onRun, onUpdate, country }) {
               {stay.approx && <ApproxNote />}
             </>
           )}
-          {!stay.pending && <HotelStylePicker stay={stay} country={country} onUpdate={onUpdate} />}
+          {!stay.pending && <HotelStylePicker stay={stay} country={country} onStyle={onStyle} />}
           {!carried && !stay.pending && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center rounded-full bg-white/90 ring-1 ring-gold-light/60">
@@ -716,7 +718,7 @@ function StayCard({ items, day, engine, onRun, onUpdate, country }) {
 
 // 住宿的微縮模型款式：依住宿所在國家只列出當地風格與都市飯店兩種（例如在中國只能選中式旅館或都市飯店），
 // 沒有當地風格的國家只有都市飯店；美洲各國為美式都市酒店，並多一款美式特色住宿；續住的天數改的是同一筆住宿
-function HotelStylePicker({ stay, country, onUpdate }) {
+function HotelStylePicker({ stay, country, onStyle }) {
   const choices = hotelStylesFor(country)
   const value = hotelStyleOf(stay, country)
   if (choices.length < 2)
@@ -730,7 +732,7 @@ function HotelStylePicker({ stay, country, onUpdate }) {
         wrap
         options={choices.map((key) => ({ key, text: `${HOTEL_STYLES[key].icon} ${HOTEL_STYLES[key].label}` }))}
         value={value}
-        onChange={(key) => onUpdate(stay.id, { hotelStyle: key === choices[0] ? undefined : key }).catch(() => {})}
+        onChange={(key) => onStyle(stay.id, key === choices[0] ? undefined : key)}
       />
     </div>
   )
@@ -1857,7 +1859,13 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     })
   }, [goal.id])
 
-  const items = useMemo(() => data?.items ?? [], [data])
+  // 剛選、還沒存好的住宿模型款式 { 住宿 id: hotelStyle }：先蓋在畫面上，按下去立刻切換，存好前的舊內容不會讓按鈕跳回去
+  const [stylePicks, setStylePicks] = useState({})
+  const styleSaving = useRef(new Map())
+  const items = useMemo(() => {
+    const saved = data?.items ?? []
+    return Object.keys(stylePicks).length ? saved.map((item) => (item.id in stylePicks ? { ...item, hotelStyle: stylePicks[item.id] } : item)) : saved
+  }, [data, stylePicks])
   const dayCount = dayCountOf(items)
   const day = Math.min(Math.max(selected, 1), Math.max(dayCount, 1))
   const mode = TRAVEL_MODES[data?.mode] ? data.mode : DEFAULT_MODE
@@ -2020,6 +2028,39 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
       setError(errorText(cause, '沒有儲存成功，請確認網路後再試一次。'))
       throw cause
     })
+  }
+
+  // 切換住宿的微縮模型：畫面立刻換、鏡頭移到這間飯店，再存檔。
+  // 同一筆住宿一次只送一個請求，存檔中再按就等這次結束後存最後選的那一款（連點時先後順序不會顛倒）
+  async function pickHotelStyle(id, style) {
+    if (offline) {
+      setError('目前離線，只能查看；連上網路後再修改。')
+      return
+    }
+    setError('')
+    setStylePicks((current) => ({ ...current, [id]: style }))
+    const station = guideStations.findLast((entry) => entry.stayId === id && categoryOf(entry) === 'cat_hotel')
+    if (station) pickStation(station.id)
+    const queue = styleSaving.current
+    const busy = queue.has(id)
+    queue.set(id, style)
+    if (busy) return
+    const apply = (list, value) => list.map((item) => (item.id === id ? applyChanges(item, { hotelStyle: value }) : item))
+    let saved
+    try {
+      do {
+        saved = queue.get(id)
+        const value = saved
+        await changeItems(goal.id, (latest) => apply(latest, value))
+      } while (queue.get(id) !== saved)
+      setData((current) => (current ? { ...current, items: apply(current.items, saved) } : current))
+    } catch (cause) {
+      console.error(cause)
+      setError(errorText(cause, '住宿模型沒有儲存成功，請確認網路後再試一次。'))
+    } finally {
+      queue.delete(id)
+      setStylePicks(({ [id]: _, ...rest }) => rest)
+    }
   }
 
   function saveGems(next) {
@@ -2195,7 +2236,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const guideEnd = !(lastDay && backFlight) && !endsAtStay ? stay : null
   // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換成都市飯店，美洲的都市飯店為美式都市酒店、另可選美式特色住宿（hotelStyles.js）
   const guideStations = useMemo(
-    () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(item?.kind === 'stay' ? item : luggageHome(items, item), hotelCountry), guideEnd),
+    () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(styleStayOf(items, item), hotelCountry), guideEnd, (item) => styleStayOf(items, item)?.id),
     [guideOrigin, guideEnd, places, items, hotelCountry],
   )
   const guideClocks = useMemo(() => stationClocks(guideStations.map(({ time }) => time)), [guideStations])
@@ -2488,7 +2529,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                       </div>
                       {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
 
-                      <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} country={hotelCountry} />
+                      <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} onStyle={pickHotelStyle} country={hotelCountry} />
                       <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
                     </div>
                   )}
