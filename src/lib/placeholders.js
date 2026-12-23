@@ -127,7 +127,7 @@ export function footprintOf(kit, type) {
 }
 
 // 建立一個占位模型（同一種只烘焙一次，之後共用幾何）
-const FLAT_GROUND = new Set(['tarmac', 'grass', 'lawn', 'joint', 'shade'])
+const FLAT_GROUND = new Set(['tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet'])
 export function buildPlaceholder(kit, type) {
   const key = PLACEHOLDERS[type] ? type : 'cat_default'
   if (!kit.baked.has(key)) {
