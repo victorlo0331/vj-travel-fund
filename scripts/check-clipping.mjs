@@ -2,7 +2,7 @@
 // 逐一組裝 placeholders.js 的每個模型（含 dioramas.js 的微縮場景），用每個零件的方向包圍盒（OBB）互相比對：
 // 1. 會動的小人與車船（walk／drive）沿整段移動路徑取樣，不可碰到建築、立體地面（抬高的廣場、草地、水池）、固定小物件與其他小人車船
 // 2. 停著的車（標記 vehicle、沒有動作）同上，只檢查原地
-// 3. 固定小物件（路燈、樹、盆栽，標記 prop）、獨立大樓（building）與天橋高架（bridge）不可插進建築或彼此；比自己底部高不到 PROP_GROUND 的地面不算
+// 3. 固定小物件（路燈、樹、盆栽，標記 prop）、獨立大樓（building）與天橋高架（bridge）不可插進建築或彼此；比自己底部高不到 PROP_GROUND 的地面不算（標記 steps 的階梯與低平台一律要算）
 // 列車、飛機、摩天輪、雲霄飛車等有自己軌道的動作不檢查，只當作障礙物（停在原位的姿勢）
 // 零件標記與規則說明見 dioramas.js 的 tagged()；有意的接觸（例如人坐在椅子上）以 ALLOW 列出例外
 import { Box3, DoubleSide, Matrix4, Ray, Vector3 } from 'three'

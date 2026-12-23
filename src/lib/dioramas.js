@@ -7783,8 +7783,11 @@ function chateauHotel(b) {
   }
   // 柱廊與二樓露台
   const OUT = 0.17
-  G.fine(box(0.262, CHATEAU_Q, OUT), 'lutetiaDeep', [0, CHATEAU_Q / 2, OUT / 2])
-  G.fine(box(0.274, 0.01, OUT + 0.008), 'lutetiaLight', [0, CHATEAU_Q - 0.004, OUT / 2])
+  const TW = 0.272 // 大門平台的半寬：兩側弧形階梯與中央石階都從這座平台往下走
+  withTag({ kind: 'steps' }, () => {
+    G.fine(box(TW * 2, CHATEAU_Q - 0.006, OUT), 'lutetiaDeep', [0, (CHATEAU_Q - 0.006) / 2, OUT / 2])
+    G.fine(box(TW * 2 + 0.01, 0.01, OUT + 0.006), 'lutetiaLight', [0, CHATEAU_Q - 0.004, OUT / 2])
+  })
   for (const x of [-0.112, -0.07, 0.07, 0.112]) for (const z of [OUT - 0.02, 0.075]) {
     G.fine(box(0.027, 0.02, 0.027), 'lutetiaLight', [x, CHATEAU_Q + 0.01, z])
     G.fine(cyl(0.0095, 0.0115, CHATEAU_FLOORS[0] - 0.05, 12), 'lutetiaLight', [x, CHATEAU_Q + CHATEAU_FLOORS[0] / 2 - 0.004, z])
@@ -7799,39 +7802,56 @@ function chateauHotel(b) {
   for (const s of [-1, 1]) {
     G.fine(box(0.026, 0.096, 0.022), 'suiteLit', [s * 0.0185, CHATEAU_Q + 0.062, 0.045])
     G.fine(ball(0.0034, 6, 4), 'gilt', [s * 0.004, CHATEAU_Q + 0.055, 0.058])
-    chateauFlag(G, [s * 0.128, FY + 0.045, OUT], s, s < 0 ? 'fr' : 'eu')
-    chateauFlag(G, [s * 0.05, FY + 0.045, OUT], s, 'fr')
     wallLamp(placed(G, [0, 0, 0.034]), s * 0.066, CHATEAU_Q + 0.12)
   }
+  // 四面旗子都從旗桿往右展開，彼此留空隙，旗桿不會橫過隔壁的旗面
+  for (const [x, lean, kind] of [[-0.132, -0.5, 'fr'], [-0.072, -0.15, 'fr'], [0.018, 0, 'fr'], [0.092, 0.05, 'eu']]) chateauFlag(G, [x, FY + 0.045, OUT], lean, kind)
   G.fine(archPane(0.06, 0.03, 0.022), 'suiteLit', [0, CHATEAU_Q + 0.118, 0.036])
   G.strut([0, FY - 0.024, 0.11], [0, FY - 0.045, 0.11], 0.0015, 'gilt', false, 4)
   G.fine(cyl(0.013, 0.009, 0.026, 6), 'lamp', [0, FY - 0.058, 0.11])
-  // 中央的扇形石階、紅毯與兩側的弧形階梯
-  for (let k = 0; k < 6; k += 1) G.fine(new CylinderGeometry(0.235 - k * 0.021, 0.235 - k * 0.021, (CHATEAU_Q / 6) * (k + 1), 28, 1, false, -HALF, Math.PI), 'lutetiaLight', [0, (CHATEAU_Q / 12) * (k + 1), OUT - 0.006], [0, 0, 0], [0.84, 1, 1])
+  // 中央的扇形石階與紅毯
+  withTag({ kind: 'steps' }, () => {
+    for (let k = 0; k < 6; k += 1) G.fine(new CylinderGeometry(0.235 - k * 0.021, 0.235 - k * 0.021, (CHATEAU_Q / 6) * (k + 1), 28, 1, false, -HALF, Math.PI), 'lutetiaLight', [0, (CHATEAU_Q / 12) * (k + 1), OUT - 0.006], [0, 0, 0], [0.68, 1, 1])
+  })
   G.fine(box(0.074, 0.004, OUT - 0.05), 'cinnabar', [0, CHATEAU_Q + 0.002, OUT / 2 + 0.02])
   for (let k = 0; k < 6; k += 1) G.fine(box(0.074, 0.004, 0.024), 'cinnabar', [0, (CHATEAU_Q / 6) * (k + 1) + 0.0015, OUT + 0.217 - k * 0.021])
+  // 兩側的弧形階梯：從平台前緣直直走下來，再往外彎到前庭
+  const [SX, SW] = [0.224, 0.076] // 階梯中線的起點與寬度
   for (const s of [-1, 1]) {
-    const at = (t) => [s * (0.2 + 0.125 * Math.sin(t * HALF * 0.9)), 0.1 + 0.25 * t]
+    const at = (t) => [s * (SX + 0.13 * (1 - Math.cos(t * HALF * 0.75))), OUT + 0.21 * Math.sin(t * HALF * 0.75) / Math.sin(HALF * 0.75)]
+    const turn = (t) => {
+      const [[x, z], [x2, z2]] = [at(t - 0.01), at(t + 0.01)]
+      return Math.atan2(x2 - x, z2 - z)
+    }
+    const steps = 8
     const rails = [[], []]
-    for (let i = 0; i < 9; i += 1) {
-      const t = (i + 0.5) / 9
-      const [x, z] = at(t)
-      const [x2, z2] = at(t + 0.02)
-      const a = Math.atan2(x2 - x, z2 - z)
-      const h = CHATEAU_Q * (1 - i / 9.5)
-      G.fine(box(0.082, h, 0.036), 'lutetiaLight', [x, h / 2, z], [0, a, 0])
-      for (const [j, e] of [[0, -1], [1, 1]]) {
-        const [px, pz] = [x + Math.cos(a) * e * 0.04, z - Math.sin(a) * e * 0.04]
-        G.fine(cyl(0.0036, 0.0052, 0.04, 6), 'lutetiaLight', [px, h + 0.02, pz])
-        rails[j].push([px, h + 0.043, pz])
+    withTag({ kind: 'steps' }, () => {
+      for (let i = 0; i < steps; i += 1) {
+        const [x, z] = at((i + 0.5) / steps)
+        const h = CHATEAU_Q * (1 - (i + 1) / (steps + 1))
+        G.fine(box(SW, h, 0.042), 'lutetiaLight', [x, h / 2, z], [0, turn((i + 0.5) / steps), 0])
       }
-    }
-    for (const line of rails) {
-      G.fine(taperTube(smoothLine(line, 14), () => 0.0068, { sides: 6 }), 'lutetiaLight')
-      const [x, y, z] = line[line.length - 1]
-      G.fine(box(0.02, y + 0.006, 0.02), 'lutetiaLight', [x, (y + 0.006) / 2, z + 0.006])
-      G.fine(ball(0.0115, 8, 6), 'lutetiaLight', [x, y + 0.016, z + 0.006])
-    }
+      for (let i = 0; i <= steps; i += 1) {
+        const [x, z] = at(i / steps)
+        const a = turn(i / steps)
+        const h = CHATEAU_Q * (1 - i / (steps + 1))
+        for (const [j, e] of [[0, -1], [1, 1]]) {
+          const [px, pz] = [x + Math.cos(a) * e * SW * 0.5, z - Math.sin(a) * e * SW * 0.5]
+          G.fine(cyl(0.0038, 0.0054, h + 0.04, 6), 'lutetiaLight', [px, (h + 0.04) / 2, pz])
+          rails[j].push([px, h + 0.043, pz])
+        }
+      }
+      for (const line of rails) {
+        G.fine(taperTube(smoothLine(line, 14), () => 0.0068, { sides: 6 }), 'lutetiaLight')
+        for (const [x, y, z] of [line[0], line[line.length - 1]]) {
+          G.fine(box(0.019, y + 0.006, 0.019), 'lutetiaLight', [x, (y + 0.006) / 2, z])
+          G.fine(ball(0.0105, 8, 6), 'lutetiaLight', [x, y + 0.015, z])
+        }
+      }
+    })
+    // 平台邊緣的石欄杆：中央石階與側梯之間、以及平台兩端
+    stoneBalusters(G, [s * 0.15, OUT - 0.006], [s * (SX - SW / 2), OUT - 0.006], CHATEAU_Q, 0.043)
+    stoneBalusters(G, [s * (TW - 0.008), 0.108], [s * (TW - 0.008), OUT - 0.004], CHATEAU_Q, 0.043)
   }
 
   // ---- 屋頂：側翼長屋頂、兩端高聳的樓閣、中央最高的方尖頂 ----
@@ -7906,7 +7926,7 @@ function chateauHotel(b) {
     for (const [x, z, c] of [[-1.05, 1.38, 'blossom'], [-0.98, 1.3, 'petal'], [-1.36, 1.18, 'petal'], [0.08, 1.36, 'blossom'], [0.1, 0.8, 'petal']]) azalea(L, m(x, z), 0.48, c)
     // 樓閣牆腳的灌木
     for (const z of [0.38, 0.5, 0.66, 0.78]) azalea(L, m(VF + 0.05, z), 0.38, z > 0.6 ? 'blossom' : null)
-    for (const x of [-0.42, -0.24, -0.05]) coneTree(L, m(-1.0 + 0.145, x + 0.02), 0.85, S, true)
+    for (const x of [-0.17, -0.02, 0.13]) coneTree(L, m(-1.0 + 0.145, x), 0.85, S, true)
   })
   // 左側露天咖啡座（樓閣與拱廊前）
   for (const [x, z, a] of [[-0.56, 0.68, 0.3], [-0.6, 0.47, -0.4], [-0.62, 0.84, 1]]) parasolTable(L, [x, z], a, S - 0.002)
