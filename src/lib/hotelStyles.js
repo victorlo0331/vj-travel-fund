@@ -9,6 +9,7 @@
 // - 韓式特色住宿（韓屋）是韓國可以選的另一款，預設仍為都市飯店（使用者指定）
 // - 海島水上屋是馬爾地夫、帛琉、斐濟、關島與東南亞各國都可以選的另一款，不取代東南亞式特色住宿（使用者指定）
 // - 中東北非特色住宿（玫瑰宮殿與沙漠營地）是阿聯酋、土耳其、埃及、摩洛哥都可以選的另一款，預設仍為都市飯店（使用者指定）
+// - 澳洲、紐西蘭：預設仍為都市飯店，多一款紐澳式特色住宿可選（使用者指定）
 // - 住宿項目的 hotelStyle 存使用者選的款式；不在該國可選清單內（例如換了國家）時回到當地預設
 import { COUNTRIES } from './countries.js'
 
@@ -25,6 +26,7 @@ export const HOTEL_STYLES = {
   korean: { label: '韓式特色住宿', icon: '🏡', placeholder: 'hotel_korean' },
   overwater: { label: '海島水上屋', icon: '🏝️', placeholder: 'hotel_overwater' },
   moorish: { label: '中東北非特色住宿', icon: '🕌', placeholder: 'hotel_moorish' },
+  oceania: { label: '紐澳式特色住宿', icon: '🌿', placeholder: 'hotel_tasman' },
 }
 
 const BY_COUNTRY = { CN: 'chinese', HK: 'chinese', MO: 'chinese', TW: 'chinese', JP: 'japanese', US: 'american' }
@@ -40,6 +42,7 @@ const SPECIAL_STYLES = [
   ['korean', new Set(['KR'])],
   ['overwater', new Set([...SOUTHEAST_ASIA, 'MV', 'PW', 'FJ', 'GU'])],
   ['moorish', new Set(['AE', 'TR', 'EG', 'MA'])],
+  ['oceania', new Set(['AU', 'NZ'])],
 ]
 const CITY_STYLES = ['city', 'americanCity', 'european']
 
