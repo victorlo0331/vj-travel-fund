@@ -301,6 +301,18 @@ export const SWATCHES = {
   duneDeep: ['#D6B887', 'matte'],
   camel: ['#C79465', 'matte'],
   camelDeep: ['#A67449', 'matte'],
+  // 蒙古式特色住宿：羊毛氈蒙古包、草原與馬
+  felt: ['#F1E7DB', 'matte'],
+  feltDeep: ['#DFCFBF', 'matte'],
+  feltRope: ['#B49A86', 'matte'],
+  gerRed: ['#B9626A', 'matte'],
+  gerPink: ['#D58A8E', 'matte'],
+  steppe: ['#9BA66E', 'matte'],
+  steppeDeep: ['#7F9156', 'matte'],
+  dirtPath: ['#D3B59C', 'matte'],
+  horseBay: ['#96604A', 'satin'],
+  horseWhite: ['#EDE3D8', 'satin'],
+  mane: ['#5E3E36', 'matte'],
   // 南亞式特色住宿：粉色砂岩宮殿、孔雀
   rajLight: ['#EFD5CA', 'matte'],
   rajPink: ['#DDAFA3', 'matte'],
