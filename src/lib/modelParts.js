@@ -237,6 +237,20 @@ export const SWATCHES = {
   verdigris: ['#A9AD93', 'satin'],
   basin: ['#A3D3CF', 'glass'], // 噴水池淺水
   euroBlue: ['#3F5DA8', 'satin'],
+  // 東南亞式特色住宿：陶土瓦、灰泥屋脊、棕櫚與芭蕉、峇里島火山石
+  terra: ['#C9835F', 'matte'],
+  terraLight: ['#DB9E77', 'matte'],
+  terraDeep: ['#AE6A4C', 'matte'],
+  terraRidge: ['#BFB4AC', 'matte'],
+  palmTrunk: ['#A98D78', 'matte'],
+  palmLeaf: ['#7FA163', 'matte'],
+  palmLight: ['#9BB673', 'matte'],
+  palmDeep: ['#5F8553', 'matte'],
+  bananaLeaf: ['#8DB565', 'matte'],
+  balineseStone: ['#918A88', 'matte'],
+  infinityPool: ['#4FB3B8', 'glass'], // 無邊際泳池
+  poolShallow: ['#8FD3D3', 'matte'],
+  thatchGold: ['#C6A373', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -264,7 +278,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'basin'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'infinityPool', 'basin'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -305,7 +319,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(RIPPLE_TOKENS.has(token) ? rippleShader(made, ['canal', 'jadePond', 'infinityPool'].includes(token) ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
