@@ -406,12 +406,12 @@ const pick = ({ time, duration, bestTimeTip }) => ({ ...(time && { time }), ...(
 const dayOptions = (count) => Array.from({ length: count }, (_, index) => index + 1)
 
 // stretch：手機上撐滿整行、選項平均分配（sm 以上恢復依內容寬度）
-function Segmented({ label, options, value, onChange, name, stretch = false }) {
+function Segmented({ label, options, value, onChange, name, stretch = false, wrap = false }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className={`${stretch ? 'flex w-full sm:inline-flex sm:w-auto' : 'inline-flex max-w-full'} gap-1 rounded-full border border-white/70 bg-blush-50/80 p-1 shadow-[inset_0_1px_2px_rgb(150_55_79/0.06)]`}
+      className={`${stretch ? 'flex w-full sm:inline-flex sm:w-auto' : 'inline-flex max-w-full'} ${wrap ? 'flex-wrap rounded-3xl' : 'rounded-full'} gap-1 border border-white/70 bg-blush-50/80 p-1 shadow-[inset_0_1px_2px_rgb(150_55_79/0.06)]`}
     >
       {options.map(({ key, text }) => (
         <label
@@ -715,7 +715,7 @@ function StayCard({ items, day, engine, onRun, onUpdate, country }) {
 }
 
 // 住宿的微縮模型款式：依住宿所在國家只列出當地風格與都市飯店兩種（例如在中國只能選中式旅館或都市飯店），
-// 沒有當地風格的國家只有都市飯店（美洲為美式都市酒店）；續住的天數改的是同一筆住宿
+// 沒有當地風格的國家只有都市飯店；美洲各國為美式都市酒店，並多一款美式特色住宿；續住的天數改的是同一筆住宿
 function HotelStylePicker({ stay, country, onUpdate }) {
   const choices = hotelStylesFor(country)
   const value = hotelStyleOf(stay, country)
@@ -727,6 +727,7 @@ function HotelStylePicker({ stay, country, onUpdate }) {
       <Segmented
         label="住宿的微縮模型款式"
         name={`hotel-style-${stay.id}`}
+        wrap
         options={choices.map((key) => ({ key, text: `${HOTEL_STYLES[key].icon} ${HOTEL_STYLES[key].label}` }))}
         value={value}
         onChange={(key) => onUpdate(stay.id, { hotelStyle: key === choices[0] ? undefined : key }).catch(() => {})}
@@ -2192,7 +2193,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 最後是晚上回到的當晚住宿（與時間軸結尾一致，含待確認的住宿；回程搭飛機的最後一天沒有）
   const guideOrigin = airportOut ?? startStay
   const guideEnd = !(lastDay && backFlight) && !endsAtStay ? stay : null
-  // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換成都市飯店，美洲的都市飯店為美式都市酒店（hotelStyles.js）
+  // 飯店模型依住宿所在國家用當地風格（中式／日式／美式／歐式），住宿卡片可切換成都市飯店，美洲的都市飯店為美式都市酒店、另可選美式特色住宿（hotelStyles.js）
   const guideStations = useMemo(
     () => stationsOf(guideOrigin, places, (item) => hotelStyleOf(item?.kind === 'stay' ? item : luggageHome(items, item), hotelCountry), guideEnd),
     [guideOrigin, guideEnd, places, items, hotelCountry],

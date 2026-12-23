@@ -193,6 +193,25 @@ export const SWATCHES = {
   limestoneDeep: ['#CDBDAB', 'matte'],
   taxi: ['#F0BE4E', 'glaze'],
   carRed: ['#B5525A', 'glaze'],
+  // 美式特色木屋：原木、木瓦、針葉林、餐車餐廳與老爺車
+  logWood: ['#A87352', 'matte'],
+  logLight: ['#BE8A63', 'matte'],
+  logDeep: ['#7C5241', 'matte'],
+  shake: ['#A28779', 'matte'],
+  shakeLight: ['#B39789', 'matte'],
+  shakeDeep: ['#8B7167', 'matte'],
+  fir: ['#6E8F68', 'matte'],
+  firLight: ['#86A577', 'matte'],
+  firDeep: ['#557456', 'matte'],
+  chrome: ['#D3D2D4', 'satin'],
+  berrySoft: ['#DE7F86', 'satin'],
+  neonRed: ['#DB5F55', 'satin'], // 霓虹燈帶：入夜發光（GLOWS）
+  truckTeal: ['#6F9F97', 'glaze'],
+  truckBlue: ['#7FA0B4', 'glaze'],
+  sageCar: ['#A9AE8C', 'glaze'],
+  silver: ['#C3C2C4', 'glaze'],
+  flagRed: ['#BF2F3B', 'matte'],
+  flagBlue: ['#35477F', 'matte'],
   // 日式旅館
   kawara: ['#7A8798', 'matte'], // 灰瓦
   kawaraDeep: ['#5F6B7C', 'matte'],
