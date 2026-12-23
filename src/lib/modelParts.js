@@ -354,6 +354,26 @@ export const SWATCHES = {
   jacarandaDeep: ['#7F69B5', 'matte'],
   agaveBlue: ['#8FAE9E', 'matte'],
   agaveLight: ['#AFC7B4', 'matte'],
+  // 加式特色住宿：銅綠轉玫瑰色的屋面、岩壁、松林與湖床
+  canLake: ['#3FA3A6', 'lagoon'], // 半透明的碧綠湖水
+  canGreen: ['#93B3A6', 'matte'],
+  canGreenLight: ['#ABC6BA', 'matte'],
+  canBlush: ['#CDA59C', 'matte'],
+  canRose: ['#C48983', 'matte'],
+  canRoseDeep: ['#AF7571', 'matte'],
+  canTrim: ['#E4D3BF', 'matte'],
+  canShade: ['#8D7467', 'matte'],
+  canRock: ['#B29F95', 'matte'],
+  canRockLight: ['#C9B8AD', 'matte'],
+  canRockDeep: ['#99877E', 'matte'],
+  canGrass: ['#A9B27C', 'matte'],
+  canGrassDeep: ['#929F69', 'matte'],
+  canPine: ['#4F7054', 'matte'],
+  canLarch: ['#E0A94E', 'matte'],
+  canPath: ['#DCC7B4', 'matte'],
+  canRoad: ['#ABA3A2', 'matte'],
+  canBed: ['#CDBFA4', 'matte'],
+  canBedDeep: ['#A8937A', 'matte'],
   // 港式特色住宿：唐樓外牆、鐵窗、街道、電車與霓虹招牌
   hkPink: ['#E3BDB4', 'matte'],
   hkPinkDeep: ['#D1A299', 'matte'],
@@ -577,7 +597,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -672,7 +692,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
