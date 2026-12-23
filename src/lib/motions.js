@@ -294,3 +294,33 @@ export function applyMotion(node, motion, p, loop = false) {
     }
   }
 }
+
+// ---------- 一直循環播放（微縮導覽與收藏櫃的 3D 預覽共用） ----------
+const PLANE_HOLD = 2500 // 飛機降落後在停機位停多久再起飛
+const PLANE_GAP = 2000 // 起飛後隔多久下一架降落
+
+// 機場的飛機從哪裡開始：'arrive' 從降落開始（停機位一開始是空的）、'depart' 從停在停機位開始
+export function startPlane(node, motion, leg) {
+  node.userData.leg = leg
+  node.userData.cycleAt = leg === 'arrive' ? 0 : motionMs(motion) + PLANE_HOLD
+  if (leg === 'arrive') applyMotion(node, motion, 0)
+}
+
+// 飛機一輪：降落（ms）→ 停在停機位 PLANE_HOLD → 起飛（departMs，含慢慢的後推）→ 空中空檔 PLANE_GAP
+function planeCycle(node, motion, now) {
+  const ms = motionMs(motion)
+  const departMs = motion.departMs ?? ms
+  const t = (now + node.userData.cycleAt) % (ms + departMs + PLANE_HOLD + PLANE_GAP)
+  const landing = t < ms + PLANE_HOLD
+  node.userData.leg = landing ? 'arrive' : 'depart'
+  applyMotion(node, motion, Math.min(landing ? t / ms : (t - ms - PLANE_HOLD) / departMs, 1))
+}
+
+// 每幀呼叫一次；now 為毫秒
+export function loopMotion(node, motion, now) {
+  const ms = motionMs(motion)
+  if (motion.type === 'plane') planeCycle(node, motion, now)
+  // 列車開出、進站後在月台停一下再出發
+  else if (motion.type === 'train') applyMotion(node, motion, Math.min((now % (ms * 1.6)) / ms, 1), true)
+  else applyMotion(node, motion, (now % ms) / ms, true)
+}

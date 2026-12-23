@@ -19,13 +19,24 @@ const versionFile = {
   },
 }
 
-// 產生 dist/offline.json：離線時需要的程式與樣式，由 sw.js 事先存好。各國行政區界線太大，只在看過時才存。
+// 收藏櫃的展示圖要另外產生：少了哪一款就在建置時提醒（櫃上先顯示圖示，不中止建置）
+const collectionCheck = {
+  name: 'collection-check',
+  apply: 'build',
+  async buildStart() {
+    const { HOTEL_STYLES } = await import('./src/lib/hotelStyles.js')
+    const missing = Object.values(HOTEL_STYLES).filter(({ placeholder }) => !existsSync(`src/assets/collection/${placeholder}.webp`))
+    if (missing.length) this.warn(`收藏櫃還沒有展示圖：${missing.map(({ label }) => label).join('、')}，請執行 npm run thumbs`)
+  },
+}
+
+// 產生 dist/offline.json：離線時需要的程式、樣式與收藏櫃展示圖，由 sw.js 事先存好。各國行政區界線太大，只在看過時才存。
 const offlineFile = {
   name: 'offline-file',
   apply: 'build',
   generateBundle(_, bundle) {
     const files = Object.values(bundle)
-      .filter((file) => /\.(js|css)$/.test(file.fileName) && !file.facadeModuleId?.includes('/data/admin1/'))
+      .filter((file) => /\.(js|css|webp)$/.test(file.fileName) && !file.facadeModuleId?.includes('/data/admin1/'))
       .map((file) => file.fileName)
     this.emitFile({ type: 'asset', fileName: 'offline.json', source: JSON.stringify(files) })
   },
@@ -34,5 +45,5 @@ const offlineFile = {
 export default defineConfig({
   base: '/vj-travel-fund/',
   define: { __APP_VERSION__: JSON.stringify(version), __MODEL_FILES__: JSON.stringify(modelFiles) },
-  plugins: [react(), tailwindcss(), versionFile, offlineFile],
+  plugins: [react(), tailwindcss(), versionFile, collectionCheck, offlineFile],
 })

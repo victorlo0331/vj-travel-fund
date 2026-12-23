@@ -19,6 +19,7 @@ import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import Avatar from './Avatar.jsx'
 import BottomNav, { TABS } from './BottomNav.jsx'
+import CollectionCabinet from './CollectionCabinet.jsx'
 import ComingSoon from './ComingSoon.jsx'
 import TabPager from './TabPager.jsx'
 import TripTasks from './TripTasks.jsx'
@@ -207,6 +208,8 @@ export default function Dashboard({ user, role }) {
   const renderPage = (key) =>
     key === 'tasks' ? (
       <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
+    ) : key === 'collection' ? (
+      <CollectionCabinet goals={fund.goals} />
     ) : key !== 'home' ? (
       <ComingSoon tab={key} onGoHome={goHome} />
     ) : (

@@ -11,10 +11,7 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
-  NeutralToneMapping,
   Object3D,
-  PCFShadowMap,
-  PMREMGenerator,
   PerspectiveCamera,
   PlaneGeometry,
   Raycaster,
@@ -24,19 +21,18 @@ import {
   TubeGeometry,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from 'three'
-import { boardBounds, easeOut, layoutStations, stationsKey, transitionMs } from '../lib/miniature.js'
-import { pendingModels, resolveModel } from '../lib/modelRegistry.js'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { boardBounds, easeOut, layoutStations, railPairs, railRoute, stationsKey, transitionMs } from '../lib/miniature.js'
+import { pendingModels, resolveModel, stationPlaceholders } from '../lib/modelRegistry.js'
+import { openStage } from '../lib/stage.js'
 import { PLACEHOLDERS, buildPlaceholder, createKit, footprintOf, puck } from '../lib/placeholders.js'
 import { RIPPLE_TIME } from '../lib/modelParts.js'
 import { isPageMoving, onPageMotion } from '../lib/pageMotion.js'
-import { applyMotion, motionMs } from '../lib/motions.js'
+import { loopMotion, startPlane } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
-import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPairs, railPlans, railRoute } from '../lib/railway.js'
+import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPlans } from '../lib/railway.js'
 import { buildBranchTrains } from '../lib/branchTrains.js'
-import { daylightAt, skyIcon, stationClocks } from '../lib/daylight.js'
+import { applyGlow, daylightAt, fireworksAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -45,8 +41,6 @@ const AZIMUTH = 0 // 預設水平角度（弧度）：0 為正對場景正面（
 const ELEVATION = 0.6 // 預設俯角
 const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
 const AMBIENT_FRAME_MS = 33 // 只有一直動的小動畫時約 30fps
-const PLANE_HOLD = 2500 // 飛機降落後在停機位停多久再起飛
-const PLANE_GAP = 2000 // 起飛後隔多久下一架降落
 const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
 const FOCUS_HEIGHT = 0.9
 // 鏡頭一律以車站（底座 2.3）為準（使用者指定）：每個場景底座前緣到鏡頭的距離與高度都和車站相同
@@ -130,41 +124,10 @@ function shadowTexture() {
   return new CanvasTexture(canvas)
 }
 
-// 舞台：renderer、畫布與環境貼圖，每次掛載只建立一次，換天數時沿用（只重建場景）；WebGL 無法使用時回傳 null
+// 舞台：renderer、畫布與環境貼圖（stage.js），每次掛載只建立一次，換天數時沿用（只重建場景）；WebGL 無法使用時回傳 null
 function createStage(host, onFail) {
-  let renderer
-  try {
-    renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
-  } catch (cause) {
-    console.warn('[微縮導覽] 這台裝置無法使用 WebGL：', cause)
-    return null
-  }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
-  renderer.setClearColor(0x000000, 0)
-  // 中性色調映射：保留粉色的飽和度，不像 ACES 會把粉色洗灰
-  renderer.toneMapping = NeutralToneMapping
-  renderer.toneMappingExposure = 1.0
-  // 柔和陰影：只在需要時繪製，所以每幀多一次陰影渲染也不會常駐耗電
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = PCFShadowMap
-  const canvas = renderer.domElement
-  canvas.style.display = 'block'
-  canvas.style.width = '100%'
-  canvas.style.height = '100%'
-  // 手指在 3D 框內的操作全部交給微縮導覽：旋轉、調俯角與縮放時整頁不會被拉動
-  canvas.style.touchAction = 'none'
-  host.appendChild(canvas)
-  // 環境貼圖（柔光攝影棚）：給釉面、玻璃與玫瑰金反光，整體提亮、不再偏灰
-  const pmrem = new PMREMGenerator(renderer)
-  const studio = new RoomEnvironment()
-  const environment = pmrem.fromScene(studio, 0.04).texture
-  studio.traverse((node) => node.geometry?.dispose?.())
-  pmrem.dispose()
-  function onContextLost(event) {
-    event.preventDefault()
-    onFail()
-  }
-  canvas.addEventListener('webglcontextlost', onContextLost)
+  const base = openStage(host, onFail)
+  if (!base) return null
   // 共用材質與烘焙好的模型：換天數時直接沿用，不必重新合併幾何、編譯材質（換天才不會頓一下）
   const kit = createKit()
   // 閒置時一個一個先烘焙好所有模型，之後換到哪一天都不必當下才合併幾何
@@ -185,19 +148,13 @@ function createStage(host, onFail) {
   }
   idleId = idle(warm)
   return {
-    renderer,
-    canvas,
-    environment,
+    ...base,
     kit,
     dispose() {
-      canvas.removeEventListener('webglcontextlost', onContextLost)
       cancelIdle(idleId)
       clearTimeout(idleId)
       kit.dispose()
-      environment.dispose()
-      renderer.dispose()
-      renderer.forceContextLoss()
-      canvas.remove()
+      base.dispose()
     },
   }
 }
@@ -311,19 +268,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     timers.delete(timer)
   }
 
-  // 相連的車站：出發站固定古典款、抵達站（最後一站）固定現代款，中間的車站兩款輪流，起訖兩站不會長得一樣
-  const transit = (index) => entries[index]?.placeholder === 'cat_transit'
-  const placeholderOf = (index) => {
-    const { placeholder } = entries[index]
-    if (!transit(index)) return placeholder
-    let run = 0
-    while (transit(index - run - 1)) run += 1
-    // 只有兩座車站相連、而且是回程：造型跟著站名走（去程的古典款車站回程仍是古典款），所以出發站現代款、抵達站古典款
-    const first = index - run
-    if (!transit(first + 2) && transit(first + 1) && flipped.has(first)) return run === 0 ? 'cat_transit_modern' : placeholder
-    if (run === 0) return placeholder
-    return !transit(index + 1) || run % 2 ? 'cat_transit_modern' : placeholder
-  }
+  // 相連的車站古典款與現代款交錯（modelRegistry.js 的 stationPlaceholders）
+  const placeholders = stationPlaceholders(stations)
   const slots = stations.map((station, index) => {
     const { x, z } = points[index]
     const pad = new Mesh(padGeometry, kit.material('creamDeep'))
@@ -339,15 +285,12 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     holder.position.set(x, PAD_TOP, z)
     holder.userData.index = index
     const entry = entries[index]
-    const model = buildPlaceholder(shared, placeholderOf(index))
+    const model = buildPlaceholder(shared, placeholders[index])
     // 機場的飛機：入境的起點機場播降落，其他機場站（回程）播起飛
     // 入境的停機位一開始是空的（飛機還在天上），播放時從進場一路滑進停機位，不會先停在那裡再瞬移到天上
     for (const { node, motion } of model.userData.motions ?? []) {
       if (motion.type !== 'plane') continue
-      node.userData.leg = station.kind === 'airport' ? 'arrive' : 'depart'
-      // 入境機場從降落開始，回程機場從飛機停在停機位開始
-      node.userData.cycleAt = node.userData.leg === 'arrive' ? 0 : motionMs(motion) + PLANE_HOLD
-      if (node.userData.leg === 'arrive') applyMotion(node, motion, 0)
+      startPlane(node, motion, station.kind === 'airport' ? 'arrive' : 'depart')
     }
     holder.add(model)
     // 微縮場景自帶厚底座：收起站點的圓形底座，模型直接放在底板上
@@ -425,7 +368,6 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
 
   // ---------- 日夜天色（daylight.js）：依目前站點的時間決定太陽、光色、背景天空與開燈 ----------
   // 窗戶、玻璃與路燈是共用材質，夜裡加上暖黃自發光（換天時由新場景重新設定）
-  const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12, neonRed: 0.6 }
   const frameElement = host.parentElement
   let sun = daylightAt(clocks[start])
   let clock = clocks[start]
@@ -439,14 +381,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     rim.color.set(sun.rim)
     rim.intensity = sun.rimIntensity
     scene.environmentIntensity = sun.env
-    for (const [token, strength] of Object.entries(GLOWS)) {
-      const material = shared.material(token)
-      material.emissive.set(token === 'neonRed' ? '#FF4A3C' : '#FFC27F') // 霓虹燈帶維持紅色
-      material.emissiveIntensity = sun.glow * strength
-    }
-    shared.material('lamp').emissiveIntensity = 0.55 + sun.glow * 1.8
-    // 煙火只在天黑後出現（約 18:30 起淡入）；減少動態效果時不放
-    const dark = reduced ? 0 : Math.min(Math.max((sun.glow - 0.72) / 0.2, 0), 1)
+    applyGlow(shared, sun.glow)
+    // 減少動態效果時不放煙火
+    const dark = reduced ? 0 : fireworksAt(sun.glow)
     for (const { model } of slots) model.userData.fireworks?.setStrength(dark)
     if (frameElement) frameElement.style.background = `linear-gradient(160deg, ${sun.skyTop} 0%, ${sun.skyBottom} 100%)`
   }
@@ -517,35 +454,10 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     slots.forEach(({ model }, index) => {
       model.userData.fireworks?.update(now)
       for (const { node, motion } of model.userData.motions ?? []) {
-        if (motion.type === 'train') {
-          if (linked.has(index)) continue
-          // 列車開出、進站後在月台停一下再出發
-          const ms = motionMs(motion)
-          applyMotion(node, motion, Math.min((now % (ms * 1.6)) / ms, 1), true)
-        } else if (motion.type === 'plane') planeCycle(node, motion, now)
-        else applyMotion(node, motion, (now % motionMs(motion)) / motionMs(motion), true)
+        if (motion.type === 'train' && linked.has(index)) continue
+        loopMotion(node, motion, now)
       }
     })
-  }
-  // 飛機一輪：降落（ms）→ 停在停機位 PLANE_HOLD → 起飛（departMs，含慢慢的後推）→ 空中空檔 PLANE_GAP
-  function planeCycle(node, motion, now) {
-    const ms = motionMs(motion)
-    const departMs = motion.departMs ?? ms
-    const cycle = ms + departMs + PLANE_HOLD + PLANE_GAP
-    const t = (now + node.userData.cycleAt) % cycle
-    if (t < ms) {
-      node.userData.leg = 'arrive'
-      applyMotion(node, motion, t / ms)
-    } else if (t < ms + PLANE_HOLD) {
-      node.userData.leg = 'arrive'
-      applyMotion(node, motion, 1)
-    } else if (t < ms + departMs + PLANE_HOLD) {
-      node.userData.leg = 'depart'
-      applyMotion(node, motion, (t - ms - PLANE_HOLD) / departMs)
-    } else {
-      node.userData.leg = 'depart'
-      applyMotion(node, motion, 1)
-    }
   }
   function frame(now) {
     frameId = 0

@@ -114,3 +114,16 @@ export function skyIcon(minutes) {
   if (hour < 7 || hour >= 16.5) return '🌇'
   return '☀️'
 }
+
+// 入夜後會亮的共用材質與亮度：窗戶、玻璃與燈具加上暖黃自發光（新模型有會發光的材質時加在這裡，微縮導覽與收藏櫃一起生效）
+const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12, neonRed: 0.6 }
+export function applyGlow(kit, glow) {
+  for (const [token, strength] of Object.entries(GLOWS)) {
+    const material = kit.material(token)
+    material.emissive.set(token === 'neonRed' ? '#FF4A3C' : '#FFC27F') // 霓虹燈帶維持紅色
+    material.emissiveIntensity = glow * strength
+  }
+  kit.material('lamp').emissiveIntensity = 0.55 + glow * 1.8
+}
+// 煙火只在天黑後出現（約 18:30 起淡入）：0～1
+export const fireworksAt = (glow) => Math.min(Math.max((glow - 0.72) / 0.2, 0), 1)

@@ -1,0 +1,144 @@
+// 收藏櫃點開的 3D 預覽：模型放在慢慢轉的轉盤上，可旋轉、縮放、切換白天夜晚；3D 程式點開才載入
+import { useEffect, useRef, useState } from 'react'
+import ZoomControls from './ZoomControls.jsx'
+
+const formatDate = (date) => date.replaceAll('-', '/')
+
+export default function CollectionPreview({ model, image, visits, position, onPrev, onNext, onClose }) {
+  const dialogRef = useRef(null)
+  const hostRef = useRef(null)
+  const [viewer, setViewer] = useState(null)
+  const [ready, setReady] = useState(null) // 已經擺好的模型
+  const [failed, setFailed] = useState(false)
+  const [night, setNight] = useState(false)
+  const [touched, setTouched] = useState(false)
+
+  useEffect(() => {
+    if (!dialogRef.current.open) dialogRef.current.showModal()
+    let created = null
+    let closed = false
+    import('../lib/showcase.js')
+      .then(({ createShowcase }) => {
+        if (closed) return
+        created = createShowcase(hostRef.current, {
+          reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+          onFail: () => setFailed(true),
+          onReady: setReady,
+          onDrag: () => setTouched(true),
+        })
+        if (created) setViewer(created)
+        else setFailed(true)
+      })
+      .catch((cause) => {
+        console.error('[收藏櫃]', cause)
+        if (!closed) setFailed(true)
+      })
+    return () => {
+      closed = true
+      created?.dispose()
+    }
+  }, [])
+
+  // 先讓展示圖畫上去再組裝模型；連按下一個時只組裝最後停下來的那一個
+  useEffect(() => {
+    if (!viewer || failed) return
+    const timer = setTimeout(() => viewer.show(model.key), 120)
+    return () => clearTimeout(timer)
+  }, [viewer, failed, model.key])
+
+  useEffect(() => viewer?.setNight(night), [viewer, night])
+
+  const loading = ready !== model.key || failed
+  const arrow = 'flex size-10 items-center justify-center rounded-full text-xl transition active:scale-90'
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="collection-preview-title"
+      onClose={onClose}
+      onPointerDown={(event) => event.target === dialogRef.current && dialogRef.current.close()}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') onPrev()
+        if (event.key === 'ArrowRight') onNext()
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-xl overflow-x-clip rounded-3xl bg-white text-ink shadow-lift"
+    >
+      <div className="relative isolate h-[min(56dvh,30rem)] overflow-hidden bg-linear-to-br from-[#FFF5F7] to-[#FCE4EC]">
+        <div ref={hostRef} className={`absolute inset-0 touch-none select-none ${failed ? 'hidden' : ''}`} />
+        <div aria-hidden="true" className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-linear-to-br from-[#FFF5F7] to-[#FCE4EC] transition-opacity duration-300 ${loading ? '' : 'opacity-0'}`}>
+          {image ? <img src={image} alt="" className="max-h-[70%] max-w-[78%] object-contain" /> : <span className="text-7xl">{model.icon}</span>}
+        </div>
+
+        <div className="absolute top-3 left-3 z-10 flex items-center rounded-full border border-white/80 bg-white/85 text-rose-deep shadow-card">
+          <button type="button" aria-label="上一款" onClick={onPrev} className={arrow}>
+            ‹
+          </button>
+          <span className="min-w-12 text-center text-xs font-medium text-ink-soft tabular-nums">{position}</span>
+          <button type="button" aria-label="下一款" onClick={onNext} className={arrow}>
+            ›
+          </button>
+        </div>
+        <button type="button" aria-label="關閉" onClick={() => dialogRef.current.close()} className="absolute top-3 right-3 z-10 flex size-10 items-center justify-center rounded-full border border-white/80 bg-white/85 text-lg text-rose-deep shadow-card">
+          ✕
+        </button>
+
+        {failed ? (
+          <p className="absolute inset-x-4 bottom-4 text-center text-xs text-ink-soft">現在無法顯示 3D，先看展示圖 🧸</p>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-pressed={night}
+              onClick={() => setNight(!night)}
+              className="absolute bottom-3 left-3 z-10 flex min-h-10 items-center gap-1.5 rounded-full border border-white/80 bg-white/85 px-3.5 text-sm font-medium text-rose-deep shadow-card"
+            >
+              <span aria-hidden="true">{night ? '☀️' : '🌙'}</span>
+              {night ? '看白天' : '看夜景'}
+            </button>
+            <p role="status" className={`pointer-events-none absolute inset-x-0 top-16 text-center text-xs text-ink-soft transition-opacity ${loading || !touched ? '' : 'opacity-0'}`}>
+              <span className="rounded-full bg-white/75 px-2.5 py-1">{loading ? '模型擺放中…' : '拖曳旋轉・雙指縮放'}</span>
+            </p>
+            <ZoomControls
+              className="right-3 bottom-3 z-10"
+              controls={[
+                ['放大', '＋', () => viewer?.zoomIn()],
+                ['縮小', '－', () => viewer?.zoomOut()],
+                ['重設視角', '⟲', () => viewer?.resetView()],
+              ]}
+            />
+          </>
+        )}
+      </div>
+
+      <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="collection-preview-title" className="text-xl font-bold text-rose-deeper">
+              {model.title}
+            </h2>
+            <p className="mt-0.5 text-sm text-ink-soft">
+              {model.place}
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${visits ? 'border-gold-light bg-blush-50 text-rose-deep' : 'border-blush-100 bg-cream text-ink-soft'}`}>{visits ? '已收藏 💕' : '🔒 未解鎖'}</span>
+        </div>
+        {visits ? (
+          <ul className="mt-4 space-y-2">
+            {visits.slice(0, 3).map(({ goalId, trip, name, day, date }) => (
+              <li key={`${goalId}|${name}`} className="rounded-2xl bg-blush-50 px-3.5 py-2.5 text-sm">
+                <p className="font-medium break-words">{name}</p>
+                <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
+                  {trip}・Day {day}
+                  {date && `・${formatDate(date)}`}
+                </p>
+              </li>
+            ))}
+            {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個一起去過的地方</li>}
+          </ul>
+        ) : (
+          <p className="mt-4 text-sm leading-relaxed text-pretty text-ink-soft">旅程出發後，走到有這款模型的那一天就會解鎖上色。</p>
+        )}
+      </div>
+    </dialog>
+  )
+}
