@@ -170,6 +170,17 @@ export const SWATCHES = {
   stationBrick: ['#C98F84', 'matte'],
   slateRoof: ['#7F8799', 'matte'],
   slateRoofDeep: ['#656C7E', 'matte'],
+  // 歐式旅館：奶油色石灰岩、藍灰石板瓦、鋅皮屋頂與銅綠雨棚
+  lutetia: ['#DDCBB0', 'matte'],
+  lutetiaLight: ['#EFE5D3', 'matte'],
+  lutetiaDeep: ['#C3AF92', 'matte'],
+  mansard: ['#6A7F9C', 'matte'],
+  mansardDeep: ['#536882', 'matte'],
+  zinc: ['#8FA4BC', 'satin'],
+  zincDeep: ['#748AA4', 'satin'],
+  verdigris: ['#A9AD93', 'satin'],
+  basin: ['#A3D3CF', 'glass'], // 噴水池淺水
+  euroBlue: ['#3F5DA8', 'satin'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -197,7 +208,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'basin'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
