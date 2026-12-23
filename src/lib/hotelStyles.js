@@ -13,6 +13,7 @@
 // - 印度、尼泊爾、斯里蘭卡：預設仍為都市飯店，多一款南亞式特色住宿可選（使用者指定）
 // - 蒙古：預設仍為都市飯店，多一款蒙古式特色住宿可選（使用者指定）
 // - 南非、肯亞：預設仍為都市飯店，多一款非洲式特色住宿可選（使用者指定；埃及、摩洛哥為中東北非）
+// - 台灣：預設仍為中式旅館，多一款台灣式特色住宿可選（使用者指定；中國、香港、澳門不加）
 // - 住宿項目的 hotelStyle 存使用者選的款式；不在該國可選清單內（例如換了國家）時回到當地預設
 import { COUNTRIES } from './countries.js'
 
@@ -33,6 +34,7 @@ export const HOTEL_STYLES = {
   rajasthan: { label: '南亞式特色住宿', icon: '🦚', placeholder: 'hotel_rajasthan' },
   ger: { label: '蒙古式特色住宿', icon: '🐎', placeholder: 'hotel_mongolian' },
   savanna: { label: '非洲式特色住宿', icon: '🦒', placeholder: 'hotel_savanna' },
+  taiwan: { label: '台灣式特色住宿', icon: '🏮', placeholder: 'hotel_taiwan' },
 }
 
 const BY_COUNTRY = { CN: 'chinese', HK: 'chinese', MO: 'chinese', TW: 'chinese', JP: 'japanese', US: 'american' }
@@ -52,6 +54,7 @@ const SPECIAL_STYLES = [
   ['rajasthan', new Set(['IN', 'NP', 'LK'])],
   ['ger', new Set(['MN'])],
   ['savanna', new Set(['ZA', 'KE'])],
+  ['taiwan', new Set(['TW'])],
 ]
 const CITY_STYLES = ['city', 'americanCity', 'european']
 
