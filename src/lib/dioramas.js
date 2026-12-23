@@ -16060,6 +16060,593 @@ function incaTerraces(b) {
   railFence(L, [[0.96, 1.5], [1.16, 1.46], [1.32, 1.34]], height, { h: 0.075, gap: 0.1 })
 }
 
+// ---------- 俄式特色住宿 ----------
+// 雪中的木造莊園：洋蔥圓頂、帳篷尖塔、桶形山牆、環繞的雕花外廊，前面是木拱門、雪橇馬車與暖爐小屋
+// 沿封閉平面輪廓鋪的積雪披簷：外圈圓潤、微微起伏，往內收到牆邊
+function snowCollar(L, outer, inner, y0, y1, thick = 0.034, token = 'snow') {
+  const n = outer.length
+  const rows = [[0, 0], [0.0, 0.55], [0.035, 0.95], [0.12, 1.08], [0.36, 1.05], [0.7, 1.02], [1, 0.95]]
+  const at = (i, r) => {
+    const [t, k] = rows[r]
+    const [a, c] = [outer[i % n], inner[i % n]]
+    const wave = r > 1 && r < 6 ? 0.005 * Math.sin(a[0] * 31 + a[1] * 23) + 0.0035 * Math.sin(a[0] * 57 - a[1] * 41 + r) : 0
+    const out = r === 1 ? 0.009 : r === 2 ? 0.004 : 0
+    const d = Math.hypot(a[0] - c[0], a[1] - c[1]) || 1
+    return [a[0] + (c[0] - a[0]) * t + ((a[0] - c[0]) / d) * out, y0 + (y1 - y0) * t + thick * k + wave, a[1] + (c[1] - a[1]) * t + ((a[1] - c[1]) / d) * out]
+  }
+  const position = []
+  for (let r = 0; r < rows.length; r += 1) for (let i = 0; i <= n; i += 1) position.push(...at(i, r))
+  const index = []
+  for (let r = 0; r < rows.length - 1; r += 1) for (let i = 0; i < n; i += 1) {
+    const [p, q] = [r * (n + 1) + i, (r + 1) * (n + 1) + i]
+    index.push(p, p + 1, q, p + 1, q + 1, q)
+  }
+  const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3))
+  g.setIndex(index)
+  g.computeVertexNormals()
+  L.fine(g.toNonIndexed(), token)
+}
+// 逆時針（由上往下看）取樣的矩形與正八邊形輪廓
+const rectLine = (x0, x1, z0, z1, n = 26) => {
+  const corners = [[x0, z1], [x1, z1], [x1, z0], [x0, z0]]
+  return corners.flatMap(([ax, az], k) => {
+    const [bx, bz] = corners[(k + 1) % 4]
+    return Array.from({ length: n }, (_, i) => [ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n])
+  })
+}
+const octLine = (r, n = 5) => Array.from({ length: 8 * n }, (_, i) => {
+  const [k, t] = [Math.floor(i / n), (i % n) / n]
+  const [a, c] = [(k + 0.5) * (Math.PI / 4), (k + 1.5) * (Math.PI / 4)]
+  return [(Math.sin(a) * (1 - t) + Math.sin(c) * t) * r, (Math.cos(a) * (1 - t) + Math.cos(c) * t) * r]
+})
+const octagon = (r0, r1, h) => new CylinderGeometry(r0, r1, h, 8, 1).rotateY(Math.PI / 8).toNonIndexed()
+
+// 雕花窗：淺色窗框、三角或拱形窗楣、窗台與兩側小柱
+function carvedWindow(F, x, y, w = 0.07, h = 0.11, { arch = false, trim = 'logLight' } = {}) {
+  F.fine(box(w + 0.028, h + 0.02, 0.014), trim, [x, y, 0.006])
+  F.fine(box(w, h, 0.018), 'suiteLit', [x, y, 0.006])
+  F.fine(box(0.0045, h, 0.022), 'logDeep', [x, y, 0.006])
+  for (const t of [-0.17, 0.17]) F.fine(box(w, 0.0038, 0.022), 'logDeep', [x, y + h * t, 0.006])
+  F.fine(rbox(w + 0.046, 0.011, 0.028, 0.004), trim, [x, y - h / 2 - 0.012, 0.01])
+  F.fine(rbox(w + 0.04, 0.009, 0.024, 0.0035), 'snow', [x, y - h / 2 - 0.003, 0.014])
+  for (const s of [-1, 1]) F.fine(cyl(0.0045, 0.0045, h + 0.012, 7), 'champagneMatte', [x + s * (w / 2 + 0.008), y, 0.016])
+  if (arch) {
+    F.fine(cyl(w / 2 + 0.013, w / 2 + 0.013, 0.014, 16).rotateX(HALF), trim, [x, y + h / 2, 0.006])
+    F.fine(cyl(w / 2, w / 2, 0.018, 16).rotateX(HALF), 'suiteLit', [x, y + h / 2, 0.006])
+    F.fine(box(0.0045, w / 2, 0.022), 'logDeep', [x, y + h / 2 + w / 4, 0.006])
+    return
+  }
+  F.fine(rbox(w + 0.05, 0.011, 0.028, 0.004), trim, [x, y + h / 2 + 0.013, 0.01])
+  const peak = new Shape([new Vector2(-w / 2 - 0.02, 0), new Vector2(w / 2 + 0.02, 0), new Vector2(0, w * 0.42)])
+  F.fine(new ExtrudeGeometry(peak, { depth: 0.018, bevelEnabled: false }), 'champagneMatte', [x, y + h / 2 + 0.018, 0])
+  F.fine(ball(0.0055, 7, 5), 'logDeep', [x, y + h / 2 + 0.03, 0.018])
+  for (const s of [-1, 1]) F.strut([x + s * (w / 2 + 0.024), y + h / 2 + 0.018, 0.013], [x, y + h / 2 + 0.024 + w * 0.42, 0.013], 0.0048, trim, false, 5)
+}
+
+// 三橫的十字架（玫瑰金）
+function threeBarCross(T, [x, y, z], h = 0.15) {
+  T.fine(ball(h * 0.075, 9, 7), 'copper', [x, y + h * 0.05, z])
+  T.fine(box(h * 0.055, h, h * 0.055), 'copper', [x, y + h / 2, z])
+  for (const [t, w, tilt] of [[0.86, 0.2, 0], [0.68, 0.46, 0], [0.4, 0.28, -0.42]]) {
+    T.fine(box(h * w, h * 0.05, h * 0.05), 'copper', [x, y + h * t, z], [0, 0, tilt])
+    if (!tilt) for (const s of [-1, 1]) T.fine(ball(h * 0.036, 6, 5), 'copper', [x + (s * h * w) / 2, y + h * t, z])
+  }
+}
+
+// 洋蔥圓頂：一瓣瓣扭轉的彩色條紋、頂上積雪；下面是有拱形飾板的鼓座
+const ONION = [[0.62, 0], [0.86, 0.1], [0.99, 0.24], [1, 0.36], [0.9, 0.5], [0.68, 0.64], [0.42, 0.76], [0.22, 0.86], [0.1, 0.94], [0.04, 1]]
+function onionDome(T, [x, y, z], r, colors, { twist = 1.5, strips = 12, snow = 0.55, cross = 0.16 } = {}) {
+  const line = new CatmullRomCurve3(ONION.map(([a, h]) => v3(a * r, h * r * 2.05, 0)), false, 'centripetal').getPoints(20)
+  const at = (u, k, grow = 1, twisted = true) => {
+    const p = line[k]
+    const a = u * Math.PI * 2 + (twisted ? twist * (k / 20) : 0)
+    const puff = grow * (1 + (twisted ? 0.05 * Math.abs(Math.sin(u * strips * Math.PI)) : 0))
+    return [x + Math.sin(a) * p.x * puff, y + p.y + (grow - 1) * r * 0.9, z + Math.cos(a) * p.x * puff]
+  }
+  const mesh = (token, us, from, to, grow, twisted) => {
+    const position = []
+    const index = []
+    const w = us.length
+    for (let k = from; k <= to; k += 1) for (const u of us) position.push(...at(u, typeof k === 'number' ? k : 0, grow, twisted))
+    for (let k = 0; k < to - from; k += 1) for (let i = 0; i < w - 1; i += 1) index.push(k * w + i, k * w + i + 1, (k + 1) * w + i, k * w + i + 1, (k + 1) * w + i + 1, (k + 1) * w + i)
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3))
+    g.setIndex(index)
+    g.computeVertexNormals()
+    T.fine(g.toNonIndexed(), token)
+  }
+  for (let s = 0; s < strips; s += 1) mesh(colors[s % colors.length], [0, 1, 2, 3, 4].map((i) => (s + i / 4) / strips), 0, 20, 1, true)
+  // 積雪：邊緣一波一波往下垂
+  if (snow) {
+    const position = []
+    const [n, m] = [36, 8]
+    for (let j = 0; j <= m; j += 1) for (let i = 0; i <= n; i += 1) {
+      const u = i / n
+      const start = 20 * (snow + 0.07 * Math.sin(u * 19) + 0.05 * Math.sin(u * 31.4 + 1))
+      const f = Math.min(19.4, start + ((19.4 - start) * j) / m)
+      const [p, q] = [line[Math.floor(f)], line[Math.min(20, Math.floor(f) + 1)]]
+      const t = f - Math.floor(f)
+      const [pr, py] = [(p.x + (q.x - p.x) * t) * (j ? 1.07 : 1.0) + (j ? 0.003 : 0), p.y + (q.y - p.y) * t + (j ? 0.004 : 0)]
+      position.push(x + Math.sin(u * Math.PI * 2) * pr, y + py, z + Math.cos(u * Math.PI * 2) * pr)
+    }
+    const index = []
+    for (let j = 0; j < m; j += 1) for (let i = 0; i < n; i += 1) {
+      const [p, q] = [j * (n + 1) + i, (j + 1) * (n + 1) + i]
+      index.push(p, p + 1, q, p + 1, q + 1, q)
+    }
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3))
+    g.setIndex(index)
+    g.computeVertexNormals()
+    T.fine(g.toNonIndexed(), 'snow')
+  }
+  T.fine(ring(r * 0.62, r * 0.07), 'champagneMatte', [x, y + 0.002, z], [HALF, 0, 0])
+  threeBarCross(T, [x, y + r * 2.0, z], cross)
+}
+function domeDrum(T, [x, y, z], r, h, body = 'rosTrim', panel = 'rosMint') {
+  T.fine(cyl(r, r, h, 20), body, [x, y + h / 2, z])
+  for (const t of [0.05, 0.86, 0.97]) T.fine(ring(r + 0.002, 0.0055), t === 0.86 ? 'linen' : 'champagneMatte', [x, y + h * t, z], [HALF, 0, 0])
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2
+    const F = placed(T, [x + Math.sin(a) * r, y, z + Math.cos(a) * r], a)
+    F.fine(box(r * 0.46, h * 0.5, 0.008), i % 2 ? panel : 'linen', [0, h * 0.4, -0.001])
+    F.fine(cyl(r * 0.23, r * 0.23, 0.008, 12).rotateX(HALF), i % 2 ? panel : 'linen', [0, h * 0.65, -0.001])
+    F.fine(box(r * 0.2, h * 0.42, 0.011), 'suiteLit', [0, h * 0.4, -0.001])
+  }
+}
+
+// 桶形山牆屋頂（bochka）：斷面像洋蔥，沿 z 延伸；下半是木瓦、上半積雪，兩端是有拱窗的木板山花
+const bochkaLine = (w, h, n = 18) => {
+  const half = new CatmullRomCurve3([[0.47, 0], [0.535, 0.12], [0.52, 0.28], [0.42, 0.46], [0.27, 0.61], [0.13, 0.76], [0.045, 0.9], [0, 1]].map(([x, y]) => v3(x * w, y * h, 0)), false, 'centripetal').getPoints(n)
+  return [...half, ...half.slice(0, -1).reverse().map((p) => v3(-p.x, p.y, 0))]
+}
+function bochka(T, w, h, len, ends = [1]) {
+  const line = bochkaLine(w, h)
+  const shape = new Shape(line.map((p) => new Vector2(p.x, p.y)))
+  T.fine(new ExtrudeGeometry(shape, { depth: len, bevelEnabled: false }).translate(0, 0, -len / 2), 'rosMintDeep')
+  // 木瓦：下半段一片片
+  for (const s of [-1, 1]) for (let k = 0; k < 6; k += 1) {
+    const p = line[k * 2 + 1]
+    const q = line[k * 2 + 2]
+    const n = Math.round(len / 0.034)
+    for (let i = 0; i < n; i += 1) T.fine(box(0.007, 0.035, len / n - 0.003), ['rosMint', 'rosMintDeep', 'rosMint', 'verdigrisLight'][(i * 3 + k) % 4], [s * (p.x + 0.002), p.y, -len / 2 + (len / n) * (i + 0.5)], [0, 0, s * Math.atan2(p.x - q.x, q.y - p.y)])
+  }
+  // 積雪
+  const snow = line.filter((p) => p.y > h * 0.3)
+  const outer = snow.map((p, i) => {
+    const [a, c] = [snow[Math.max(0, i - 1)], snow[Math.min(snow.length - 1, i + 1)]]
+    const [dx, dy] = [c.x - a.x, c.y - a.y]
+    const d = Math.hypot(dx, dy) || 1
+    const edge = Math.min(1, Math.min(i, snow.length - 1 - i) / 2)
+    const t = (0.013 + 0.011 * Math.min(1, edge)) * (1 + 0.16 * Math.sin(i * 2.1))
+    return new Vector2(p.x + (dy / d) * t, p.y - (dx / d) * t)
+  })
+  T.fine(new ExtrudeGeometry(new Shape(outer), { depth: len - 0.05, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.004, bevelSegments: 2 }).translate(0, 0, -(len - 0.05) / 2), 'snow')
+  for (const e of ends) {
+    const F = placed(T, [0, 0, (e * len) / 2], e > 0 ? 0 : Math.PI)
+    F.fine(new ExtrudeGeometry(new Shape(line.map((p) => new Vector2(p.x * 0.9, p.y * 0.92))), { depth: 0.008, bevelEnabled: false }), 'logWood')
+    for (let i = 1; i < 9; i += 1) {
+      const y = i * 0.026
+      const p = line.find((c) => c.y >= y / 0.92)
+      if (p && p.x * 0.9 > 0.02 && y < h * 0.8) F.fine(box(p.x * 1.74, 0.0045, 0.012), 'logDeep', [0, y, 0.004])
+    }
+    // 雕花邊框：兩道邊條與圓珠
+    for (let i = 0; i < line.length - 1; i += 1) {
+      const [p, q] = [line[i], line[i + 1]]
+      F.strut([p.x, p.y, 0.008], [q.x, q.y, 0.008], 0.0095, 'logLight', false, 6)
+      F.strut([p.x * 0.9, p.y * 0.92, 0.011], [q.x * 0.9, q.y * 0.92, 0.011], 0.0045, 'champagneMatte', false, 5)
+      if (i % 2) F.fine(ball(0.005, 6, 4), 'logDeep', [p.x * 0.955, p.y * 0.965, 0.018])
+    }
+    carvedWindow(placed(F, [0, 0, 0.006]), 0, h * 0.36, 0.05, 0.075, { arch: true })
+    F.fine(cone(0.012, 0.034, 8), 'copper', [0, h + 0.02, 0.006])
+    F.fine(ball(0.0085, 8, 6), 'copper', [0, h + 0.012, 0.006])
+  }
+}
+
+// 八角帳篷尖頂：木瓦菱格、稜線、一圈小老虎窗
+function tentRoof(T, y, r, top, h, tones) {
+  T.fine(octagon(top, r, h), tones[0], [0, y + h / 2, 0])
+  const at = (k, t) => {
+    const a = (k + 0.5) * (Math.PI / 4)
+    const q = r + (top - r) * t + 0.002
+    return [Math.sin(a) * q, y + h * t, Math.cos(a) * q]
+  }
+  const mix = (p, q, s) => p.map((c, i) => c + (q[i] - c) * s)
+  for (let k = 0; k < 8; k += 1) {
+    T.strut(at(k, 0), at(k, 1), 0.006, tones[2], false, 6)
+    const rows = 9
+    for (let i = 0; i < rows; i += 1) {
+      const [t0, t1] = [i / rows, (i + 1) / rows]
+      const n = t0 < 0.3 ? 4 : t0 < 0.68 ? 3 : 2
+      for (let j = 0; j < n; j += 1) {
+        T.strut(mix(at(k, t0), at(k + 1, t0), j / n), mix(at(k, t1), at(k + 1, t1), (j + 0.5) / n), 0.0024, tones[1], false, 4)
+        T.strut(mix(at(k, t0), at(k + 1, t0), (j + 1) / n), mix(at(k, t1), at(k + 1, t1), (j + 0.5) / n), 0.0024, tones[1], false, 4)
+      }
+    }
+  }
+}
+
+const frostBirch = tagged('prop', function frostBirch(L, [x, z], y, h = 0.7, seed = 1) {
+  const T = placed(L, [x, y, z], seed)
+  T.fine(taperTube(smoothLine([[0, 0, 0], [0.012, h * 0.4, 0.006], [-0.004, h * 0.75, 0], [0.004, h, 0.004]], 10), (t) => 0.0135 * (1 - t * 0.8), { sides: 7 }), 'feltDeep')
+  for (let i = 0; i < 9; i += 1) T.fine(box(0.014, 0.0035, 0.004), 'logDeep', [0.006, h * (0.06 + i * 0.07), 0.0105 - i * 0.0006], [0, i * 0.4, 0.2 * Math.sin(i * 3)])
+  for (let i = 0; i < 26; i += 1) {
+    const t = 0.32 + (i / 26) * 0.64
+    const a = i * 2.4 + seed
+    const len = h * (0.34 - 0.24 * Math.abs(t - 0.45)) * (0.8 + 0.3 * hash2(i, seed))
+    const from = [0.003, h * t, 0.002]
+    const mid = [Math.cos(a) * len * 0.55, h * t + len * 0.5, Math.sin(a) * len * 0.55]
+    const tip = [Math.cos(a) * len, h * t + len * 0.55, Math.sin(a) * len]
+    T.strut(from, mid, 0.003, 'feltDeep', false, 4)
+    T.strut(mid, tip, 0.002, 'snowField', false, 4)
+    for (let j = 0; j < 5; j += 1) {
+      const s = 0.35 + j * 0.16
+      const p = s < 0.6 ? from.map((c, q) => c + (mid[q] - c) * (s / 0.6)) : mid.map((c, q) => c + (tip[q] - c) * ((s - 0.6) / 0.4))
+      const b = a + (j % 2 ? 1.1 : -1.1)
+      T.strut(p, [p[0] + Math.cos(b) * len * 0.3, p[1] + len * (0.2 - (j % 3) * 0.16), p[2] + Math.sin(b) * len * 0.3], 0.0015, 'snow', false, 4)
+    }
+  }
+})
+
+// 有小屋頂的水井
+const roofedWell = tagged('prop', function roofedWell(L, [x, z], y, rotY = 0) {
+  const W = placed(L, [x, y, z], rotY)
+  for (let r = 0; r < 3; r += 1) for (let i = 0; i < 10; i += 1) {
+    const a = ((i + (r % 2) / 2) / 10) * Math.PI * 2
+    W.fine(box(0.018, 0.024, 0.036), ['taihu', 'rockLight', 'britStoneGray'][(i + r) % 3], [Math.cos(a) * 0.06, 0.012 + r * 0.025, Math.sin(a) * 0.06], [0, -a, 0])
+  }
+  W.fine(cyl(0.052, 0.052, 0.006, 16), 'parkIron', [0, 0.06, 0])
+  W.fine(ring(0.06, 0.009), 'snow', [0, 0.08, 0], [HALF, 0, 0], [1, 1, 0.7])
+  for (const s of [-1, 1]) W.fine(box(0.013, 0.19, 0.013), 'logWood', [s * 0.074, 0.095, 0])
+  W.fine(cyl(0.007, 0.007, 0.17, 7).rotateZ(HALF), 'logDeep', [0, 0.14, 0])
+  W.fine(cyl(0.0017, 0.0017, 0.05, 4), 'straw', [0, 0.115, 0])
+  W.fine(cyl(0.015, 0.012, 0.024, 9), 'logLight', [0, 0.084, 0])
+  snowGable(W, [0, 0.185, 0], 0.15, 0.13, 0.055, { over: 0.018, eave: 0.02, snow: 0.02 })
+})
+
+// 三匹馬拉的雪橇簡化成一匹：紅色坐墊、彎翹的滑軌與馬軛
+const horseSleigh = (L, [x, z], y, rotY) => {
+  const T = placed(L, [x, y, z], rotY)
+  steppeHorse(T, [0.17, 0], 0, 0, 'horseBay', false, 1.18)
+  withTag({ kind: 'prop' }, () => {
+    for (const s of [-1, 1]) {
+      T.fine(taperTube(smoothLine([[-0.24, 0.016, s * 0.042], [-0.2, 0.006, s * 0.042], [-0.04, 0.006, s * 0.042], [0.0, 0.03, s * 0.042], [-0.005, 0.068, s * 0.042], [-0.028, 0.07, s * 0.042]], 20), () => 0.0048, { sides: 6 }), 'cedarDeep')
+      for (const px of [-0.19, -0.06]) T.fine(box(0.007, 0.034, 0.007), 'cedarDeep', [px, 0.024, s * 0.04])
+      // 車身側板：前低後高的弧線
+      const side = new Shape().moveTo(-0.225, 0).lineTo(-0.03, 0).quadraticCurveTo(0.0, 0.03, -0.012, 0.066).quadraticCurveTo(-0.04, 0.03, -0.09, 0.034).quadraticCurveTo(-0.16, 0.04, -0.2, 0.11).lineTo(-0.236, 0.11).closePath()
+      T.fine(new ExtrudeGeometry(side, { depth: 0.007, bevelEnabled: false }), 'cedar', [0, 0.042, s * 0.047 - 0.0035])
+      T.strut([-0.02, 0.055, s * 0.043], [0.2, 0.09, s * 0.043], 0.0034, 'logLight', false, 5)
+    }
+    T.fine(box(0.2, 0.009, 0.09), 'cedarDeep', [-0.125, 0.046, 0])
+    T.fine(rbox(0.07, 0.03, 0.086, 0.01), 'andeanRose', [-0.165, 0.068, 0])
+    T.fine(rbox(0.022, 0.07, 0.086, 0.01), 'andeanRose', [-0.208, 0.105, 0], [0, 0, 0.16])
+    T.fine(rbox(0.05, 0.02, 0.084, 0.008), 'cedar', [-0.06, 0.06, 0])
+    T.fine(rbox(0.06, 0.012, 0.09, 0.005), 'linen', [-0.14, 0.09, 0], [0, 0, 0.1])
+  })
+}
+
+// 木造莊園主屋
+function terem(L, y) {
+  const T = placed(L, [0, y, 0])
+  const B = 0.13
+  const [X0, X1, Z0, Z1] = [-0.98, 0.98, -0.98, 0.34] // 外廊外緣
+  // 木樁石墩、廊下暗面與木地板
+  T.fine(box(X1 - X0 - 0.1, B - 0.02, Z1 - Z0 - 0.1), 'logDeep', [0, B / 2 - 0.02, (Z0 + Z1) / 2])
+  for (const [a, c, along] of [[X0, X1, 0], [Z0, Z1, 1]]) for (const e of along ? [X0, X1] : [Z0, Z1]) for (let i = 0; i <= 8; i += 1) {
+    const p = a + 0.03 + ((c - a - 0.06) * i) / 8
+    const q = e + (e < 0 ? 0.03 : -0.03)
+    T.fine(rbox(0.055, 0.09, 0.055, 0.008), ['castleStone', 'castleStoneDeep', 'taihu'][i % 3], along ? [q, 0.02, p] : [p, 0.02, q])
+  }
+  const planks = Math.round((Z1 - Z0) / 0.03)
+  for (let i = 0; i < planks; i += 1) T.fine(box(X1 - X0, 0.014, (Z1 - Z0) / planks - 0.0025), ['bridgeWood', 'logLight', 'logWood', 'logLight'][(i * 3) % 4], [(X0 + X1) / 2, B - 0.007, Z0 + ((Z1 - Z0) / planks) * (i + 0.5)])
+  T.fine(box(X1 - X0 + 0.01, 0.026, 0.012), 'logWood', [0, B - 0.02, Z1])
+  for (const s of [X0, X1]) T.fine(box(0.012, 0.026, Z1 - Z0), 'logWood', [s, B - 0.02, (Z0 + Z1) / 2])
+
+  // ---- 牆體：右側主樓與左後方側樓 ----
+  const CORE = { x: 0.24, z: -0.36, w: 0.98, d: 0.92, h: 0.58 }
+  const WING = { x: -0.5, z: -0.52, w: 0.52, d: 0.52, h: 0.44 }
+  for (const [k, q] of [[CORE, 0], [WING, 1]]) {
+    T.fine(box(k.w - 0.02, k.h, k.d - 0.02), 'logDeep', [k.x, B + k.h / 2, k.z])
+    for (const [r, w, px, pz] of [[0, k.w, 0, k.d / 2], [Math.PI, k.w, 0, -k.d / 2], [HALF, k.d, k.w / 2, 0], [-HALF, k.d, -k.w / 2, 0]]) {
+      if (q && r === HALF) continue
+      const F = placed(T, [k.x + px, B, k.z + pz], r)
+      logWall(F, w, k.h)
+      // 一樓：門窗藏在外廊裡
+      const n = q ? [-0.13, 0.13] : [-0.33, -0.11, 0.11, 0.33]
+      n.forEach((c, i) => {
+        if (!r && ((q && i === 0) || (!q && i === 2))) {
+          for (const s of [-1, 1]) lodgeDoor(F, c + s * 0.034, 0.17, 'cedar')
+          F.fine(rbox(0.17, 0.014, 0.026, 0.004), 'logLight', [c, 0.186, 0.012])
+          F.fine(ball(0.009, 8, 6), 'lamp', [c + 0.095, 0.16, 0.022])
+        } else if (!(r === -HALF && !q && c < 0.0)) carvedWindow(F, c, 0.115, 0.062, 0.09)
+      })
+      // 二樓：正面一排雕花窗
+      if (q) for (const c of r === -HALF ? [-0.13, 0.13] : [-0.15, 0, 0.15]) carvedWindow(F, c, 0.375, 0.05, 0.06, { arch: true })
+      else if (Math.abs(r) !== HALF) for (const c of [-0.3, -0.1, 0.1, 0.3]) carvedWindow(F, c, 0.41, 0.068, 0.1)
+      else if (r === HALF) for (const c of [-0.24, 0, 0.24]) carvedWindow(F, c, 0.41, 0.068, 0.1)
+      else carvedWindow(F, 0.32, 0.41, 0.068, 0.1)
+      // 樓層橫木與簷下雕花
+      for (const [hy, t] of [[k.h - 0.006, 'logLight'], [k.h - 0.028, 'champagneMatte']]) F.fine(box(w + 0.03, 0.013, 0.022), t, [0, hy, 0.008])
+      const m = Math.round(w / 0.03)
+      for (let i = 0; i < m; i += 1) F.fine(cone(0.0085, 0.02, 4).rotateX(Math.PI), 'logLight', [-w / 2 + (w / m) * (i + 0.5), k.h - 0.044, 0.014])
+    }
+  }
+
+  // ---- 環繞外廊：雕花柱、欄杆、積雪披簷 ----
+  const eave = 0.4
+  const GAPS = { front: [[-0.72, -0.4], [0.56, 0.86]], left: [[-0.72, -0.42]] }
+  const side = (F, a, c, gaps = []) => {
+    const n = Math.round((c - a) / 0.16)
+    const px = Array.from({ length: n + 1 }, (_, i) => a + ((c - a) * i) / n)
+    px.forEach((p, i) => {
+      F.fine(box(0.024, 0.05, 0.024), 'logLight', [p, 0.025, 0])
+      F.fine(new LatheGeometry([[0.009, 0], [0.0125, 0.02], [0.0085, 0.045], [0.014, 0.075], [0.014, 0.1], [0.0085, 0.13], [0.012, 0.155], [0.009, 0.17]].map(([q, h]) => new Vector2(q, h)), 9), i % 2 ? 'logWood' : 'cedar', [p, 0.05, 0])
+      F.fine(box(0.026, 0.034, 0.026), 'logLight', [p, 0.236, 0])
+      if (i === n) return
+      const [q0, q1] = [p, px[i + 1]]
+      const mid = (q0 + q1) / 2
+      // 拱形雕花楣板
+      const arch = new Shape().moveTo(-0.08, 0.03).lineTo(0.08, 0.03).lineTo(0.08, -0.03).quadraticCurveTo(0.055, 0.006, 0, 0.012).quadraticCurveTo(-0.055, 0.006, -0.08, -0.03).closePath()
+      F.fine(new ExtrudeGeometry(arch, { depth: 0.009, bevelEnabled: false }), 'logLight', [mid, 0.232, -0.0045], [0, 0, 0], [(q1 - q0) / 0.16, 1, 1])
+      if (gaps.some(([g0, g1]) => mid > g0 && mid < g1)) return
+      for (const [h, t] of [[0.088, 'logLight'], [0.018, 'logWood']]) F.fine(box(q1 - q0, 0.0095, 0.013), t, [mid, h, 0])
+      const m = Math.round((q1 - q0) / 0.0225)
+      for (let j = 1; j < m; j += 1) F.fine(cyl(0.0036, 0.0036, 0.066, 5), 'logWood', [q0 + ((q1 - q0) * j) / m, 0.053, 0])
+      F.fine(rbox(q1 - q0 - 0.03, 0.008, 0.015, 0.0035), 'snow', [mid, 0.096, 0])
+    })
+    F.fine(box(c - a + 0.03, 0.016, 0.022), 'logWood', [(a + c) / 2, 0.262, 0])
+  }
+  side(placed(T, [0, B, Z1 - 0.025]), X0 + 0.025, X1 - 0.025, GAPS.front)
+  side(placed(T, [0, B, Z0 + 0.025], Math.PI), -X1 + 0.025, -X0 - 0.025)
+  side(placed(T, [X0 + 0.025, B, 0], -HALF), Z0 + 0.025, Z1 - 0.025, GAPS.left)
+  side(placed(T, [X1 - 0.025, B, 0], HALF), -Z1 + 0.025, -Z0 - 0.025)
+  const outer = rectLine(X0 - 0.05, X1 + 0.05, Z0 - 0.05, Z1 + 0.05)
+  const inner = rectLine(-0.75, 0.72, -0.8, -0.24)
+  snowCollar(T, outer, inner, eave - 0.012, 0.49, 0.012, 'logDeep')
+  snowCollar(T, outer, inner, eave, 0.505, 0.042)
+  T.fine(box(1.5, 0.05, 0.58), 'snow', [-0.015, 0.515, -0.52])
+  for (const [r, w, x, z] of [[0, 2.0, 0, Z1 + 0.052], [-HALF, 1.36, X0 - 0.052, -0.32], [HALF, 1.36, X1 + 0.052, -0.32]]) icicles(placed(T, [x, eave - 0.002, z], r), w, 0, 0)
+  // 牆腳的積雪
+  for (const [p, q] of [[[-0.26, 0.112], [0.74, 0.112]], [[0.742, 0.1], [0.742, -0.82]], [[-0.76, -0.248], [-0.26, -0.248]], [[-0.772, -0.26], [-0.772, -0.78]], [[-0.262, 0.1], [-0.262, -0.24]]]) T.strut([p[0], 0.545, p[1]], [q[0], 0.545, q[1]], 0.02, 'snow', false, 8)
+  // 廊燈
+  for (const x of [-0.82, -0.18, 0.3, 0.92]) T.fine(ball(0.012, 8, 6), 'lamp', [x, 0.35, 0.18])
+
+  // ---- 左側正面的山牆門廊與三道階梯 ----
+  const G = placed(T, [-0.56, 0, Z1])
+  for (const s of [-1, 1]) for (const pz of [0.24]) {
+    G.fine(box(0.026, 0.29, 0.026), 'logLight', [s * 0.15, 0.145, pz])
+    G.fine(new LatheGeometry([[0.013, 0], [0.018, 0.03], [0.012, 0.06], [0.018, 0.09], [0.013, 0.12]].map(([q, h]) => new Vector2(q, h)), 10), 'cedar', [s * 0.15, 0.24, pz])
+    G.strut([s * 0.15, 0.36, pz], [s * 0.15, 0.36, 0], 0.011, 'logWood', false, 6)
+  }
+  const R = placed(G, [0, 0.36, 0.085], HALF)
+  snowGable(R, [0, 0, 0], 0.4, 0.34, 0.15, { over: 0.03, eave: 0.045, snow: 0.04 })
+  boardGable(placed(G, [0, 0.36, 0.262]), 0.165, 0.145, { truss: false })
+  for (const s of [-1, 1]) G.strut([s * 0.21, 0.35, 0.318], [0, 0.522, 0.318], 0.009, 'logLight', false, 6)
+  G.fine(cyl(0.024, 0.024, 0.014, 14).rotateX(HALF), 'suiteLit', [0, 0.42, 0.268])
+  G.fine(ring(0.024, 0.005), 'logLight', [0, 0.42, 0.274])
+  icicles(placed(G, [0.222, 0.342, 0.085], HALF), 0.38, 0, 0)
+  icicles(placed(G, [-0.222, 0.342, 0.085], -HALF), 0.38, 0, 0)
+  timberStair(placed(T, [-0.56, 0, 0]), 0, [Z1 + 0.006, B], [Z1 + 0.235, 0.004], 0.235)
+  timberStair(placed(T, [0.71, 0, 0]), 0, [Z1 + 0.006, B], [Z1 + 0.2, 0.004], 0.24)
+  timberStair(placed(T, [X0, 0, -0.57], -HALF), 0, [0.006, B], [0.2, 0.004], 0.24)
+
+  // ---- 主樓屋頂：兩座交叉的桶形山牆、四座洋蔥圓頂與中央帳篷尖塔 ----
+  const top = B + CORE.h
+  const K = placed(T, [CORE.x, top, CORE.z])
+  snowCollar(K, rectLine(-0.54, 0.54, -0.51, 0.51), rectLine(-0.1, 0.1, -0.1, 0.1), 0, 0.12, 0.034)
+  K.fine(box(1.07, 0.014, 1.01), 'logLight', [0, -0.002, 0])
+  bochka(placed(K, [0, 0.004, 0]), 0.56, 0.36, 1.06, [1, -1])
+  bochka(placed(K, [0, 0.004, 0], HALF), 0.52, 0.34, 1.12, [1, -1])
+  const [ROSE, MINT] = [['rosPink', 'linen', 'rosPinkDeep'], ['rosMint', 'linen', 'rosMintDeep', 'rosPink']]
+  for (const [dx, dz, up, colors] of [[-0.36, 0.34, 0, MINT], [0.36, 0.34, 0, ROSE], [-0.36, -0.34, 0.06, ROSE], [0.36, -0.34, 0.06, MINT]]) {
+    const P = placed(K, [dx, 0.02, dz])
+    P.fine(rbox(0.16, 0.14 + up, 0.16, 0.006), 'logWood', [0, (0.14 + up) / 2, 0])
+    for (const hy of [0.4, 0.7]) P.fine(rbox(0.168, 0.011, 0.168, 0.004), 'logLight', [0, (0.14 + up) * hy, 0])
+    snowCollar(P, rectLine(-0.092, 0.092, -0.092, 0.092, 6), rectLine(-0.04, 0.04, -0.04, 0.04, 6), 0.136 + up, 0.16 + up, 0.018)
+    domeDrum(P, [0, 0.165 + up, 0], 0.045, 0.11)
+    onionDome(P, [0, 0.278 + up, 0], 0.09, colors, { cross: 0.12, snow: 0.52 })
+  }
+  // 中央八角塔
+  const O = placed(K, [0, 0.16, 0])
+  O.fine(octagon(0.185, 0.185, 0.26), 'logWood', [0, 0.13, 0])
+  for (let i = 0; i < 9; i += 1) O.fine(octagon(0.19, 0.19, 0.006), i % 2 ? 'logLight' : 'logDeep', [0, 0.014 + i * 0.027, 0])
+  for (let k = 0; k < 8; k += 1) {
+    const a = (k * Math.PI) / 4
+    const F = placed(O, [Math.sin(a) * 0.173, 0, Math.cos(a) * 0.173], a)
+    if (!(k % 2)) carvedWindow(F, 0, 0.165, 0.044, 0.07, { arch: true })
+    const c = a + Math.PI / 8
+    O.fine(cyl(0.0095, 0.0095, 0.26, 7), 'logLight', [Math.sin(c) * 0.187, 0.13, Math.cos(c) * 0.187])
+  }
+  O.fine(octagon(0.215, 0.2, 0.018), 'champagneMatte', [0, 0.262, 0])
+  snowCollar(O, octLine(0.235), octLine(0.15), 0.268, 0.29, 0.028)
+  // 尖塔底下一圈小桶形山牆
+  for (let k = 0; k < 8; k += 1) {
+    const a = (k * Math.PI) / 4
+    const F = placed(O, [Math.sin(a) * 0.15, 0.292, Math.cos(a) * 0.15], a)
+    const line = bochkaLine(0.085, 0.085, 7)
+    F.fine(new ExtrudeGeometry(new Shape(line.map((p) => new Vector2(p.x, p.y))), { depth: 0.04, bevelEnabled: false }).translate(0, 0, -0.02), k % 2 ? 'rosMint' : 'rosTrim')
+    F.fine(new ExtrudeGeometry(new Shape(line.map((p) => new Vector2(p.x * 0.66, p.y * 0.66))), { depth: 0.004, bevelEnabled: false }), 'linen', [0, 0.008, 0.02])
+    F.fine(cyl(0.011, 0.011, 0.006, 10).rotateX(HALF), 'suiteLit', [0, 0.03, 0.024])
+    F.fine(ball(0.014, 8, 6), 'snow', [0, 0.078, 0], [0, 0, 0], [1, 0.7, 1.4])
+  }
+  tentRoof(O, 0.3, 0.15, 0.042, 0.27, ['rosPink', 'rosPinkDeep', 'rosMint'])
+  domeDrum(O, [0, 0.565, 0], 0.038, 0.055)
+  onionDome(O, [0, 0.62, 0], 0.055, ['copper'], { cross: 0.15, snow: 0.6 })
+
+  // ---- 左側樓：積雪屋頂與鐘樓 ----
+  const W = placed(T, [WING.x, B + WING.h, WING.z])
+  W.fine(box(0.6, 0.014, 0.6), 'logLight', [0, -0.002, 0])
+  snowCollar(W, rectLine(-0.31, 0.27, -0.31, 0.31, 12), rectLine(-0.1, 0.1, -0.1, 0.1, 12), 0, 0.07, 0.036)
+  W.fine(octagon(0.185, 0.195, 0.12), 'rosTrim', [0, 0.11, 0])
+  for (const [hy, r, t] of [[0.09, 0.2, 'champagneMatte'], [0.168, 0.21, 'logLight'], [0.18, 0.2, 'bridgeWood']]) W.fine(octagon(r, r, 0.013), t, [0, hy, 0])
+  for (let k = 0; k < 8; k += 1) {
+    const [a, c] = [(k + 0.5) * (Math.PI / 4), (k + 1.5) * (Math.PI / 4)]
+    const p = (r, h, q = a) => [Math.sin(q) * r, h, Math.cos(q) * r]
+    W.fine(cyl(0.0105, 0.013, 0.17, 8), 'cedar', p(0.172, 0.27))
+    W.fine(ball(0.0155, 8, 6), 'logLight', p(0.172, 0.27))
+    for (const h of [0.245, 0.202]) W.strut(p(0.172, h), p(0.172, h, c), 0.0055, 'logLight', false, 5)
+    for (let j = 1; j < 5; j += 1) {
+      const [u, w] = [p(0.172, 0), p(0.172, 0, c)]
+      W.fine(cyl(0.0035, 0.0035, 0.045, 5), 'logWood', [u[0] + ((w[0] - u[0]) * j) / 5, 0.222, u[2] + ((w[2] - u[2]) * j) / 5])
+    }
+    // 柱間拱楣
+    const m = (a + c) / 2
+    const F = placed(W, [Math.sin(m) * 0.159, 0.335, Math.cos(m) * 0.159], m)
+    const arch = new Shape().moveTo(-0.066, 0.03).lineTo(0.066, 0.03).lineTo(0.066, -0.03).quadraticCurveTo(0.05, 0.012, 0, 0.014).quadraticCurveTo(-0.05, 0.012, -0.066, -0.03).closePath()
+    F.fine(new ExtrudeGeometry(arch, { depth: 0.01, bevelEnabled: false }), 'rosTrim', [0, 0, -0.005])
+  }
+  for (const [bx, bz, s] of [[0, 0, 1], [0.07, 0.03, 0.62], [-0.07, 0.02, 0.62]]) {
+    W.fine(new LatheGeometry([[0.032, 0], [0.028, 0.008], [0.021, 0.03], [0.015, 0.045], [0, 0.05]].map(([q, h]) => new Vector2(q * s, h * s)), 12), 'champagne', [bx, 0.275, bz])
+    W.fine(cyl(0.002, 0.002, 0.05, 4), 'logDeep', [bx, 0.345, bz])
+  }
+  W.fine(ball(0.013, 8, 6), 'lamp', [0, 0.35, 0.08])
+  W.fine(octagon(0.215, 0.2, 0.016), 'logLight', [0, 0.372, 0])
+  snowCollar(W, octLine(0.235), octLine(0.13), 0.376, 0.41, 0.03)
+  icicles(placed(W, [0, 0.376, 0.216]), 0.17, 0, 0)
+  tentRoof(W, 0.41, 0.145, 0.036, 0.26, ['rosMint', 'rosMintDeep', 'rosPink'])
+  domeDrum(W, [0, 0.665, 0], 0.03, 0.05, 'rosTrim', 'linen')
+  onionDome(W, [0, 0.715, 0], 0.044, ['rosMint', 'rosMintDeep'], { cross: 0.11, snow: 0.62 })
+}
+
+// 積雪小木屋：門、亮著的窗、磚煙囪與屋簷下的柴堆
+function snowCabin(L, [x, z], y, rotY) {
+  const T = placed(L, [x, y, z], rotY)
+  const [w, d, h] = [0.52, 0.4, 0.2]
+  T.fine(box(w + 0.02, 0.06, d + 0.02), 'castleStoneDeep', [0, 0.005, 0])
+  T.fine(box(w - 0.02, h, d - 0.02), 'logDeep', [0, 0.03 + h / 2, 0])
+  for (const [r, l, px, pz] of [[0, w, 0, d / 2], [Math.PI, w, 0, -d / 2], [HALF, d, w / 2, 0], [-HALF, d, -w / 2, 0]]) {
+    const F = placed(T, [px, 0.03, pz], r)
+    logWall(F, l, h)
+    if (Math.abs(r) === HALF) {
+      boardGable(placed(F, [0, h, 0]), l / 2, 0.17, { truss: false })
+      carvedWindow(F, 0.09, 0.115, 0.065, 0.075)
+      if (r < 0) {
+        lodgeDoor(F, -0.07, 0.15)
+        F.fine(rbox(0.09, 0.012, 0.05, 0.004), 'logLight', [-0.07, -0.02, 0.025])
+      }
+    } else for (const c of [-0.13, 0.11]) carvedWindow(F, c, 0.115, 0.07, 0.075)
+  }
+  snowGable(T, [0, 0.03 + h, 0], w, d, 0.17, { over: 0.06, eave: 0.065, snow: 0.046 })
+  icicles(placed(T, [0, h - 0.018, d / 2 + 0.064]), 0.56, 0, 0)
+  const C = placed(T, [0.1, h + 0.14, -0.06])
+  brickFace(placed(C, [0, 0, 0.034]), -0.034, 0.034, 0, 0.17, DUTCH_BRICKS, () => true, 0.024, 0.0125)
+  C.fine(box(0.068, 0.17, 0.066), 'dutchBrick', [0, 0.085, 0])
+  C.fine(rbox(0.086, 0.014, 0.086, 0.004), 'dutchBrickDeep', [0, 0.176, 0])
+  C.fine(rbox(0.078, 0.012, 0.078, 0.005), 'snow', [0, 0.188, 0])
+  chimneySmoke(C, [0, 0.215, 0], 1.1)
+}
+
+// 積雪的木拱門：兩側木柱、半開的木門與右側小門
+function snowGate(L, [x, z], y, rotY) {
+  const G = placed(L, [x, y, z], rotY)
+  const post = (px, h) => {
+    G.fine(rbox(0.055, h, 0.07, 0.006), 'logWood', [px, h / 2, 0])
+    for (const t of [0.12, 0.55, 0.9]) G.fine(rbox(0.064, 0.012, 0.079, 0.004), 'logLight', [px, h * t, 0])
+  }
+  for (const s of [-1, 1]) post(s * 0.2, 0.34)
+  post(0.42, 0.2)
+  // 拱形門楣
+  const beam = new Shape().moveTo(-0.23, 0.42).lineTo(0.23, 0.42).lineTo(0.23, 0.3).lineTo(0.172, 0.3).absarc(0, 0.22, 0.19, 0.43, Math.PI - 0.43, false).lineTo(-0.23, 0.3).closePath()
+  G.fine(new ExtrudeGeometry(beam, { depth: 0.036, bevelEnabled: false }), 'logLight', [0, 0, -0.018])
+  for (let i = 0; i < 9; i += 1) {
+    const a = 0.5 + (i / 8) * (Math.PI - 1.0)
+    for (const e of [-1, 1]) G.fine(ball(0.008, 7, 5), 'logDeep', [Math.cos(a) * 0.202, 0.22 + Math.sin(a) * 0.186, e * 0.02])
+  }
+  boardGable(placed(G, [0, 0.42, 0.02]), 0.24, 0.13, { truss: false, depth: 0.04 })
+  snowGable(placed(G, [0, 0.42, 0], HALF), [0, 0, 0], 0.12, 0.48, 0.13, { over: 0.035, eave: 0.045, snow: 0.036 })
+  snowGable(placed(G, [0.33, 0.21, 0]), [0, 0, 0], 0.18, 0.1, 0.05, { over: 0.02, eave: 0.03, snow: 0.028 })
+  // 門扇：大門往內敞開，小門關著
+  for (const s of [-1, 1]) {
+    const D = placed(G, [s * 0.168, 0, -0.03], s * -1.25)
+    const w = 0.14
+    D.fine(box(w, 0.23, 0.014), 'logWood', [-s * (w / 2) * -1 * -1, 0.13, 0])
+    for (let i = 1; i < 6; i += 1) for (const e of [-1, 1]) D.fine(box(0.003, 0.22, 0.003), 'logDeep', [-s * (w / 6) * i, 0.13, e * 0.0075])
+    for (const h of [0.06, 0.2]) for (const e of [-1, 1]) D.fine(box(w - 0.01, 0.014, 0.005), 'bronzeDeep', [-s * (w / 2), h, e * 0.009])
+  }
+  G.fine(box(0.17, 0.17, 0.016), 'cedar', [0.31, 0.095, 0])
+  for (let i = 1; i < 7; i += 1) G.fine(box(0.003, 0.16, 0.019), 'logDeep', [0.225 + i * 0.0243, 0.095, 0])
+}
+
+function snowTerem(b) {
+  const L = unlined(plinth(b, '俄式特色住宿', 3.6, 1.4, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R, Y] = [1.74, 0.34, 0.15]
+  const HOME = [0, -0.36]
+  const line = (points, n = 60) => smoothLine(points.map(([x, z]) => [x, 0, z]), n).map((p) => [p.x, p.z])
+  const paths = [
+    line([[-1.76, 0.16], [-1.4, 0.24], [-1.0, 0.56], [-0.6, 0.78], [-0.1, 0.8], [0.36, 0.76], [0.72, 0.66]]),
+    line([[-1.36, 0.26], [-1.24, -0.1], [-1.16, -0.5]], 24),
+    line([[-0.7, 0.76], [-0.46, 1.16], [0.1, 1.44], [0.8, 1.5], [1.4, 1.62], [1.5, 1.76]]),
+  ]
+  const near = (x, z) => paths.reduce((m, list) => list.reduce((q, [px, pz]) => Math.min(q, Math.hypot(px - x, pz - z)), m), 9)
+  const flats = [[1.2, 1.0, 0.46], [0.42, 1.12, 0.26], [-1.6, 0.16, 0.34], [-0.2, 1.4, 0.3]]
+  const height = (x, z) => {
+    let y = Y + 0.024 * Math.sin(x * 2.3 + 1) * Math.cos(z * 2.1) + 0.012 * Math.sin(x * 5.1 - z * 4.3) + 0.05 * ramp(1.25, 1.75, -z) + 0.03 * ramp(1.3, 1.75, Math.abs(x))
+    const inside = Math.max(Math.abs(x - HOME[0]) - 1.2, Math.abs(z - HOME[1]) - 0.95)
+    const k0 = 1 - ramp(0, 0.2, inside)
+    y = y * (1 - k0) + Y * k0
+    for (const [fx, fz, r] of flats) {
+      const k = 1 - ramp(r, r + 0.18, Math.hypot(x - fx, z - fz))
+      y = y * (1 - k) + Y * k
+    }
+    const d = near(x, z)
+    return y - 0.01 * (1 - ramp(0.1, 0.2, d)) - 0.007 * Math.exp(-(((d - 0.05) / 0.014) ** 2))
+  }
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.012 + Math.sin(z * 57 - x * 23) * 0.01
+  terrain(L, { M, R, N: 112, height, base: 'snowField', zones: [
+    ['snowTrack', (x, z) => 0.013 - Math.abs(near(x, z) - 0.05) + speck(x, z) * 0.35],
+    ['snowPacked', (x, z) => 0.14 - near(x, z) + speck(x, z)],
+  ] })
+  terrainSides(L, { M, R, height, strata: [['snowShadow', (x, z, y, u) => y * 0.36 + Math.sin(u * 6) * 0.012], ['snowShade', (x, z, y, u) => y * 0.74 + Math.sin(u * 4 + 1) * 0.012], ['snowField', () => 9]] })
+  const O = (x, z, dy = 0) => height(x, z) + dy
+
+  terem(L, Y - 0.006)
+  snowCabin(L, [1.2, 1.0], Y - 0.006, 0.12)
+  snowGate(L, [-1.62, 0.12], Y - 0.004, -HALF)
+
+  // ---- 院子：水井、火盆與長椅、雪橇馬車、柴堆、街燈 ----
+  roofedWell(L, [-1.5, -0.86], O(-1.5, -0.86, -0.004), 0.5)
+  roofedWell(L, [0.12, 0.6], O(0.12, 0.6, -0.004), 0)
+  desertFire(L, [0.42, 1.12], Y, 0)
+  for (const [x, z, a] of [[0.42, 0.95, 0], [0.42, 1.3, 0], [0.24, 1.12, HALF], [0.6, 1.12, HALF]]) logBench(placed(L, [0, O(x, z, -0.002), 0]), [x, z], a, 0.14)
+  horseSleigh(L, [-0.22, 1.4], O(-0.2, 1.4, 0.006), Math.PI)
+  woodPile(placed(L, [0, O(-0.84, 0.52, -0.003), 0]), [-0.86, 0.5], 0.2)
+  woodPile(placed(L, [0, Y - 0.004, 0]), [1.26, 1.32], 0.12)
+  for (const [x, z] of [[-1.0, 1.36], [0.2, 1.62], [0.86, 0.72], [-1.3, 0.5]]) parisLamp(placed(L, [0, O(x, z, -0.003), 0]), [x, z], 0.26)
+
+  // ---- 三道橫木的木圍欄 ----
+  const fence = (points) => {
+    railFence(L, points, height, { h: 0.13, gap: 0.2 })
+    const n = points.length - 1
+    for (let i = 0; i < n; i += 1) {
+      const [[x0, z0], [x1, z1]] = [points[i], points[i + 1]]
+      const m = Math.round(Math.hypot(x1 - x0, z1 - z0) / 0.1)
+      for (let k = 0; k < m; k += 1) {
+        const [x, z] = [x0 + ((x1 - x0) * (k + 0.5)) / m, z0 + ((z1 - z0) * (k + 0.5)) / m]
+        L.fine(rbox(0.085, 0.009, 0.012, 0.004), 'snow', [x, O(x, z, 0.112), z], [0, -Math.atan2(z1 - z0, x1 - x0), 0])
+      }
+    }
+  }
+  fence([[-1.63, -0.26], [-1.64, -0.8], [-1.6, -1.3], [-1.3, -1.6]])
+  fence([[-1.63, 0.68], [-1.62, 1.2], [-1.4, 1.56], [-0.9, 1.63], [-0.4, 1.63]])
+  fence([[0.42, 1.63], [0.9, 1.63], [1.24, 1.62]])
+  fence([[1.63, 1.2], [1.64, 0.6], [1.64, 0.0], [1.64, -0.6], [1.6, -1.2]])
+
+  // ---- 積雪雲杉、結霜的白樺與枯枝 ----
+  for (const [x, z, s] of [[-1.44, -1.36, 1.15], [-1.2, -1.52, 0.95], [-0.34, -1.58, 1.0], [0.5, -1.58, 1.0], [1.24, -1.46, 1.2], [1.52, -1.3, 0.9], [1.42, 0.3, 1.05], [1.5, 1.5, 0.85], [-1.36, 1.16, 0.95], [-1.06, 1.12, 0.55], [1.44, -0.3, 0.8]]) snowFir(L, [x, z], O(x, z, -0.006), s)
+  for (const [x, z, h] of [[-1.12, -1.2, 0.7], [1.4, -0.92, 0.78], [-0.8, -1.5, 0.66], [0.9, -1.56, 0.7]]) frostBirch(L, [x, z], O(x, z, -0.004), h, x * 3)
+  for (const [x, z, s] of [[-1.44, -0.44, 1], [-1.5, 0.92, 0.9], [-0.7, 1.52, 0.7], [0.62, 1.5, 0.9], [1.44, 0.62, 0.8], [-0.24, 0.62, 0.7], [1.3, 0.06, 0.8]]) bareShrub(L, [x, z], O(x, z, -0.004), s)
+  for (const [x, z, r] of [[-1.2, 0.86, 0.09], [-0.16, 1.12, 0.07], [0.9, 1.44, 0.07], [1.36, -0.6, 0.1], [-1.4, -0.62, 0.07], [0.42, 0.5, 0.06], [-1.16, -1.24, 0.1]]) L.fine(ball(r, 14, 8), 'snow', [x, O(x, z, -r * 0.12), z], [0, r * 90, 0], [1.4, 0.4, 1])
+
+  // ---- 旅客 ----
+  winterFolk(L, [-0.94, 0.78], O(-0.94, 0.78, 0.002), 0.9, ['rosMintDeep', 'graphite', 'bark'])
+  winterFolk(L, [-0.98, 0.98], O(-0.98, 0.98, 0.002), -0.6, ['andeanRose', 'cedarDeep', 'bark'])
+  winterFolk(L, [0.96, 0.52], O(0.96, 0.52, 0.002), -1.2, ['cedarDeep', 'graphite', 'bark'])
+  winterFolk(L, [-0.3, 0.98], O(-0.3, 0.98, 0.002), 1.2, ['nordicRed', 'graphite', 'champagne'], [[1, 0], 0.09])
+  for (const [x, z] of [[-0.9, 0.74], [-1.02, 1.0], [1.0, 0.5]]) withTag({ kind: 'prop' }, () => {
+    L.fine(rbox(0.034, 0.028, 0.014, 0.004), 'cedar', [x, O(x, z, 0.014), z + 0.045])
+    L.fine(ring(0.007, 0.0018), 'logDeep', [x, O(x, z, 0.031), z + 0.045])
+  })
+}
+
 export const DIORAMAS = {
   airport: airportScene('機場'),
   airport_pvg: airportScene('PVG 機場'),
@@ -16082,6 +16669,7 @@ export const DIORAMAS = {
   hotel_dutch: dutchCanal,
   hotel_british: britishManor,
   hotel_inca: incaTerraces,
+  hotel_russian: snowTerem,
   hotel_american: americanHotel,
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
