@@ -4,6 +4,305 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#fdf1f1" />
+    <!-- 網站只有淺色；沒寫的話手機深色模式下載入前會是黑底 -->
+    <meta name="color-scheme" content="light" />
+    <style>
+      html {
+        background: #fdf1f1;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: grid;
+        place-items: center;
+        background: #fdf1f1;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        transition: opacity 0.4s ease;
+      }
+      #splash[hidden] {
+        display: none;
+      }
+      #splash.leaving {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .splash-stage {
+        position: relative;
+        width: 260px;
+        height: 300px;
+        transform: translateY(var(--lift, 0px));
+      }
+      .splash-stage > * {
+        position: absolute;
+        overflow: visible;
+      }
+      .splash-glow {
+        inset: 6px 6px auto;
+        height: 248px;
+        border-radius: 50%;
+        background: radial-gradient(closest-side, #fff 30%, rgb(255 255 255 / 0));
+      }
+      .splash-trail {
+        inset: 0 0 auto;
+        fill: none;
+        stroke: #edaab3;
+        stroke-width: 2.5;
+        stroke-linecap: round;
+        stroke-dasharray: 1 9;
+      }
+      .splash-orbit {
+        left: 130px;
+        top: 142px;
+        width: 0;
+        height: 0;
+        animation: splash-orbit 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      .splash-plane {
+        position: absolute;
+        left: -17px;
+        top: -145px;
+        width: 34px;
+        height: 34px;
+        fill: #b14660;
+        transform: rotate(90deg);
+      }
+      .splash-letter {
+        top: 92px;
+        width: 100px;
+        height: 116px;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        transform-origin: 50% 94%;
+        animation: splash-hop 1.2s infinite;
+      }
+      .splash-letter.splash-v {
+        left: 25px;
+      }
+      .splash-letter.splash-j {
+        left: 133px;
+      }
+      .splash-letter.splash-j,
+      .splash-shadow.splash-j {
+        animation-delay: 0.3s;
+      }
+      .splash-body {
+        stroke-width: 35;
+      }
+      .splash-v .splash-body {
+        stroke: #d9738a;
+      }
+      .splash-j .splash-body {
+        stroke: #f3b6a2;
+      }
+      .splash-limb {
+        stroke-width: 7;
+      }
+      .splash-v .splash-limb {
+        stroke: #b9556e;
+      }
+      .splash-j .splash-limb {
+        stroke: #db917b;
+      }
+      .splash-shine {
+        stroke: rgb(255 255 255 / 0.75);
+        stroke-width: 5;
+      }
+      .splash-eyes {
+        fill: #4a2f36;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: splash-blink 3s infinite;
+      }
+      .splash-smile {
+        stroke: #4a2f36;
+        stroke-width: 3;
+      }
+      .splash-cheek {
+        fill: rgb(255 235 235 / 0.6);
+      }
+      .splash-j .splash-cheek {
+        fill: rgb(224 113 138 / 0.5);
+      }
+      .splash-shadow {
+        top: 198px;
+        width: 62px;
+        height: 11px;
+        border-radius: 50%;
+        background: rgb(150 55 79 / 0.16);
+        animation: splash-shadow 1.2s infinite;
+      }
+      .splash-shadow.splash-v {
+        left: 45px;
+      }
+      .splash-shadow.splash-j {
+        left: 148px;
+      }
+      .splash-heart {
+        fill: #e0607e;
+      }
+      .splash-main {
+        left: 115px;
+        top: 40px;
+        width: 34px;
+        height: 34px;
+        animation: splash-beat 1.2s ease-in-out infinite;
+      }
+      .splash-float {
+        left: 122px;
+        top: 92px;
+        width: 20px;
+        height: 20px;
+        opacity: 0;
+        --x: -62px;
+        animation: splash-float 2.4s 0.3s ease-out infinite;
+      }
+      .splash-float + .splash-float {
+        fill: #f0a08c;
+        --x: 58px;
+        animation-delay: 1.1s;
+      }
+      .splash-float + .splash-float + .splash-float {
+        fill: #edaab3;
+        --x: 14px;
+        animation-delay: 1.8s;
+      }
+      .splash-title {
+        left: 30px;
+        top: 240px;
+        width: 200px;
+        fill: #96374f;
+      }
+      .splash-slow {
+        position: absolute;
+        inset: auto 0 calc(48px + env(safe-area-inset-bottom));
+        margin: 0;
+        text-align: center;
+        font: 14px/1.6 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+        color: #80616a;
+        visibility: hidden;
+        animation: splash-slow 0.01s 12s forwards;
+      }
+      .splash-slow button {
+        display: block;
+        min-height: 44px;
+        margin: 8px auto 0;
+        padding: 0 20px;
+        border: 1px solid #e3b7ae;
+        border-radius: 99px;
+        background: #fff;
+        font: inherit;
+        color: #b14660;
+      }
+      @keyframes splash-hop {
+        0%,
+        50%,
+        100% {
+          transform: none;
+          animation-timing-function: ease-in;
+        }
+        8% {
+          transform: scale(1.08, 0.9);
+          animation-timing-function: ease-out;
+        }
+        27% {
+          transform: translateY(-20px) scale(0.97, 1.04);
+          animation-timing-function: ease-in;
+        }
+        43% {
+          transform: scale(1.07, 0.92);
+        }
+      }
+      @keyframes splash-shadow {
+        0%,
+        8%,
+        43%,
+        100% {
+          transform: none;
+          opacity: 1;
+        }
+        27% {
+          transform: scaleX(0.7);
+          opacity: 0.55;
+        }
+      }
+      @keyframes splash-beat {
+        0%,
+        60%,
+        100% {
+          transform: none;
+        }
+        20% {
+          transform: scale(1.28);
+        }
+        38% {
+          transform: scale(0.96);
+        }
+      }
+      @keyframes splash-float {
+        0% {
+          transform: scale(0.4);
+          opacity: 0;
+        }
+        20% {
+          opacity: 1;
+        }
+        100% {
+          transform: translate(var(--x), -96px) scale(1.15) rotate(14deg);
+          opacity: 0;
+        }
+      }
+      @keyframes splash-orbit {
+        0% {
+          transform: none;
+          opacity: 1;
+        }
+        38% {
+          transform: rotate(74deg);
+          opacity: 1;
+        }
+        46% {
+          transform: rotate(92deg);
+          opacity: 0;
+        }
+        47% {
+          transform: rotate(-92deg);
+          opacity: 0;
+        }
+        56% {
+          transform: rotate(-74deg);
+          opacity: 1;
+        }
+        100% {
+          transform: none;
+          opacity: 1;
+        }
+      }
+      @keyframes splash-blink {
+        0%,
+        44%,
+        52%,
+        100% {
+          transform: none;
+        }
+        48% {
+          transform: scaleY(0.1);
+        }
+      }
+      @keyframes splash-slow {
+        to {
+          visibility: visible;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .splash-stage * {
+          animation: none !important;
+        }
+      }
+    </style>
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -19,6 +318,45 @@
     <title>V&amp;J的旅遊基金</title>
   </head>
   <body>
+    <!-- 開場動畫：不等任何程式與樣式檔就先畫出來。第一格要和 iPhone 開啟圖一樣，改過造型後執行 npm run startup 重畫（見 src/lib/splash.js） -->
+    <div id="splash" role="status" aria-label="V&amp;J的旅遊基金 開啟中">
+      <div class="splash-stage" aria-hidden="true">
+        <i class="splash-glow"></i>
+        <svg class="splash-trail" viewBox="0 0 260 120"><path d="M22 112C38 40 92 14 130 14s92 26 108 98" /></svg>
+        <div class="splash-orbit">
+          <svg class="splash-plane" viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
+        </div>
+        <i class="splash-shadow splash-v"></i>
+        <i class="splash-shadow splash-j"></i>
+        <svg class="splash-letter splash-v" viewBox="0 0 100 116">
+          <path class="splash-limb" d="M43 96v13M59 96v13M9 47q-9 5-6 15" />
+          <path class="splash-body" d="M22 25 51 84 80 25" />
+          <path class="splash-shine" d="M17 22q2-6 7-6" />
+          <g class="splash-eyes"><circle cx="38" cy="59" r="4.2" /><circle cx="64" cy="59" r="4.2" /></g>
+          <path class="splash-smile" d="M46 70q5 6 10 0" />
+          <circle class="splash-cheek" cx="35" cy="69" r="4.5" /><circle class="splash-cheek" cx="67" cy="69" r="4.5" />
+        </svg>
+        <svg class="splash-letter splash-j" viewBox="0 0 100 116">
+          <path class="splash-limb" d="M36 98v11M54 98v11M85 58q10 4 8 14" />
+          <path class="splash-body" d="M64 24v41q0 21-20 21-15 0-19-13" />
+          <path class="splash-shine" d="M53 19q3-6 9-6" />
+          <g class="splash-eyes"><circle cx="54" cy="44" r="4.2" /><circle cx="75" cy="44" r="4.2" /></g>
+          <path class="splash-smile" d="M59.5 54q5 6 10 0" />
+          <circle class="splash-cheek" cx="51" cy="54" r="4.5" /><circle class="splash-cheek" cx="78" cy="54" r="4.5" />
+        </svg>
+        <svg class="splash-heart splash-main" viewBox="0 0 24 24"><path d="M12 21C5 16 2 12.5 2 8.5A5.3 5.3 0 0 1 12 6a5.3 5.3 0 0 1 10 2.5C22 12.5 19 16 12 21z" /></svg>
+        <svg class="splash-heart splash-float" viewBox="0 0 24 24"><path d="M12 21C5 16 2 12.5 2 8.5A5.3 5.3 0 0 1 12 6a5.3 5.3 0 0 1 10 2.5C22 12.5 19 16 12 21z" /></svg>
+        <svg class="splash-heart splash-float" viewBox="0 0 24 24"><path d="M12 21C5 16 2 12.5 2 8.5A5.3 5.3 0 0 1 12 6a5.3 5.3 0 0 1 10 2.5C22 12.5 19 16 12 21z" /></svg>
+        <svg class="splash-heart splash-float" viewBox="0 0 24 24"><path d="M12 21C5 16 2 12.5 2 8.5A5.3 5.3 0 0 1 12 6a5.3 5.3 0 0 1 10 2.5C22 12.5 19 16 12 21z" /></svg>
+        <!-- 標題畫成路徑，字型還沒載入時也長得一樣 -->
+        <svg class="splash-title" viewBox="0 0 1435 224"><path d="M66 177 14 29H39L82 157H78L79 154L119 29H129L79 177ZM1 35V29H64V35L35 38H29ZM95 35V29H144V35L122 38H119ZM204 179Q190 179 180 174Q169 168 164 159Q159 150 159 140Q159 125 168 114Q177 103 198 94V93L200 97Q188 105 184 114Q179 123 179 132Q179 142 183 150Q187 157 195 162Q203 166 213 166Q224 166 232 162Q240 159 247 151L253 154H251Q246 161 239 167Q233 172 224 176Q215 179 204 179ZM260 147 254 144H256Q262 135 266 126Q269 118 272 107Q275 97 276 85H287Q284 98 281 109Q277 119 272 128Q268 137 260 147ZM279 91 257 88V82H302V88L282 91ZM284 178Q276 178 270 176Q263 174 258 169Q246 158 237 147Q227 136 219 126Q212 118 208 112Q203 107 199 102Q195 97 190 92Q183 83 180 75Q176 67 176 59Q176 43 187 35Q197 26 214 26Q230 26 239 34Q248 42 248 54Q248 67 239 76Q229 84 212 93V94L210 89Q220 81 226 72Q232 64 232 54Q232 44 227 39Q222 33 213 33Q205 33 199 39Q194 44 194 53Q194 59 196 64Q197 70 203 78Q207 83 211 87Q215 91 220 97Q225 103 232 111Q240 119 246 126Q253 133 259 140Q266 147 273 154Q281 162 290 172L279 168L302 171L302 176Q296 177 292 178Q288 178 284 178ZM330 206Q321 206 316 204Q310 201 310 195Q311 190 314 188Q317 186 322 186Q327 186 330 187Q333 188 338 193L344 201V202H341V200Q346 191 347 177Q349 163 349 141Q349 132 349 122Q349 113 349 100Q349 88 349 70Q349 53 348 29H372Q372 45 372 62Q372 79 372 97V138Q372 153 370 163Q369 173 366 179Q364 186 359 191Q353 199 345 203Q337 206 330 206ZM325 35V29H392V35L362 38H356ZM439 180Q439 181 437 182Q435 184 432 185Q428 186 424 186H421V44V36L440 44H480V50H439ZM476 14Q475 19 469 19Q466 23 462 28Q458 34 455 39Q451 44 448 49H442Q443 43 445 36Q446 29 447 21Q448 14 449 8ZM568 44 579 33 598 49Q597 50 595 51Q593 52 589 53Q589 82 588 104Q587 126 585 142Q584 158 581 168Q578 178 575 182Q570 188 563 190Q557 193 548 193Q548 188 547 184Q546 181 544 179Q541 176 536 174Q530 172 523 171L523 168Q528 168 534 169Q539 169 544 170Q549 170 552 170Q555 170 556 169Q558 169 559 167Q563 163 565 148Q568 132 569 106Q570 80 571 44ZM472 44 481 34 500 49Q500 50 497 51Q495 53 492 53V174Q492 175 490 176Q487 177 484 178Q480 180 477 180H474V44ZM513 85Q526 90 534 96Q542 102 545 108Q549 114 549 119Q549 124 546 128Q543 131 539 131Q535 131 531 128Q530 121 527 113Q524 106 519 99Q515 92 511 86ZM582 44V50H519L522 44ZM550 15Q549 17 548 18Q546 19 542 19Q534 42 522 60Q511 79 497 92L494 90Q500 80 506 67Q511 53 516 38Q520 23 523 7ZM484 100V106H431V100ZM484 158V164H431V158ZM734 74Q733 75 732 76Q730 77 727 77V90Q726 90 722 90Q719 90 709 90V78V66ZM703 171Q707 170 715 168Q723 166 733 164Q743 161 753 159L753 161Q749 164 743 169Q736 173 728 179Q720 184 711 190ZM722 79 727 81V171L709 178L716 171Q718 177 717 182Q716 187 714 189Q711 192 709 193L699 172Q705 168 707 166Q709 165 709 162V79ZM642 8Q653 11 660 15Q667 20 669 24Q672 29 672 33Q671 38 669 40Q666 43 663 43Q659 44 655 40Q654 35 652 29Q650 23 647 18Q644 13 640 9ZM658 46Q658 66 656 86Q655 106 651 125Q647 144 640 161Q632 178 620 193L617 191Q625 175 630 158Q634 140 636 122Q639 103 639 84Q639 65 639 46ZM683 82V88H647V82ZM673 82 682 72 700 87Q699 88 697 89Q695 90 692 90Q691 113 690 130Q689 146 688 157Q686 168 684 174Q681 181 678 184Q674 188 668 190Q663 192 656 192Q656 188 656 185Q655 182 654 180Q652 178 648 176Q645 175 641 174L641 171Q644 171 647 171Q650 171 654 172Q657 172 658 172Q663 172 665 170Q668 167 670 157Q672 147 673 128Q674 110 675 82ZM686 31Q686 31 688 33Q690 34 693 37Q696 40 699 42Q703 45 705 48Q705 51 700 51H620L618 46H675ZM748 15Q748 17 746 18Q744 19 741 19Q733 39 721 54Q710 69 696 78L693 76Q699 68 705 57Q710 46 715 33Q719 20 722 7ZM785 28Q785 28 787 30Q789 32 792 34Q795 37 799 40Q802 43 805 45Q804 49 800 49H718V43H774ZM802 99Q802 100 799 101Q797 101 794 100Q790 104 784 108Q777 113 770 118Q762 123 755 127L753 125Q758 119 764 111Q769 103 774 96Q779 89 782 84ZM795 69Q793 71 788 69Q781 72 769 74Q757 76 744 78Q731 80 720 80L718 77Q728 75 739 71Q749 67 759 62Q769 57 775 53ZM745 73Q748 90 754 105Q759 120 766 133Q774 146 784 156Q794 165 806 171L806 173Q801 175 796 179Q792 184 790 192Q775 180 765 164Q756 147 750 125Q745 102 742 74ZM857 142Q864 154 875 160Q886 166 901 167Q916 169 937 169Q944 169 953 169Q963 169 974 169Q984 169 994 169Q1004 169 1010 169V172Q1005 172 1003 176Q1000 181 1000 186Q995 186 986 186Q978 186 969 186Q960 186 951 186Q943 186 937 186Q915 186 899 182Q884 179 873 170Q862 161 855 144ZM869 60Q867 65 864 70Q861 76 858 83Q855 90 852 96Q849 102 846 106H848L842 112L827 101Q829 100 832 98Q836 97 838 97L832 102Q835 98 838 92Q841 86 844 79Q848 72 850 65Q853 59 855 54ZM852 54 860 46 877 61Q874 63 869 64Q863 64 857 63L855 54ZM860 101 870 91 887 106Q886 107 884 108Q882 108 879 108Q875 123 868 137Q861 152 851 165Q840 179 826 189L824 187Q834 175 842 161Q849 147 855 131Q860 115 862 101ZM862 54V60H827L825 54ZM870 101V106H842L844 101ZM834 11Q845 13 852 17Q859 21 862 25Q865 30 865 34Q865 38 863 41Q860 44 857 45Q853 45 849 42Q848 37 845 31Q842 26 839 21Q835 16 832 12ZM893 8Q903 11 908 15Q913 19 915 23Q917 27 917 30Q916 34 914 36Q911 38 908 38Q904 38 901 35Q900 28 897 21Q894 14 891 9ZM907 42Q907 66 905 87Q902 108 896 126Q889 144 874 160L872 157Q882 141 886 122Q890 104 891 84Q891 64 891 42ZM917 73 926 64 942 78Q940 80 934 81Q934 104 933 119Q932 135 930 143Q928 152 924 156Q921 158 917 160Q914 161 909 161Q909 158 908 156Q908 153 906 152Q905 150 901 149Q898 147 894 146L894 143Q898 143 903 144Q908 144 910 144Q912 144 913 143Q916 139 917 123Q919 106 919 73ZM991 24Q991 24 994 27Q997 29 1001 33Q1005 36 1009 39Q1008 42 1003 42H948V37H981ZM928 73V79H900V73ZM976 60 985 51 1002 66Q1000 67 998 67Q997 68 994 68Q989 72 982 78Q975 83 968 86H965Q968 83 970 78Q973 73 975 68Q977 64 979 60ZM975 13Q974 15 972 16Q971 17 967 18Q962 32 955 44Q947 56 938 64L935 62Q940 52 945 37Q949 23 951 7ZM984 83Q984 86 982 87Q981 88 977 88V142Q977 148 976 152Q975 157 970 159Q966 162 957 163Q957 159 956 156Q956 154 954 152Q952 150 950 149Q947 148 942 147V144Q942 144 944 144Q946 144 949 144Q952 145 955 145Q957 145 958 145Q960 145 961 144Q962 143 962 142V81ZM929 30Q929 30 932 32Q934 34 938 37Q941 41 944 44Q943 47 939 47H876L874 41H921ZM994 90Q994 90 997 92Q1000 95 1003 98Q1007 101 1010 104Q1009 108 1005 108H939L937 102H986ZM990 60V66H946L944 60ZM1038 32H1180L1191 18Q1191 18 1193 20Q1195 21 1198 24Q1201 26 1204 29Q1208 32 1210 35Q1210 38 1205 38H1040ZM1071 148H1146L1156 134Q1156 134 1158 136Q1160 137 1163 140Q1166 142 1169 145Q1173 148 1175 150Q1174 153 1170 153H1073ZM1040 182H1172L1185 167Q1185 167 1187 168Q1189 170 1193 173Q1196 176 1200 179Q1204 182 1207 185Q1206 188 1202 188H1042ZM1030 106H1185L1196 91Q1196 91 1198 93Q1200 95 1204 97Q1207 100 1210 103Q1214 106 1217 109Q1216 112 1211 112H1032ZM1085 57H1162V62H1085ZM1085 81H1162V87H1085ZM1077 7 1104 10Q1103 12 1102 13Q1100 15 1096 15V109H1077ZM1113 122 1139 124Q1139 126 1138 128Q1136 129 1132 129V184H1113ZM1150 7 1177 10Q1177 12 1175 13Q1173 15 1169 15V109H1150ZM1081 106H1104V109Q1093 127 1074 140Q1055 153 1031 161L1029 158Q1047 149 1060 135Q1073 121 1081 106ZM1151 106Q1156 113 1164 118Q1172 123 1181 127Q1190 131 1200 133Q1210 136 1219 137L1218 140Q1213 143 1210 148Q1207 153 1206 159Q1194 155 1183 147Q1172 139 1163 130Q1154 120 1148 109ZM1279 76H1346L1357 63Q1357 63 1360 66Q1364 68 1368 72Q1373 76 1377 79Q1376 82 1371 82H1281ZM1249 113H1378L1390 98Q1390 98 1392 100Q1394 102 1397 104Q1400 107 1404 110Q1408 113 1411 115Q1410 118 1405 118H1251ZM1239 181H1385L1397 165Q1397 165 1399 166Q1401 168 1405 171Q1408 174 1412 177Q1416 180 1420 183Q1419 186 1414 186H1241ZM1317 78H1337V183H1317ZM1272 126Q1284 132 1291 138Q1297 145 1300 151Q1302 157 1301 162Q1300 167 1298 170Q1295 172 1290 172Q1286 172 1282 168Q1282 161 1280 154Q1278 147 1276 140Q1273 133 1270 127ZM1367 125 1393 135Q1392 137 1390 138Q1388 139 1385 139Q1378 148 1369 158Q1360 167 1352 174L1349 172Q1352 167 1355 159Q1358 151 1361 142Q1364 133 1367 125ZM1335 21Q1328 32 1317 43Q1306 54 1292 65Q1279 75 1264 84Q1250 93 1235 99L1234 96Q1247 89 1260 78Q1273 67 1284 54Q1296 42 1304 29Q1313 17 1316 6L1348 14Q1347 16 1345 17Q1343 18 1338 18Q1345 27 1355 35Q1365 43 1376 50Q1388 56 1400 61Q1412 66 1425 70L1424 74Q1420 75 1416 77Q1413 80 1411 84Q1409 88 1408 92Q1392 84 1378 73Q1364 62 1353 49Q1342 36 1335 21Z" /></svg>
+      </div>
+      <p class="splash-slow">連線有點慢，再等一下下…<button type="button" onclick="location.reload()">重新整理</button></p>
+    </div>
+    <script>
+      // 裝成手機 App 時網頁從狀態列下方開始，往上挪一半才會和整個螢幕的開啟圖對齊
+      if (navigator.standalone) document.getElementById('splash').style.setProperty('--lift', (screen.height - innerHeight) / -2 + 'px')
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

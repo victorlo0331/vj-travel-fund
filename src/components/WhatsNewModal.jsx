@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import releaseNotes from '../releaseNotes.js'
 import { hasSeenVersion, markVersionSeen } from '../lib/version.js'
+import { useSplashGone } from '../lib/splash.js'
 import Modal from './Modal.jsx'
 
 // 更新後第一次進入主畫面時顯示；以任何方式關閉都算看過。
 export default function WhatsNewModal() {
   const [open, setOpen] = useState(() => releaseNotes.length > 0 && !hasSeenVersion())
-  if (!open) return null
+  const ready = useSplashGone() // 彈窗會蓋在最上層，等開場動畫淡出後再出現
+  if (!open || !ready) return null
 
   function close() {
     markVersionSeen()

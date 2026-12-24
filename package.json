@@ -8,7 +8,8 @@
     "build": "node scripts/check-clipping.mjs && vite build",
     "preview": "vite preview",
     "check:models": "node scripts/check-clipping.mjs",
-    "thumbs": "node scripts/render-thumbnails.mjs"
+    "thumbs": "node scripts/render-thumbnails.mjs",
+    "startup": "node scripts/render-startup-screens.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
