@@ -29,6 +29,7 @@ export const FOOTPRINTS = {
   hotel_dutch: 5.04,
   hotel_british: 5.04,
   hotel_german: 4.62,
+  hotel_irish: 4.62,
   hotel_czech: 4.62,
   hotel_inca: 5.04,
   hotel_russian: 4.5,
