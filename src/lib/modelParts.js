@@ -448,6 +448,23 @@ export const SWATCHES = {
   blushLeaf: ['#DDAE98', 'matte'],
   blushLight: ['#ECC7B3', 'matte'],
   blushDeep: ['#C8927E', 'matte'],
+  // 陸家嘴：霧玫瑰色帷幕牆、銀粉玻璃、金色曲面屋頂
+  ljRose: ['#C48F8C', 'matte'],
+  ljRoseLight: ['#C48F8B', 'matte'],
+  ljTrim: ['#D8AAA4', 'matte'],
+  ljDeep: ['#94605F', 'matte'],
+  ljGroove: ['#AC7775', 'matte'],
+  ljLouver: ['#7A5555', 'matte'],
+  ljLit: ['#CDA395', 'glaze'], // 開著燈的樓層：白天和玻璃同色系，入夜才亮起
+  ljGlass: ['#CDA9AA', 'glaze'],
+  ljGlassLight: ['#D8BABB', 'glaze'],
+  ljGlassDeep: ['#BF9698', 'glaze'],
+  ljPane: ['#B27D7A', 'glaze'],
+  ljPaneLight: ['#BA8885', 'glaze'],
+  ljPaneDeep: ['#A87371', 'glaze'],
+  ljHall: ['#A9B3B2', 'glaze'],
+  ljGold: ['#DCC49B', 'satin'],
+  ljGoldDeep: ['#C8AC80', 'satin'],
   // 俄式特色住宿：圓頂與帳篷尖塔的粉紅、薄荷綠
   rosPink: ['#E3AEB0', 'matte'],
   rosPinkDeep: ['#C98588', 'matte'],
