@@ -3,8 +3,8 @@
 // 每列固定三節、和主線列車一樣長，停站時整列對齊月台正中間：高速與電力列車為「車頭＋客車＋車頭」；
 // 蒸汽與柴油列車只有一個車頭（使用者指定）拉兩節客車，單線沒有地方迴轉，所以停站時車頭與尾端的客車原地互換（淡出再淡入），
 // 列車不必移動、一直停在月台正中間，進站與離站都是車頭在前
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, Matrix4, Mesh } from 'three'
-import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
+import { BoxGeometry, Group, Matrix4, Mesh } from 'three'
+import { bake, ball, builder, cone, cyl, loft, rbox } from './modelParts.js'
 import { fade } from './motions.js'
 
 const CAR_GAP = 0.52 // 相鄰兩節中心的距離
@@ -32,40 +32,6 @@ const HALF_W = 0.047 // 設計尺寸的車身半寬
 const ROUND = [1, 1, SIZE[0] / SIZE[2]] // 圓形零件（鍋爐、煙囪、車燈）抵銷左右方向多出來的放大，放大後仍是圓的
 const RAIL_Z = 0.045 / SIZE[2] // 車輪對齊鋼軌
 const SIDE = HALF_W * 2 + 0.002 // 貼在車身兩側的窗戶與飾條寬度
-
-// 車身外殼：沿 x 給一串斷面 [x, 半寬, 底, 頂]，以圓角方形斷面連成平滑曲面（車鼻漸漸收窄、收低），兩端封口
-function loft(stations, power = 4, around = 28) {
-  const positions = []
-  const index = []
-  for (const [x, w, low, high] of stations)
-    for (let i = 0; i < around; i += 1) {
-      const angle = (i / around) * Math.PI * 2
-      const round = (v) => Math.sign(v) * Math.abs(v) ** (2 / power)
-      positions.push(x, (low + high) / 2 + (round(Math.sin(angle)) * (high - low)) / 2, round(Math.cos(angle)) * w)
-    }
-  for (let s = 0; s < stations.length - 1; s += 1)
-    for (let i = 0; i < around; i += 1) {
-      const next = (i + 1) % around
-      const [a, b, c, d] = [s * around + i, s * around + next, (s + 1) * around + i, (s + 1) * around + next]
-      index.push(a, c, b, b, c, d)
-    }
-  // 兩端封口各用一圈新的頂點，邊緣才有清楚的稜線
-  for (const end of [0, stations.length - 1]) {
-    const [x, , low, high] = stations[end]
-    const base = positions.length / 3
-    for (let i = 0; i < around; i += 1) positions.push(...positions.slice((end * around + i) * 3, (end * around + i) * 3 + 3))
-    positions.push(x, (low + high) / 2, 0)
-    for (let i = 0; i < around; i += 1) {
-      const pair = [base + i, base + ((i + 1) % around)]
-      index.push(base + around, ...(end ? pair : pair.reverse()))
-    }
-  }
-  const geometry = new BufferGeometry()
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  geometry.setIndex(index)
-  geometry.computeVertexNormals()
-  return geometry
-}
 
 // 車輪：每節左右各一排（原點在軌面、車頭朝 +x）
 function wheels(b, xs, r = 0.013) {

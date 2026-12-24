@@ -31,6 +31,7 @@ import { isPageMoving, onPageMotion } from '../lib/pageMotion.js'
 import { loopMotion, startPlane } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
 import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPlans } from '../lib/railway.js'
+import { portOf } from '../lib/stationPorts.js'
 import { buildBranchTrains } from '../lib/branchTrains.js'
 import { applyGlow, daylightAt, fireworksAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
@@ -200,11 +201,15 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const at = flipped.has(index) ? index : index + 1
     shifts[at] = (shifts[at] ?? 0) + RAIL_SHIFT
   })
+  // 相連的車站依選定的款式，沒選過時小火車站與現代火車站交錯（modelRegistry.js 的 stationPlaceholders）
+  const placeholders = stationPlaceholders(stations)
+  // 兩款車站第一股道在底座上的位置不同：整座車站前後挪一點，讓第一股道對齊
+  for (const index of new Set(pairs.flatMap((at) => [at, at + 1]))) shifts[index] = (shifts[index] ?? 0) - portOf(placeholders[index]).z
   // 每站畫面上的底座邊長：場景依武康大樓的比例放大後底座跟著變大，站距、底板、光圈與風景留白都依此調整
-  const sizes = entries.map(({ placeholder }) => footprintOf(shared, placeholder))
+  const sizes = placeholders.map((placeholder) => footprintOf(shared, placeholder))
   const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])), shifts, sizes)
   // 鐵路的彎道、分岔與地面支線的位置依兩站的站名產生（同兩站每次都一樣）
-  const plans = railPlans(points, pairs, routes)
+  const plans = railPlans(points, pairs, routes, placeholders)
 
   // 底板：奶油色頂面、粉色厚邊的圓角厚板
   const bounds = boardBounds(points)
@@ -268,8 +273,6 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     timers.delete(timer)
   }
 
-  // 相連的車站古典款與現代款交錯（modelRegistry.js 的 stationPlaceholders）
-  const placeholders = stationPlaceholders(stations)
   const slots = stations.map((station, index) => {
     const { x, z } = points[index]
     const pad = new Mesh(padGeometry, kit.material('creamDeep'))
@@ -336,7 +339,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   scene.add(railway.group, rideTrain.group)
   // 車站場景裡停在第一股道的那列火車（行駛中先藏起來，到站後再出現）
   const trainOn = (index, track) =>
-    slots[index].model.userData.motions?.find(({ motion, node }) => motion.type === 'train' && node.userData.pivot[2] === track)?.node
+    slots[index].model.userData.motions?.find(({ motion }) => motion.type === 'train' && motion.track === track)?.node
   const parkedTrain = (index) => trainOn(index, 0)
   // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道的列車一開始停在這段的第一站、之後跟著小火車移動，
   // 第二股道的列車只留在沒有連外支線的那一端車站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
@@ -354,7 +357,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   for (const trains of branchTrains) scene.add(trains.group)
   lineOf.forEach((line, index) => {
     const first = parkedTrain(index)
-    const second = trainOn(index, 0.6)
+    const second = trainOn(index, 1)
     if (first) first.visible = index === line.at
     // 最後一站有連外支線（回程）時，改停在第一站
     if (second) second.visible = !servicesAt.has(index) && index === (servicesAt.has(line.last) ? line.first : line.last)

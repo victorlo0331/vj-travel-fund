@@ -159,6 +159,7 @@ export function buildPlaceholder(kit, type) {
     const node = new Group()
     node.position.set(...pivot)
     node.userData.pivot = pivot
+    if (motion.hidden) node.visible = false // 平常不出現的列車：有鐵軌相連時才由微縮導覽打開（車站場景）
     fill(node, parts, line)
     group.add(node)
     return { node, motion }

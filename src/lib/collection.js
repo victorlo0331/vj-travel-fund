@@ -25,8 +25,8 @@ function hotelPlace(style) {
 
 // 類別模型在櫃上的名稱與說明，比行程裡的類別名稱更具體；沒列到的沿用 modelRegistry 的 label
 const DETAILS = {
-  cat_transit: ['古典車站', '火車與地鐵'],
-  cat_transit_modern: ['現代車站', '火車與地鐵'],
+  cat_transit: ['小火車站', '火車與地鐵'],
+  cat_transit_modern: ['現代火車站', '火車與地鐵'],
   cat_food: ['轉角餐館', '餐廳與小吃'],
   cat_park: ['遊樂園', '樂園與動物園'],
   cat_shop: ['粉色商店', '商圈與購物'],
