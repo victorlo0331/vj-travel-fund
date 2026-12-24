@@ -9,7 +9,9 @@ import './collection.css'
 
 // 展示圖由 npm run thumbs 產生；還沒有圖的模型先用圖示代替
 const IMAGES = import.meta.glob('../assets/collection/*.webp', { eager: true, query: '?url', import: 'default' })
+const NIGHT_IMAGES = import.meta.glob('../assets/collection-night/*.webp', { eager: true, query: '?url', import: 'default' })
 const imageOf = (key) => IMAGES[`../assets/collection/${key}.webp`]
+const nightImageOf = (key) => NIGHT_IMAGES[`../assets/collection-night/${key}.webp`]
 
 const itemsOf = (goalId) => readCopy(`trip_${goalId}`)?.data.items ?? []
 
@@ -162,7 +164,7 @@ export default function CollectionCabinet({ goals }) {
         ))}
       </div>
 
-      {open && <CollectionPreview models={models} openKey={open} visits={visits} imageOf={imageOf} onClose={() => setOpen(null)} />}
+      {open && <CollectionPreview models={models} openKey={open} visits={visits} imageOf={imageOf} nightImageOf={nightImageOf} onClose={() => setOpen(null)} />}
     </div>
   )
 }
