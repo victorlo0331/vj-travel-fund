@@ -171,7 +171,21 @@ function check(key) {
     }
   }
   problems.push(...markingProblems(b.parts))
+  if (b.ownBase) problems.push(...strayProblems(b))
   return problems.filter((line) => !(ALLOW[key] ?? []).some((allowed) => line.includes(allowed)))
+}
+
+// 自帶底座的場景：任何零件都不可掉到底座下方（收藏櫃可以從側面看到，也會讓模型在預覽中變小、偏掉）
+function strayProblems(b) {
+  const below = (part, matrix) => {
+    if (!part.geometry.boundingBox) part.geometry.computeBoundingBox()
+    const box = part.geometry.boundingBox.clone().applyMatrix4(matrix)
+    return box.min.y < -0.02 ? [`${part.token} 在 ${fmt(box.getCenter(new Vector3()))} 掉到底座下方（y = ${box.min.y.toFixed(2)}）`] : []
+  }
+  return [
+    ...b.parts.flatMap((part) => below(part, part.matrix)),
+    ...b.rigs.flatMap((rig) => rig.parts.flatMap((part) => below(part, new Matrix4().makeTranslation(...rig.pivot).multiply(part.matrix)))),
+  ]
 }
 
 // 斑馬線：條紋要與車流方向平行（zebra() 保證），而 zebra() 的方向要和它所在的馬路（同方向、經過斑馬線中心的車道線）一致；
