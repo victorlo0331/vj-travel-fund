@@ -1,4 +1,4 @@
-// 收藏：把所有微縮模型擺在收藏櫃上，依分類分櫃、住宿依地區分層；去過的上色，還沒去過的反灰，都可以點開看 3D
+// 收藏：把所有微縮模型擺在收藏櫃上，依分類分櫃、住宿依各洲分成獨立的櫃位；去過的上色，還沒去過的反灰，都可以點開看 3D
 import { useMemo, useState } from 'react'
 import { CABINETS, COLLECTION, visitedModels } from '../lib/collection.js'
 import { nowClock } from '../lib/daylight.js'
@@ -25,9 +25,9 @@ function LockIcon() {
 function Exhibit({ model, unlocked, onOpen }) {
   const image = imageOf(model.key)
   return (
-    <li className="min-w-0">
-      <button type="button" onClick={onOpen} aria-label={`${model.title}，${model.place}，${unlocked ? '已收藏' : '未解鎖'}，看 3D 模型`} className="group flex w-full flex-col rounded-xl text-center">
-        <span className={`collection-niche ${unlocked ? 'is-unlocked' : ''}`}>
+    <li className="flex min-w-0">
+      <button type="button" onClick={onOpen} aria-label={`${model.title}，${model.place}，${unlocked ? '已收藏' : '未解鎖'}，看 3D 模型`} className={`collection-cell group ${unlocked ? 'is-unlocked' : ''}`}>
+        <span className="collection-niche">
           {image ? (
             <img src={image} alt="" width="440" height="440" loading="lazy" decoding="async" draggable="false" className={`collection-model ${unlocked ? '' : 'is-locked'}`} />
           ) : (
@@ -41,26 +41,33 @@ function Exhibit({ model, unlocked, onOpen }) {
             </span>
           )}
         </span>
-        <span className="collection-board" />
-        <span className={`collection-plate ${unlocked ? 'is-unlocked' : ''}`}>
-          <span className="block truncate text-[11px] leading-snug font-bold sm:text-xs">{model.title}</span>
-          <span className="block truncate text-[10px] leading-snug sm:text-[11px]">{model.place}</span>
+        <span className="collection-plate">
+          <span className="block text-[11px] text-balance leading-snug font-bold sm:text-xs">{model.title}</span>
+          <span className="block text-[10px] text-balance leading-snug sm:text-[11px]">
+            {/* 太長要換行時只在「・」後面換，不把國名拆開 */}
+            {model.place.split('・').map((part, index, parts) => (
+              <span key={part} className="inline-block">
+                {part}
+                {index < parts.length - 1 && '・'}
+              </span>
+            ))}
+          </span>
         </span>
       </button>
     </li>
   )
 }
 
-// 每列剩下的空位：層板要一路延伸到櫃子邊緣（手機 3 格、平板 4 格、電腦 5 格）
+// 每列剩下的空位畫成空格子，櫃子才完整（手機 3 格、平板 4 格、電腦 5 格）
 function EmptySpots({ count }) {
   const spare = (columns) => (columns - (count % columns)) % columns
   return Array.from({ length: 4 }, (_, index) => (
-    <li key={index} aria-hidden="true" className={`${index < spare(3) ? '' : 'max-sm:hidden'} ${index < spare(4) ? '' : 'sm:max-lg:hidden'} ${index < spare(5) ? '' : 'lg:hidden'}`}>
-      <span className="collection-niche" />
-      <span className="collection-board" />
-    </li>
+    <li key={index} aria-hidden="true" className={`collection-empty ${index < spare(3) ? '' : 'max-sm:hidden'} ${index < spare(4) ? '' : 'sm:max-lg:hidden'} ${index < spare(5) ? '' : 'lg:hidden'}`} />
   ))
 }
+
+// 各洲的代表色（collection.css 的 is-*），其他分層沿用預設的玫瑰色
+const REGION_TONES = { 亞洲: 'is-asia', 歐洲: 'is-europe', 美洲: 'is-america', 大洋洲: 'is-oceania', 中東與非洲: 'is-africa' }
 
 function Cabinet({ cabinet, visits, onOpen }) {
   const owned = cabinet.models.filter(({ key }) => visits[key]).length
@@ -78,15 +85,23 @@ function Cabinet({ cabinet, visits, onOpen }) {
       </header>
       <div className="collection-inside">
         {cabinet.shelves.map(({ name, models }) => (
-          <div key={name} className="collection-tier">
-            {name && <h3 className="collection-tag">{name}</h3>}
-            <ul className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5">
+          <section key={name} aria-label={name || cabinet.label} className={`collection-tier ${REGION_TONES[name] ?? ''}`}>
+            {name && (
+              <header className="collection-tag">
+                <h3>{name}</h3>
+                <span className="text-xs tabular-nums">
+                  <span className="sr-only">已收藏 </span>
+                  {models.filter(({ key }) => visits[key]).length} / {models.length}
+                </span>
+              </header>
+            )}
+            <ul className="collection-grid">
               {models.map((model) => (
                 <Exhibit key={model.key} model={model} unlocked={Boolean(visits[model.key])} onOpen={() => onOpen(model.key)} />
               ))}
               <EmptySpots count={models.length} />
             </ul>
-          </div>
+          </section>
         ))}
       </div>
     </section>
