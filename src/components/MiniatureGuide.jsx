@@ -338,9 +338,10 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const rideTrain = buildRideTrain(kit)
   scene.add(railway.group, rideTrain.group)
   // 車站場景裡停在第一股道的那列火車（行駛中先藏起來，到站後再出現）
-  const trainOn = (index, track) =>
-    slots[index].model.userData.motions?.find(({ motion }) => motion.type === 'train' && motion.track === track)?.node
-  const parkedTrain = (index) => trainOn(index, 0)
+  const showTrain = (index, track, shown) =>
+    slots[index].model.userData.motions?.forEach(({ motion, node }) => {
+      if (motion.type === 'train' && motion.track === track) node.visible = shown
+    })
   // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道的列車一開始停在這段的第一站、之後跟著小火車移動，
   // 第二股道的列車只留在沒有連外支線的那一端車站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
   const lineOf = new Map()
@@ -356,11 +357,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const branchTrains = [...servicesAt.values()].map((services) => buildBranchTrains(kit, services))
   for (const trains of branchTrains) scene.add(trains.group)
   lineOf.forEach((line, index) => {
-    const first = parkedTrain(index)
-    const second = trainOn(index, 1)
-    if (first) first.visible = index === line.at
+    showTrain(index, 0, index === line.at)
     // 最後一站有連外支線（回程）時，改停在第一站
-    if (second) second.visible = !servicesAt.has(index) && index === (servicesAt.has(line.last) ? line.first : line.last)
+    showTrain(index, 1, !servicesAt.has(index) && index === (servicesAt.has(line.last) ? line.first : line.last))
   })
 
   // 目前站點的玫瑰金光圈
@@ -567,16 +566,14 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     const reverse = target < origin
     // 這段鐵路唯一的一列火車從出發站開出：先收起停在月台上的那列（不論停在哪一站），到站（或被打斷）時停到抵達站
     const line = lineOf.get(origin)
-    const parked = line && parkedTrain(line.at)
-    if (parked) parked.visible = false
+    if (line) showTrain(line.at, 0, false)
     rideTrain.group.visible = true
     rideTrain.place(route, 0, reverse)
     endRide = () => {
       endRide = null
       rideTrain.group.visible = false
       if (line) line.at = target
-      const arrived = parkedTrain(target)
-      if (arrived) arrived.visible = true
+      showTrain(target, 0, true)
     }
     const from = focus.clone()
     const to = anchor(target)

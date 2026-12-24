@@ -1,9 +1,21 @@
 // 主線列車的車廂：車站微縮場景（dioramas.js）與兩站之間行駛的小火車（railway.js）共用同一組造型，列車開走、到站時外觀才會一致
-// 每節長約 0.5、寬 0.15、車頂離軌面約 0.145，原點在軌面、車廂中心；T 只需要有 fine()
+// 每節寬 0.15、車頂離軌面約 0.145，原點在軌面、車廂中心；T 只需要有 fine()。車廂以長 0.5 設計，畫的時候沿車長乘上 STRETCH
+// 使用者指定列車要和月台一樣長：每列四節，主線列車全長約 2.25（小火車站月台 2.29），高速列車約 2.42（現代火車站月台 2.5）
 import { BoxGeometry } from 'three'
 import { ball, cyl, loft, rbox } from './modelParts.js'
 
-export const CAR_GAP = 0.52 // 相鄰兩節中心的距離
+const STRETCH = 1.085 // 區間列車每節拉長的倍率
+const EXPRESS_STRETCH = 1.12
+export const CARS = [-1.5, -0.5, 0.5, 1.5] // 四節車離列車中心幾個車距
+export const CAR_GAP = 0.52 * STRETCH // 相鄰兩節中心的距離
+export const EXPRESS_GAP = 0.52 * EXPRESS_STRETCH
+// 第幾節是車頭：最後一節朝 +x、第一節朝 −x，中間為 0
+export const noseOf = (slot) => (Math.abs(slot) > 1 ? Math.sign(slot) : 0)
+// 沿車長（x）拉長零件與位置；先轉好方向再拉長，車頭朝哪一邊都一樣
+const stretched = (T, k) => ({
+  fine: (geometry, token, [x, y, z], [rx, ry, rz] = [0, 0, 0]) =>
+    T.fine(geometry.rotateX(rx).rotateY(ry).rotateZ(rz).scale(k, 1, 1), token, [x * k, y, z]),
+})
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const HALF_W = 0.075
 
@@ -17,9 +29,8 @@ function bogies(T) {
 }
 
 // 區間列車：奶油色車身、玫瑰色車裙與車門、灰色車頂與冷氣機；nose 為 1／−1 時那一端是駕駛室，0 為中間車廂
-export function localCar(T, x = 0, nose = 0) {
-  const at = ([a, b, c]) => [x + a, b, c]
-  const add = (geometry, token, position, rotation) => T.fine(geometry, token, at(position), rotation)
+export function localCar(T, nose = 0) {
+  const add = stretched(T, STRETCH).fine
   bogies({ fine: (geometry, token, position) => add(geometry, token, position) })
   const [a, d] = [nose < 0 ? -0.243 : -0.25, nose > 0 ? 0.243 : 0.25]
   add(loft([[a, HALF_W, 0.03, 0.134], [d, HALF_W, 0.03, 0.134]], 9), 'pearl', [0, 0, 0])
@@ -53,10 +64,11 @@ export function localCar(T, x = 0, nose = 0) {
 }
 
 // 高速列車：流線長車鼻、珍珠白車身、玫瑰色車頂與腰線；end 為 1／−1 時那一端是車頭
-export function expressCar(T, x = 0, end = 0) {
+export function expressCar(T, end = 0) {
+  const S = stretched(T, EXPRESS_STRETCH)
   const flip = end < 0 ? Math.PI : 0
   const c = end < 0 ? -1 : 1
-  const add = (geometry, token, [a, b, d]) => T.fine(geometry, token, [x + a * c, b, d * c], [0, flip, 0])
+  const add = (geometry, token, [a, b, d]) => S.fine(geometry, token, [a * c, b, d * c], [0, flip, 0])
   bogies({ fine: (geometry, token, [a, b, d]) => add(geometry, token, [a - (end ? 0.02 : 0), b, d]) })
   if (!end) {
     add(loft([[-0.25, HALF_W, 0.022, 0.143], [0.25, HALF_W, 0.022, 0.143]], 3.6), 'pearl', [0, 0, 0])
