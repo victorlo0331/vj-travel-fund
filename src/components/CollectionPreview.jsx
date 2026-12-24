@@ -1,12 +1,13 @@
 // 收藏櫃點開的 3D 預覽：模型放在慢慢轉的轉盤上，可旋轉、縮放、切換白天夜晚；3D 程式點開才載入
 import { useEffect, useRef, useState } from 'react'
 import { MODEL_INTROS } from '../lib/modelIntros.js'
+import { useSwipeCard } from '../lib/useSwipeCard.js'
 import { CountryTag } from './CountryFlagBadge.jsx'
 import ZoomControls from './ZoomControls.jsx'
 
 const formatDate = (date) => date.replaceAll('-', '/')
 
-export default function CollectionPreview({ model, image, visits, position, onPrev, onNext, onClose }) {
+export default function CollectionPreview({ model, image, visits, position, onStep, onClose }) {
   const dialogRef = useRef(null)
   const hostRef = useRef(null)
   const [viewer, setViewer] = useState(null)
@@ -53,6 +54,7 @@ export default function CollectionPreview({ model, image, visits, position, onPr
 
   useEffect(() => viewer?.setNight(night), [viewer, night])
 
+  const { ref: cardRef, bind, step } = useSwipeCard(model.key, onStep)
   const expanded = listed === model.key
   const loading = ready !== model.key || failed
   const arrow = 'flex size-11 items-center justify-center rounded-full text-xl transition active:scale-90'
@@ -64,8 +66,8 @@ export default function CollectionPreview({ model, image, visits, position, onPr
       onClose={onClose}
       onPointerDown={(event) => event.target === dialogRef.current && dialogRef.current.close()}
       onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft') onPrev()
-        if (event.key === 'ArrowRight') onNext()
+        if (event.key === 'ArrowLeft') step(-1)
+        if (event.key === 'ArrowRight') step(1)
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-xl overflow-x-clip rounded-3xl bg-white text-ink shadow-lift"
     >
@@ -92,11 +94,11 @@ export default function CollectionPreview({ model, image, visits, position, onPr
             </button>
           )}
           <div className="flex h-11 items-center rounded-full border border-white/80 bg-white/85 text-rose-deep shadow-card">
-            <button type="button" aria-label="上一款" onClick={onPrev} className={arrow}>
+            <button type="button" aria-label="上一款" onClick={() => step(-1)} className={arrow}>
               ‹
             </button>
             <span className="min-w-12 text-center text-xs font-medium text-ink-soft tabular-nums">{position}</span>
-            <button type="button" aria-label="下一款" onClick={onNext} className={arrow}>
+            <button type="button" aria-label="下一款" onClick={() => step(1)} className={arrow}>
               ›
             </button>
           </div>
@@ -121,55 +123,58 @@ export default function CollectionPreview({ model, image, visits, position, onPr
         )}
       </div>
 
-      <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="collection-preview-title" className="text-xl font-bold text-rose-deeper">
-              {model.title}
-            </h2>
-            {model.codes ? (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-controls="collection-countries"
-                onClick={() => setListed(expanded ? null : model.key)}
-                className="-my-1 flex min-h-11 flex-wrap items-center gap-x-2 text-left text-sm text-ink-soft"
-              >
-                {model.place}
-                <span className="rounded-full border border-blush-200 bg-blush-50 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-rose-deep">{expanded ? '收合 ▴' : '查看 ▾'}</span>
-              </button>
-            ) : (
-              <p className="mt-0.5 text-sm text-ink-soft">{model.place}</p>
-            )}
+      {/* 說明卡：左右滑切換上一款／下一款，上下照常捲動 */}
+      <div {...bind} className="cursor-grab touch-pan-y overflow-x-clip select-none active:cursor-grabbing">
+        <div ref={cardRef} className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="collection-preview-title" className="text-xl font-bold text-rose-deeper">
+                {model.title}
+              </h2>
+              {model.codes ? (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls="collection-countries"
+                  onClick={() => setListed(expanded ? null : model.key)}
+                  className="-my-1 flex min-h-11 flex-wrap items-center gap-x-2 text-left text-sm text-ink-soft"
+                >
+                  {model.place}
+                  <span className="rounded-full border border-blush-200 bg-blush-50 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-rose-deep">{expanded ? '收合 ▴' : '查看 ▾'}</span>
+                </button>
+              ) : (
+                <p className="mt-0.5 text-sm text-ink-soft">{model.place}</p>
+              )}
+            </div>
+            <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${visits ? 'border-gold-light bg-blush-50 text-rose-deep' : 'border-blush-100 bg-cream text-ink-soft'}`}>{visits ? '已收藏 💕' : '🔒 未解鎖'}</span>
           </div>
-          <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${visits ? 'border-gold-light bg-blush-50 text-rose-deep' : 'border-blush-100 bg-cream text-ink-soft'}`}>{visits ? '已收藏 💕' : '🔒 未解鎖'}</span>
+          {expanded && (
+            <ul id="collection-countries" aria-label="適用的國家與地區" className="mt-2 flex flex-wrap gap-1.5">
+              {model.codes.map((code) => (
+                <li key={code} className="flex">
+                  <CountryTag code={code} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {MODEL_INTROS[model.key] && <p className={`${expanded || !model.codes ? 'mt-3' : 'mt-1'} text-sm leading-relaxed text-ink`}>{MODEL_INTROS[model.key]}</p>}
+          {visits ? (
+            <ul className="mt-4 space-y-2">
+              {visits.slice(0, 3).map(({ goalId, trip, name, day, date }) => (
+                <li key={`${goalId}|${name}`} className="rounded-2xl bg-blush-50 px-3.5 py-2.5 text-sm">
+                  <p className="font-medium break-words">{name}</p>
+                  <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
+                    {trip}・Day {day}
+                    {date && `・${formatDate(date)}`}
+                  </p>
+                </li>
+              ))}
+              {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個一起去過的地方</li>}
+            </ul>
+          ) : (
+            <p className="mt-3 text-xs text-ink-soft">🔒 旅程出發後，走到這款的那天就會解鎖</p>
+          )}
         </div>
-        {expanded && (
-          <ul id="collection-countries" aria-label="適用的國家與地區" className="mt-2 flex flex-wrap gap-1.5">
-            {model.codes.map((code) => (
-              <li key={code} className="flex">
-                <CountryTag code={code} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {MODEL_INTROS[model.key] && <p className={`${expanded || !model.codes ? 'mt-3' : 'mt-1'} text-sm leading-relaxed text-ink`}>{MODEL_INTROS[model.key]}</p>}
-        {visits ? (
-          <ul className="mt-4 space-y-2">
-            {visits.slice(0, 3).map(({ goalId, trip, name, day, date }) => (
-              <li key={`${goalId}|${name}`} className="rounded-2xl bg-blush-50 px-3.5 py-2.5 text-sm">
-                <p className="font-medium break-words">{name}</p>
-                <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
-                  {trip}・Day {day}
-                  {date && `・${formatDate(date)}`}
-                </p>
-              </li>
-            ))}
-            {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個一起去過的地方</li>}
-          </ul>
-        ) : (
-          <p className="mt-3 text-xs text-ink-soft">🔒 旅程出發後，走到這款的那天就會解鎖</p>
-        )}
       </div>
     </dialog>
   )
