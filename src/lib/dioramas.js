@@ -771,60 +771,6 @@ function airportScene(label) {
   }
 }
 
-// ---------- 東方明珠 ----------
-function pearl(b) {
-  const L = plinth(b, '東方明珠')
-  L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
-  for (const [gx, gz] of [[-0.75, 0.72], [0.75, 0.72]]) L.add(rbox(0.5, 0.03, 0.5, 0.04), 'grass', [gx, 0.02, gz])
-  // 圓形廣場台階
-  L.add(puck(0.72, 0.035, 0.015), 'wall', [0, 0.01, 0.05])
-  L.add(puck(0.58, 0.035, 0.015), 'dusty', [0, 0.04, 0.05])
-  L.add(puck(0.46, 0.035, 0.015), 'wall', [0, 0.07, 0.05])
-  // 後方兩棟弧形建築
-  for (const side of [-1, 1]) {
-    for (let k = 0; k < 5; k += 1) {
-      const angle = side * (0.5 + k * 0.17)
-      const [x, z] = [Math.sin(angle) * 0.85, 0.05 - Math.cos(angle) * 0.85]
-      L.add(box(0.19, 0.3, 0.28), 'dusty', [x, 0.15, z], [0, -angle, 0])
-      for (const yy of [0.1, 0.2]) L.fine(box(0.19, 0.04, 0.285), 'window', [x, yy, z], [0, -angle, 0])
-      L.fine(box(0.2, 0.025, 0.3), 'wall', [x, 0.31, z], [0, -angle, 0])
-    }
-  }
-  // 右前方玻璃球館
-  L.add(cyl(0.22, 0.22, 0.08, 20), 'wall', [0.66, 0.04, 0.3])
-  L.add(ball(0.22, 22, 14), 'copper', [0.66, 0.24, 0.3])
-  for (const t of [-0.08, 0, 0.08]) L.fine(ring(0.215 * Math.cos(t * 4), 0.006), 'gold', [0.66, 0.24 + t * 2.2, 0.3], [Math.PI / 2, 0, 0])
-  // 塔：三支斜腳、三根立柱、下球、五顆小球、上球、太空艙、天線
-  const [cx, cz] = [0, 0.05]
-  const base = 0.105
-  L.add(puck(0.3, 0.06, 0.02), 'white', [cx, base, cz])
-  for (let i = 0; i < 3; i += 1) {
-    const angle = (i / 3) * Math.PI * 2 + Math.PI / 6
-    const [c, s] = [Math.cos(angle), Math.sin(angle)]
-    L.strut([cx + c * 0.42, base, cz + s * 0.42], [cx + c * 0.12, base + 0.62, cz + s * 0.12], 0.04, 'wall')
-    L.add(cyl(0.045, 0.05, 2.05, 10), 'wall', [cx + c * 0.1, base + 1.08, cz + s * 0.1])
-  }
-  const sphere = (y, r) => {
-    L.add(ball(r, 26, 18), 'roof', [cx, base + y, cz])
-    for (const t of [-0.45, -0.15, 0.15, 0.45]) L.fine(ring(r * Math.cos(Math.asin(t)) + 0.004, 0.008), 'window', [cx, base + y + t * r, cz], [Math.PI / 2, 0, 0])
-    L.fine(ring(r + 0.008, 0.016), 'gold', [cx, base + y, cz], [Math.PI / 2, 0, 0])
-  }
-  sphere(0.82, 0.34)
-  for (let i = 0; i < 5; i += 1) {
-    const angle = (i / 5) * Math.PI * 2
-    L.add(ball(0.06, 12, 10), 'roof', [cx + Math.cos(angle) * 0.13, base + 1.3 + (i % 2) * 0.13, cz + Math.sin(angle) * 0.13])
-  }
-  sphere(1.9, 0.23)
-  L.add(cyl(0.045, 0.055, 0.24, 10), 'wall', [cx, base + 2.24, cz])
-  L.add(ball(0.09, 14, 10), 'roof', [cx, base + 2.4, cz])
-  L.fine(cyl(0.014, 0.04, 0.55, 8), 'gold', [cx, base + 2.75, cz])
-  L.fine(ball(0.02, 8, 6), 'roofDeep', [cx, base + 3.03, cz])
-  for (const [tx, tz] of [[-0.75, 0.6], [-0.88, 0.85], [0.85, 0.82], [0.94, -0.08], [-0.94, -0.1]]) bloom(L, [tx, tz], 0.8)
-  for (const [sx, sz] of [[-0.62, 0.84], [0.62, 0.84], [0.5, 0.62]]) shrub(L, [sx, sz])
-  // 行人：廣場台階外的前方步道，以及塔基周圍最上層的平台（站在平台頂面上，散步範圍不跨過台階）
-  people(L, [[-0.3, 0.92], [0.28, 0.93], [0.0, 0.95], [-0.38, 0.05, 0.105], [0.0, 0.43, 0.105]])
-}
-
 // ---------- 遊樂園 ----------
 function amusementPark(b) {
   const L = plinth(b, '遊樂園', SIZE, 1.1)
@@ -18352,6 +18298,416 @@ function canadianLake(b) {
   for (const [x, z, a, t] of [[-0.49, 0.12, HALF, 'carRed'], [-0.49, 0.36, HALF, 'canLarch'], [-0.25, 0.3, HALF, 'nepTeal'], [-0.17, 0.32, HALF, 'carRed'], [-0.02, 0.27, 0.05, 'monk']]) canoe(L, dock(x, z), a - 0.32, t)
   canoe(L, [-0.7, W, 1.0], 0.2, 'carRed', [-0.85, 0.3])
   canoe(L, [-1.2, W, 0.62], -0.3, 'monk', [-0.35, 0.45])
+}
+
+// ---------- 東方明珠 ----------
+// 極座標：a 為角度（0 = +x、90° = +z），塔在原點
+const polar = (a, r) => [Math.cos((a * Math.PI) / 180) * r, Math.sin((a * Math.PI) / 180) * r]
+// 沿圓弧擺放：自己的 +z 朝向塔（圓心），+x 沿著圓弧
+const facingTower = (L, a, r, y = 0) => {
+  const [x, z] = polar(a, r)
+  return placed(L, [x, y, z], -((a * Math.PI) / 180 + HALF))
+}
+// 扇環平板：半徑 r0～r1、角度 a0～a1（度），從 y 往上長 h
+function arcSlab(L, [r0, r1], [a0, a1], y, h, token) {
+  const steps = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 5))
+  const line = (r) => Array.from({ length: steps + 1 }, (_, i) => polar(a0 + ((a1 - a0) * i) / steps, r))
+  L.fine(flatSlab([...line(r0), ...line(r1).reverse()], h), token, [0, y, 0])
+}
+// 細圓環（n 為圓周分段）
+const hoop = (r, tube, n) => new TorusGeometry(r, tube, 6, n)
+// 整圈的圓環平板（中間挖空）
+function ringSlab(L, [r0, r1], y, h, token) {
+  const shape = new Shape().absarc(0, 0, r1, 0, Math.PI * 2, false)
+  shape.holes.push(new Path().absarc(0, 0, r0, 0, Math.PI * 2, true))
+  L.fine(new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 40 }).rotateX(-HALF), token, [0, y, 0])
+}
+// 球面上的面板：每片依角點貼在球面上（中間略微鼓起），cells 為 [中心緯度, 中心經度, [[緯度差, 經度差], ...]]（弧度）
+function spherePanels(L, [x, y, z], r, cells, token) {
+  if (!cells.length) return
+  const at = (lat, lon, k = 1) => [Math.cos(lat) * Math.cos(lon) * r * k, Math.sin(lat) * r * k, Math.cos(lat) * Math.sin(lon) * r * k]
+  const list = []
+  for (const [lat, lon, corners] of cells) {
+    const mid = at(lat, lon, 1.004)
+    corners.forEach(([da, db], i) => {
+      const [dc, dd] = corners[(i + 1) % corners.length]
+      list.push(...mid, ...at(lat + da, lon + db), ...at(lat + dc, lon + dd))
+    })
+  }
+  const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+  g.computeVertexNormals()
+  L.fine(g, token, [x, y, z])
+}
+// 六角格玻璃：緯度 lat0～lat1 排 rows 排、每排 count 片，深淺玫瑰色交錯
+function gemBand(L, at, r, [lat0, lat1], rows, count) {
+  const tones = { pearlGem: [], pearlGemDeep: [], pearlGemLight: [] }
+  const dy = (lat1 - lat0) / rows
+  const dx = (Math.PI * 2) / count
+  for (let j = 0; j < rows; j += 1) for (let i = 0; i < count; i += 1) {
+    const lat = lat0 + dy * (j + 0.5)
+    const lon = dx * (i + (j % 2 ? 0.5 : 0))
+    const [v, u] = [dy * 0.61, dx * 0.45]
+    const n = Math.abs(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1
+    tones[n < 0.55 ? 'pearlGem' : n < 0.82 ? 'pearlGemDeep' : 'pearlGemLight'].push([lat, lon, [[v, 0], [v * 0.45, u], [-v * 0.45, u], [-v, 0], [-v * 0.45, -u], [v * 0.45, -u]]])
+  }
+  for (const [token, cells] of Object.entries(tones)) spherePanels(L, at, r, cells, token)
+}
+// 經緯格面板（銀白球殼、玻璃球館）
+function gridPanels(L, at, r, [lat0, lat1], rows, count, pick) {
+  const tones = {}
+  const dy = (lat1 - lat0) / rows
+  const dx = (Math.PI * 2) / count
+  for (let j = 0; j < rows; j += 1) for (let i = 0; i < count; i += 1) {
+    const token = pick(i, j)
+    const lat = lat0 + dy * (j + 0.5)
+    const [v, u] = [dy * 0.46, dx * 0.46]
+    ;(tones[token] ??= []).push([lat, dx * (i + 0.5), [[v, -u], [v, u], [-v, u], [-v, -u]]])
+  }
+  for (const [token, cells] of Object.entries(tones)) spherePanels(L, at, r, cells, token)
+}
+
+// 弧形展館：正面柱廊朝向塔，角度 a0～a1；far 為離鏡頭較遠、屋頂較高那一側（1 = a1）
+function expoHall(L, [a0, a1], far) {
+  const [R0, R1, H] = [0.75, 1.06, 0.225]
+  const G = 0.012
+  const span = a1 - a0
+  const mid = (a0 + a1) / 2
+  arcSlab(L, [R0 - 0.035, R1 + 0.012], [a0 - 0.8, a1 + 0.8], G, 0.026, 'expoTrim')
+  const F = G + 0.026
+  // 主體往內退，前面留出柱廊
+  arcSlab(L, [R0 + 0.052, R1], [a0, a1], F, H, 'expoWall')
+  const bays = Math.round(span / 5.2)
+  const step = span / bays
+  for (let i = 0; i <= bays; i += 1) {
+    const C = facingTower(L, a0 + 0.9 + ((span - 1.8) / bays) * i, R0 + 0.012, F)
+    C.fine(box(0.032, 0.012, 0.034), 'expoTrim', [0, 0.006, 0])
+    C.fine(box(0.022, H - 0.02, 0.024), 'expoLight', [0, H / 2, 0])
+    C.fine(box(0.032, 0.012, 0.034), 'expoTrim', [0, H - 0.008, 0])
+  }
+  // 柱廊後面的落地窗：深色窗框、上下兩段玻璃，中間三間是大門
+  for (let i = 0; i < bays; i += 1) {
+    const W = facingTower(L, a0 + step * (i + 0.5), R0 + 0.052, F)
+    const door = Math.abs(i - (bays - 1) / 2) <= 1.01
+    W.fine(box(0.048, H - 0.045, 0.006), 'expoFrame', [0, H / 2 - 0.012, 0.001])
+    for (const s of [-1, 1]) W.fine(box(0.018, 0.07, 0.008), (i * 3 + (s > 0 ? 1 : 0)) % 4 ? 'expoPane' : 'suiteLit', [s * 0.011, 0.14, 0.002])
+    for (const s of [-1, 1]) W.fine(box(0.018, 0.076, 0.008), door ? 'suiteLit' : 'expoPane', [s * 0.011, 0.055, 0.002])
+    if (door) for (const s of [-1, 1]) W.fine(box(0.002, 0.024, 0.006), 'gilt', [s * 0.004, 0.05, 0.007])
+  }
+  // 簷部：橫樑、齒飾與兩層線腳
+  const T = F + H
+  arcSlab(L, [R0 - 0.012, R1 + 0.006], [a0 - 0.4, a1 + 0.4], T, 0.04, 'expoWall')
+  arcSlab(L, [R0 - 0.022, R1 + 0.014], [a0 - 0.8, a1 + 0.8], T + 0.04, 0.009, 'expoTrim')
+  arcSlab(L, [R0 - 0.017, R1 + 0.01], [a0 - 0.6, a1 + 0.6], T - 0.004, 0.006, 'expoTrim')
+  for (let i = 0; i <= bays * 4; i += 1) facingTower(L, a0 + (span / (bays * 4)) * i, R0 - 0.014, T).fine(box(0.007, 0.007, 0.008), 'expoLight', [0, 0.034, 0])
+  // 正面匾牌
+  const sign = facingTower(L, mid, R0 - 0.013, T)
+  sign.fine(box(0.17, 0.02, 0.006), 'expoLight', [0, 0.017, 0])
+  for (let i = 0; i < 6; i += 1) sign.fine(box(0.013, 0.01, 0.004), 'gilt', [-0.06 + i * 0.024, 0.017, 0.004])
+  // 女兒牆與屋面：扇形金屬瓦、放射狀立縫
+  const Y = T + 0.049
+  for (const [r0, r1] of [[R0 - 0.014, R0 + 0.004], [R1 - 0.012, R1 + 0.006]]) arcSlab(L, [r0, r1], [a0 - 0.4, a1 + 0.4], Y, 0.016, 'expoWall')
+  for (const a of [a0, a1]) arcSlab(L, [R0, R1], [a - 0.5, a + 0.5], Y, 0.016, 'expoWall')
+  const roof = (r0, r1, b0, b1, y, h) => {
+    arcSlab(L, [r0, r1], [b0, b1], y, h, 'expoTile')
+    const seams = Math.round((b1 - b0) / 1.9)
+    for (let i = 0; i <= seams; i += 1) facingTower(L, b0 + ((b1 - b0) / seams) * i, (r0 + r1) / 2, y + h).fine(box(0.0035, 0.004, r1 - r0), 'expoTileDeep', [0, 0.001, 0])
+  }
+  roof(R0 + 0.006, R1 - 0.014, a0 + 0.7, a1 - 0.7, Y, 0.007)
+  // 較高的一段：採光天窗層
+  const [b0, b1] = far > 0 ? [a0 + span * 0.1, a0 + span * 0.62] : [a0 + span * 0.38, a0 + span * 0.9]
+  arcSlab(L, [0.85, 1.0], [b0, b1], Y, 0.05, 'expoWall')
+  for (let a = b0 + 2; a < b1 - 1; a += 3.1) for (const [r, s] of [[0.85, 1], [1.0, -1]]) facingTower(L, a, r, Y).fine(box(0.03, 0.018, 0.004), 'window', [0, 0.03, s * 0.001])
+  arcSlab(L, [0.838, 1.012], [b0 - 0.8, b1 + 0.8], Y + 0.05, 0.006, 'expoTrim')
+  roof(0.845, 1.005, b0 - 0.3, b1 + 0.3, Y + 0.056, 0.005)
+  // 屋頂設備
+  const c0 = far > 0 ? b1 + 3.5 : b0 - 3.5
+  const dir = far > 0 ? 1 : -1
+  for (const [k, r, w] of [[0, 0.9, 0.05], [0, 0.98, 0.036], [4, 0.94, 0.044], [7.5, 0.88, 0.03]]) {
+    const M = facingTower(L, c0 + dir * k, r, Y + 0.007)
+    M.fine(rbox(w, 0.024, 0.036, 0.004), 'mech', [0, 0.012, 0])
+    M.fine(cyl(0.011, 0.011, 0.004, 10), 'expoFrame', [0, 0.026, 0])
+  }
+  // 背面與兩端的窗戶
+  for (let i = 0; i < bays; i += 1) {
+    const W = facingTower(L, a0 + step * (i + 0.5), R1, F)
+    W.fine(box(0.04, 0.12, 0.006), 'expoLight', [0, 0.115, -0.001])
+    for (const s of [-1, 1]) W.fine(box(0.0145, 0.105, 0.008), 'window', [s * 0.0088, 0.115, -0.0015])
+    W.fine(box(0.05, 0.007, 0.012), 'expoTrim', [0, 0.05, -0.003])
+  }
+  for (const [a, s] of [[a0, -1], [a1, 1]]) {
+    const rad = (a * Math.PI) / 180
+    for (const r of [0.86, 0.93, 1.0]) {
+      const [x, z] = polar(a, r)
+      const E = placed(L, [x, F, z], -rad - (s > 0 ? 0 : Math.PI))
+      E.fine(box(0.042, 0.12, 0.006), 'expoLight', [0, 0.115, 0.001])
+      for (const q of [-1, 1]) E.fine(box(0.0155, 0.105, 0.008), 'window', [q * 0.0092, 0.115, 0.0015])
+      E.fine(box(0.052, 0.007, 0.012), 'expoTrim', [0, 0.05, 0.003])
+    }
+  }
+  // 大門前的弧形石階
+  withTag({ kind: 'steps' }, () => {
+    for (let i = 0; i < 3; i += 1) arcSlab(L, [R0 - 0.035 - 0.022 * (i + 1), R0 - 0.034], [mid - 11 - i * 0.6, mid + 11 + i * 0.6], G, 0.026 - i * 0.0085, i % 2 ? 'expoTile' : 'expoStep')
+  })
+}
+
+// 秋色行道樹：柔粉橘的蓬鬆樹冠、分岔枝幹
+const blushTree = tagged('prop', function blushTree(L, [x, z], size = 1, y = 0) {
+  const T = placed(L, [x, y, z], x * 9 + z * 5)
+  const s = size
+  T.fine(taperTube(smoothLine([[0, 0, 0], [0.006 * s, 0.07 * s, 0.003 * s], [0, 0.15 * s, 0]], 5), (t) => (0.0125 - 0.005 * t) * s, { sides: 7 }), 'bark')
+  for (const [dx, dy, dz, r, count] of [[0.055, 0.185, 0.02, 0.06, 15], [-0.05, 0.19, 0.03, 0.058, 15], [0.004, 0.195, -0.055, 0.058, 15], [0.01, 0.25, 0.008, 0.062, 18], [-0.012, 0.29, -0.008, 0.036, 9]]) {
+    T.fine(taperTube(smoothLine([[0, 0.1 * s, 0], [dx * 0.55 * s, 0.145 * s, dz * 0.55 * s], [dx * s, dy * s, dz * s]], 4), () => 0.0045 * s, { sides: 5 }), 'bark')
+    foliage(T, [dx * s, dy * s, dz * s], [r * s, 0.036 * s, r * s], count, 0.021 * s, ['blushLeaf', 'blushLight', 'blushLeaf', 'blushDeep'], count + dx * 40)
+  }
+})
+
+// 觀光電瓶車：白色車頂、三排座椅；車頭朝 angle 方向
+const tourCart = tagged('vehicle', function tourCart(L, [x, z], y, angle) {
+  const V = placed(L, [x, y, z], angle)
+  V.fine(rbox(0.15, 0.022, 0.062, 0.008), 'pearl', [0, 0.026, 0])
+  V.fine(rbox(0.03, 0.03, 0.058, 0.01), 'pearl', [0.066, 0.036, 0])
+  V.fine(rbox(0.15, 0.007, 0.066, 0.003), 'pearl', [-0.004, 0.101, 0])
+  for (const sx of [-0.07, -0.02, 0.055]) for (const s of [-1, 1]) V.fine(cyl(0.0022, 0.0022, 0.066, 5), 'pearlSteel', [sx, 0.068, s * 0.028])
+  for (const sx of [-0.056, -0.018, 0.02]) {
+    V.fine(box(0.022, 0.012, 0.05), 'pearlGem', [sx, 0.043, 0])
+    V.fine(box(0.005, 0.026, 0.05), 'pearlGem', [sx - 0.012, 0.056, 0])
+  }
+  V.fine(box(0.003, 0.034, 0.05), 'skyGlass', [0.058, 0.068, 0])
+  for (const sx of [-0.045, 0.05]) for (const s of [-1, 1]) V.fine(cyl(0.013, 0.013, 0.008, 12), 'graphite', [sx, 0.013, s * 0.03], [HALF, 0, 0])
+  for (const s of [-1, 1]) V.fine(ball(0.005, 6, 5), 'lamp', [0.08, 0.038, s * 0.018])
+})
+
+// 塔身：三支斜腳、三根立柱、下球、五層空中小艙、上球、太空艙與紅白天線
+function pearlTower(L, y0) {
+  const LOW = 0.6
+  const HIGH = 1.475 // 塔尖要完整落在微縮導覽的預設視角內
+  // 中央三根立柱與核心電梯井
+  for (const a of [75, 195, 315]) {
+    const [x, z] = polar(a, 0.064)
+    L.fine(cyl(0.0285, 0.031, HIGH - y0 - 0.05, 20), 'pearlShaft', [x, (HIGH - 0.05 + y0) / 2, z])
+    for (const y of [0.2, 0.3, 0.86, 1.0, 1.14, 1.28]) L.fine(cyl(0.0298, 0.0298, 0.003, 20), 'pearlJoint', [x, y, z])
+  }
+  L.fine(cyl(0.024, 0.024, HIGH - y0 - 0.1, 14), 'pearlGemDeep', [0, (HIGH - 0.1 + y0) / 2, 0])
+  // 斜腳：圓形腳座、中段銀球、與立柱相連的橫撐
+  for (const a of [135, 255, 15]) {
+    const at = (r, y) => {
+      const [x, z] = polar(a, r)
+      return [x, y, z]
+    }
+    const [foot, top] = [at(0.29, y0), at(0.105, LOW - 0.14)]
+    const joint = foot.map((v, i) => v + (top[i] - v) * 0.52)
+    L.strut(foot, top, 0.0245, 'pearlShaft', false, 18)
+    L.fine(cyl(0.036, 0.042, 0.02, 20), 'pearlTrim', [foot[0], y0 + 0.01, foot[2]])
+    L.fine(ball(0.041, 20, 14), 'pearlSteel', joint)
+    L.fine(hoop(0.0405, 0.0035, 28), 'pearlJoint', joint, [HALF, 0, 0])
+    L.strut(joint, [joint[0] * 0.3, joint[1] + 0.05, joint[2] * 0.3], 0.011, 'pearlShaft', false, 10)
+  }
+  // 下球：銀白上蓋與底部、中段玫瑰色六角格玻璃帶、兩排圓窗
+  const steel = (i, j) => ((i * 5 + j * 3) % 7 ? 'pearlSteel' : 'pearlSteelLight')
+  const R = 0.19
+  L.fine(ball(R - 0.0015, 40, 28), 'pearlJoint', [0, LOW, 0])
+  gridPanels(L, [0, LOW, 0], R, [0.34, 1.3], 6, 32, steel)
+  gridPanels(L, [0, LOW, 0], R, [-1.25, -0.52], 4, 32, steel)
+  gemBand(L, [0, LOW, 0], R + 0.002, [-0.5, 0.2], 5, 34)
+  for (const [lat, r] of [[0.265, 0.0085], [-0.53, 0.0055], [0.2, 0.004]]) L.fine(hoop(Math.cos(lat) * R, r, 48), 'pearlSteelLight', [0, LOW + Math.sin(lat) * R, 0], [HALF, 0, 0])
+  for (let i = 0; i < 30; i += 1) {
+    const a = i * 12
+    const [x, z] = polar(a, Math.cos(0.46) * R)
+    L.fine(ball(0.0062, 7, 5), 'pearlGemDeep', [x, LOW + Math.sin(0.46) * R, z])
+  }
+  L.fine(cyl(0.105, 0.09, 0.016, 32), 'pearlTrim', [0, LOW + R - 0.02, 0])
+  L.fine(cyl(0.1, 0.082, 0.02, 32), 'pearlTrim', [0, LOW - R + 0.024, 0])
+  // 空中小艙：立柱之間的五層觀景艙
+  for (let i = 0; i < 5; i += 1) {
+    const y = 0.85 + i * 0.108
+    L.fine(cyl(0.05, 0.034, 0.02, 24), 'pearlSteel', [0, y - 0.022, 0])
+    L.fine(cyl(0.054, 0.054, 0.026, 24), 'pearlGem', [0, y, 0])
+    L.fine(cyl(0.057, 0.057, 0.005, 24), 'pearlSteelLight', [0, y + 0.014, 0])
+    L.fine(cyl(0.057, 0.057, 0.004, 24), 'pearlSteelLight', [0, y - 0.012, 0])
+    L.fine(cap(0.046, 20, 6), 'pearlSteel', [0, y + 0.016, 0], [0, 0, 0], [1, 0.5, 1])
+  }
+  // 上球：玫瑰色玻璃、銀色腰線與底部圓盤
+  const U = 0.163
+  L.fine(cyl(0.118, 0.088, 0.028, 36), 'pearlSteel', [0, HIGH - U + 0.016, 0])
+  L.fine(cyl(0.138, 0.118, 0.014, 36), 'pearlSteelLight', [0, HIGH - U + 0.036, 0])
+  L.fine(cyl(0.142, 0.142, 0.006, 36), 'pearlTrim', [0, HIGH - U + 0.046, 0])
+  L.fine(ball(U - 0.0015, 40, 28), 'pearlJoint', [0, HIGH, 0])
+  gemBand(L, [0, HIGH, 0], U + 0.001, [-0.72, 0.4], 9, 34)
+  gridPanels(L, [0, HIGH, 0], U, [0.52, 0.86], 2, 30, (i, j) => ((i + j) % 3 ? 'pearlCopper' : 'pearlCopperLight'))
+  gridPanels(L, [0, HIGH, 0], U, [0.92, 1.3], 2, 22, () => 'pearlGem')
+  for (const [lat, r] of [[0.46, 0.0065], [0.89, 0.005], [0, 0.0025]]) L.fine(hoop(Math.cos(lat) * (U + 0.001), r, 48), 'pearlSteelLight', [0, HIGH + Math.sin(lat) * U, 0], [HALF, 0, 0])
+  // 上段塔身：收窄的底座、環狀節段
+  const Y1 = HIGH + U - 0.012
+  L.fine(cyl(0.041, 0.056, 0.05, 24), 'pearlShaft', [0, Y1 + 0.02, 0])
+  L.fine(cyl(0.05, 0.05, 0.006, 24), 'pearlSteelLight', [0, Y1 + 0.047, 0])
+  L.fine(cyl(0.034, 0.036, 0.15, 24), 'pearlCopper', [0, Y1 + 0.122, 0])
+  for (let i = 0; i < 9; i += 1) L.fine(cyl(0.0385, 0.0385, 0.0055, 24), 'pearlShaft', [0, Y1 + 0.061 + i * 0.0155, 0])
+  // 太空艙
+  const S = Y1 + 0.243
+  L.fine(cyl(0.045, 0.036, 0.012, 24), 'pearlSteel', [0, S - 0.046, 0])
+  L.fine(ball(0.0575, 28, 18), 'pearlJoint', [0, S, 0])
+  gemBand(L, [0, S, 0], 0.059, [-0.55, 0.55], 4, 20)
+  for (const lat of [-0.6, 0.62]) L.fine(hoop(Math.cos(lat) * 0.058, 0.004, 32), 'pearlSteelLight', [0, S + Math.sin(lat) * 0.058, 0], [HALF, 0, 0])
+  L.fine(cyl(0.036, 0.03, 0.008, 20), 'pearlSteelLight', [0, S + 0.06, 0])
+  // 桅杆：三段漸細，頂端紅白相間
+  const P = S + 0.064
+  L.fine(cyl(0.021, 0.024, 0.15, 16), 'pearlCopper', [0, P + 0.075, 0])
+  for (let i = 0; i < 8; i += 1) L.fine(cyl(0.0255 - i * 0.0004, 0.0255 - i * 0.0004, 0.004, 16), 'pearlShaft', [0, P + 0.012 + i * 0.018, 0])
+  L.fine(cyl(0.031, 0.026, 0.008, 18), 'pearlSteelLight', [0, P + 0.152, 0])
+  L.fine(cyl(0.0125, 0.0155, 0.15, 12), 'pearlCopper', [0, P + 0.228, 0])
+  for (let i = 0; i < 6; i += 1) L.fine(cyl(0.017, 0.017, 0.0035, 12), 'pearlShaft', [0, P + 0.175 + i * 0.021, 0])
+  L.fine(cyl(0.019, 0.016, 0.006, 14), 'pearlSteelLight', [0, P + 0.305, 0])
+  for (let i = 0; i < 7; i += 1) L.fine(cyl(0.0062 - i * 0.0004, 0.0066 - i * 0.0004, 0.024, 8), i % 2 ? 'pearl' : 'carRed', [0, P + 0.32 + i * 0.024, 0])
+  L.fine(ball(0.007, 8, 6), 'lamp', [0, P + 0.481, 0])
+}
+
+// 東方明珠：廣場正中央的塔與環形大廳，後方與右側兩棟弧形展館，右前方玻璃球館
+function pearl(b) {
+  const L = unlined(plinth(b, '東方明珠', 2.4, 1.25, { ornate: 0.1 }))
+  b.outline = 'soft'
+  const G = 0.012
+  // ---- 地面：外圈步道、淺石鋪面與放射狀接縫 ----
+  L.fine(roundedSlab(2.32, 0.17, G - 0.004), 'taihu')
+  L.fine(roundedSlab(2.28, 0.15, G - 0.002), 'pearlPave')
+  L.fine(roundedSlab(2.16, 0.12, G - 0.001), 'pearlPaveDeep')
+  L.fine(roundedSlab(2.145, 0.115, G), 'pearlPave')
+  for (let i = -8; i <= 8; i += 1) for (const alongX of [true, false]) L.fine(box(alongX ? 2.14 : 0.0028, 0.002, alongX ? 0.0028 : 2.14), 'pearlPaveDeep', alongX ? [0, G, i * 0.125] : [i * 0.125, G, 0])
+  // 塔四周的圓形廣場：同心圓石帶
+  L.fine(cyl(0.65, 0.65, 0.004, 72), 'pearlPave', [0, G + 0.001, 0])
+  for (const r of [0.648, 0.61]) L.fine(hoop(r, 0.0035, 90), 'pearlPaveDeep', [0, G + 0.002, 0], [HALF, 0, 0])
+  for (let a = 0; a < 360; a += 7.5) facingTower(L, a, 0.629, G + 0.003).fine(box(0.0028, 0.002, 0.036), 'pearlPaveDeep')
+
+  // ---- 環形平台：玫瑰色石階與扇形花圃 ----
+  const D = 0.052 // 平台高度
+  L.fine(cyl(0.415, 0.415, D, 72), 'pearlPave', [0, D / 2, 0])
+  L.fine(hoop(0.415, 0.004, 90), 'expoTrim', [0, D, 0], [HALF, 0, 0])
+  const STAIRS = [[96, 124], [146, 174], [-102, -78], [-12, 12]]
+  withTag({ kind: 'steps' }, () => {
+    for (const [a0, a1] of STAIRS) {
+      for (let i = 0; i < 5; i += 1) arcSlab(L, [0.41, 0.58 - i * 0.034], [a0, a1], G, ((D - G) / 5) * (i + 1), i % 2 ? 'expoTile' : 'expoStep')
+      for (const a of [a0 - 0.9, a1 + 0.9]) arcSlab(L, [0.41, 0.588], [a - 0.9, a + 0.9], G, D - G + 0.008, 'expoLight')
+    }
+  })
+  const BEDS = [[14.5, 36], [38, 60], [62, 76], [78, 93], [126.5, 143.5], [177, 194], [196, 214], [216, 234], [236, 255.5], [284.5, 302], [304, 324], [326, 345.5]]
+  BEDS.forEach(([a0, a1], n) => {
+    arcSlab(L, [0.42, 0.59], [a0, a1], G, 0.02, 'expoLight')
+    arcSlab(L, [0.43, 0.58], [a0 + 0.9, a1 - 0.9], G, 0.024, n % 3 === 1 ? 'moss' : 'lawn')
+    withTag({ kind: 'prop' }, () => {
+      const colors = [['petal', 'blossom', 'rose'], ['ginkgo', 'petal', 'blushLeaf'], ['bougainLight', 'petal', 'linen']][n % 3]
+      const rows = n % 2 ? 4 : 5
+      for (let j = 0; j < rows; j += 1) {
+        const r = 0.447 + (j * 0.116) / (rows - 1)
+        const gap = n % 2 ? 4.4 : 2.7
+        const count = Math.max(1, Math.floor((a1 - a0 - 5) / gap))
+        for (let i = 0; i <= count; i += 1) {
+          const [x, z] = polar(a0 + 2.5 + ((a1 - a0 - 5) / count) * i, r)
+          const k = (i * 7 + j * 3 + n) % 5
+          if (n % 2) L.fine(ball(0.0165 + k * 0.0012, 8, 6), ['parkLeaf', 'moss', 'parkLeafDeep', 'sage', 'parkLeaf'][k], [x, G + 0.034, z], [0, k, 0], [1, 0.95, 1])
+          else {
+            L.fine(ball(0.0095, 6, 4), k % 2 ? 'sage' : 'parkLeaf', [x, G + 0.027, z])
+            L.fine(ball(0.0066, 6, 4), colors[(i + j) % 3], [x + 0.002, G + 0.036, z])
+          }
+        }
+      }
+    })
+  })
+
+  // ---- 環形大廳：玻璃圓牆、圓環屋頂，中央露出塔柱 ----
+  const RY = 0.142
+  ringSlab(L, [0.285, 0.3], D, RY - D, 'skyGlass')
+  ringSlab(L, [0.14, 0.15], D, RY - D, 'expoWall')
+  ringSlab(L, [0.279, 0.306], D, 0.01, 'expoTrim')
+  for (let a = 0; a < 360; a += 9) facingTower(L, a, 0.302, D).fine(box(0.005, RY - D, 0.007), 'expoFrame', [0, (RY - D) / 2, 0])
+  ringSlab(L, [0.283, 0.3045], D + 0.052, 0.004, 'expoFrame')
+  for (let a = 4.5; a < 360; a += 9) if (Math.round((a - 4.5) / 9) % 3) facingTower(L, a, 0.298, D).fine(box(0.03, 0.044, 0.004), 'suiteLit', [0, 0.031, -0.002])
+  for (let a = 7.5; a < 360; a += 15) {
+    const [x, z] = polar(a, 0.33)
+    L.fine(cyl(0.0055, 0.0065, RY - D, 10), 'expoLight', [x, (RY + D) / 2, z])
+  }
+  ringSlab(L, [0.135, 0.348], RY, 0.013, 'pearlTrim')
+  ringSlab(L, [0.128, 0.142], RY + 0.013, 0.012, 'expoTrim')
+  ringSlab(L, [0.336, 0.35], RY + 0.008, 0.008, 'expoTrim')
+  for (let a = 0; a < 360; a += 10) facingTower(L, a, 0.238, RY + 0.013).fine(box(0.0024, 0.002, 0.19), 'pearlJoint')
+  for (const r of [0.2, 0.262]) L.fine(hoop(r, 0.0016, 72), 'pearlJoint', [0, RY + 0.013, 0], [HALF, 0, 0])
+  // 正面的弧形玻璃雨棚
+  for (const [a0, a1] of [[96, 174]]) for (let a = a0; a < a1; a += 6) {
+    arcSlab(L, [0.346, 0.394], [a + 0.35, a + 5.65], RY + 0.002, 0.005, 'pearlGlass')
+    facingTower(L, a, 0.37, RY).fine(box(0.004, 0.009, 0.052), 'pearlSteel', [0, 0.003, 0])
+  }
+  L.fine(cyl(0.139, 0.139, 0.006, 40), 'pearlPaveDeep', [0, D + 0.001, 0])
+  pearlTower(L, RY + 0.013)
+
+  // ---- 兩棟弧形展館 ----
+  expoHall(L, [-122, -58], -1)
+  expoHall(L, [-32, 27], 1)
+
+  // ---- 玻璃球館 ----
+  const [gx, gz] = [0.775, 0.755]
+  const globe = placed(L, [gx, 0, gz])
+  arcSlab(L, [0.82, 0.96], [26.5, 34], G, 0.13, 'expoWall') // 與展館相連的廊道
+  arcSlab(L, [0.812, 0.968], [26.6, 34], G + 0.13, 0.008, 'expoTrim')
+  for (const [r, y, h, token] of [[0.232, G, 0.014, 'expoTrim'], [0.215, G + 0.014, 0.022, 'expoWall'], [0.198, G + 0.036, 0.05, 'window'], [0.226, G + 0.086, 0.02, 'expoWall'], [0.23, G + 0.106, 0.006, 'expoTrim'], [0.17, G + 0.112, 0.03, 'expoFrame']]) globe.fine(cyl(r, r, h, 56), token, [0, y + h / 2, 0])
+  for (let a = 0; a < 360; a += 12) {
+    const [x, z] = polar(a, 0.2)
+    globe.fine(cyl(0.005, 0.005, 0.05, 8), 'expoLight', [x, G + 0.061, z])
+  }
+  const [GR, GY] = [0.212, 0.31]
+  globe.fine(ball(GR - 0.002, 44, 30), 'pearlTrim', [0, GY, 0])
+  gridPanels(globe, [0, GY, 0], GR, [-0.98, 1.36], 13, 28, (i, j) => {
+    const n = Math.abs(Math.sin(i * 7.13 + j * 31.7) * 43758.5453) % 1
+    return n < 0.5 ? 'pearlCopper' : n < 0.8 ? 'pearlCopperLight' : 'pearlCopperDeep'
+  })
+  globe.fine(cyl(0.05, 0.05, 0.004, 20), 'pearlTrim', [0, GY + GR - 0.006, 0])
+
+  // ---- 草地：左側、後角與球館外側 ----
+  const lawn = (points) => {
+    L.fine(gardenSlab(points, G + 0.012), 'expoLight')
+    const c = points.reduce(([a, d], [x, z]) => [a + x / points.length, d + z / points.length], [0, 0])
+    L.fine(gardenSlab(points.map(([x, z]) => {
+      const d = Math.hypot(x - c[0], z - c[1])
+      return [x - ((x - c[0]) / d) * 0.014, z - ((z - c[1]) / d) * 0.014]
+    }), G + 0.016), 'lawn')
+  }
+  lawn([[-1.02, -0.98], [-0.86, -1.02], [-0.72, -0.94], [-0.7, -0.78], [-0.76, -0.55], [-0.8, -0.3], [-0.86, -0.14], [-0.97, -0.12], [-1.03, -0.24], [-1.04, -0.6]])
+  lawn([[0.44, -0.56], [0.56, -0.44], [0.74, -0.52], [0.98, -0.68], [1.03, -0.82], [1.0, -0.97], [0.93, -1.02], [0.78, -1.03], [0.66, -0.96], [0.53, -0.74]])
+  lawn([[1.0, 0.5], [1.045, 0.56], [1.06, 0.8], [1.07, 0.99], [0.99, 1.07], [0.72, 1.055], [0.56, 1.02], [0.5, 0.9], [0.53, 0.78], [0.7, 0.72], [0.9, 0.62]])
+  for (const [x, z, s] of [[-0.9, -0.86, 1.15], [-0.93, -0.52, 1.2], [-0.92, -0.25, 1.05], [0.6, -0.58, 0.9], [0.92, -0.76, 1.0], [0.71, -0.92, 0.95], [1.0, 0.995, 0.95]]) blushTree(L, [x, z], s, G + 0.014)
+  for (const [x, z, s] of [[-0.8, -0.72, 0.5], [-0.98, -0.7, 0.45], [-0.84, -0.4, 0.45], [0.92, -0.95, 0.45], [0.76, -0.7, 0.42], [0.6, 0.96, 0.5], [0.76, 1.02, 0.42], [1.03, 0.6, 0.42]]) azalea(placed(L, [0, G + 0.01, 0]), [x, z], s, s > 0.46 ? 'blossom' : null)
+
+  // ---- 正面兩座小花台 ----
+  for (const [x, z, turn] of [[-0.88, 0.5, 0.35], [-0.5, 0.88, 1.2]]) {
+    const P = placed(L, [x, G, z], turn)
+    P.fine(rbox(0.25, 0.022, 0.13, 0.01), 'expoLight', [0, 0.01, 0])
+    P.fine(rbox(0.228, 0.022, 0.108, 0.01), 'lawn', [0, 0.014, 0])
+    withTag({ kind: 'prop' }, () => {
+      for (const [px, pz, s] of [[-0.055, 0.012, 1], [0.045, -0.014, 1.1]]) {
+        P.fine(cyl(0.004, 0.006, 0.08 * s, 6), 'bark', [px, 0.06 * s, pz])
+        foliage(P, [px, 0.115 * s, pz], [0.036 * s, 0.034 * s, 0.036 * s], 22, 0.017 * s, ['parkLeaf', 'moss', 'parkLeafDeep'], px * 30 + 3)
+        foliage(P, [px, 0.092 * s, pz], [0.036 * s, -0.016 * s, 0.036 * s], 14, 0.016 * s, ['parkLeafDeep', 'moss', 'parkLeafDeep'], px * 30 + 5)
+      }
+      for (let i = 0; i < 12; i += 1) P.fine(ball(0.008, 6, 4), ['petal', 'blossom', 'sage'][i % 3], [-0.1 + i * 0.018, 0.031, i % 2 ? 0.04 : -0.04])
+    })
+  }
+
+  // ---- 燈柱、長椅、導覽牌與電瓶車 ----
+  const lampSet = retoken(L, { euroIron: 'pearlSteelLight' })
+  for (const at of [[-0.68, -0.16], [-1.0, 0.18], [-0.72, 0.72], [-0.16, 1.0], [0.38, 0.98], [0.44, 0.7], [-0.62, -0.66], [0.6, -0.4]]) parisLamp(lampSet, at, 0.17)
+  const seats = placed(L, [0, G, 0])
+  for (const [x, z, a] of [[-0.74, -0.32, -HALF], [-0.7, -0.56, -HALF], [-0.98, 0.32, HALF], [-0.32, 0.99, Math.PI], [0.16, 0.98, Math.PI]]) parkBench(retoken(seats, { parkIron: 'pearlSteel' }), [x, z], a)
+  withTag({ kind: 'prop' }, () => {
+    const S = placed(L, [-0.66, G, 0.3], -HALF * 0.7)
+    for (const s of [-1, 1]) S.fine(cyl(0.003, 0.003, 0.07, 6), 'pearlSteel', [s * 0.03, 0.035, 0])
+    S.fine(box(0.075, 0.044, 0.005), 'pearl', [0, 0.058, 0])
+    S.fine(box(0.066, 0.034, 0.007), 'pearlGem', [0, 0.058, 0])
+    for (let i = 0; i < 3; i += 1) S.fine(box(0.034 - i * 0.006, 0.003, 0.009), 'pearl', [-0.01, 0.068 - i * 0.009, 0])
+  })
+  tourCart(L, [0.42, 0.86], G + 0.003, 2.5)
+
+  // ---- 遊客 ----
+  const looks = [['rose', 'indigo', 'bark'], ['linen', 'hkBlue', 'cedarDeep', 'rose'], ['carRed', 'graphite', 'bark'], ['petal', 'linen', 'cedar', 'straw'], ['hkBlue', 'indigo', 'cedarDeep'], ['ginkgo', 'graphite', 'bark', 'cedar'], ['blossom', 'indigo', 'cedarDeep'], ['graphite', 'graphite', 'bark']]
+  const spots = [[-0.98, 0.04, 1.2], [-0.9, 0.1, -1.8], [-0.78, 0.02, 0.4], [-0.64, 0.12, 2.2], [-0.72, 0.38, 1.5], [-0.62, 0.52, 2.4], [-0.55, 0.62, -0.8], [-0.78, 0.92, 2.6], [-0.72, 0.96, 2.4], [-0.32, 0.78, 3.0], [-0.24, 0.8, -2.6], [0.04, 0.74, 3.1], [0.26, 0.86, 2.4], [0.22, 0.72, -2.2], [-0.98, 0.76, 2.0], [0.3, 0.66, -2.6], [0.52, -0.3, 0.6], [-0.42, -0.5, -1.2], [-0.64, -0.46, 1.2], [0.52, 0.42, -2.0]]
+  spots.forEach(([x, z, a], i) => passer(L, [x, z], G + 0.003, a, looks[i % looks.length]))
+  for (const [x, z, a, dir, i] of [[-0.86, 0.24, HALF, [1, 0], 1], [-0.44, 0.66, 0, [0, 1], 5], [-0.06, 0.9, HALF, [1, 0], 3], [-0.98, 0.92, HALF, [1, 0], 4], [0.12, 0.8, HALF, [1, 0], 6]]) passer(L, [x, z], G + 0.003, a, looks[i], [dir, 0.05])
 }
 
 export const DIORAMAS = {
