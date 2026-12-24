@@ -4,7 +4,7 @@ import { applyGlow, daylightAt, fireworksAt } from './daylight.js'
 import { RIPPLE_TIME, createKit } from './modelParts.js'
 import { loopMotion, startPlane } from './motions.js'
 import { easeOut } from './miniature.js'
-import { buildPlaceholder } from './placeholders.js'
+import { buildPlaceholder, prepareModel } from './placeholders.js'
 import { openStage } from './stage.js'
 
 export const DAY = 10.5 * 60
@@ -19,8 +19,9 @@ const MAX_ZOOM = 1.5
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 
 // 一個模型的場景：打光跟著模型大小調整，陰影範圍剛好包住模型
-function createScene(environment, key) {
+async function createScene(environment, key) {
   const kit = createKit()
+  await prepareModel(kit, key, true) // 背景組裝，畫面不會卡住
   const scene = new Scene()
   scene.environment = environment
   const model = buildPlaceholder(kit, key)
@@ -96,6 +97,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   const { renderer, canvas, environment } = stage
   const camera = new PerspectiveCamera(FOV, 1, 0.1, 200)
   let current = null
+  let asked = null // 最後要看的模型
   let azimuth = VIEW.azimuth
   let elevation = VIEW.elevation
   let zoom = 1
@@ -229,9 +231,15 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   resize.observe(host)
 
   return {
-    show(key) {
+    async show(key) {
+      asked = key
+      const next = await createScene(environment, key)
+      next.light(minutes)
+      if (!disposed && asked === key) await renderer.compileAsync(next.scene, camera)
+      // 等待時關掉了，或已經換到別款
+      if (disposed || asked !== key) return next.dispose()
       current?.dispose()
-      current = createScene(environment, key)
+      current = next
       for (const { node, motion } of current.model.userData.motions ?? []) if (motion.type === 'plane') startPlane(node, motion, 'depart')
       azimuth = VIEW.azimuth
       elevation = VIEW.elevation
@@ -283,7 +291,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
 }
 
 // 展示圖：透明背景、同一個角度，裁掉四周空白後靠下置中（scripts/render-thumbnails.mjs 在瀏覽器裡呼叫）
-export function renderThumbnails(host, keys, { width, height, quality }) {
+export async function renderThumbnails(host, keys, { width, height, quality }) {
   const stage = openStage(host, () => {})
   const { renderer, canvas, environment } = stage
   const big = 1400
@@ -295,7 +303,7 @@ export function renderThumbnails(host, keys, { width, height, quality }) {
   const context = flat.getContext('2d', { willReadFrequently: true })
   const images = {}
   for (const key of keys) {
-    const { scene, model, light, look, fit, dispose } = createScene(environment, key)
+    const { scene, model, light, look, fit, dispose } = await createScene(environment, key)
     light(DAY)
     look(camera, { ...VIEW, distance: fit(camera) * 1.05 })
     renderer.render(scene, camera)

@@ -11325,6 +11325,22 @@ const insetOf = (M, R) => (x, z) => {
   const [dx, dz] = [Math.abs(x) - (M - R), Math.abs(z) - (M - R)]
   return R - (Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0))
 }
+// 到一串點 [x, z] 的最近距離；reach(i) 為第 i 點往外擴的半徑（從距離扣掉）。地形的每個頂點會問好幾次，用一般迴圈才夠快
+function nearestOf(list, reach) {
+  const xs = Float64Array.from(list, ([x]) => x)
+  const zs = Float64Array.from(list, ([, z]) => z)
+  const radii = reach && Float64Array.from(list, (_, i) => reach(i))
+  return (x, z) => {
+    let best = radii ? 9 : 81
+    for (let i = 0; i < xs.length; i += 1) {
+      const dx = xs[i] - x
+      const dz = zs[i] - z
+      const d = radii ? Math.sqrt(dx * dx + dz * dz) - radii[i] : dx * dx + dz * dz
+      if (d < best) best = d
+    }
+    return radii ? best : Math.sqrt(best)
+  }
+}
 // 由高度函數長出一整片地形：zones 依序為 [色票, f]，f > 0 的範圍用那個顏色（邊界沿等值線切開，不會有鋸齒），其餘用 base
 function terrain(L, { M, R, N, height, zones = [], base, clip = null }) {
   const groups = new Map()
@@ -11606,7 +11622,7 @@ function tasmanHotel(b) {
   }
   // 碎石車道：由左後邊緣彎到屋前
   const drive = smoothLine([[-0.86, 0, -1.8], [-1.02, 0, -1.4], [-1.16, 0, -0.95], [-1.14, 0, -0.5], [-0.98, 0, -0.12], [-0.86, 0, 0.1]], 60).map(({ x, z }) => [x, z])
-  const nearDrive = (x, z) => drive.reduce((m, [px, pz], i) => Math.min(m, Math.hypot(px - x, pz - z) - (0.16 + 0.05 * Math.sin((i / 60) * Math.PI))), 9)
+  const nearDrive = nearestOf(drive, (i) => 0.16 + 0.05 * Math.sin((i / 60) * Math.PI))
   const inland = (x, z) => shoreZ(x) - z
   terrain(L, {
     M, R, N: 104, height, base: 'bushGrass',
@@ -12587,9 +12603,10 @@ function mongolianCamp(b) {
     [[-1.8, 0.02], [-1.3, -0.06], [-0.85, 0.12], [-0.4, 0.42], [0.1, 0.56]], [[-1.0, 0.0], [-0.72, -0.36], [-0.66, -0.78], [-0.3, -1.1], [0.1, -1.3]], [[0.1, 0.56], [0.55, 0.36], [0.72, -0.1], [0.72, -0.5], [0.86, -0.86]],
     [[0.72, 0.05], [0.9, 0.06]], [[0.3, 0.6], [0.6, 0.86], [0.78, 1.08]], [[0.3, 0.62], [0.34, 1.0], [0.42, 1.4], [0.46, 1.8]], [[-0.4, 0.5], [-0.62, 0.92], [-0.76, 1.16]],
   ].map((line) => smoothLine(line.map(([x, z]) => [x, 0, z]), 26).map((p) => [p.x, p.z]))
-  const nearPath = (x, z) => Math.min(Math.hypot((x - 0.16) / 1.35, z - 0.62) - 0.27, ...PATHS.map((line) => line.reduce((m, [px, pz], i) => Math.min(m, Math.hypot(px - x, pz - z) - 0.062 - 0.014 * Math.sin(i * 1.3)), 9)))
+  const nearLines = PATHS.map((line) => nearestOf(line, (i) => 0.062 + 0.014 * Math.sin(i * 1.3)))
+  const nearPath = (x, z) => nearLines.reduce((m, near) => Math.min(m, near(x, z)), Math.hypot((x - 0.16) / 1.35, z - 0.62) - 0.27)
   const brook = smoothLine([[1.82, 0, -0.62], [1.52, 0, -0.6], [1.2, 0, -0.66], [0.94, 0, -0.62], [0.74, 0, -0.74], [0.6, 0, -0.96], [0.52, 0, -1.3], [0.56, 0, -1.8]], 60).map((p) => [p.x, p.z])
-  const nearBrook = (x, z) => brook.reduce((m, [px, pz], i) => Math.min(m, Math.hypot(px - x, pz - z) - 0.052 - 0.01 * Math.sin(i * 0.9)), 9)
+  const nearBrook = nearestOf(brook, (i) => 0.052 + 0.01 * Math.sin(i * 0.9))
   const Y = 0.1
   const height = (x, z) => {
     let y = Y + 0.028 * Math.sin(x * 2.1 + 0.6) * Math.cos(z * 1.9 - 0.4) + 0.016 * Math.sin(x * 4.7 + z * 3.1) + 0.05 * ramp(0.9, 1.7, z * -0.7 + x * 0.35)
@@ -12978,9 +12995,9 @@ function savannaCamp(b) {
     return Math.hypot(dx, dz) - 0.285 - 0.035 * Math.sin(a * 3 + 1) - 0.02 * Math.sin(a * 5)
   }
   const track = smoothLine([[0.86, 0, 0.02], [0.4, 0, -0.02], [0.08, 0, 0.16], [-0.1, 0, 0.5], [-0.28, 0, 0.9], [-0.3, 0, 1.3], [-0.22, 0, 1.8]], 60).map((p) => [p.x, p.z])
-  const nearTrack = (x, z) => track.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
+  const nearTrack = nearestOf(track)
   const gravelWalk = smoothLine([[-1.8, 0, -0.32], [-1.3, 0, -0.32], [-0.85, 0, -0.4], [-0.62, 0, -0.34]], 30).map((p) => [p.x, p.z])
-  const nearGravel = (x, z) => gravelWalk.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9) - 0.085
+  const nearGravel = nearestOf(gravelWalk, () => 0.085)
   const FIRE = [0.6, -0.36]
   const flats = [...TENTS.map(([x, z]) => [x, z + 0.04, 0.42]), [0.55, -1.2, 0.72], [...FIRE, 0.36], [0.92, 0.5, 0.16]]
   const height = (x, z) => {
@@ -14008,8 +14025,7 @@ function nordicCamp(b) {
   const HOUSES = [[0.36, -1.28, -0.35], [1.12, -0.86, -0.75]]
   const path = smoothLine([[-0.3, 0, 1.8], [-0.24, 0, 1.3], [-0.2, 0, 0.8], [0.02, 0, 0.3], [0.1, 0, -0.16], [0.16, 0, -0.58], [0.3, 0, -0.86]], 60).map((p) => [p.x, p.z])
   const spur = smoothLine([[0.12, 0, -0.42], [0.42, 0, -0.44], [0.72, 0, -0.5]], 20).map((p) => [p.x, p.z])
-  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
-  const [nearPath, nearSpur] = [dist(path), dist(spur)]
+  const [nearPath, nearSpur] = [nearestOf(path), nearestOf(spur)]
   const flats = [...DOMES.map(([x, z]) => [x, z, 0.38]), ...HOUSES.map(([x, z]) => [x, z, 0.4]), [1.1, 0.5, 0.75], [0.22, 0.38, 0.28], [0.36, 1.0, 0.2]]
   const height = (x, z) => {
     let y = Y + 0.03 * Math.sin(x * 2.1 + 0.5) * Math.cos(z * 1.9 - 0.6) + 0.013 * Math.sin(x * 5.3 - z * 4.1) + 0.05 * ramp(1.0, 1.75, -z) + 0.03 * ramp(1.1, 1.75, -x) + 0.024 * Math.exp(-((x + 1.35) ** 2 + (z - 0.42) ** 2) / 0.05)
@@ -14780,9 +14796,8 @@ function alpineVillage(b) {
     [[-0.36, 1.06], [-0.5, 0.72], [-0.72, 0.42], [-0.86, 0.28]],
     [[0.86, 0.66], [0.84, 0.98]],
   ].map((list) => smoothLine(list.map(([x, z]) => [x, 0, z]), 26).map((p) => [p.x, p.z]))
-  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
-  const nearRiver = dist(river)
-  const nearRoad = dist(roads.flat())
+  const nearRiver = nearestOf(river)
+  const nearRoad = nearestOf(roads.flat())
   // [x, z, 半徑, 高度]：房子、塔架與橋頭的平地
   const flats = [[-0.86, -0.42, 0.62, Y + 0.02], [0.12, -1.0, 0.44, 0.36], [1.24, 0.26, 0.36, 0.3], [1.2, 1.02, 0.42, 0.2], [1.46, -0.5, 0.25, 0.74], [-0.24, 0.44, 0.24, Y], [-0.1, -0.52, 0.17, 0.19]]
   const slope = (x, z) => {
@@ -15539,7 +15554,7 @@ function cappadociaCave(b) {
   const [M, R] = [1.74, 0.34]
   const inside = clampInto(M - 0.004, R)
   const roads = [[[-1.16, 1.8], [-1.22, 1.5], [-1.26, 1.1], [-1.2, 0.74], [-1.2, 0.5]], [[-0.26, 1.8], [-0.26, 1.4]], [[-1.2, 1.3], [-0.8, 1.6], [-0.3, 1.62], [0.4, 1.6], [1.0, 1.62]]].map((l) => smoothLine(l.map(([x, z]) => [x, 0, z]), 30).map((p) => [p.x, p.z]))
-  const nearRoad = (x, z) => roads.flat().reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
+  const nearRoad = nearestOf(roads.flat())
   const height = (x, z) => 0.15 + 0.2 * ramp(0.5, -1.2, z) + 0.2 * ramp(1.05, 1.6, x) * ramp(1.7, 0.7, z) + 0.012 * Math.sin(x * 5.1) * Math.cos(z * 4.7) * ramp(1.5, 1.7, Math.max(Math.abs(x), Math.abs(z)))
   const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.014 + Math.sin(z * 57 - x * 23) * 0.012
   terrain(L, { M, R, N: 96, height, base: 'steppeGrass', zones: [
@@ -16513,8 +16528,7 @@ function britishManor(b) {
   const drive = lines([[[0.02, 0.5], [0.0, 0.22], [0.04, -0.02], [0.16, -0.2]], [[0.0, 0.2], [-0.12, -0.2], [-0.16, -0.6], [-0.1, -0.86]]]).flat()
   const path = lines([[[0.52, 0.6], [0.52, 0.9]], [[0.52, 1.42], [0.56, 1.62], [0.6, 1.8]]]).flat()
   const stream = lines([[[-0.3, 1.2], [0.0, 1.16], [0.3, 1.17], [0.6, 1.17], [0.86, 1.24], [1.0, 1.46], [1.04, 1.82]]])[0]
-  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
-  const [nearLane, nearDrive, nearPath, nearStream] = [lane, drive, path, stream].map(dist)
+  const [nearLane, nearDrive, nearPath, nearStream] = [lane, drive, path, stream].map((list) => nearestOf(list))
   const pond = (x, z) => Math.hypot((x + 0.22) / 0.42, (z - 1.2) / 0.25) - 1
   const water = (x, z) => Math.min(pond(x, z) * 0.28, nearStream(x, z) - 0.075)
   const height = (x, z) => {
@@ -17631,7 +17645,7 @@ function snowTerem(b) {
     line([[-1.36, 0.26], [-1.24, -0.1], [-1.16, -0.5]], 24),
     line([[-0.7, 0.76], [-0.46, 1.16], [0.1, 1.44], [0.8, 1.5], [1.4, 1.62], [1.5, 1.76]]),
   ]
-  const near = (x, z) => paths.reduce((m, list) => list.reduce((q, [px, pz]) => Math.min(q, Math.hypot(px - x, pz - z)), m), 9)
+  const near = nearestOf(paths.flat())
   const flats = [[1.2, 1.0, 0.46], [0.42, 1.12, 0.26], [-1.6, 0.16, 0.34], [-0.2, 1.4, 0.3]]
   const height = (x, z) => {
     let y = Y + 0.024 * Math.sin(x * 2.3 + 1) * Math.cos(z * 2.1) + 0.012 * Math.sin(x * 5.1 - z * 4.3) + 0.05 * ramp(1.25, 1.75, -z) + 0.03 * ramp(1.3, 1.75, Math.abs(x))
@@ -18106,8 +18120,7 @@ function himalayaLodge(b) {
   const climb = line([[1.4, 1.3], [1.5, 1.02], [1.38, 0.72], [1.46, 0.4], [1.56, 0.1], [1.42, -0.18], [1.24, -0.3]], 60)
   const upper = line([[0.76, -0.62], [0.78, -0.82], [0.68, -1.02], [0.76, -1.16]], 30)
   const left = line([[-1.58, 0.56], [-1.56, 0.2], [-1.55, -0.3], [-1.55, -0.8], [-1.5, -1.3]], 40)
-  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
-  const [nearBrook, nearLow, nearClimb, nearUpper, nearLeft] = [brook, low, climb, upper, left].map(dist)
+  const [nearBrook, nearLow, nearClimb, nearUpper, nearLeft] = [brook, low, climb, upper, left].map((list) => nearestOf(list))
   const water = (z) => 0.085 + 0.4 * ramp(1.05, -1.0, z)
   const slope = (x, z) => {
     let y = Y + 0.02 * Math.sin(x * 2.3 + 1) * Math.cos(z * 2.1) + 0.01 * Math.sin(x * 5.1 - z * 4.3)
@@ -19208,20 +19221,27 @@ function canadianLake(b) {
   const line = (points, n) => smoothLine(points.map(([x, z]) => [x, 0, z]), n).map((p) => [p.x, p.z])
   const shore = line([[-1.95, -0.16], [-1.62, -0.06], [-1.3, 0.12], [-0.96, 0.34], [-0.56, 0.58], [-0.1, 0.8], [0.36, 0.98], [0.78, 1.2], [1.0, 1.5], [1.08, 1.95]], 90)
   const landward = (x, z) => {
-    let [best, side] = [9, 1]
+    let best = 81
+    let side = 1
     for (let i = 0; i < shore.length - 1; i += 1) {
-      const [[ax, az], [cx, cz]] = [shore[i], shore[i + 1]]
-      const [ux, uz] = [cx - ax, cz - az]
+      const ax = shore[i][0]
+      const az = shore[i][1]
+      const ux = shore[i + 1][0] - ax
+      const uz = shore[i + 1][1] - az
       const t = Math.min(1, Math.max(0, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)))
-      const d = Math.hypot(ax + ux * t - x, az + uz * t - z)
-      if (d < best) [best, side] = [d, Math.sign(ux * (z - az) - uz * (x - ax)) || 1]
+      const dx = ax + ux * t - x
+      const dz = az + uz * t - z
+      const d = dx * dx + dz * dz
+      if (d < best) {
+        best = d
+        side = ux * (z - az) - uz * (x - ax) < 0 ? -1 : 1
+      }
     }
-    return -side * best
+    return -side * Math.sqrt(best)
   }
   const prom = line([[-1.76, -0.36], [-1.42, -0.2], [-1.06, 0.04], [-0.62, 0.35], [-0.14, 0.62], [0.34, 0.8], [0.86, 1.02], [1.16, 1.32]], 60)
   const road = line([[1.78, 1.16], [1.56, 1.06], [1.42, 0.86], [1.4, 0.6], [1.33, 0.31], [1.455, 0.046], [1.58, -0.18], [1.78, -0.34]], 50)
-  const dist = (list) => (x, z) => list.reduce((m, [px, pz]) => Math.min(m, Math.hypot(px - x, pz - z)), 9)
-  const [nearProm, nearRoad] = [dist(prom), dist(road)]
+  const [nearProm, nearRoad] = [nearestOf(prom), nearestOf(road)]
   const height = (x, z) => {
     const d = landward(x, z)
     const bumps = 0.012 * Math.sin(x * 4.3 + 1) * Math.cos(z * 3.7)

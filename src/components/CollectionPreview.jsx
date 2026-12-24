@@ -45,7 +45,9 @@ export default function CollectionPreview({ model, image, visits, position, onPr
   // 先讓展示圖畫上去再組裝模型；連按下一個時只組裝最後停下來的那一個
   useEffect(() => {
     if (!viewer || failed) return
-    const timer = setTimeout(() => viewer.show(model.key), 120)
+    const timer = setTimeout(() => {
+      viewer.show(model.key).catch((cause) => console.error('[收藏櫃]', cause))
+    }, 120)
     return () => clearTimeout(timer)
   }, [viewer, failed, model.key])
 

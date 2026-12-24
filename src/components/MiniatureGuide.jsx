@@ -25,8 +25,9 @@ import {
 import { boardBounds, easeOut, layoutStations, railPairs, railRoute, stationsKey, transitionMs } from '../lib/miniature.js'
 import { pendingModels, resolveModel, stationPlaceholders } from '../lib/modelRegistry.js'
 import { openStage } from '../lib/stage.js'
-import { PLACEHOLDERS, buildPlaceholder, createKit, footprintOf, puck } from '../lib/placeholders.js'
-import { RIPPLE_TIME } from '../lib/modelParts.js'
+import { buildPlaceholder, createKit, footprintOf, hasOwnBase, prepareModel, puck } from '../lib/placeholders.js'
+import { RIPPLE_TIME, rbox } from '../lib/modelParts.js'
+import { loadModel } from '../lib/modelLoader.js'
 import { isPageMoving, onPageMotion } from '../lib/pageMotion.js'
 import { loopMotion, startPlane } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
@@ -43,6 +44,7 @@ import './miniature.css'
 const AZIMUTH = 0 // 預設水平角度（弧度）：0 為正對場景正面（使用者指定）
 const ELEVATION = 0.6 // 預設俯角
 const DRAG_PX = 5 // 拖曳超過 5px 才算旋轉
+const PRELOAD = 8 // 其他天的模型最多先準備幾種（手機記憶體有限）
 const AMBIENT_FRAME_MS = 33 // 只有一直動的小動畫時約 30fps
 const RETURN_AFTER_MS = 2000 // 放開後停多久慢慢轉回正面
 const FOCUS_HEIGHT = 0.9
@@ -133,29 +135,12 @@ function createStage(host, onFail) {
   if (!base) return null
   // 共用材質與烘焙好的模型：換天數時直接沿用，不必重新合併幾何、編譯材質（換天才不會頓一下）
   const kit = createKit()
-  // 閒置時一個一個先烘焙好所有模型，之後換到哪一天都不必當下才合併幾何
-  const idle = window.requestIdleCallback ?? ((callback) => setTimeout(callback, 120))
-  const cancelIdle = window.cancelIdleCallback ?? clearTimeout
-  const queue = Object.keys(PLACEHOLDERS)
-  let idleId = null
-  const warm = () => {
-    // 分頁左右滑動，或旅行頁收在背後（inert）時先不烘焙，滑動才不會頓一下
-    if (isPageMoving() || host.closest('[inert]')) {
-      idleId = setTimeout(() => (idleId = idle(warm)), 400)
-      return
-    }
-    const next = queue.shift()
-    if (!next) return
-    buildPlaceholder(kit, next)
-    idleId = idle(warm)
-  }
-  idleId = idle(warm)
+  const shown = new Set() // 已經畫過的模型：顯示卡裡都準備好了，換天時可以直接擺上去
   return {
     ...base,
     kit,
+    shown,
     dispose() {
-      cancelIdle(idleId)
-      clearTimeout(idleId)
       kit.dispose()
       base.dispose()
     },
@@ -163,7 +148,7 @@ function createStage(host, onFail) {
 }
 
 // 建立一天的場景（沿用舞台）；回傳 { goTo, zoomIn, zoomOut, resetView, dispose }
-function createMiniature(stage, host, stations, { start, clocks, reduced, onLabel, onArrive, onTap, onDrag }) {
+function createMiniature(stage, host, stations, { start, clocks, reduced, onLabel, onArrive, onPlaced, onTap, onDrag }) {
   const { renderer, canvas, environment } = stage
   const scene = new Scene()
   const camera = new PerspectiveCamera(32, 1, 0.1, 200)
@@ -208,7 +193,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 兩款車站第一股道在底座上的位置不同：整座車站前後挪一點，讓第一股道對齊
   for (const index of new Set(pairs.flatMap((at) => [at, at + 1]))) shifts[index] = (shifts[index] ?? 0) - portOf(placeholders[index]).z
   // 每站畫面上的底座邊長：場景依武康大樓的比例放大後底座跟著變大，站距、底板、光圈與風景留白都依此調整
-  const sizes = placeholders.map((placeholder) => footprintOf(shared, placeholder))
+  const sizes = placeholders.map(footprintOf)
   const points = layoutStations(stations.length, Object.fromEntries(pairs.map((index) => [index, RAIL_GAP])), shifts, sizes)
   // 鐵路的彎道、分岔與地面支線的位置依兩站的站名產生（同兩站每次都一樣）
   const plans = railPlans(points, pairs, routes, placeholders)
@@ -252,7 +237,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const scenery = buildScenery(kit, sceneryLayout(points, bounds, seedOf(stations.map(({ id }) => id).join('|')), plans.flatMap(({ samples }) => samples)))
   scene.add(scenery.group)
 
-  // 每站：微圓角底座（奶油色＋粉色內圈）、接觸陰影、模型（先放占位模型，有 .glb 就背景讀取後替換）
+  // 每站：微圓角底座（奶油色＋粉色內圈）、接觸陰影、模型。模型在背景組裝（modelLoader.js），還沒好的站先放一塊空底座，好了再擺上去（place）
   const PAD_TOP = 0.15
   const padGeometry = kit.own(puck(1.25, 0.14, 0.06))
   const inlayGeometry = kit.own(puck(1.02, 0.02, 0.01))
@@ -290,28 +275,27 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     holder.position.set(x, PAD_TOP, z)
     holder.userData.index = index
     const entry = entries[index]
-    const model = buildPlaceholder(shared, placeholders[index])
-    // 機場的飛機：入境的起點機場播降落，其他機場站（回程）播起飛
-    // 入境的停機位一開始是空的（飛機還在天上），播放時從進場一路滑進停機位，不會先停在那裡再瞬移到天上
-    for (const { node, motion } of model.userData.motions ?? []) {
-      if (motion.type !== 'plane') continue
-      startPlane(node, motion, station.kind === 'airport' ? 'arrive' : 'depart')
-    }
-    holder.add(model)
+    const model = new Group()
     // 微縮場景自帶厚底座：收起站點的圓形底座，模型直接放在底板上
-    if (model.userData.ownBase) {
+    if (hasOwnBase(placeholders[index])) {
+      const slab = new Mesh(kit.own(rbox(sizes[index], 0.2, sizes[index], 0.08)), kit.material('cream'))
+      slab.position.y = 0.1
+      slab.receiveShadow = true
+      model.add(slab)
       pad.visible = false
       inlay.visible = false
       holder.position.y = 0
       shadow.position.y = 0.005
-      shadow.scale.setScalar((1.35 * model.userData.size) / 2.3)
+      shadow.scale.setScalar((1.35 * sizes[index]) / 2.3)
     }
+    holder.add(model)
     scene.add(pad, inlay, shadow, holder)
-    const slot = { holder, model }
+    const slot = { holder, model, trains: [], placed: false }
+    const settled = new Promise((resolve) => (slot.settle = resolve))
     const { url } = entry
     if (url)
-      loadGlb(url)
-        .then((source) => {
+      Promise.all([loadGlb(url), settled])
+        .then(([source]) => {
           if (disposed) return
           const next = source.clone(true)
           next.traverse((node) => {
@@ -339,10 +323,14 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const railway = buildRailway(kit, plans)
   scene.add(railway.group)
   // 車站場景裡停在某一股道的列車
-  const showTrain = (index, track, shown) =>
-    slots[index].model.userData.motions?.forEach(({ motion, node }) => {
-      if (motion.type === 'train' && motion.track === track) node.visible = shown
+  const applyTrains = ({ model, trains }) =>
+    model.userData.motions?.forEach(({ motion, node }) => {
+      if (motion.type === 'train' && trains[motion.track] !== undefined) node.visible = trains[motion.track]
     })
+  const showTrain = (index, track, shown) => {
+    slots[index].trains[track] = shown // 記下來：模型可能還在組裝，擺上去時再套用
+    applyTrains(slots[index])
+  }
   // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道是主線列車（mainTrains.js，款式依車站卡片的 trainStyle）：一開始停在目前看的那一站（不在這段時為第一站）、切換車站時沿鐵軌開過去，
   // 第二股道的列車只留在沒有連外支線的那一端車站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
   const lineOf = new Map()
@@ -356,7 +344,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const servicesAt = new Map()
   for (const { service } of plans) servicesAt.set(service.station, [...(servicesAt.get(service.station) ?? []), service])
   const styleOf = (line) => stations.slice(line.first, line.last + 1).map(trainStyleOf).find(Boolean)
-  const branchTrains = [...servicesAt].map(([index, services]) => buildBranchTrains(kit, services, styleOf(lineOf.get(index))))
+  const branchTrains = [...servicesAt].map(([index, services]) => ({ index, ...buildBranchTrains(kit, services, styleOf(lineOf.get(index))) }))
   for (const trains of branchTrains) scene.add(trains.group)
   lineOf.forEach((line, index) => {
     showTrain(index, 0, false)
@@ -378,15 +366,21 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     scene.add(line.train.group)
     park(line)
   }
+  // 車站還沒擺上去時先收起列車，才不會浮在空底座上
+  const showTrains = () => {
+    for (const line of lines) line.train.group.visible ||= slots[line.at].placed
+    for (const trains of branchTrains) trains.group.visible = slots[trains.index].placed
+  }
+  for (const { group } of [...lines.map(({ train }) => train), ...branchTrains]) group.visible = false
   // 單獨一座車站指定了列車款式：收起場景原本的列車，換成選的那一款（小火車站在第一股道，現代火車站在靠廣場的第二股道）
   const stationTrains = stations.flatMap((station, index) => {
     const style = trainStyleOf(station)
-    if (!style || linked.has(index) || entries[index].key !== 'cat_transit' || !slots[index].model.userData.ownBase) return []
+    if (!style || linked.has(index) || entries[index].key !== 'cat_transit' || !hasOwnBase(placeholders[index])) return []
     const port = portOf(placeholders[index])
     const modern = placeholders[index] === 'cat_transit_modern'
     showTrain(index, 0, false)
     showTrain(index, 1, false)
-    const train = buildStationTrain(kit, style, { z: port.z + (modern ? port.gap : 0), y: port.height, dir: modern ? -1 : 1, edge: slots[index].model.userData.size / 2 - 0.038 })
+    const train = buildStationTrain(kit, style, { z: port.z + (modern ? port.gap : 0), y: port.height, dir: modern ? -1 : 1, edge: sizes[index] / 2 - 0.038 })
     slots[index].holder.add(train.group)
     return [train]
   })
@@ -426,7 +420,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   const ringAt = (index) => new Vector3(points[index].x, 0.1, points[index].z)
   // 自帶方形底座的微縮場景光圈放大一點，繞在底座外圍
   // 底座比武康大樓大的場景，光圈跟著底座等比放大
-  const ringScale = (index) => (slots[index].model.userData.ownBase ? (1.3 * sizes[index]) / 2.3 : 1)
+  const ringScale = (index) => (hasOwnBase(placeholders[index]) ? (1.3 * sizes[index]) / 2.3 : 1)
   const focus = anchor(start)
   ring.position.copy(ringAt(start))
   ring.scale.setScalar(ringScale(start))
@@ -466,8 +460,9 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   let frameId = 0
   let visible = true
   let velocity = 0
+  let compiled = false // 底板、鐵路與列車的材質先在背景編譯好才開始畫，第一幀不會頓住
   function kick() {
-    if (!frameId && !disposed) frameId = requestAnimationFrame(frame)
+    if (!frameId && !disposed && compiled) frameId = requestAnimationFrame(frame)
   }
   function animate(duration, step, done) {
     const task = { start: performance.now(), duration, step, done }
@@ -477,7 +472,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   }
   // 一直動的小動畫：每個模型的動作各自依自己的長度循環（motions.js 的 applyMotion，loop 模式等速），
   // 飛機輪流降落 → 停好 → 起飛 → 空檔；有鐵軌相連的車站不播車站自己的列車（由小火車代替）
-  const ambientOn = !reduced && slots.some(({ model }) => model.userData.motions?.length)
+  const ambientOn = () => !reduced && (branchTrains.length > 0 || stationTrains.length > 0 || slots.some(({ model }) => model.userData.motions?.length))
   let lastRender = 0
   function ambient(now) {
     RIPPLE_TIME.value = (now / 1000) % 10000
@@ -495,7 +490,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     frameId = 0
     // 分頁左右滑動時停在目前的畫面，停下後由 onPageMotion 接著動
     if (isPageMoving()) return
-    const live = ambientOn && visible && !document.hidden
+    const live = visible && !document.hidden && ambientOn()
     if (live) ambient(now)
     for (const task of [...tasks]) {
       const progress = Math.min(Math.max((now - task.start) / task.duration, 0), 1)
@@ -605,6 +600,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     // 這段鐵路唯一的一列火車從出發站開出，到站（或被打斷）時停到抵達站；單車頭的列車換方向時，起步前車頭先換到前面
     const line = lineOf.get(origin)
     const { train } = line
+    train.group.visible = true
     const headFrom = line.head
     const headTo = reverse ? 0 : 1
     const [stopA, stopB] = reverse ? [...route.stops].reverse() : route.stops
@@ -858,11 +854,72 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   document.addEventListener('visibilitychange', onVisibility)
   const offMotion = onPageMotion((moving) => moving || kick())
 
+  // ---------- 擺上模型 ----------
+  function place(index, animated) {
+    const slot = slots[index]
+    const model = buildPlaceholder(shared, placeholders[index])
+    // 機場的飛機：入境的起點機場播降落，其他機場站（回程）播起飛
+    // 入境的停機位一開始是空的（飛機還在天上），播放時從進場一路滑進停機位，不會先停在那裡再瞬移到天上
+    for (const { node, motion } of model.userData.motions) if (motion.type === 'plane') startPlane(node, motion, stations[index].kind === 'airport' ? 'arrive' : 'depart')
+    slot.holder.remove(slot.model)
+    slot.holder.add(model)
+    slot.model = model
+    slot.placed = true
+    stage.shown.add(placeholders[index])
+    applyTrains(slot)
+    showTrains()
+    model.userData.fireworks?.setStrength(reduced ? 0 : fireworksAt(sun.glow))
+    // 用到新的材質時補上目前天色的發光
+    applyGlow(shared, sun.glow)
+    if (animated && !reduced) {
+      // 從底座輕輕長出來
+      const { y } = model.scale
+      animate(360, (p) => (model.scale.y = y * (0.02 + 0.98 * easeOut(p))))
+    }
+    slot.settle()
+    onPlaced(index)
+    kick()
+  }
+  // 一次只擺一站，中間讓畫面先喘口氣：從目前看的這一站開始，再往前後的站
+  const breathe = () => new Promise((resolve) => later(resolve, isPageMoving() ? 200 : 30))
+  async function fill() {
+    for (;;) {
+      const left = slots.flatMap(({ placed, failed }, index) => (placed || failed ? [] : [index]))
+      if (!left.length || disposed) return
+      const index = left.reduce((best, at) => (Math.abs(at - current) < Math.abs(best - current) ? at : best))
+      try {
+        await prepareModel(shared, placeholders[index], true)
+        if (disposed) return
+        // 材質先在背景編譯好，擺上去的那一幀才不會頓住
+        const sample = buildPlaceholder(shared, placeholders[index])
+        await renderer.compileAsync(sample, camera, scene)
+        while (!disposed && isPageMoving()) await breathe()
+        if (disposed) return
+        place(index, true)
+      } catch (cause) {
+        console.error('[微縮導覽] 模型組裝失敗：', placeholders[index], cause)
+        slots[index].failed = true
+        onPlaced(index)
+      }
+      await breathe()
+    }
+  }
+  // 畫過的模型（換天、換款式時）直接擺好，不閃空底座
+  slots.forEach((_, index) => stage.shown.has(placeholders[index]) && place(index, false))
+  const start3d = () => {
+    compiled = true
+    kick()
+  }
+  placeCamera()
+  renderer.compileAsync(scene, camera).then(start3d, start3d)
+  const filled = fill()
+
   onLabel(start)
   kick()
 
   return {
     goTo,
+    filled,
     zoomIn: () => (stopReturn(), animateZoom(zoom / ZOOM_STEP)),
     zoomOut: () => (stopReturn(), animateZoom(zoom * ZOOM_STEP)),
     resetView,
@@ -919,18 +976,20 @@ function StationChips({ stations, current, onActive, scrollRef }) {
 const formatClock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(Math.round(minutes % 60)).padStart(2, '0')}`
 
 // resetKey（行程頁傳入天數）改變時，直接對齊該天的第 0 站；畫布沿用不重建
+// nearby：這趟旅程其他天的站點（離這天近的排前面），這一天擺好後先在背景組裝，換天時不用等
 // follow：是否跟隨現在時間自動選站；now：現在幾點（分鐘）；onFollow：按「🕒 回到現在」恢復跟隨
-export default function MiniatureGuide({ stations, activeId, onActive, resetKey, follow = false, now = null, onFollow }) {
+export default function MiniatureGuide({ stations, nearby = [], activeId, onActive, resetKey, follow = false, now = null, onFollow }) {
   const hostRef = useRef(null)
   const chipsRef = useRef(null)
   const sceneRef = useRef(null)
   const currentRef = useRef(0)
   const resetRef = useRef(resetKey)
-  const latest = useRef({ stations, onActive, resetKey })
+  const latest = useRef({ stations, nearby, onActive, resetKey })
   const [stage, setStage] = useState(null)
   const [ready, setReady] = useState(false) // 導覽框真的出現在畫面上、分頁也停好了，才建立 3D
   const [label, setLabel] = useState(null) // 站名徽章顯示的站
   const [failed, setFailed] = useState(false)
+  const [placed, setPlaced] = useState(() => new Set()) // 模型已經擺上去的站
   const [dragged, setDragged] = useState(false)
   const key = stationsKey(stations)
   const models = useMemo(() => stations.map(resolveModel), [key])
@@ -942,7 +1001,7 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
 
   const targetRef = useRef(target)
   useEffect(() => {
-    latest.current = { stations, onActive, resetKey }
+    latest.current = { stations, nearby, onActive, resetKey }
     targetRef.current = target
   })
 
@@ -1004,12 +1063,15 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
     // 等天數按鈕的選中狀態先畫上去，下一幀再重建場景，按下去的回饋不會被卡住
     let scene = null
     const frame = requestAnimationFrame(() => {
+      const done = new Set()
+      setPlaced(done)
       scene = createMiniature(stage, host, latest.current.stations, {
         start,
         clocks: clocksRef.current,
         reduced: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
         onLabel: (index) => setLabel(index),
         onArrive: (index) => (currentRef.current = index),
+        onPlaced: (index) => setPlaced(new Set(done.add(index))),
         onTap: (index) => {
           const station = latest.current.stations[index]
           if (station) latest.current.onActive(station.id)
@@ -1018,6 +1080,13 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
       })
       sceneRef.current = scene
       scene.goTo(targetRef.current)
+      const own = scene
+      own.filled.then(() => {
+        // 這一天都擺好了：接著在背景組裝前後幾天會用到的模型
+        if (sceneRef.current !== own) return
+        const keys = new Set(latest.current.nearby.flatMap(stationPlaceholders))
+        for (const key of [...keys].slice(0, PRELOAD)) loadModel(key).catch(() => {})
+      })
     })
     return () => {
       cancelAnimationFrame(frame)
@@ -1066,6 +1135,12 @@ export default function MiniatureGuide({ stations, activeId, onActive, resetKey,
             )}
           </div>
         </div>
+      )}
+
+      {!failed && station && !placed.has(label) && (
+        <p role="status" className="pointer-events-none absolute inset-x-0 top-1/2 text-center text-xs text-ink-soft">
+          <span className="rounded-full bg-white/80 px-3 py-1.5 shadow-soft">🧸 模型擺放中…</span>
+        </p>
       )}
 
       {onFollow && now !== null && (

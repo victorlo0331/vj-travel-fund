@@ -2291,6 +2291,15 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 最後是晚上回到的當晚住宿（與時間軸結尾一致，含待確認的住宿；回程搭飛機的最後一天沒有）
   // 飯店模型依住宿所在國家用當地風格，住宿卡片可切換（hotelStyles.js）；收藏櫃的解鎖也用同一個函式
   const guideStations = useMemo(() => stationsOfTripDay(items, day, goal), [items, day, goal])
+  // 其他天的站點，離這天近的排前面：微縮導覽先在背景準備模型
+  const nearbyStations = useMemo(
+    () =>
+      Array.from({ length: dayCountOf(items) }, (_, index) => index + 1)
+        .filter((other) => other !== day)
+        .sort((a, b) => Math.abs(a - day) - Math.abs(b - day))
+        .map((other) => stationsOfTripDay(items, other, goal)),
+    [items, day, goal],
+  )
   const guideClocks = useMemo(() => stationClocks(guideStations.map(({ time }) => time)), [guideStations])
   // 旅程中的今天：跟隨時自動切到那一天（只在日期改變或剛讀到行程時切，之後手動換天數不會被拉回來）
   const todayDay = useMemo(() => {
@@ -2318,7 +2327,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     <div role="status" aria-label="微縮導覽讀取中" className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />
   ) : places.length > 0 ? (
     <Suspense fallback={<div className={`${guideHeight} animate-pulse rounded-3xl bg-linear-to-b from-[#FFF5F7] to-[#FCE4EC]`} />}>
-      <MiniatureGuide stations={guideStations} activeId={activeId} onActive={pickStation} resetKey={`${goal.id}|${day}`} follow={follow} now={live ? now.minutes : null} onFollow={() => setFollow(true)} />
+      <MiniatureGuide stations={guideStations} nearby={nearbyStations} activeId={activeId} onActive={pickStation} resetKey={`${goal.id}|${day}`} follow={follow} now={live ? now.minutes : null} onFollow={() => setFollow(true)} />
     </Suspense>
   ) : (
     <MiniatureEmpty code={emptyCode} day={dayCount > 0 ? day : null} city={dayCount > 0 ? cityOfDay(items, day) : ''} hasDays={dayCount > 0} />
