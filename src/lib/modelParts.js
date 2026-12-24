@@ -544,6 +544,11 @@ export const SWATCHES = {
   britLaneDeep: ['#BFA280', 'matte'],
   foxglove: ['#C98BB6', 'matte'],
   britRose: ['#E7A3AC', 'matte'],
+  // 歐洲老城（捷克、匈牙利、波蘭）：粉色灰泥牆與奶油色石飾
+  townPink: ['#E9BDB6', 'matte'],
+  townPinkLight: ['#F1CFC8', 'matte'],
+  townPinkDeep: ['#CF968F', 'matte'],
+  townTrim: ['#F5E6D9', 'matte'],
   // 德式特色住宿：木桁架、石灰泥牆、魚鱗紅瓦、木板穀倉與卵石街道
   gerBeam: ['#A8655C', 'matte'],
   gerBeamDeep: ['#8A5049', 'matte'],
