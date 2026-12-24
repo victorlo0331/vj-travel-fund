@@ -2928,6 +2928,31 @@ function placed(L, [ox, oy, oz], rotY = 0) {
     rig: (pivot, motion) => L.rig(at(pivot), motion),
   }
 }
+// 整個場景轉向（rotY），連同會動的零件：placed 只轉位置，動作的路線、方向與機頭方位要另外轉過去。
+// 飛機與沿路線行駛的車由動作決定朝向，造型本身不轉；其他動作（drive）的造型跟著一起轉
+function turnedScene(L, origin, rotY) {
+  const P = placed(L, origin, rotY)
+  const [c, s] = [Math.cos(rotY), Math.sin(rotY)]
+  const spot = ([x, z]) => [x * c + z * s, z * c - x * s]
+  const flight = (f) => ({ ...f, corners: f.corners.map(spot) })
+  const turn = (motion) => {
+    if (motion.type === 'track') return { ...motion, curve: new CatmullRomCurve3(motion.curve.points.map((p) => v3(...[spot([p.x, p.z])].map(([x, z]) => [x, p.y, z])[0])), motion.curve.closed, motion.curve.curveType) }
+    if (motion.type === 'drive') return { ...motion, dir: spot(motion.dir) }
+    if (motion.type !== 'plane') return motion
+    const key = (k) => {
+      const [x, z] = spot([k.at[0], k.at[2]])
+      return { ...k, at: [x, k.at[1], z], yaw: k.yaw + rotY, ...(k.via && { via: k.via.map(spot) }), ...(k.flight && { flight: flight(k.flight) }) }
+    }
+    return { ...motion, rest: (motion.rest ?? 0) + rotY, depart: motion.depart.map(key), arrive: flight(motion.arrive) }
+  }
+  return {
+    ...P,
+    rig: (pivot, motion) => {
+      const R = P.rig(pivot, turn(motion))
+      return motion.type === 'track' || motion.type === 'plane' ? R : placed(R, [0, 0, 0], rotY)
+    },
+  }
+}
 // 等比縮放的小場景：以自己的原點縮放（細小零件專用）
 const sized = (L, k) => ({
   add: (geometry, token, [x = 0, y = 0, z = 0] = [], ...rest) => L.add(geometry.clone().scale(k, k, k), token, [x * k, y * k, z * k], ...rest),
@@ -24851,22 +24876,23 @@ function skyline(b) {
 // 穿過交通中心，兩旁是四座立體停車場、地面環路與兩條往外收攏的高架車道；兩座航廈外側各有登機門、平行滑行道、草地與一條跑道。
 // 以東側的座標撰寫，side = −1 時左右鏡像
 const PVG = {
-  half: 1.97, // 地坪半邊長
-  pier: [0.83, 1.0], // 登機長廊的內、外牆
-  hall: [0.6, 0.83], // 報到大廳
-  hallZ: [-0.62, 0.5],
-  pierZ: [-1.36, 1.14],
-  gate: 1.23, // 停機位的飛機中心
-  taxi: 1.585, // 平行滑行道中線（翼尖離停機位的機尾約 0.02 以上）
-  runway: 1.84,
-  plane: 0.62,
+  half: 2.03, // 地坪半邊長
+  pier: [0.93, 1.2], // 登機長廊的內、外牆
+  hall: [0.6, 0.93], // 報到大廳
+  hallZ: [-0.8, 0.68],
+  pierZ: [-1.42, 1.2],
+  gate: 1.41, // 停機位的飛機中心
+  taxi: 1.735, // 平行滑行道中線（翼尖離停機位的機尾約 0.02 以上）
+  runway: 1.932,
+  plane: 0.56,
   links: [-1.65, -0.95, -0.32, 0.32, 0.95, 1.65], // 平行滑行道接跑道的連絡道
-  gates: [-1.16, -0.795, -0.43, -0.065, 0.3, 0.665, 1.03],
-  deck: 0.12, // 高架車道與磁浮的高度
+  gates: [-1.18, -0.76, -0.34, 0.08, 0.5, 0.92],
+  deck: 0.16, // 高架車道與磁浮的高度
 }
 // 客機配色：白色機身、藍色尾翼（通用塗裝，不對應任何真實航空公司）
 const PVG_JET = { body: 'pvgPlane', wing: 'pvgWing', tail: 'pvgTail', stripe: 'pvgTail', line: 'pvgWing', door: 'pvgWing', metal: 'pvgSeam', dark: 'pvgDark', nozzle: 'pvgSeam', badge: 'pvgTail' }
-const PVG_BEND = 0.127 // 滑行道轉角的半徑（平行滑行道到跑道的一半）
+const PVG_TURN = -Math.PI / 2 // 東側（第二航廈）朝前、北邊在右
+const PVG_BEND = 0.098 // 滑行道轉角的半徑（平行滑行道到跑道的一半）
 
 // 會動的那架飛機（兩側各一架）：機頭朝航廈停靠，機尾甩向北邊後推，往南滑到跑道頭對正，向北起飛；
 // 降落時從南邊進場、往北減速，由北邊的連絡道離開跑道，沿平行滑行道滑回停機位。
@@ -24901,32 +24927,32 @@ function pvgTrip(side, z, lag = 0) {
         },
       }),
       key(0.8, runway, lineUp, 0),
-      key(1, runway, at(-2.9), 0, {
+      key(1, runway, at(-2.45), 0, {
         ease: 'linear',
         flight: {
-          corners: [[runway, lineUp], [runway, at(-2.9)]],
+          corners: [[runway, lineUp], [runway, at(-2.45)]],
           radius: 0.1,
           speed: [[0, 0], [0.75, 1.4], [1, 1.6]],
           lift: [
             { d: 0, ...ground },
-            { d: -2.3, ...ground },
-            { d: -1.95, y: 0.035, pitch: 0.24, alpha: 1, ease: 'in' },
-            { d: -0.8, y: 0.45, pitch: 0.28, alpha: 1, ease: 'linear' },
-            { d: -1e-6, y: 0.78, pitch: 0.28, alpha: 0, ease: 'linear' },
+            { d: -1.95, ...ground },
+            { d: -1.6, y: 0.035, pitch: 0.24, alpha: 1, ease: 'in' },
+            { d: -0.55, y: 0.42, pitch: 0.28, alpha: 1, ease: 'linear' },
+            { d: -1e-6, y: 0.64, pitch: 0.28, alpha: 0, ease: 'linear' },
           ],
         },
       }),
     ],
     arrive: {
-      corners: [[runway, at(2.95)], [runway, at(PVG.links[1])], [taxi, at(PVG.links[1])], [taxi, 0], [0, 0]],
+      corners: [[runway, at(2.5)], [runway, at(PVG.links[1])], [taxi, at(PVG.links[1])], [taxi, 0], [0, 0]],
       radius: [PVG_BEND, PVG_BEND, 0.16],
       speed: [[0, 1], [0.24, 1], [0.44, 0.34], [0.88, 0.3], [1, 0]],
       lift: [
-        { d: 0, y: 0.72, pitch: -0.06, alpha: 0 },
-        { d: 0.4, y: 0.52, pitch: -0.06, alpha: 1, ease: 'linear' },
-        { d: 1.15, y: 0.145, pitch: -0.04, alpha: 1, ease: 'linear' },
-        { d: 1.55, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' },
-        { d: 1.85, ...ground },
+        { d: 0, y: 0.6, pitch: -0.06, alpha: 0 },
+        { d: 0.4, y: 0.42, pitch: -0.06, alpha: 1, ease: 'linear' },
+        { d: 0.95, y: 0.13, pitch: -0.04, alpha: 1, ease: 'linear' },
+        { d: 1.3, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' },
+        { d: 1.6, ...ground },
       ],
     },
   }
@@ -25020,7 +25046,7 @@ const heightOn = (profile, x) => {
 // 一座航廈（wave = true 為第二航廈）
 function pvgTerminal(L, side, wave) {
   const T = 0.011
-  const FLOOR = 0.082 // 下層（行李與機坪層）高度，上面是玻璃候機層
+  const FLOOR = 0.125 // 下層（行李與機坪層）高度，上面是玻璃候機層
   const mirror = (profile) => (side > 0 ? profile : profile.map(([x, y]) => [-x, y]).reverse())
   const [hx0, hx1] = PVG.hall
   const [px0, px1] = PVG.pier
@@ -25046,8 +25072,8 @@ function pvgTerminal(L, side, wave) {
     const turn = [0, 0, -Math.atan2(side * out * lean, h)]
     const cx = (side * out * lean) / 2
     W.fine(box(0.006, h / Math.cos(turn[2]), z1 - z0), 'pvgGlass', [cx, h / 2, 0], turn)
-    const count = Math.round((z1 - z0) / 0.032)
-    for (let i = 0; i <= count; i += 1) W.fine(box(0.014, h / Math.cos(turn[2]), 0.0065), i % 4 ? 'pvgFin' : 'pvgTrim', [cx, h / 2, -(z1 - z0) / 2 + ((z1 - z0) * i) / count], turn)
+    const count = Math.round((z1 - z0) / 0.036)
+    for (let i = 0; i <= count; i += 1) W.fine(box(0.016, h / Math.cos(turn[2]), 0.0075), i % 4 ? 'pvgFin' : 'pvgTrim', [cx, h / 2, -(z1 - z0) / 2 + ((z1 - z0) * i) / count], turn)
     W.fine(box(0.017, 0.007, z1 - z0), 'pvgTrim', [cx * 2, h - 0.004, 0])
   }
   // 弧頂下方的山牆玻璃（垂直 z）
@@ -25058,7 +25084,7 @@ function pvgTerminal(L, side, wave) {
     for (const [x, y] of top) shape.lineTo(side * x, y)
     shape.lineTo(side * xb, y0).closePath()
     L.fine(new ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: false }), 'pvgGlass', [0, 0, z - 0.003])
-    const count = Math.round((xb - xa) / 0.024)
+    const count = Math.round((xb - xa) / 0.03)
     for (let i = 0; i <= count; i += 1) {
       const x = xa + ((xb - xa) * i) / count
       const h = heightOn(profile, x) - T - y0
@@ -25068,46 +25094,57 @@ function pvgTerminal(L, side, wave) {
   // 下層：粉色牆面、一格格深色車庫門與淺色樓板線
   const storey = ([x0, x1], [z0, z1], faces) => {
     L.fine(box(x1 - x0, FLOOR - 0.006, z1 - z0), 'pvgWall', [(side * (x0 + x1)) / 2, (FLOOR - 0.006) / 2, (z0 + z1) / 2])
-    L.fine(box(x1 - x0 + 0.016, 0.009, z1 - z0 + 0.016), 'pvgTrim', [(side * (x0 + x1)) / 2, FLOOR - 0.0045, (z0 + z1) / 2])
+    L.fine(box(x1 - x0 + 0.016, 0.011, z1 - z0 + 0.016), 'pvgTrim', [(side * (x0 + x1)) / 2, FLOOR - 0.0045, (z0 + z1) / 2])
     for (const [x, a, b] of faces) {
-      const count = Math.round((b - a) / 0.078)
-      for (let i = 0; i < count; i += 1) L.fine(box(0.004, 0.044, 0.05), i % 5 === 3 ? 'pvgPane' : 'pvgDoor', [side * x, 0.034, a + ((b - a) * (i + 0.5)) / count])
+      const count = Math.round((b - a) / 0.094)
+      for (let i = 0; i < count; i += 1) L.fine(box(0.004, 0.068, 0.062), i % 5 === 3 ? 'pvgPane' : 'pvgDoor', [side * x, 0.05, a + ((b - a) * (i + 0.5)) / count])
     }
   }
   storey([px0 + 0.012, px1 - 0.008], [pz0 + 0.012, pz1 - 0.012], [[px1 - 0.007, pz0 + 0.03, pz1 - 0.03], [px0 + 0.011, hz1 + 0.04, pz1 - 0.03], [px0 + 0.011, pz0 + 0.03, hz0 - 0.04]])
   storey([hx0 + 0.01, hx1 + 0.02], [hz0 + 0.014, hz1 - 0.014], [[hx0 + 0.009, hz0 + 0.03, hz1 - 0.03]])
-  for (const z of [pz0 + 0.011, pz1 - 0.011]) for (const x of [0.87, 0.915, 0.96]) L.fine(box(0.03, 0.044, 0.004), 'pvgDoor', [side * x, 0.034, z])
+  for (const z of [pz0 + 0.011, pz1 - 0.011]) for (const k of [0.24, 0.5, 0.76]) L.fine(box(0.052, 0.068, 0.004), 'pvgDoor', [side * (px0 + (px1 - px0) * k), 0.05, z])
 
-  const pierRoof = wave ? arcOf(px0 - 0.012, px1 + 0.014, 0.252, 0.226, 0.03) : arcOf(px0 - 0.01, px1 + 0.014, 0.232, 0.196, 0.03, 0.8)
-  const hallRoof = wave ? arcOf(hx0 - 0.045, hx1 + 0.004, 0.268, 0.25, 0.1, 0.92) : arcOf(hx0 - 0.045, hx1 + 0.03, 0.292, 0.246, 0.085, 0.86)
+  // 第一航廈由車道往機坪共四片跨度不同的弧形屋面（車道雨庇、大廳、連接廳、登機長廊）；第二航廈的兩道弧頂在低谷相接，像連續的波浪
+  const pierRoof = wave ? arcOf(px0 - 0.002, px1 + 0.016, 0.372, 0.33, 0.062) : arcOf(1.022, px1 + 0.016, 0.352, 0.3, 0.05, 0.85)
+  const hallRoof = wave ? arcOf(hx0 - 0.055, px0 + 0.002, 0.402, 0.372, 0.152, 0.92) : arcOf(hx0 - 0.02, 0.876, 0.418, 0.378, 0.15, 0.88)
   const eave = (profile, end) => (end ? profile.at(-1)[1] : profile[0][1]) - T
   // 報到大廳：朝車道的玻璃牆往外傾斜
-  glassLong(hx0 + 0.006, hz0 + 0.014, hz1 - 0.014, FLOOR, eave(hallRoof, 0) - 0.002, -1, 0.03)
-  glassGable(hallRoof, [hx0 - 0.016, hx1 + 0.012], hz1 - 0.012, 1)
-  glassGable(hallRoof, [hx0 - 0.016, hx1 + 0.012], hz0 + 0.012, -1)
-  roof(hallRoof, [hz0, hz1], 0.056, wave ? [0.1, 0.9] : [0.12, 0.92])
+  glassLong(hx0 + 0.006, hz0 + 0.014, hz1 - 0.014, FLOOR, eave(hallRoof, 0) - 0.002, -1, wave ? 0.036 : 0.014)
+  const hallEnd = wave ? hx1 : 0.87
+  glassGable(hallRoof, [hx0 - 0.012, hallEnd], hz1 - 0.012, 1)
+  glassGable(hallRoof, [hx0 - 0.012, hallEnd], hz0 + 0.012, -1)
+  roof(hallRoof, [hz0, hz1], 0.074, wave ? [0.1, 0.9] : [0.12, 0.92])
   // 登機長廊
   if (!wave) {
     glassLong(px1 - 0.012, pz0 + 0.012, pz1 - 0.012, FLOOR, eave(pierRoof, 1), 1)
-    glassLong(px0 + 0.012, hz1, pz1 - 0.012, FLOOR, eave(pierRoof, 0), -1)
-    glassLong(px0 + 0.012, pz0 + 0.012, hz0, FLOOR, eave(pierRoof, 0), -1)
-    for (const [z, out] of [[pz0 + 0.012, -1], [pz1 - 0.012, 1]]) glassGable(pierRoof, [px0 + 0.012, px1 - 0.012], z, out)
-    roof(pierRoof, [pz0, pz1], 0.062)
+    glassLong(px0 + 0.012, hz1, pz1 - 0.012, FLOOR, 0.35, -1)
+    glassLong(px0 + 0.012, pz0 + 0.012, hz0, FLOOR, 0.35, -1)
+    // 大廳與長廊之間的連接廳（第三片弧形屋面）：與大廳等長的一段較低，兩端延伸成長廊的內側
+    const linkRoof = arcOf(px0 - 0.062, 1.03, 0.364, 0.348, 0.046)
+    for (const [z, out] of [[pz0 + 0.012, -1], [pz1 - 0.012, 1]]) {
+      glassGable(pierRoof, [1.024, px1 - 0.012], z, out)
+      glassGable(linkRoof, [px0 + 0.012, 1.024], z, out)
+    }
+    roof(linkRoof, [pz0 + 0.004, pz1 - 0.004], 0.074)
+    roof(pierRoof, [pz0, pz1], 0.074)
+    // 車道雨庇（第四片）：跨在高架車道上方，中間留給通往交通中心的空廊；靠航廈的一側掛在大廳上，外側以細柱立在橋面上
+    const kerb = arcOf(0.42, hx0 - 0.004, 0.318, 0.352, 0.034)
+    for (const [z0, z1] of [[-0.6, -0.085], [0.085, 0.6]]) roof(kerb, [z0, z1], 0.074)
     // 靠車道側的兩座連通廊與樓梯塔
-    for (const z of [0.84, -0.98]) {
-      L.fine(box(0.17, 0.034, 0.05), 'pvgWall', [side * 0.755, 0.115, z])
-      L.fine(box(0.17, 0.016, 0.053), 'pvgPane', [side * 0.755, 0.116, z])
-      L.fine(box(0.178, 0.007, 0.058), 'pvgTrim', [side * 0.755, 0.1355, z])
-      L.fine(box(0.034, 0.132, 0.056), 'pvgTrim', [side * 0.667, 0.066, z])
-      L.fine(box(0.036, 0.085, 0.022), 'pvgPane', [side * 0.667, 0.062, z])
+    for (const z of [0.94, -1.14]) {
+      L.fine(box(0.2, 0.052, 0.07), 'pvgWall', [side * 0.83, 0.172, z])
+      L.fine(box(0.2, 0.026, 0.073), 'pvgPane', [side * 0.83, 0.174, z])
+      L.fine(box(0.208, 0.009, 0.08), 'pvgTrim', [side * 0.83, 0.202, z])
+      L.fine(box(0.05, 0.2, 0.078), 'pvgTrim', [side * 0.72, 0.1, z])
+      L.fine(box(0.052, 0.13, 0.032), 'pvgPane', [side * 0.72, 0.092, z])
     }
     return
   }
   // 第二航廈：中段為較低的第二道波浪，兩端是平屋頂的指廊
-  const flat = 0.205
+  const flat = 0.312
   glassLong(px1 - 0.012, hz0, hz1, FLOOR, eave(pierRoof, 1), 1)
   for (const [z, out] of [[hz0 + 0.01, -1], [hz1 - 0.01, 1]]) glassGable(pierRoof, [px0 + 0.006, px1 - 0.012], z, out, flat)
-  roof(pierRoof, [hz0 - 0.004, hz1 + 0.004], 0.056)
+  roof(pierRoof, [hz0 - 0.004, hz1 + 0.004], 0.074)
   for (const [z0, z1, end, out] of [[hz1, pz1, pz1, 1], [pz0, hz0, pz0, -1]]) {
     const [a, b] = [Math.max(z0, pz0 + 0.012), Math.min(z1, pz1 - 0.012)]
     glassLong(px1 - 0.012, a, b, FLOOR, flat - 0.012, 1)
@@ -25117,17 +25154,17 @@ function pvgTerminal(L, side, wave) {
     const [cx, cz, d] = [(side * (px0 + px1)) / 2, (z0 + z1) / 2, z1 - z0]
     L.fine(box(px1 - px0 + 0.016, 0.012, d + 0.008), 'pvgTrim', [cx, flat - 0.006, cz + out * 0.004])
     L.fine(box(px1 - px0 - 0.008, 0.006, d - 0.012), 'pvgRoofDeep', [cx, flat + 0.002, cz])
-    L.fine(box(0.042, 0.016, d * 0.52), 'pvgRoof', [cx, flat + 0.012, cz])
-    L.fine(box(0.046, 0.004, d * 0.52 + 0.004), 'pvgTrim', [cx, flat + 0.021, cz])
-    for (const k of [-0.36, 0.36]) L.fine(box(0.03, 0.014, 0.03), 'pvgWall', [cx, flat + 0.011, cz + d * k])
+    L.fine(box(0.078, 0.026, d * 0.52), 'pvgRoof', [cx, flat + 0.017, cz])
+    L.fine(box(0.084, 0.005, d * 0.52 + 0.006), 'pvgTrim', [cx, flat + 0.032, cz])
+    for (const k of [-0.36, 0.36]) L.fine(box(0.05, 0.024, 0.046), 'pvgWall', [cx, flat + 0.016, cz + d * k])
   }
 }
 
 // 登機門：原點在外牆上、正對飛機中線，+x 朝外、+z 為飛機的左側（空橋接機身左前門）
 function pvgBridge(F, docked) {
-  const y = 0.082
-  const [rx, rz] = [0.062, 0.125]
-  const [cx, cz] = docked ? [0.113, 0.047] : [0.15, 0.085]
+  const y = 0.075
+  const [rx, rz] = [0.056, 0.114]
+  const [cx, cz] = docked ? [0.104, 0.043] : [0.14, 0.078]
   F.fine(box(0.066, 0.034, 0.034), 'pvgWall', [0.03, y, rz])
   F.fine(box(0.052, 0.014, 0.036), 'pvgPane', [0.028, y + 0.003, rz])
   F.fine(box(0.07, 0.005, 0.038), 'pvgTrim', [0.03, y + 0.019, rz])
@@ -25232,7 +25269,7 @@ function maglevCar(V, nose = 0) {
 // 立體停車場：三層樓板、柱子與護欄，屋頂停滿車
 function pvgGarage(L, [x0, x1, z0, z1], seed) {
   const [cx, cz, w, d] = [(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0]
-  const F = 0.047
+  const F = 0.06
   L.fine(box(w - 0.026, F * 3 - 0.006, d - 0.026), 'pvgDoor', [cx, F * 1.5 - 0.003, cz])
   for (let i = 1; i <= 3; i += 1) {
     L.fine(box(w, 0.008, d), 'pvgDeck', [cx, F * i - 0.004, cz])
@@ -25296,30 +25333,30 @@ function pvgTower(L, [x, z]) {
   }
   T.fine(cyl(0.1, 0.1, 0.008, 32), 'pvgTrim', [0, 0.078, 0])
   const turned = (points, token, seg = 32) => T.fine(new LatheGeometry(points.map(([r, y]) => new Vector2(r, y)), seg), token)
-  turned([[0.058, 0.08], [0.05, 0.2], [0.043, 0.36], [0.039, 0.52], [0.041, 0.6], [0.052, 0.665], [0.074, 0.72]], 'pvgRoof')
+  turned([[0.058, 0.08], [0.05, 0.2], [0.043, 0.28], [0.039, 0.32], [0.041, 0.4], [0.052, 0.465], [0.074, 0.52]], 'pvgRoof')
   // 塔身的直向凹槽
   for (let i = 0; i < 8; i += 1) {
     const a = ((i + 0.5) / 8) * Math.PI * 2
-    T.strut([Math.sin(a) * 0.0565, 0.084, Math.cos(a) * 0.0565], [Math.sin(a) * 0.0395, 0.5, Math.cos(a) * 0.0395], 0.0042, i % 2 ? 'pvgSeam' : 'pvgTrim', false, 6)
+    T.strut([Math.sin(a) * 0.0565, 0.084, Math.cos(a) * 0.0565], [Math.sin(a) * 0.0395, 0.3, Math.cos(a) * 0.0395], 0.0042, i % 2 ? 'pvgSeam' : 'pvgTrim', false, 6)
   }
-  turned([[0.036, 0.505], [0.044, 0.505], [0.044, 0.516], [0.036, 0.516]], 'pvgTrim')
-  turned([[0, 0.72], [0.082, 0.72], [0.086, 0.727], [0.086, 0.737], [0.08, 0.744], [0, 0.744]], 'pvgTrim')
-  turned([[0.074, 0.744], [0.078, 0.782]], 'pvgPane')
-  turned([[0, 0.782], [0.09, 0.782], [0.094, 0.79], [0.094, 0.8], [0.086, 0.807], [0, 0.807]], 'pvgRoofDeep')
-  turned([[0.066, 0.807], [0.081, 0.872]], 'pvgGlass') // 管制室：玻璃往外傾
+  turned([[0.036, 0.305], [0.044, 0.305], [0.044, 0.316], [0.036, 0.316]], 'pvgTrim')
+  turned([[0, 0.52], [0.082, 0.52], [0.086, 0.527], [0.086, 0.537], [0.08, 0.544], [0, 0.544]], 'pvgTrim')
+  turned([[0.074, 0.544], [0.078, 0.582]], 'pvgPane')
+  turned([[0, 0.582], [0.09, 0.582], [0.094, 0.59], [0.094, 0.6], [0.086, 0.607], [0, 0.607]], 'pvgRoofDeep')
+  turned([[0.066, 0.607], [0.081, 0.672]], 'pvgGlass') // 管制室：玻璃往外傾
   for (let i = 0; i < 16; i += 1) {
     const a = (i / 16) * Math.PI * 2
-    T.strut([Math.sin(a) * 0.0665, 0.807, Math.cos(a) * 0.0665], [Math.sin(a) * 0.0815, 0.872, Math.cos(a) * 0.0815], 0.0022, 'pvgTrim', false, 5)
-    T.fine(cyl(0.0012, 0.0012, 0.022, 4), 'pvgTrim', [Math.sin(a) * 0.09, 0.817, Math.cos(a) * 0.09])
+    T.strut([Math.sin(a) * 0.0665, 0.607, Math.cos(a) * 0.0665], [Math.sin(a) * 0.0815, 0.672, Math.cos(a) * 0.0815], 0.0022, 'pvgTrim', false, 5)
+    T.fine(cyl(0.0012, 0.0012, 0.022, 4), 'pvgTrim', [Math.sin(a) * 0.09, 0.617, Math.cos(a) * 0.09])
   }
-  T.fine(ring(0.09, 0.0016).rotateX(HALF), 'pvgTrim', [0, 0.828, 0])
-  turned([[0, 0.872], [0.088, 0.872], [0.092, 0.88], [0.086, 0.89], [0.05, 0.903], [0, 0.905]], 'pvgTrim')
-  T.fine(cyl(0.032, 0.036, 0.024, 20), 'pvgRoofDeep', [0, 0.912, 0])
-  T.fine(cyl(0.0022, 0.004, 0.09, 6), 'pvgTrim', [0, 0.965, 0])
-  T.fine(ball(0.005, 8, 6), 'lamp', [0, 1.012, 0])
+  T.fine(ring(0.09, 0.0016).rotateX(HALF), 'pvgTrim', [0, 0.628, 0])
+  turned([[0, 0.672], [0.088, 0.672], [0.092, 0.68], [0.086, 0.69], [0.05, 0.703], [0, 0.705]], 'pvgTrim')
+  T.fine(cyl(0.032, 0.036, 0.024, 20), 'pvgRoofDeep', [0, 0.712, 0])
+  T.fine(cyl(0.0022, 0.004, 0.09, 6), 'pvgTrim', [0, 0.765, 0])
+  T.fine(ball(0.005, 8, 6), 'lamp', [0, 0.812, 0])
   for (let i = 0; i < 4; i += 1) {
     const a = ((i + 0.5) / 4) * Math.PI * 2
-    T.fine(cyl(0.0016, 0.0016, 0.05, 5), 'pvgTrim', [Math.sin(a) * 0.05, 0.925, Math.cos(a) * 0.05])
+    T.fine(cyl(0.0016, 0.0016, 0.05, 5), 'pvgTrim', [Math.sin(a) * 0.05, 0.725, Math.cos(a) * 0.05])
   }
 }
 
@@ -25348,13 +25385,14 @@ function runwayText(L, text, [cx, cz], dir, y, w = 0.026) {
 }
 
 function pudongAirport(b) {
-  const base = plinth(b, 'PVG 浦東機場', 4.1, 1.8, { ornate: 0 })
+  const base = plinth(b, 'PVG 浦東機場', 4.22, 1.8, { ornate: 0 })
   const E = PVG.half
   const GROUND = 0.026
   // ---- 地坪：粉色草地底板，兩座航廈外側鋪奶油色機坪 ----
   base.fine(roundedSlab(E * 2, 0.2, 0.02), 'pvgLawn')
   base.fine(roundedSlab(E * 2 + 0.024, 0.21, 0.012), 'pvgEdge')
-  const L = placed(base, [0, GROUND, 0])
+  // 整座轉 90 度（使用者指定）：跑道沿 x，預設視角時一條在最前面
+  const L = turnedScene(base, [0, GROUND, 0], PVG_TURN)
   const Y = { apron: -0.004, runway: 0, line: 0.002 }
   const line = (points, half = 0.0028, token = 'pvgLine', closed = false) => L.fine(flatRibbon(points, half, closed), token, [0, Y.line, 0])
   const pad = (x0, x1, z0, z1, r = 0.05, token = 'pvgLawn', y = -0.0015) => L.fine(prism(roundRect(Math.min(x0, x1), Math.max(x0, x1), z0, z1, r), 0.0025), token, [0, y, 0])
@@ -25365,16 +25403,16 @@ function pudongAirport(b) {
     const X = (x) => side * x
     const flip = (points) => points.map(([x, z]) => [side * x, z])
     const [edge, corner] = [E - 0.012, 0.19]
-    const apron = [...arc([edge - corner, -edge + corner], corner, -HALF, 0), ...arc([edge - corner, edge - corner], corner, 0, HALF), [0.585, edge], [0.585, -edge]]
+    const apron = [...arc([edge - corner, -edge + corner], corner, -HALF, 0), ...arc([edge - corner, edge - corner], corner, 0, HALF), [0.6, edge], [0.6, -edge]]
     L.fine(prism(side > 0 ? flip(apron) : flip(apron).reverse(), 0.004), 'pvgApron', [0, Y.apron, 0])
     // 跑道
-    const [r0, r1] = [PVG.runway - 0.075, PVG.runway + 0.075]
+    const [r0, r1] = [PVG.runway - 0.07, PVG.runway + 0.07]
     pad(X(r0 - 0.008), X(r1 + 0.008), -1.888, 1.888, 0.03, 'pvgTrim')
     pad(X(r0), X(r1), -1.88, 1.88, 0.025, 'pvgRunway', -0.0005)
     withTag({ kind: 'runway' }, () => {
       const RY = 0.0028
       for (let z = -1.24; z <= 1.25; z += 0.124) L.fine(flatRibbon([[X(PVG.runway), z - 0.035], [X(PVG.runway), z + 0.035]], 0.0034), 'white', [0, RY, 0])
-      for (const s of [-1, 1]) L.fine(flatRibbon([[X(PVG.runway + s * 0.066), -1.86], [X(PVG.runway + s * 0.066), 1.86]], 0.002), 'white', [0, RY, 0])
+      for (const s of [-1, 1]) L.fine(flatRibbon([[X(PVG.runway + s * 0.062), -1.86], [X(PVG.runway + s * 0.062), 1.86]], 0.002), 'white', [0, RY, 0])
       // 西側為 17L／35R、東側為 16R／34L：號碼從各自的進場方向看是正的
       for (const [end, number, letter] of [[1, side < 0 ? '35' : '34', side < 0 ? 'R' : 'L'], [-1, side < 0 ? '17' : '16', side < 0 ? 'L' : 'R']]) {
         for (let i = 0; i < 8; i += 1) L.fine(flatRibbon([[X(PVG.runway) - 0.0525 + i * 0.015, end * 1.76], [X(PVG.runway) - 0.0525 + i * 0.015, end * 1.85]], 0.0038), 'white', [0, RY, 0])
@@ -25384,8 +25422,8 @@ function pudongAirport(b) {
       }
       // 滑行道中線：平行滑行道、連絡道的平順圓弧，以及接進各停機位的導引線
       const TX = PVG.taxi
-      const RX = PVG.runway - 0.075
-      const J = 0.09
+      const RX = PVG.runway - 0.07
+      const J = 0.07
       line(flip([[TX, PVG.links[0] + J], [TX, PVG.links.at(-1) - J]]))
       PVG.links.forEach((z, i) => {
         line(flip([[TX + J, z], [RX, z]]))
@@ -25397,23 +25435,23 @@ function pudongAirport(b) {
       // 草地外圈的滑行道邊線
       for (let i = 0; i < PVG.links.length - 1; i += 1) {
         const [a, c] = [PVG.links[i] + 0.055, PVG.links[i + 1] - 0.055]
-        const loop = roundRect(1.64, 1.75, a, c, 0.05)
+        const loop = roundRect(PVG.taxi + 0.034, PVG.runway - 0.082, a, c, 0.038)
         line(flip(loop), 0.0018, 'pvgLine', true)
-        pad(X(1.654), X(1.736), a + 0.014, c - 0.014, 0.04)
+        pad(X(PVG.taxi + 0.044), X(PVG.runway - 0.092), a + 0.012, c - 0.012, 0.03)
       }
       for (const s of [-1, 1]) {
         const [z0, z1] = s > 0 ? [1.71, 1.86] : [-1.86, -1.71]
-        line(flip(roundRect(1.46, 1.75, z0, z1, 0.06)), 0.0018, 'pvgLine', true)
-        L.fine(cyl(0.05, 0.05, 0.0025, 28), 'pvgLawn', [X(1.68), 0, (z0 + z1) / 2])
+        line(flip(roundRect(PVG.taxi - 0.125, PVG.runway - 0.085, z0, z1, 0.06)), 0.0018, 'pvgLine', true)
+        L.fine(cyl(0.05, 0.05, 0.0025, 28), 'pvgLawn', [X(PVG.taxi + 0.05), 0, (z0 + z1) / 2])
       }
     })
     // 跑道邊燈
-    for (let z = -1.8; z <= 1.81; z += 0.2) for (const s of [-1, 1]) L.fine(ball(0.0055, 6, 4), 'lamp', [X(PVG.runway + s * 0.087), 0.004, z])
+    for (let z = -1.8; z <= 1.81; z += 0.2) for (const s of [-1, 1]) L.fine(ball(0.0055, 6, 4), 'lamp', [X(PVG.runway + s * 0.0815), 0.004, z])
     pvgTerminal(L, side, side > 0)
 
     // 停機位：F 的 +x 朝外；中間空著的停機位停放地勤車
-    const active = side > 0 ? 0.3 : -0.065
-    const empty = side > 0 ? [-0.065] : [0.3]
+    const active = side > 0 ? 0.5 : 0.08
+    const empty = side > 0 ? [0.08] : [0.5]
     const stand = (F, index, flying = null) => {
       pvgBridge(F, !empty.includes(index))
       if (flying) return
@@ -25421,10 +25459,10 @@ function pudongAirport(b) {
     }
     PVG.gates.forEach((z, i) => {
       const F = placed(L, [X(PVG.pier[1]), 0, z], side > 0 ? 0 : Math.PI)
-      const lead = flip([[1.075, z], [PVG.taxi - 0.12, z], ...arc([PVG.taxi - 0.12, z + 0.12], 0.12, -HALF, 0, 8)])
+      const lead = flip([[PVG.pier[1] + 0.07, z], [PVG.taxi - 0.12, z], ...arc([PVG.taxi - 0.12, z + 0.12], 0.12, -HALF, 0, 8)])
       if (z + 0.12 < PVG.links.at(-1)) line(lead, 0.002)
       // 停機位的圓角外框
-      line(flip(roundRect(1.05, 1.44, z - 0.176, z + 0.176, 0.05)), 0.0014, 'pvgLineSoft', true)
+      line(flip(roundRect(PVG.pier[1] + 0.045, PVG.pier[1] + 0.375, z - 0.186, z + 0.186, 0.05)), 0.0014, 'pvgLineSoft', true)
       if (empty.includes(z)) {
         pvgBridge(F, false)
         pvgBaggage(F, [0.33, 0.02], 0.35)
@@ -25437,7 +25475,7 @@ function pudongAirport(b) {
       else pvgTruck(F, [0.165, -0.085], 0.3, i % 4 === 0)
     })
     // 高桿燈
-    for (const z of [-1.345, -0.248, 0.848]) pvgLamp(L, [X(1.045), z], 0.24)
+    for (const z of [-0.97, -0.13, 0.71]) pvgLamp(L, [X(1.26), z], 0.24)
   }
   // 航廈兩端的停機位
   const endPlane = (x, z, rot) => {
@@ -25445,12 +25483,12 @@ function pudongAirport(b) {
     pvgBridge(F, true)
     plane(F, [PVG.gate - PVG.pier[1], 0], Math.PI, PVG.plane, null, { ...PVG_JET, lite: true })
   }
-  endPlane(-0.95, PVG.pierZ[1], -HALF)
-  endPlane(0.95, PVG.pierZ[1], -HALF)
-  endPlane(0.89, PVG.pierZ[0], HALF)
+  endPlane(-1.07, PVG.pierZ[1], -HALF)
+  endPlane(1.07, PVG.pierZ[1], -HALF)
+  endPlane(1.07, PVG.pierZ[0], HALF)
 
   // ---- 中央：地面環路、高架車道、停車場、交通中心與磁浮 ----
-  const ringRoad = [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]].flatMap(([sx, sz, n]) => arc([sx * 0.105, sz * 0.7], 0.24, n * HALF, (n + 1) * HALF))
+  const ringRoad = [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]].flatMap(([sx, sz, n]) => arc([sx * 0.105, sz * 0.78], 0.24, n * HALF, (n + 1) * HALF))
   const road = (points, half, closed = false, y = 0) => {
     L.fine(flatRibbon(points, half + 0.007, closed), 'pvgTrim', [0, y - 0.0025, 0])
     L.fine(flatRibbon(points, half, closed), 'pvgRoad', [0, y, 0])
@@ -25507,7 +25545,7 @@ function pudongAirport(b) {
 
   // 停車場四座
   let seed = 0
-  for (const [x0, x1] of [[-0.262, -0.068], [0.068, 0.262]]) for (const [z0, z1] of [[0.235, 0.74], [-0.74, -0.235]]) pvgGarage(L, [x0, x1, z0, z1], (seed += 1))
+  for (const [x0, x1] of [[-0.262, -0.068], [0.068, 0.262]]) for (const [z0, z1] of [[0.335, 0.86], [-0.86, -0.335]]) pvgGarage(L, [x0, x1, z0, z1], (seed += 1))
 
   // 磁浮：T 形墩柱、雙線軌道梁，列車由北往南穿過交通中心
   withTag({ kind: 'bridge' }, () => {
@@ -25527,28 +25565,33 @@ function pudongAirport(b) {
   })
 
   // 交通中心：四角柱體撐起的方形大樓，磁浮從中間穿過；屋頂為四邊內凹的薄殼天棚
-  const HUB = 0.232
+  const HUB = 0.33 // 下層（磁浮穿過）的高度
+  const [HX, HZ, TOP] = [0.36, 0.31, 0.15] // 上層的半寬、半深與高度（四邊挑出，罩在地面環路上方）
   for (const sx of [-1, 1]) {
-    L.fine(box(0.2, HUB, 0.4), 'pvgWall', [sx * 0.17, HUB / 2, 0])
+    L.fine(box(0.2, HUB, 0.56), 'pvgWall', [sx * 0.17, HUB / 2, 0])
     for (const s of [-1, 1]) {
-      L.fine(box(0.17, 0.05, 0.004), 'pvgDoor', [sx * 0.17, 0.05, s * 0.2])
-      L.fine(box(0.17, 0.05, 0.004), 'pvgPane', [sx * 0.17, 0.15, s * 0.2])
-      for (let i = 1; i < 5; i += 1) L.fine(box(0.005, 0.2, 0.007), 'pvgTrim', [sx * (0.07 + i * 0.04), 0.11, s * 0.2])
+      L.fine(box(0.17, 0.07, 0.004), 'pvgDoor', [sx * 0.17, 0.06, s * 0.28])
+      for (const y of [0.155, 0.25]) L.fine(box(0.17, 0.056, 0.004), 'pvgPane', [sx * 0.17, y, s * 0.28])
+      for (let i = 1; i < 5; i += 1) L.fine(box(0.007, 0.29, 0.009), 'pvgTrim', [sx * (0.07 + i * 0.04), 0.155, s * 0.28])
     }
   }
   // 朝航廈的兩面：三層窗帶與直向壁柱
   for (const s of [-1, 1]) {
-    for (const y of [0.045, 0.107, 0.169]) L.fine(box(0.004, 0.03, 0.37), y < 0.05 ? 'pvgDoor' : 'pvgPane', [s * 0.27, y, 0])
-    for (let i = 0; i <= 8; i += 1) L.fine(box(0.009, HUB, 0.008), i % 4 ? 'pvgWall' : 'pvgTrim', [s * 0.271, HUB / 2, -0.196 + i * 0.049])
+    for (const y of [0.06, 0.155, 0.25]) L.fine(box(0.004, y < 0.1 ? 0.07 : 0.056, 0.53), y < 0.1 ? 'pvgDoor' : 'pvgPane', [s * 0.27, y, 0])
+    for (let i = 0; i <= 8; i += 1) L.fine(box(0.01, HUB, 0.011), i % 4 ? 'pvgWall' : 'pvgTrim', [s * 0.271, HUB / 2, -0.274 + i * 0.0685])
   }
-  L.fine(box(0.56, 0.082, 0.42), 'pvgWall', [0, HUB + 0.041, 0])
+  // 上層：四面連續窗帶與直向窗框
+  L.fine(box(HX * 2, TOP, HZ * 2), 'pvgWall', [0, HUB + TOP / 2, 0])
+  L.fine(box(HX * 2 + 0.012, 0.012, HZ * 2 + 0.012), 'pvgTrim', [0, HUB + 0.004, 0])
   for (const s of [-1, 1]) {
-    for (const x of [-0.18, 0.18]) L.fine(box(0.1, 0.026, 0.004), 'pvgPane', [x, HUB + 0.045, s * 0.21])
-    L.fine(box(0.16, 0.026, 0.004), 'pvgPane', [0, HUB + 0.045, s * 0.21])
-    for (const z of [-0.13, 0.13]) L.fine(box(0.004, 0.026, 0.1), 'pvgPane', [s * 0.28, HUB + 0.045, z])
+    L.fine(box(HX * 2 - 0.05, 0.07, 0.004), 'pvgPane', [0, HUB + 0.078, s * HZ])
+    L.fine(box(0.004, 0.07, HZ * 2 - 0.05), 'pvgPane', [s * HX, HUB + 0.078, 0])
+    for (let i = 0; i <= 14; i += 1) L.fine(box(0.007, 0.074, 0.01), i % 7 ? 'pvgFin' : 'pvgTrim', [-HX + 0.025 + ((HX * 2 - 0.05) * i) / 14, HUB + 0.078, s * HZ])
+    for (let i = 0; i <= 12; i += 1) L.fine(box(0.01, 0.074, 0.007), i % 6 ? 'pvgFin' : 'pvgTrim', [s * HX, HUB + 0.078, -HZ + 0.025 + ((HZ * 2 - 0.05) * i) / 12])
   }
-  L.fine(box(0.584, 0.012, 0.444), 'pvgTrim', [0, HUB + 0.084, 0])
-  L.fine(box(0.562, 0.004, 0.422), 'pvgRoofDeep', [0, HUB + 0.091, 0])
+  const HUB_ROOF = HUB + TOP
+  L.fine(box(HX * 2 + 0.026, 0.014, HZ * 2 + 0.026), 'pvgTrim', [0, HUB_ROOF + 0.004, 0])
+  L.fine(box(HX * 2 + 0.002, 0.004, HZ * 2 + 0.002), 'pvgRoofDeep', [0, HUB_ROOF + 0.012, 0])
   const pinched = (w, d, dent) => {
     const [a, c] = [w / 2, d / 2]
     const shape = new Shape().moveTo(-a, -c)
@@ -25556,59 +25599,58 @@ function pudongAirport(b) {
     return shape
   }
   const canopy = (w, d, dent, h, y, token) => L.fine(new ExtrudeGeometry(pinched(w, d, dent), { depth: h, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 14 }).rotateX(-HALF), token, [0, y, 0])
-  canopy(0.33, 0.25, 0.05, 0.012, HUB + 0.096, 'pvgWall')
-  canopy(0.35, 0.27, 0.052, 0.006, HUB + 0.114, 'pvgTrim')
-  for (const x of [-0.235, 0.235]) for (const z of [-0.165, 0.165]) {
-    L.fine(cyl(0.013, 0.014, 0.008, 14), 'pvgTrim', [x, HUB + 0.097, z])
-    L.fine(ball(0.01, 10, 6), 'pvgGlass', [x, HUB + 0.101, z])
+  canopy(0.45, 0.38, 0.068, 0.02, HUB_ROOF + 0.018, 'pvgWall')
+  canopy(0.48, 0.41, 0.07, 0.008, HUB_ROOF + 0.044, 'pvgTrim')
+  for (const x of [-0.31, 0.31]) for (const z of [-0.255, 0.255]) {
+    L.fine(cyl(0.018, 0.02, 0.01, 14), 'pvgTrim', [x, HUB_ROOF + 0.018, z])
+    L.fine(ball(0.014, 10, 6), 'pvgGlass', [x, HUB_ROOF + 0.023, z])
   }
   // 通往兩座航廈的玻璃空廊，從高架車道上方跨過
   for (const side of [-1, 1]) {
-    const [a, c] = [0.275, 0.605]
+    const [a, c] = [HX - 0.004, 0.604]
     const cx = (side * (a + c)) / 2
-    L.fine(box(c - a, 0.01, 0.092), 'pvgTrim', [cx, 0.206, 0])
-    L.fine(box(c - a, 0.044, 0.074), 'pvgGlass', [cx, 0.231, 0])
-    for (let i = 0; i <= 14; i += 1) L.fine(box(0.0045, 0.044, 0.08), i % 4 ? 'pvgFin' : 'pvgTrim', [side * (a + ((c - a) * i) / 14), 0.231, 0])
-    L.fine(box(c - a, 0.009, 0.094), 'pvgRoof', [cx, 0.257, 0])
-    for (const s of [-1, 1]) L.fine(box(c - a, 0.013, 0.006), 'pvgTrim', [cx, 0.258, s * 0.045])
+    L.fine(box(c - a, 0.012, 0.13), 'pvgTrim', [cx, 0.27, 0])
+    L.fine(box(c - a, 0.066, 0.104), 'pvgGlass', [cx, 0.308, 0])
+    for (let i = 0; i <= 9; i += 1) L.fine(box(0.0055, 0.066, 0.112), i % 3 ? 'pvgFin' : 'pvgTrim', [side * (a + ((c - a) * i) / 9), 0.308, 0])
+    L.fine(box(c - a, 0.011, 0.132), 'pvgRoof', [cx, 0.346, 0])
+    for (const s of [-1, 1]) L.fine(box(c - a, 0.016, 0.008), 'pvgTrim', [cx, 0.347, s * 0.064])
   }
 
   // ---- 塔台、周邊房舍與綠地 ----
-  pvgTower(L, [-0.6, -1.68])
-  // 左前方辦公樓（一圈圈窗帶）與名牌面兩座倉庫
-  pvgBlock(L, [-0.655, 1.36], [0.15, 0.28], 3, { h: 0.044, bands: true })
-  L.fine(box(0.07, 0.016, 0.13), 'pvgRoof', [-0.655, 0.148, 1.34])
-  L.fine(box(0.074, 0.004, 0.134), 'pvgTrim', [-0.655, 0.157, 1.34])
-  pad(-1.42, -0.86, 1.62, 1.92, 0.06)
-  for (const x of [-1.275, -1.0]) pvgBlock(L, [x, 1.77], [0.23, 0.13], 2, { h: 0.046 })
-  pad(0.84, 1.42, 1.62, 1.92, 0.06)
-  pvgBlock(L, [1.05, 1.77], [0.28, 0.13], 2, { h: 0.046 })
+  pvgTower(sized(placed(L, [-0.62, 0, 1.68]), 1.22), [0, 0]) // 塔台在航廈南側、略偏第一航廈（依座標查證）
+  // 左後方辦公樓（一圈圈窗帶）與名牌面兩座倉庫
+  pvgBlock(L, [-0.63, -1.66], [0.2, 0.36], 4, { h: 0.058, bands: true })
+  L.fine(box(0.09, 0.022, 0.17), 'pvgRoof', [-0.63, 0.25, -1.68])
+  L.fine(box(0.096, 0.005, 0.176), 'pvgTrim', [-0.63, 0.263, -1.68])
+  pad(-1.5, -0.9, 1.66, 1.98, 0.06)
+  for (const x of [-1.345, -1.05]) pvgBlock(L, [x, 1.82], [0.25, 0.17], 2, { h: 0.064 })
+  pad(0.9, 1.5, 1.66, 1.98, 0.06)
+  pvgBlock(L, [1.09, 1.82], [0.32, 0.17], 2, { h: 0.064 })
   // 後方：左後兩座倉庫、右後方中庭大樓
-  pad(-1.42, -0.86, -1.92, -1.62, 0.06)
-  for (const x of [-1.275, -1.0]) pvgBlock(L, [x, -1.77], [0.23, 0.13], 2, { h: 0.046 })
-  for (const [x, z, w, d] of [[0.6, -1.86, 0.27, 0.075], [0.6, -1.625, 0.27, 0.075], [0.5025, -1.7425, 0.075, 0.16], [0.6975, -1.7425, 0.075, 0.16]]) pvgBlock(L, [x, z], [w, d], 2, { h: 0.052 })
-  pad(1.1, 1.42, -1.92, -1.7, 0.05)
+  pad(-1.5, -0.9, -1.98, -1.66, 0.06)
+  for (const x of [-1.345, -1.05]) pvgBlock(L, [x, -1.82], [0.25, 0.17], 2, { h: 0.064 })
+  for (const [x, z, w, d] of [[0.63, -1.9, 0.33, 0.09], [0.63, -1.6, 0.33, 0.09], [0.51, -1.75, 0.09, 0.21], [0.75, -1.75, 0.09, 0.21]]) pvgBlock(L, [x, z], [w, d], 3, { h: 0.06 })
+  pad(1.26, 1.52, -1.96, -1.74, 0.05)
 
   // 樹：成群、留白，種在粉色草地上
-  pad(-0.8, -0.44, 1.56, 1.957, 0.05)
-  pad(0.44, 0.81, 1.24, 1.957, 0.05)
-  pad(-0.84, -0.44, -1.957, -1.4, 0.05)
+  pad(-0.87, -0.42, 1.32, E - 0.013, 0.05)
+  pad(0.42, 0.85, 1.32, E - 0.013, 0.05)
+  pad(-0.87, -0.42, -(E - 0.013), -1.4, 0.05)
   const grove = (list, size = 1) => list.forEach(([x, z], i) => pvgTree(L, [x, z], size * (0.86 + ((i * 7) % 5) * 0.08), i % 3 === 1 ? 'pvgTreeLight' : 'pvgTree'))
-  grove([[-0.52, 1.66], [-0.6, 1.62], [-0.68, 1.68], [-0.56, 1.76], [-0.65, 1.79], [-0.75, 1.74], [-0.5, 1.87], [-0.72, 1.88]], 1.15)
-  grove([[-0.505, 1.24], [-0.49, 1.34], [-0.475, 1.44]], 0.85)
-  grove([[0.52, 1.3], [0.6, 1.38], [0.53, 1.46], [0.56, 1.64], [0.65, 1.6], [0.72, 1.68], [0.61, 1.74], [0.7, 1.8], [0.55, 1.84], [0.78, 1.88]], 1.15)
-  grove([[1.27, 1.68], [1.34, 1.74], [1.27, 1.83], [1.37, 1.86]], 1.05)
-  grove([[1.15, -1.8], [1.22, -1.83], [1.29, -1.8], [1.36, -1.83]], 1.05)
-  grove([[-0.47, -1.5], [-0.55, -1.44], [-0.64, -1.47], [-0.72, -1.5], [-0.46, -1.86], [-0.77, -1.62], [-0.78, -1.86], [-0.53, -1.36]], 1.15)
-  grove([[-0.13, 0.83], [0.13, 0.83], [-0.13, -0.83], [0.13, -0.83], [-0.2, 0.82], [0.2, -0.82]], 0.72)
+  grove([[-0.46, 1.4], [-0.54, 1.38], [-0.64, 1.4], [-0.74, 1.38], [-0.82, 1.44], [-0.47, 1.94], [-0.82, 1.92], [-0.74, 1.96], [-0.56, 1.965]], 1.2)
+  grove([[0.5, 1.4], [0.6, 1.46], [0.7, 1.4], [0.52, 1.56], [0.56, 1.68], [0.66, 1.62], [0.75, 1.7], [0.62, 1.78], [0.72, 1.84], [0.53, 1.86], [0.79, 1.92], [0.63, 1.94]], 1.25)
+  grove([[1.32, 1.74], [1.42, 1.78], [1.33, 1.87], [1.43, 1.91]], 1.15)
+  grove([[1.32, -1.82], [1.39, -1.88], [1.46, -1.82]], 1.1)
+  grove([[-0.46, -1.52], [-0.8, -1.5], [-0.46, -1.94], [-0.8, -1.68], [-0.81, -1.86]], 1.15)
+  grove([[-0.14, 0.93], [0.14, 0.93], [-0.14, -0.93], [0.14, -0.93]], 0.78)
   grove([[0.255, 1.72], [0.26, 1.86], [-0.255, 1.7], [-0.26, 1.85], [0.255, -1.72], [-0.255, -1.8], [0.27, 1.56], [-0.27, -1.58]], 0.72)
   // 航廈靠車道側的地勤車
-  for (const [x, z, a, tank] of [[0.7, 0.62, 0.4, false], [0.76, 0.98, 2.9, true], [0.69, -0.76, -0.5, false], [-0.7, 0.66, 2.6, false], [-0.74, -0.76, 0.3, true]]) pvgTruck(L, [x, z], a, tank)
-  pvgBaggage(L, [0.75, 0.78], 1.9)
-  pvgBaggage(L, [0.72, -1.1], 0.7)
-  pvgBaggage(L, [-0.72, -1.2], 2.2)
-  for (const [x, z, a, token] of [[-0.84, 1.57, 0, 'white'], [0.87, 1.59, 3.1, 'pvgTail'], [0.45, -1.5, 1.2, 'white']]) pvgCar(L, [x, z], a, token)
-  for (const [x, z] of [[-0.44, 1.56], [0.44, 1.56], [-0.44, -1.62], [0.44, -1.62], [0.03, 1.12], [-0.03, -1.12]]) pvgLamp(L, [x, z], 0.1)
+  for (const [x, z, a, tank] of [[0.74, 0.8, 0.4, false], [0.82, 1.1, 2.9, true], [0.74, -0.94, -0.5, false], [-0.74, 0.8, 2.6, false], [-0.8, -0.96, 0.3, true]]) pvgTruck(L, [x, z], a, tank)
+  pvgBaggage(L, [0.76, 0.98], 1.9)
+  pvgBaggage(L, [0.78, -1.2], 0.7)
+  pvgBaggage(L, [-0.76, -1.28], 2.2)
+  for (const [x, z, a, token] of [[-0.96, 1.62, 0, 'white'], [0.97, 1.62, 3.1, 'pvgTail'], [0.86, -1.3, 1.2, 'white']]) pvgCar(L, [x, z], a, token)
+  for (const [x, z] of [[-0.44, 1.6], [0.44, 1.6], [-0.44, -1.7], [0.44, -1.44], [0.05, 1.22], [-0.05, -1.22]]) pvgLamp(L, [x, z], 0.1)
 }
 
 export const DIORAMAS = {
