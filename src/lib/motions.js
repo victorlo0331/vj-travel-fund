@@ -3,7 +3,7 @@
 // loop 為 true 時轉動與行駛改成等速（循環時不會每輪停一下）
 // - spin：繞軸旋轉 turns 圈（摩天輪、旋轉木馬），轉的圈數要符合模型的對稱，播完看起來和原本一樣
 // - orbit：跟著 spin 一起繞圓心公轉、自己不轉（摩天輪座艙保持直立）
-// - track：沿著封閉曲線跑 laps 圈（雲霄飛車）
+// - track：沿著封閉曲線跑 laps 圈（雲霄飛車）；open 為不封閉的路線，兩端淡出淡入（高架車道的車）
 // - float：緩緩上下漂浮（熱氣球）
 // - train：開出月台、在底座邊緣一節節淡出，再從另一側淡入滑進來停好（列車進站離站）
 // - plane：依關鍵影格移動的機場飛機。node.userData.leg 由微縮導覽依站點決定：
@@ -180,6 +180,14 @@ export function trainOffset(p) {
   return -(1 - easeOut((p - 0.55) / 0.45))
 }
 
+// 還沒開始動時的方向：沿軌道走的車順著路線、停機位的飛機朝向航廈（rest）
+export function restYaw(motion) {
+  if (motion.type === 'plane') return motion.rest ?? 0
+  if (motion.type !== 'track') return 0
+  const ahead = motion.curve.getTangentAt(motion.at)
+  return Math.atan2(-ahead.z, ahead.x)
+}
+
 export const motionMs = (motion) => motion.ms ?? PLAY_MS
 const TAU = Math.PI * 2
 
@@ -234,6 +242,8 @@ export function applyMotion(node, motion, p, loop = false) {
         node.rotation.z = Math.asin(clamp(Math.abs(ahead.y)) * Math.sign(ahead.y))
       }
       node.rotation.y = Math.atan2(-ahead.z, ahead.x)
+      // open：路線不封閉（橫越底座的車道），開到盡頭淡出、再從起點淡入
+      if (motion.open) fade(node, clamp(Math.min(u, 1 - u) / 0.05))
       break
     }
     case 'train': {
@@ -304,10 +314,10 @@ export function applyMotion(node, motion, p, loop = false) {
 const PLANE_HOLD = 2500 // 飛機降落後在停機位停多久再起飛
 const PLANE_GAP = 2000 // 起飛後隔多久下一架降落
 
-// 機場的飛機從哪裡開始：'arrive' 從降落開始（停機位一開始是空的）、'depart' 從停在停機位開始
+// 機場的飛機從哪裡開始（lag 為整輪往前挪的毫秒數，同一座機場兩架飛機錯開起降）：'arrive' 從降落開始（停機位一開始是空的）、'depart' 從停在停機位開始
 export function startPlane(node, motion, leg) {
   node.userData.leg = leg
-  node.userData.cycleAt = leg === 'arrive' ? 0 : motionMs(motion) + PLANE_HOLD
+  node.userData.cycleAt = (leg === 'arrive' ? 0 : motionMs(motion) + PLANE_HOLD) + (motion.lag ?? 0)
   if (leg === 'arrive') applyMotion(node, motion, 0)
 }
 
