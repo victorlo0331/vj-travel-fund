@@ -9,10 +9,10 @@ export const transitionMs = (distance) => Math.round(Math.min(TRANSITION_MAX_MS,
 // 最後一站為晚上回到的當晚住宿（end，`end: true`；回程搭飛機的最後一天沒有）；
 // time 為抵達時間（HH:MM，起點機場為落地時間），微縮導覽依此決定天色
 // hotelStyleOf(item)：飯店模型的地區風格（hotelStyles.js），住宿與畫成飯店的行程卡片用所屬住宿的設定（itinerary.js 的 styleStayOf）；stayIdOf(item)：那筆住宿的 id，切換款式時鏡頭才找得到它
-export function stationsOf(origin, places, hotelStyleOf = () => undefined, end = null, stayIdOf = () => undefined) {
+export function stationsOf(origin, places, hotelStyleOf = () => undefined, end = null, stayIdOf = () => undefined, stationStyleOf = () => undefined) {
   const list = []
   if (origin) list.push({ id: origin.id, name: origin.name, kind: origin.air ? 'airport' : 'stay', origin: true, time: origin.time, hotelStyle: hotelStyleOf(origin), stayId: stayIdOf(origin) })
-  for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time, hotelStyle: hotelStyleOf(place), stayId: stayIdOf(place) })
+  for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time, hotelStyle: hotelStyleOf(place), stayId: stayIdOf(place), stationStyle: stationStyleOf(place) })
   // 續住時起點與終點是同一家：終點另給 id，站點膠囊與選中狀態才分得開
   if (end && places.length) {
     const id = list.some((station) => station.id === end.id) ? `${end.id}#end` : end.id
@@ -22,7 +22,7 @@ export function stationsOf(origin, places, hotelStyleOf = () => undefined, end =
 }
 
 // 站點內容的指紋：名稱、分類、時間或順序改了才重建場景
-export const stationsKey = (stations) => stations.map(({ id, name, kind, time, hotelStyle }) => `${id}|${name}|${kind}|${time ?? ''}|${hotelStyle ?? ''}`).join('\n')
+export const stationsKey = (stations) => stations.map(({ id, name, kind, time, hotelStyle, stationStyle }) => `${id}|${name}|${kind}|${time ?? ''}|${hotelStyle ?? ''}|${stationStyle ?? ''}`).join('\n')
 
 // 微縮底板上的位置：等距 S 形小路（像玩具棋盤），整體置中；回傳 [{ x, z }]
 export const SPACING = 2.9

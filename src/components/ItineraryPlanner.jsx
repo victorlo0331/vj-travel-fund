@@ -4,7 +4,8 @@ import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
 import { endsAtStayOn, stationsOfTripDay } from '../lib/tripStations.js'
 import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
-import { categoryOf } from '../lib/modelRegistry.js'
+import { categoryOf, resolveModel } from '../lib/modelRegistry.js'
+import { STATION_STYLES, isSameStation, stationStyleOf } from '../lib/stationStyles.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
@@ -737,6 +738,23 @@ function HotelStylePicker({ stay, country, onStyle }) {
   )
 }
 
+// 車站的微縮模型款式：自動（相連的車站兩款交錯）、小火車站或現代火車站；同名車站在整趟旅程一起換
+function StationStylePicker({ place, value, onStyle }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5" onClick={(event) => event.stopPropagation()}>
+      <span className="text-[11px] font-medium text-ink-soft">🧸 微縮模型</span>
+      <Segmented
+        label="車站的微縮模型款式"
+        name={`station-style-${place.id}`}
+        wrap
+        options={[{ key: 'auto', text: '自動' }, ...Object.entries(STATION_STYLES).map(([key, { label }]) => ({ key, text: label }))]}
+        value={value ?? 'auto'}
+        onChange={(key) => onStyle(place, key === 'auto' ? undefined : key)}
+      />
+    </div>
+  )
+}
+
 // ---- 交通連接條 ----
 // 大眾運輸資訊：AI 的路線（附查證提醒），沒有時只列當地實際通用的支付方式；不自行編造路線、班次或車資
 function TransitDetail({ transit, engine }) {
@@ -1147,6 +1165,8 @@ function PlaceCard({
   carrying,
   date,
   located = place,
+  stationStyle,
+  onStationStyle,
 }) {
   const [editing, setEditing] = useState(false)
   const alerts = timingAlerts(place, date)
@@ -1239,6 +1259,7 @@ function PlaceCard({
               <p className="mt-1 text-[11px] font-medium text-amber-deep">⚠️ 這個時段通常人多（{place.timing.grounded ? '網路評價' : 'AI 推測'}）</p>
             )}
             {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
+            {onStationStyle && <StationStylePicker place={place} value={stationStyle} onStyle={onStationStyle} />}
             {isPendingStayName(place.name) && (
               <button
                 type="button"
@@ -1858,12 +1879,13 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     })
   }, [goal.id])
 
-  // 剛選、還沒存好的住宿模型款式 { 住宿 id: hotelStyle }：先蓋在畫面上，按下去立刻切換，存好前的舊內容不會讓按鈕跳回去
+  // 剛選、還沒存好的模型款式 { 住宿 id 或車站名稱: { matches, changes } }：先蓋在畫面上，按下去立刻切換，存好前的舊內容不會讓按鈕跳回去
   const [stylePicks, setStylePicks] = useState({})
   const styleSaving = useRef(new Map())
   const items = useMemo(() => {
     const saved = data?.items ?? []
-    return Object.keys(stylePicks).length ? saved.map((item) => (item.id in stylePicks ? { ...item, hotelStyle: stylePicks[item.id] } : item)) : saved
+    const picks = Object.values(stylePicks)
+    return picks.length ? saved.map((item) => picks.reduce((next, { matches, changes }) => (matches(item) ? { ...next, ...changes } : next), item)) : saved
   }, [data, stylePicks])
   const dayCount = dayCountOf(items)
   const day = Math.min(Math.max(selected, 1), Math.max(dayCount, 1))
@@ -2026,36 +2048,53 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     })
   }
 
-  // 切換住宿的微縮模型：畫面立刻換、鏡頭移到這間飯店，再存檔。
-  // 同一筆住宿一次只送一個請求，存檔中再按就等這次結束後存最後選的那一款（連點時先後順序不會顛倒）
-  async function pickHotelStyle(id, style) {
+  // 切換住宿的微縮模型，鏡頭移到這間飯店
+  const pickHotelStyle = (id, style) =>
+    pickModel(
+      id,
+      { matches: (item) => item.id === id, changes: { hotelStyle: style } },
+      guideStations.findLast((entry) => entry.stayId === id && categoryOf(entry) === 'cat_hotel'),
+      '住宿模型沒有儲存成功，請確認網路後再試一次。',
+    )
+
+  // 切換車站的微縮模型：整趟旅程的同名車站一起換，鏡頭移到這座車站
+  const pickStationStyle = (place, style) =>
+    pickModel(
+      `station|${place.name.trim()}`,
+      { matches: (item) => isSameStation(item, place), changes: { stationStyle: style } },
+      guideStations.find((entry) => entry.id === place.id),
+      '車站模型沒有儲存成功，請確認網路後再試一次。',
+    )
+
+  // 切換微縮模型款式：畫面立刻換、鏡頭移到那一站，再存檔。
+  // 同一座住宿或車站一次只送一個請求，存檔中再按就等這次結束後存最後選的那一款（連點時先後順序不會顛倒）
+  async function pickModel(key, pick, station, failure) {
     if (offline) {
       setError('目前離線，只能查看；連上網路後再修改。')
       return
     }
     setError('')
-    setStylePicks((current) => ({ ...current, [id]: style }))
-    const station = guideStations.findLast((entry) => entry.stayId === id && categoryOf(entry) === 'cat_hotel')
+    setStylePicks((current) => ({ ...current, [key]: pick }))
     if (station) pickStation(station.id)
     const queue = styleSaving.current
-    const busy = queue.has(id)
-    queue.set(id, style)
+    const busy = queue.has(key)
+    queue.set(key, pick)
     if (busy) return
-    const apply = (list, value) => list.map((item) => (item.id === id ? applyChanges(item, { hotelStyle: value }) : item))
+    const apply = (list, { matches, changes }) => list.map((item) => (matches(item) ? applyChanges(item, changes) : item))
     let saved
     try {
       do {
-        saved = queue.get(id)
+        saved = queue.get(key)
         const value = saved
         await changeItems(goal.id, (latest) => apply(latest, value))
-      } while (queue.get(id) !== saved)
+      } while (queue.get(key) !== saved)
       setData((current) => (current ? { ...current, items: apply(current.items, saved) } : current))
     } catch (cause) {
       console.error(cause)
-      setError(errorText(cause, '住宿模型沒有儲存成功，請確認網路後再試一次。'))
+      setError(errorText(cause, failure))
     } finally {
-      queue.delete(id)
-      setStylePicks(({ [id]: _, ...rest }) => rest)
+      queue.delete(key)
+      setStylePicks(({ [key]: _, ...rest }) => rest)
     }
   }
 
@@ -2576,6 +2615,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                           carrying={carrying.has(place.id)}
                           date={date}
                           located={shown[index]}
+                          stationStyle={stationStyleOf(items, place)}
+                          onStationStyle={resolveModel(place).key === 'cat_transit' ? pickStationStyle : undefined}
                           leg={
                             from(index) && (
                               <Leg

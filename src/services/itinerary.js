@@ -3,6 +3,7 @@ import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
 import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, cleanTiming, locateItems } from '../lib/itinerary.js'
 import { HOTEL_STYLES } from '../lib/hotelStyles.js'
+import { STATION_STYLES } from '../lib/stationStyles.js'
 import { clearCopies, requireOnline, saveCopy, withCopy } from '../lib/offline.js'
 
 // tripItineraries/{goalId} = { items, mode?, engine? }；items 的格式見 src/lib/itinerary.js。
@@ -77,6 +78,7 @@ function cleanItem(item) {
     ...(item.kind === 'stay' && Number.isInteger(item.nights) && item.nights > 1 && { nights: item.nights }),
     ...(item.kind === 'stay' && item.pending && { pending: true }),
     ...(item.kind === 'stay' && HOTEL_STYLES[item.hotelStyle] && { hotelStyle: item.hotelStyle }),
+    ...(item.kind !== 'stay' && STATION_STYLES[item.stationStyle] && { stationStyle: item.stationStyle }),
     ...(item.time && { time: item.time }),
     ...(Number.isInteger(item.duration) && item.duration > 0 && { duration: item.duration }),
     ...(item.bestTimeTip && { bestTimeTip: item.bestTimeTip }),

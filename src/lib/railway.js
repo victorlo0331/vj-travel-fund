@@ -4,18 +4,14 @@
 // 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿高架主線開到下一站月台停好
 import { BoxGeometry, CatmullRomCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { ball, cone, cyl, rbox } from './modelParts.js'
-import { PLINTH_TOP } from './dioramas.js'
+import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
 import { boardBounds } from './miniature.js'
 import { randomOf, seedOf } from './scenery.js'
+import { portOf } from './stationPorts.js'
+import { CAR_GAP, localCar } from './trains.js'
 
-// 車站微縮場景（dioramas.js 的 trainStation）兩條股道：z = 0（第一股道，列車行駛這條）與 z = 0.6，鐵軌從 x = -1.06 到 1.06，列車停在 x = 0.12
-const TRACK_END = 1.06
-const TRACKS = [0, 0.6]
-const PLATFORM_X = 0.12
-const RAIL_Y = PLINTH_TOP + 0.016 // 車站與高架段的軌面高度
+// 兩座車站的股道位置、鐵軌盡頭與軌面高度都來自 stationPorts.js（小火車站在地面、現代火車站在路堤上），任意兩款都接得起來
 const LOW_Y = 0.034 // 平地段的軌面高度（道床貼著底板）
-const CAR_LIFT = 0.069 // 車廂中心離軌面的高度
 export const RIDE_MS = 4200
 export const RAIL_SHIFT = -2.2 // 鐵路抵達站往後方（離鏡頭遠的一側）挪的距離，鐵路斜斜彎進站，看起來比較自然
 export const RAIL_GAP = 4.0 // 相連車站比一般站點多拉開的距離（兩座車站底座之間約兩個微縮場景寬）
@@ -38,14 +34,16 @@ export function railProfile(seed) {
 
 // 主線（第一股道）的水平走向：x 等速前進，z 由「平滑過渡＋弧線＋S 形」相加，兩端斜率為 0，直直出站、直直進站
 function mainOf(a, b, profile) {
-  const x0 = a.x + TRACK_END
-  const x1 = b.x - TRACK_END
+  const x0 = a.x + a.port.end
+  const x1 = b.x - b.port.end
   const { arc, wave } = profile.sway
   const zAt = (f) => {
     const bump = Math.sin(Math.PI * f) ** 2
     return a.z + (b.z - a.z) * smoother(f) + arc * bump + wave * bump * Math.sin(2 * Math.PI * f)
   }
-  return { x0, x1, zAt, xAt: (f) => x0 + (x1 - x0) * f }
+  // 兩站軌面高度不同時，全程緩緩升降
+  const yAt = (f) => a.port.height + (b.port.height - a.port.height) * smoother(f)
+  return { x0, x1, zAt, yAt, xAt: (f) => x0 + (x1 - x0) * f }
 }
 
 // 依 f（0～1）取樣成平滑曲線
@@ -62,7 +60,7 @@ function freightTrack(a, main, lead, turn, backZ, bend) {
   const step = 0.02
   const points = []
   let x = main.x0
-  let z = a.z + TRACKS[1]
+  let z = a.z + a.port.gap
   let s = 0
   let cross = null
   let heading = 0
@@ -100,7 +98,7 @@ function freightOf(a, b, main, profile, backZ) {
   for (let bend = FREIGHT_BEND[0]; bend <= FREIGHT_BEND[1] + 1e-6; bend += 0.05)
   for (let turn = 1.5; turn <= 7; turn += 0.1) {
     const track = freightTrack(a, main, lead, turn, backZ, bend)
-    if (!track.cross || !track.clear || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - 1.4) continue
+    if (!track.cross || !track.clear || track.cross.s < 1.6 || track.cross.f > profile.fork - 0.08 || track.endX > b.x - b.port.end - 0.34) continue
     const score = Math.abs(track.cross.f - profile.cross) + (FREIGHT_BEND[1] - bend) * 0.15
     if (!best || score < best.score) best = { ...track, score }
   }
@@ -108,7 +106,7 @@ function freightOf(a, b, main, profile, backZ) {
   const crossD = best.cross?.s ?? best.length / 2
   const rampFrom = Math.min(0.45, crossD * 0.15)
   const rampTo = Math.max(rampFrom + 0.6, crossD - 0.35)
-  const heightAt = (d) => LOW_Y + (RAIL_Y - LOW_Y) * (1 - smooth((d - rampFrom) / (rampTo - rampFrom)))
+  const heightAt = (d) => LOW_Y + (a.port.height - LOW_Y) * (1 - smooth((d - rampFrom) / (rampTo - rampFrom)))
   const flat = new CatmullRomCurve3(best.points.filter((_, i, all) => i % 5 === 0 || i === all.length - 1), false, 'centripetal')
   const count = 160
   const length = flat.getLength()
@@ -121,37 +119,41 @@ function freightOf(a, b, main, profile, backZ) {
 // 鏡像：x → sum − x（長度不變，曲線已算好的弧長快取照樣有效）
 const mirrorX = (curve, sum) => curve.points.forEach((point) => (point.x = sum - point.x))
 
-// routes：與 pairs 對應的 { key, flip }（railRoute）
-export function railPlans(points, pairs, routes) {
+// routes：與 pairs 對應的 { key, flip }（railRoute）；keys：每一站的模型 key，決定鐵路接口（portOf）
+export function railPlans(points, pairs, routes, keys) {
   const backZ = boardBounds(points).minZ // 底板後緣
   return pairs.map((index, n) => {
     const { key, flip } = routes[n]
     const sum = points[index].x + points[index + 1].x
     // 回程：先以「去程」的方向算（兩站左右互換），最後整段鏡像回來
-    const a = flip ? { x: points[index].x, z: points[index + 1].z } : points[index]
-    const b = flip ? { x: points[index + 1].x, z: points[index].z } : points[index + 1]
+    const [start, end] = [index, index + 1].map((at) => {
+      const port = portOf(keys[at])
+      return { x: points[at].x, z: points[at].z + port.z, port }
+    })
+    const a = flip ? { ...end, x: start.x } : start
+    const b = flip ? { ...start, x: end.x } : end
     const profile = railProfile(seedOf(`${key}|rail`))
     const main = mainOf(a, b, profile)
-    const mainLine = sampled(main.xAt, main.zAt, () => RAIL_Y)
+    const mainLine = sampled(main.xAt, main.zAt, main.yAt)
     // 高架支線：從分岔點起慢慢往前方（靠鏡頭）偏出去，最後平行接進抵達站的第二股道
     const { fork } = profile
     const branchAt = (t) => fork + (1 - fork) * t
     const branch = sampled(
       (t) => main.xAt(branchAt(t)),
-      (t) => main.zAt(branchAt(t)) + TRACKS[1] * smoother(t),
-      () => RAIL_Y,
+      (t) => main.zAt(branchAt(t)) + b.port.gap * smoother(t),
+      (t) => main.yAt(branchAt(t)),
       40,
     )
     const freight = freightOf(a, b, main, profile, backZ)
     if (flip) [mainLine, branch, freight.curve].forEach((curve) => mirrorX(curve, sum))
     // 列車路線一律從前面那站開往後面那站（回程鏡像後主線方向相反，倒過來接）
     const ride = flip ? new CatmullRomCurve3(mainLine.points.slice().reverse(), false, 'centripetal') : mainLine
-    const start = points[index]
-    const end = points[index + 1]
     const path = new CurvePath()
-    path.add(new LineCurve3(new Vector3(start.x - TRACK_END, RAIL_Y, start.z), ride.points[0].clone()))
+    path.add(new LineCurve3(new Vector3(start.x - start.port.end, start.port.height, start.z), ride.points[0].clone()))
     path.add(ride)
-    path.add(new LineCurve3(ride.points[ride.points.length - 1].clone(), new Vector3(end.x + TRACK_END, RAIL_Y, end.z)))
+    path.add(new LineCurve3(ride.points[ride.points.length - 1].clone(), new Vector3(end.x + end.port.end, end.port.height, end.z)))
+    // 列車中間那節在兩座月台停靠的位置（沿路線的弧長）
+    path.stops = [start.port.end + start.port.stop, path.getLength() - (end.port.end - end.port.stop)]
     const lines = [
       { curve: mainLine, elevated: true },
       { curve: branch, elevated: true },
@@ -160,12 +162,12 @@ export function railPlans(points, pairs, routes) {
     // 連外支線的列車路線：從車站內側的第二股道起，列車停在月台正中間（和主線列車同一個位置），沿支線到底板後緣（回程的支線接在後面那座車站，往左出站）
     const home = flip ? index + 1 : index
     const out = flip ? -1 : 1
-    const station = points[home]
+    const station = flip ? end : start
     const outbound = new CurvePath()
-    outbound.add(new LineCurve3(new Vector3(station.x - out * TRACK_END, RAIL_Y, station.z + TRACKS[1]), freight.curve.points[0].clone()))
+    outbound.add(new LineCurve3(new Vector3(station.x - out * station.port.end, station.port.height, station.z + station.port.gap), freight.curve.points[0].clone()))
     outbound.add(freight.curve)
     outbound.arcLengthDivisions = 600
-    const service = { station: home, path: outbound, stop: TRACK_END + out * PLATFORM_X, decks: [mainLine, branch] }
+    const service = { station: home, path: outbound, stop: station.port.end + out * station.port.stop, decks: [mainLine, branch] }
     const samples = lines.flatMap(({ curve }) => curve.getSpacedPoints(50).map(({ x, z }) => ({ x, z })))
     return { index, flip, profile, path, lines, freight: freight.curve, ground: freight.ground, service, samples }
   })
@@ -291,31 +293,19 @@ export function buildRailway(kit, plans) {
   return { group, routes }
 }
 
-// 行駛中的列車（三節，外觀與車站裡的列車相同）：每節車廂沿路線各自轉向，過彎時像真的火車
-const CAR_GAP = 0.52
+// 行駛中的列車（三節，和車站裡停著的區間列車同一款，trains.js 的 localCar）：每節車廂沿路線各自轉向，過彎時像真的火車
 export function buildRideTrain(kit) {
   const group = new Group()
   group.visible = false
-  const geometries = {
-    body: kit.own(rbox(0.5, 0.13, 0.15, 0.045)),
-    window: kit.own(box(0.46, 0.035, 0.152)),
-    stripe: kit.own(box(0.5, 0.018, 0.153)),
-    roof: kit.own(box(0.5, 0.012, 0.12)),
-    nose: kit.own(rbox(0.12, 0.1, 0.14, 0.05)),
-  }
   const cars = [-1, 0, 1].map((nose) => {
     const car = new Object3D()
-    const add = (geometry, token, x, y) => {
-      const mesh = new Mesh(geometry, kit.material(token))
-      mesh.position.set(x, y, 0)
+    const T = builder()
+    localCar({ fine: (geometry, token, position, rotation) => T.add(geometry, token, position, rotation, 1, false) }, 0, nose)
+    for (const { geometry, material } of bake(kit, T.parts).meshes) {
+      const mesh = new Mesh(geometry, material)
       mesh.castShadow = true
       car.add(mesh)
     }
-    add(geometries.body, 'white', 0, 0)
-    add(geometries.window, 'window', 0, 0.02)
-    add(geometries.stripe, 'pinkDeep', 0, -0.025)
-    add(geometries.roof, 'roofDeep', 0, 0.07)
-    if (nose) add(geometries.nose, 'pinkSoft', nose * 0.27, -0.01)
     group.add(car)
     return { car, nose }
   })
@@ -324,15 +314,14 @@ export function buildRideTrain(kit) {
   function place(path, u, reverse) {
     const length = path.getLength()
     // 中間那節從出發站月台中間開到抵達站月台中間（以弧長計），前後兩節各隔一節，過彎也貼著鐵軌
-    const from = TRACK_END + PLATFORM_X
-    const to = length - (TRACK_END - PLATFORM_X)
+    const [from, to] = path.stops
     const middle = from + (to - from) * (reverse ? 1 - u : u)
     for (const { car, nose } of cars) {
       const along = middle + nose * CAR_GAP
       const t = Math.min(Math.max(along / length, 0), 1)
       const point = path.getPointAt(t)
       const tangent = path.getTangentAt(t)
-      car.position.set(point.x, point.y + CAR_LIFT, point.z)
+      car.position.set(point.x, point.y, point.z)
       // 先轉向、再依坡度抬頭或低頭（上下坡時車廂貼著鐵軌）
       car.rotation.set(0, Math.atan2(-tangent.z, tangent.x), Math.atan2(tangent.y, Math.hypot(tangent.x, tangent.z)), 'YZX')
     }

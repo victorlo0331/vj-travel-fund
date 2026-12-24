@@ -3,6 +3,7 @@ import { airportLabel, countryOfAirport, flightOf, splitDateTime } from './fligh
 import { hotelStyleOf } from './hotelStyles.js'
 import { dayCountOf, luggageHome, placesOfDay, startStayOf, stayOfDay, styleStayOf } from './itinerary.js'
 import { stationsOf } from './miniature.js'
+import { stationStyleOf } from './stationStyles.js'
 
 // 當天最後一張卡片已經是今晚的飯店（到飯店辦理入住／寄放行李，或名稱就是這家飯店）：不再重複畫一次回飯店
 export function endsAtStayOn(items, places, stay) {
@@ -22,5 +23,5 @@ export function stationsOfTripDay(items, day, goal) {
       : startStayOf(items, day)
   const flyingHome = day === dayCountOf(items) && flightOf(items, 'back')
   const end = !flyingHome && !endsAtStayOn(items, places, stay) ? stay : null
-  return stationsOf(origin, places, (item) => hotelStyleOf(styleStayOf(items, item), country), end, (item) => styleStayOf(items, item)?.id)
+  return stationsOf(origin, places, (item) => hotelStyleOf(styleStayOf(items, item), country), end, (item) => styleStayOf(items, item)?.id, (item) => stationStyleOf(items, item))
 }

@@ -4,6 +4,7 @@
 // 檔案不存在或讀取失敗時一律使用 placeholder（placeholders.js 的 PLACEHOLDERS）
 import { toSimplified } from './address.js'
 import { HOTEL_STYLES } from './hotelStyles.js'
+import { STATION_STYLES } from './stationStyles.js'
 import { railPairs, railRoute } from './miniature.js'
 
 export const MODEL_DIR = `${import.meta.env.BASE_URL}models/`
@@ -134,20 +135,29 @@ export function resolveModel(station) {
   }
 }
 
-// 每一站實際畫出來的占位模型。相連的車站：出發站固定古典款、抵達站（最後一站）固定現代款，中間的車站兩款輪流，起訖兩站不會長得一樣
+// 每一站實際畫出來的占位模型。車站卡片指定過款式（stationStyle）時照指定的；
+// 沒指定的相連車站：出發站小火車站、抵達站（最後一站）現代火車站，中間的車站兩款輪流，起訖兩站不會長得一樣
 export function stationPlaceholders(stations) {
   const entries = stations.map(resolveModel)
   const flipped = new Set(railPairs(entries.map(({ key }) => key)).filter((index) => railRoute(stations[index].name, stations[index + 1].name).flip))
   const transit = (index) => entries[index]?.placeholder === 'cat_transit'
-  return entries.map(({ placeholder }, index) => {
-    if (!transit(index)) return placeholder
+  const chosen = (index) => (transit(index) ? STATION_STYLES[stations[index].stationStyle]?.placeholder : undefined)
+  const automatic = (index) => {
     let run = 0
     while (transit(index - run - 1)) run += 1
-    // 只有兩座車站相連、而且是回程：造型跟著站名走（去程的古典款車站回程仍是古典款），所以出發站現代款、抵達站古典款
+    // 只有兩座車站相連、而且是回程：造型跟著站名走（去程的小火車站回程仍是小火車站），所以出發站現代款、抵達站小火車站
     const first = index - run
-    if (!transit(first + 2) && transit(first + 1) && flipped.has(first)) return run === 0 ? 'cat_transit_modern' : placeholder
-    if (run === 0) return placeholder
-    return !transit(index + 1) || run % 2 ? 'cat_transit_modern' : placeholder
+    if (!transit(first + 2) && transit(first + 1) && flipped.has(first)) return run === 0 ? 'cat_transit_modern' : 'cat_transit'
+    if (run === 0) return 'cat_transit'
+    return !transit(index + 1) || run % 2 ? 'cat_transit_modern' : 'cat_transit'
+  }
+  return entries.map(({ placeholder }, index) => {
+    if (!transit(index)) return placeholder
+    if (chosen(index)) return chosen(index)
+    // 隔壁的車站指定了款式：自動的這一座換成另一款
+    const beside = chosen(index - 1) ?? chosen(index + 1)
+    if (beside) return beside === 'cat_transit' ? 'cat_transit_modern' : 'cat_transit'
+    return automatic(index)
   })
 }
 

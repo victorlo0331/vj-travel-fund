@@ -1,7 +1,7 @@
 // 微縮模型的共用零件：材質色票、幾何零件、組裝器（builder）與依材質合併（bake）
 // placeholders.js（簡易占位模型）與 dioramas.js（粉色等角微縮場景）共用
 import {
-  BackSide, DoubleSide,
+  BackSide, BufferGeometry, DoubleSide, Float32BufferAttribute,
   CapsuleGeometry,
   Color,
   ConeGeometry,
@@ -354,6 +354,29 @@ export const SWATCHES = {
   jacarandaDeep: ['#7F69B5', 'matte'],
   agaveBlue: ['#8FAE9E', 'matte'],
   agaveLight: ['#AFC7B4', 'matte'],
+  // 火車站：現代站房的玻璃與鋼構、月台與道床、列車塗裝；小火車站的紅陶瓦、木作與石牆
+  stationGlass: ['#A9CBCB', 'pane'], // 站房帷幕與波浪屋頂的玻璃（半透明，看得見大廳）
+  stationRoof: ['#BAD3D1', 'awning'],
+  stationFrame: ['#EFE3DC', 'matte'],
+  stationSteel: ['#8E888C', 'satin'],
+  stationDark: ['#5A555C', 'satin'],
+  concrete: ['#CFC6C0', 'matte'],
+  concreteDeep: ['#B4AAA5', 'matte'],
+  platformTop: ['#D9D2CC', 'matte'],
+  ballast: ['#A68B7F', 'matte'],
+  ballastDeep: ['#8B7267', 'matte'],
+  sleeper: ['#7A5548', 'matte'],
+  railSteel: ['#8A7B7C', 'satin'],
+  trainRose: ['#CF8A90', 'glaze'],
+  trainRoseDeep: ['#B06C74', 'glaze'],
+  trainGlass: ['#4F4A52', 'glaze'], // 車窗，入夜亮燈
+  trainRoof: ['#BDB7B8', 'satin'],
+  stationTile: ['#BF7875', 'matte'],
+  stationTileDeep: ['#9E5C60', 'matte'],
+  stationWood: ['#9E6062', 'matte'],
+  stationWoodDeep: ['#8B5356', 'matte'],
+  stationWall: ['#F3E6DA', 'matte'],
+  stationQuoin: ['#CF9A92', 'matte'],
   // 加式特色住宿：銅綠轉玫瑰色的屋面、岩壁、松林與湖床
   canLake: ['#3FA3A6', 'lagoon'], // 半透明的碧綠湖水
   canGreen: ['#93B3A6', 'matte'],
@@ -758,6 +781,9 @@ export function createKit() {
   return kit
 }
 
+// 微縮場景底座頂面的高度（dioramas.js 的 plinth）
+export const PLINTH_TOP = 0.235
+
 // ---------- 幾何零件 ----------
 export const rbox = (w, h, d, r = Math.min(w, h, d, 0.4) * 0.22) => new RoundedBoxGeometry(w, h, d, 2, r)
 export const cyl = (top, bottom, h, segments = 20) => new CylinderGeometry(top, bottom, h, segments)
@@ -779,6 +805,40 @@ export function puck(radius, height, fillet = 0.05) {
   }
   points.push(new Vector2(radius - f, height), new Vector2(0, height))
   return new LatheGeometry(points, 40)
+}
+
+// 車身外殼：沿 x 給一串斷面 [x, 半寬, 底, 頂]，以圓角方形斷面連成平滑曲面（車鼻漸漸收窄、收低），兩端封口
+export function loft(stations, power = 4, around = 28) {
+  const positions = []
+  const index = []
+  for (const [x, w, low, high] of stations)
+    for (let i = 0; i < around; i += 1) {
+      const angle = (i / around) * Math.PI * 2
+      const round = (v) => Math.sign(v) * Math.abs(v) ** (2 / power)
+      positions.push(x, (low + high) / 2 + (round(Math.sin(angle)) * (high - low)) / 2, round(Math.cos(angle)) * w)
+    }
+  for (let s = 0; s < stations.length - 1; s += 1)
+    for (let i = 0; i < around; i += 1) {
+      const next = (i + 1) % around
+      const [a, b, c, d] = [s * around + i, s * around + next, (s + 1) * around + i, (s + 1) * around + next]
+      index.push(a, c, b, b, c, d)
+    }
+  // 兩端封口各用一圈新的頂點，邊緣才有清楚的稜線
+  for (const end of [0, stations.length - 1]) {
+    const [x, , low, high] = stations[end]
+    const base = positions.length / 3
+    for (let i = 0; i < around; i += 1) positions.push(...positions.slice((end * around + i) * 3, (end * around + i) * 3 + 3))
+    positions.push(x, (low + high) / 2, 0)
+    for (let i = 0; i < around; i += 1) {
+      const pair = [base + i, base + ((i + 1) % around)]
+      index.push(base + around, ...(end ? pair : pair.reverse()))
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setIndex(index)
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 // 收集零件：add(幾何, 色票, 位置, 旋轉, 縮放)；strut(起點, 終點, 半徑, 色票) 畫兩點之間的柱子

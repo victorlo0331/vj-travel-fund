@@ -4,12 +4,13 @@
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
 // - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Path, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
-import { ball, capsule, cone, cyl, puck, rbox, ring, vault } from './modelParts.js'
+import { ball, capsule, cone, cyl, PLINTH_TOP, puck, rbox, ring, vault } from './modelParts.js'
 import { swimPose } from './motions.js'
+import { STATION_PORTS } from './stationPorts.js'
 import { roofGeometry, taperTube } from './sweptRoof.js'
+import { CAR_GAP, expressCar, localCar } from './trains.js'
 
 const SIZE = 2.3
-export const PLINTH_TOP = 0.235
 
 const HALF = Math.PI / 2
 const box = (w, h, d) => new BoxGeometry(w, h, d)
@@ -884,120 +885,965 @@ function wukang(b) {
   people(L, [[0.08, 0.56, 0.04], [-0.66, 0.36, 0.04], [0.48, 0.52, 0.04], [0.8, 0.3, 0.04], [-0.6, 0.1, 0.04], [0.85, -0.45, 0.04], [-0.4, -0.58, 0.04]])
 }
 
-// ---------- 火車站（類別通用 cat_transit） ----------
-// 參考使用者提供的微縮插畫：後方古典站房（拱形玻璃大廳＋鐘樓＋兩翼）、兩座有雨棚的月台、兩條鐵軌與粉色列車、前方步道
-// 點一下：第一月台的列車開出、再從另一側進站停好（train）
-function hipRoof(L, [x, y, z], w, d, h, token = 'roof') {
-  L.add(cone(Math.SQRT1_2, h, 4), token, [x, y + h / 2, z], [0, Math.PI / 4, 0], [w, 1, d])
-}
-function rails(L, z, from = -1.06, to = 1.06) {
-  L.fine(box(to - from, 0.006, 0.17), 'road', [(from + to) / 2, 0.006, z])
-  for (const side of [-1, 1]) L.fine(box(to - from, 0.014, 0.014), 'roofDeep', [(from + to) / 2, 0.016, z + side * 0.045])
-  for (let x = from + 0.04; x < to; x += 0.09) L.fine(box(0.03, 0.008, 0.13), 'creamDeep', [x, 0.01, z])
-}
-function canopy(L, [x, z], length, depth = 0.3, height = 0.36) {
-  for (const side of [-1, 1]) L.add(rbox(length, 0.022, depth / 2 + 0.03, 0.01), 'roof', [x, height, z + (side * depth) / 4], [side * 0.22, 0, 0])
-  L.fine(box(length, 0.03, 0.03), 'roofDeep', [x, height + 0.03, z])
-  for (let px = x - length / 2 + 0.12; px <= x + length / 2 - 0.1; px += 0.32) L.fine(cyl(0.01, 0.012, height, 6), 'roofDeep', [px, height / 2, z])
-}
-function trainCar(T, x, nose = 0) {
-  T.add(rbox(0.5, 0.13, 0.15, 0.045), 'white', [x, 0.085, 0])
-  T.fine(box(0.46, 0.035, 0.152), 'window', [x, 0.105, 0])
-  T.fine(box(0.5, 0.018, 0.153), 'pinkDeep', [x, 0.06, 0])
-  T.fine(box(0.5, 0.012, 0.12), 'roofDeep', [x, 0.155, 0])
-  if (nose) T.add(rbox(0.12, 0.1, 0.14, 0.05), 'pinkSoft', [x + nose * 0.27, 0.075, 0])
-}
-// 古典站房：中央拱形玻璃大廳＋兩翼＋鐘樓
-function classicHouse(L) {
-  // 站房：中央拱形玻璃大廳＋兩翼＋鐘樓
-  const [hx, hz] = [-0.3, -0.74]
-  L.add(rbox(0.72, 0.46, 0.5, 0.03), 'wall', [hx, 0.23, hz])
-  L.add(vault(0.34, 0.5), 'skyGlass', [hx, 0.46, hz], [0, Math.PI / 2, 0], [1, 0.75, 1])
-  for (let i = 0; i <= 4; i += 1) L.fine(ring(0.34, 0.01, Math.PI), 'wall', [hx, 0.46, hz - 0.24 + i * 0.12], [0, 0, 0], [1, 0.76, 1])
-  L.add(ring(0.33, 0.035, Math.PI), 'cream', [hx, 0.46, hz + 0.255], [0, 0, 0], [1, 0.78, 1])
-  L.fine(new CylinderGeometry(0.31, 0.31, 0.01, 24, 1, false, -Math.PI / 2, Math.PI), 'skyGlass', [hx, 0.46, hz + 0.25], [Math.PI / 2, 0, 0], [1, 1, 0.76])
-  for (let i = 0; i < 5; i += 1) L.fine(box(0.012, 0.22, 0.012), 'wall', [hx - 0.24 + i * 0.12, 0.56, hz + 0.255])
-  for (let i = 0; i < 4; i += 1) L.fine(vault(0.05, 0.02), 'window', [hx - 0.21 + i * 0.14, 0.17, hz + 0.255], [0, Math.PI / 2, 0], [1, 2.2, 1])
-  for (let i = 0; i < 4; i += 1) L.fine(box(0.08, 0.17, 0.012), 'window', [hx - 0.21 + i * 0.14, 0.08, hz + 0.255])
-  L.add(rbox(0.66, 0.03, 0.16, 0.01), 'roof', [hx, 0.26, hz + 0.33], [0.2, 0, 0])
-  // 鐘樓
-  L.add(rbox(0.2, 0.26, 0.2, 0.02), 'wall', [hx, 0.82, hz])
-  for (const [rx, rz, ry] of [[0, 0.101, 0], [0.101, 0, Math.PI / 2]]) {
-    L.fine(cyl(0.06, 0.06, 0.012, 18), 'white', [hx + rx, 0.84, hz + rz], [Math.PI / 2, ry, 0])
-    L.fine(box(0.006, 0.04, 0.004), 'roofDeep', [hx + rx * 1.06, 0.85, hz + rz * 1.06], [0, ry, 0])
+// ---------- 火車站（現代火車站 cat_transit_modern、小火車站 cat_transit） ----------
+// 依使用者提供的等角插畫（從 az −0.785 看）。兩座車站都有兩條沿 x 的股道，鐵路接口寫在 stationPorts.js（位置要和這裡的鐵軌一致），
+// railway.js 依接口把任意兩座車站接起來；列車造型在 trains.js，和站間行駛的小火車共用
+// 圓角方形平面（四角各自以圓弧收圓）
+const roundRect = (x0, x1, z0, z1, r = 0.03, corners = [1, 1, 1, 1]) =>
+  [[x0, z0, 1, 1, Math.PI], [x1, z0, -1, 1, Math.PI * 1.5], [x1, z1, -1, -1, 0], [x0, z1, 1, -1, HALF]].flatMap(([x, z, sx, sz, a], n) =>
+    corners[n] ? Array.from({ length: 6 }, (_, i) => [x + sx * r + Math.cos(a + (i * HALF) / 5) * r, z + sz * r + Math.sin(a + (i * HALF) / 5) * r]) : [[x, z]],
+  )
+// 一條股道：枕木與兩條鋼軌（道床另外鋪）；y 為道床頂面
+function stationTrack(L, z, from, to, y = 0) {
+  const n = Math.round((to - from) / 0.052)
+  for (let i = 0; i < n; i += 1) L.fine(box(0.024, 0.008, 0.136), 'sleeper', [from + ((to - from) / n) * (i + 0.5), y + 0.004, z])
+  for (const s of [-1, 1]) {
+    L.fine(box(to - from, 0.003, 0.014), 'stationDark', [(from + to) / 2, y + 0.0095, z + s * 0.045])
+    L.fine(box(to - from, 0.008, 0.006), 'railSteel', [(from + to) / 2, y + 0.013, z + s * 0.045])
   }
-  L.add(cap(0.13), 'roof', [hx, 0.95, hz])
-  L.fine(cyl(0.006, 0.012, 0.14, 6), 'gold', [hx, 1.15, hz])
-  // 兩翼：斜屋頂、拱窗、轉角柱
-  for (const [wx, w] of [[-0.86, 0.42], [0.25, 0.4]]) {
-    L.add(rbox(w, 0.36, 0.46, 0.03), 'wall', [wx, 0.18, hz])
-    hipRoof(L, [wx, 0.36, hz], w + 0.06, 0.52, 0.16)
-    windowRow(L, { y: 0.2, count: 2, span: w - 0.1, center: wx, face: hz + 0.235, w: 0.07, h: 0.14 })
-    for (const sx of [-1, 1]) L.fine(box(0.03, 0.36, 0.03), 'dusty', [wx + sx * (w / 2 - 0.01), 0.18, hz + 0.23])
+}
+// 碎石：道床上撒一層深淺碎石
+function gravel(L, [x0, x1, z0, z1], y, count, seed = 1) {
+  for (let i = 0; i < count; i += 1) {
+    const [a, b, c] = [ljNoise(i, seed), ljNoise(i + 40, seed + 3), ljNoise(i + 90, seed + 7)]
+    L.fine(box(0.008 + c * 0.006, 0.006, 0.008 + a * 0.005), ['ballastDeep', 'ballast', 'concreteDeep'][i % 3], [x0 + (x1 - x0) * a, y + 0.001, z0 + (z1 - z0) * b], [0, c * 3, 0])
   }
+}
+// 欄杆：兩端含柱、上下橫桿、細直桿
+function ironRail(L, points, y, h = 0.052, token = 'stationSteel') {
+  points.slice(1).forEach(([x2, z2, y2 = y], i) => {
+    const [x1, z1, y1 = y] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const n = Math.max(1, Math.round(w / 0.075))
+    const at = (t, dy) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t + dy, z1 + (z2 - z1) * t]
+    for (const k of [0.16, 1]) L.strut(at(0, h * k), at(1, h * k), k === 1 ? 0.0034 : 0.0022, token, false, 5)
+    for (let k = 0; k <= n; k += 1) L.strut(at(k / n, 0), at(k / n, h), 0.0034, token, false, 5)
+    for (let k = 0; k < n * 4; k += 1) if (k % 4) L.strut(at(k / (n * 4), h * 0.16), at(k / (n * 4), h), 0.0015, token, false, 4)
+  })
+}
+const stationLamp = tagged('prop', function stationLamp(L, [x, z], y = 0, h = 0.2, arms = 1, token = 'stationSteel') {
+  const T = placed(L, [x, y, z])
+  T.fine(cyl(0.0085, 0.012, 0.018, 8), token, [0, 0.009, 0])
+  T.fine(cyl(0.0036, 0.0055, h, 8), token, [0, h / 2, 0])
+  for (const s of arms === 2 ? [-1, 1] : [1]) {
+    T.strut([0, h - 0.012, 0], [s * 0.014, h + 0.004, 0], 0.0026, token, false, 5)
+    T.strut([s * 0.014, h + 0.004, 0], [s * 0.032, h, 0], 0.0026, token, false, 5)
+    T.fine(cone(0.012, 0.011, 10), token, [s * 0.034, h - 0.002, 0])
+    T.fine(ball(0.0085, 8, 6), 'lamp', [s * 0.034, h - 0.01, 0])
+  }
+})
+const stationSeat = tagged('prop', function stationSeat(L, [x, z], y, angle = 0, w = 0.105, back = true) {
+  const B = placed(L, [x, y, z], angle)
+  for (let i = 0; i < 3; i += 1) B.fine(box(w, 0.0045, 0.0085), 'stationWood', [0, 0.024, (i - 1) * 0.0105])
+  if (back) for (let i = 0; i < 2; i += 1) B.fine(box(w, 0.0085, 0.004), 'stationWood', [0, 0.036 + i * 0.0115, -0.0165 - i * 0.002])
+  for (const s of [-1, 1]) {
+    B.fine(box(0.005, 0.024, 0.028), 'stationDark', [s * w * 0.4, 0.012, 0])
+    if (back) B.fine(box(0.005, 0.03, 0.004), 'stationDark', [s * w * 0.4, 0.037, -0.02])
+  }
+})
+const litterBin = tagged('prop', function litterBin(L, [x, z], y, token = 'stationWood') {
+  L.fine(cyl(0.013, 0.0115, 0.036, 12), token, [x, y + 0.018, z])
+  L.fine(cyl(0.0145, 0.0145, 0.005, 12), 'stationDark', [x, y + 0.038, z])
+})
+// 月台時刻看板：立柱上的深色螢幕，只畫一行行光點，不寫車次
+const departureBoard = tagged('prop', function departureBoard(L, [x, z], y, h = 0.17, angle = 0) {
+  const B = placed(L, [x, y, z], angle)
+  B.fine(cyl(0.004, 0.005, h, 7), 'stationSteel', [0, h / 2, 0])
+  B.fine(rbox(0.1, 0.046, 0.014, 0.004), 'stationDark', [0, h + 0.014, 0])
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i += 1) B.fine(box(i % 2 ? 0.05 : 0.076, 0.005, 0.001), i ? 'linen' : 'lamp', [i % 2 ? -0.012 : 0, h + 0.027 - i * 0.0125, s * 0.0076])
+})
+const signalPost = tagged('prop', function signalPost(L, [x, z], y, h = 0.15, angle = 0) {
+  const S = placed(L, [x, y, z], angle)
+  S.fine(cyl(0.0042, 0.0055, h, 8), 'stationDark', [0, h / 2, 0])
+  S.fine(rbox(0.02, 0.05, 0.016, 0.005), 'stationDark', [0, h + 0.02, 0])
+  for (const [dy, token] of [[0.034, 'lanternRed'], [0.02, 'gold'], [0.006, 'jade']]) S.fine(cyl(0.0052, 0.0052, 0.003, 10).rotateZ(HALF), token, [-0.0108, h + dy, 0])
+})
+// 樹：矮圓樹圍石圈＋大樹冠
+const stationTree = (L, at, y, size = 1.75, ringed = false) => {
+  if (ringed) {
+    L.fine(cyl(0.056, 0.058, 0.012, 24), 'concreteDeep', [at[0], y + 0.004, at[1]])
+    L.fine(cyl(0.045, 0.045, 0.004, 24), 'ballastDeep', [at[0], y + 0.0105, at[1]])
+  }
+  streetTree(L, at, size, 'green', y)
+}
+// 花圃：矮石緣＋草皮
+function lawnBed(L, x0, x1, z0, z1, y, { r = 0.03, corners, h = 0.018 } = {}) {
+  L.fine(flatSlab(roundRect(x0, x1, z0, z1, r, corners), h), 'concrete', [0, y, 0])
+  L.fine(flatSlab(roundRect(x0 + 0.009, x1 - 0.009, z0 + 0.009, z1 - 0.009, r, corners), h + 0.003), 'lawn', [0, y, 0])
+}
+const LOOKS = [['dusty', 'slate', 'bark'], ['stationWood', 'stationDark', 'bark'], ['sage', 'cedarDeep', 'wood'], ['cream', 'slate', 'bark'], ['copper', 'stationDark', 'wood'], ['slate', 'cedarDeep', 'bark']]
+// 旅客：n 決定穿著；bag 為真時身旁拉著一個行李箱
+const rider = (L, x, z, y, turn, n, bag = false, walk = null) => {
+  passer(L, [x, z], y, turn, LOOKS[n % 6], walk)
+  if (!bag) return
+  tagged('person', () => {
+    const B = placed(L, [x, y, z], turn)
+    B.fine(rbox(0.021, 0.031, 0.013, 0.0035), LOOKS[(n + 1) % 6][0], [0.034, 0.0205, 0.002])
+    for (const s of [-1, 1]) {
+      B.fine(box(0.0014, 0.02, 0.0014), 'stationDark', [0.034 + s * 0.006, 0.045, -0.002])
+      B.fine(ball(0.0026, 6, 4), 'stationDark', [0.034 + s * 0.007, 0.0026, 0.002])
+    }
+    B.fine(box(0.0135, 0.0022, 0.0022), 'stationDark', [0.034, 0.055, -0.002])
+  })()
 }
 
-// 現代站房（和古典款輪流使用，相連的兩座車站長得不一樣）：弧形長屋頂的玻璃大廳、入口雨庇、左側圓形鐘塔
-function modernHouse(L) {
-  const [hx, hz] = [0.2, -0.74]
-  L.add(rbox(1.36, 0.3, 0.5, 0.03), 'cream', [hx, 0.15, hz])
-  L.fine(box(1.24, 0.22, 0.012), 'skyGlass', [hx, 0.13, hz + 0.255])
-  for (let i = 0; i <= 6; i += 1) L.fine(box(0.014, 0.22, 0.016), 'white', [hx - 0.6 + i * 0.2, 0.13, hz + 0.26])
-  L.fine(box(1.3, 0.03, 0.02), 'dusty', [hx, 0.26, hz + 0.26])
-  // 弧形長屋頂（沿 x 軸）與屋頂天窗帶
-  L.add(vault(0.27, 1.46), 'pink', [hx, 0.3, hz], [0, 0, 0], [1, 0.55, 1])
-  L.fine(vault(0.1, 1.4), 'skyGlass', [hx, 0.31 + 0.27 * 0.55 - 0.06, hz], [0, 0, 0], [1, 0.6, 1])
-  // 入口雨庇（往月台斜出，和古典款同高）
-  L.add(rbox(0.56, 0.026, 0.16, 0.01), 'white', [hx, 0.26, hz + 0.33], [0.2, 0, 0])
-  // 左側圓形鐘塔：粉色塔身、白色鐘面、圓錐尖頂
-  const [tx, tz] = [-0.78, -0.72]
-  L.add(cyl(0.12, 0.13, 0.78, 20), 'dusty', [tx, 0.39, tz])
-  L.fine(cyl(0.135, 0.135, 0.03, 20), 'cream', [tx, 0.62, tz])
-  L.fine(cyl(0.075, 0.075, 0.012, 18), 'white', [tx, 0.7, tz + 0.123], [Math.PI / 2, 0, 0])
-  L.fine(box(0.006, 0.05, 0.004), 'roofDeep', [tx, 0.71, tz + 0.132])
-  L.add(cone(0.15, 0.24, 16), 'roof', [tx, 0.9, tz])
-  L.fine(cyl(0.006, 0.012, 0.12, 6), 'gold', [tx, 1.07, tz])
-}
+function modernStation(b) {
+  const L = unlined(plinth(b, '現代火車站', 2.6, 1, { ornate: 0.18 }))
+  b.outline = 'soft'
+  const E = 1.262
+  const { z: T1, gap, stop } = STATION_PORTS.modern
+  const T2 = T1 + gap
+  const H = STATION_PORTS.modern.y - 0.016 // 路堤頂（道床頂）
+  const P = H + 0.05 // 月台面
+  const WALL = -0.045 // 擋土牆
+  // ---- 路堤：混凝土擋土牆，正面與背面各兩個拱形地下道 ----
+  const ARCH = [-0.72, 0.955]
+  const half = 0.085
+  const notch = [...ARCH].reverse().flatMap((x) => [[x + half, WALL - 0.02], [x + half, WALL - 0.34], [x - half, WALL - 0.34], [x - half, WALL - 0.02]])
+  const backNotch = ARCH.flatMap((x) => [[x - half, -E + 0.02], [x - half, -E + 0.24], [x + half, -E + 0.24], [x + half, -E + 0.02]])
+  const R = 0.1
+  const plan = (g) => [...Array.from({ length: 6 }, (_, i) => [-E + g + R + Math.cos(Math.PI + (i * HALF) / 5) * R, -E + g + R + Math.sin(Math.PI + (i * HALF) / 5) * R])]
+  const planRight = (g) => plan(g).map(([x, z]) => [-x, z]).reverse()
+  L.fine(flatSlab([...plan(0.02), ...backNotch, ...planRight(0.02), [E - 0.02, WALL - 0.02], ...notch, [-E + 0.02, WALL - 0.02]], 0.13), 'concreteDeep')
+  L.fine(flatSlab([...plan(0), ...planRight(0), [E, WALL], [-E, WALL]], H - 0.128), 'concrete', [0, 0.128, 0])
+  L.fine(flatSlab([...plan(0.03), ...planRight(0.03), [E - 0.03, WALL - 0.03], [-E + 0.03, WALL - 0.03]], 0.003), 'ballast', [0, H - 0.002, 0])
+  const facing = (w, holes) => {
+    const face = new Shape().moveTo(-w / 2, 0)
+    for (const x of holes) face.lineTo(x - half, 0).lineTo(x - half, 0.045).absellipse(x, 0.045, half, 0.066, Math.PI, 0, true).lineTo(x + half, 0)
+    face.lineTo(w / 2, 0).lineTo(w / 2, 0.13).lineTo(-w / 2, 0.13).closePath()
+    return new ExtrudeGeometry(face, { depth: 0.022, bevelEnabled: false, curveSegments: 14 })
+  }
+  for (const [z, out, w] of [[WALL, 1, E * 2], [-E, -1, (E - R) * 2]]) {
+    L.fine(facing(w, ARCH), 'concrete', [0, 0, out > 0 ? z - 0.022 : z])
+    for (const x of ARCH) {
+      L.fine(box(half * 2, 0.004, 0.2), 'pearlPave', [x, 0.022, z - out * 0.12])
+      // 拱圈石
+      for (let i = 0; i <= 12; i += 1) {
+        const a = Math.PI * (0.04 + (i / 12) * 0.92)
+        L.fine(box(0.018, 0.02, 0.006), 'pearlTrim', [x + Math.cos(a) * 0.092, 0.045 + Math.sin(a) * 0.073, z + out * 0.002], [0, 0, a - HALF])
+      }
+      L.fine(ball(0.008, 8, 6), 'lamp', [x, 0.115, z - out * 0.16])
+    }
+    // 牆面分割縫與排水孔
+    for (let i = 0; i < 11; i += 1) {
+      const x = -1.15 + i * 0.23
+      if (ARCH.some((a) => Math.abs(x - a) < 0.11)) continue
+      L.fine(box(0.004, 0.125, 0.002), 'concreteDeep', [x, 0.064, z + out * 0.0006])
+    }
+    L.fine(box(w, 0.012, 0.03), 'pearlTrim', [0, H - 0.004, z - out * 0.006])
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i += 1) L.fine(box(0.002, H - 0.02, 0.004), 'concreteDeep', [s * (E + 0.0006), H / 2, -1.05 + i * 0.22])
+    L.fine(box(0.002, 0.003, 1.1), 'concreteDeep', [s * (E + 0.0006), 0.09, -0.6])
+  }
+  // ---- 股道 ----
+  for (const z of [T1, T2]) stationTrack(L, z, -E + 0.004, STATION_PORTS.modern.end, H)
+  gravel(L, [-1.23, 1.23, T1 - 0.06, T1 + 0.06], H, 150, 3)
+  gravel(L, [-1.23, 1.23, T2 - 0.06, T2 + 0.06], H, 150, 8)
+  // ---- 月台：後方側式月台與中間島式月台 ----
+  const A = [T1 - 0.086, -E + 0.012]
+  const B = [T1 + 0.086, T2 - 0.086]
+  L.fine(flatSlab([...plan(0.012), ...planRight(0.012), [E - 0.012, A[0]], [-E + 0.012, A[0]]], 0.05), 'platformTop', [0, H, 0])
+  L.fine(flatSlab(roundRect(-E + 0.012, E - 0.012, B[0], B[1], 0.012), 0.05), 'platformTop', [0, H, 0])
+  for (const [z, s] of [[A[0], -1], [B[0], 1], [B[1], -1]]) {
+    L.fine(box(E * 2 - 0.04, 0.006, 0.012), 'pearlTrim', [0, P - 0.002, z + s * 0.007])
+    L.fine(box(E * 2 - 0.06, 0.002, 0.009), 'taxi', [0, P + 0.0008, z + s * 0.032])
+    for (let i = 0; i < 14; i += 1) L.fine(box(0.003, 0.034, 0.001), 'concreteDeep', [-1.17 + i * 0.18, H + 0.022, z - s * 0.0006])
+  }
+  for (let i = 0; i < 13; i += 1) for (const [z, w] of [[-1.09, 0.28], [-0.5, 0.3]]) L.fine(box(0.002, 0.0008, w), 'concreteDeep', [-1.14 + i * 0.19, P, z])
+  const G = placed(L, [0, P, 0]) // 月台面
+  ironRail(L, [[-1.15, -E + 0.03], [1.15, -E + 0.03]], P)
+  for (const s of [-1, 1]) {
+    ironRail(L, [[s * (E - 0.024), -1.14], [s * (E - 0.024), A[0] - 0.02]], P)
+    ironRail(L, [[s * (E - 0.024), B[0] + 0.02], [s * (E - 0.024), B[1] - 0.02]], P)
+  }
+  ironRail(L, [[-1.24, WALL - 0.012], [-0.075, WALL - 0.012]], H)
+  ironRail(L, [[0.605, WALL - 0.012], [1.24, WALL - 0.012]], H)
 
-function trainStation(b, house = classicHouse) {
-  const L = plinth(b, '車站')
-  L.fine(box(2.16, 0.012, 2.16), 'stone', [0, 0.006, 0])
-  house(L)
-  // 月台（第一月台在站房前、第二月台為島式）＋雨棚
-  L.add(rbox(1.8, 0.05, 0.3, 0.02), 'creamDeep', [0.12, 0.025, -0.25])
-  canopy(L, [0.12, -0.25], 1.65, 0.3)
-  rails(L, 0.0)
-  L.add(rbox(1.7, 0.05, 0.28, 0.02), 'creamDeep', [0.12, 0.025, 0.3])
-  for (const side of [-1, 1]) L.fine(box(1.7, 0.004, 0.015), 'gold', [0.12, 0.052, 0.3 + side * 0.13])
-  canopy(L, [0.12, 0.3], 1.55, 0.28)
-  rails(L, 0.6)
-  // 月台長椅、站牌、旅客
-  for (const [px, pz] of [[-0.25, 0.3], [0.45, 0.3], [0.75, -0.25]]) L.fine(rbox(0.14, 0.025, 0.05, 0.01), 'roof', [px, 0.08, pz])
-  for (const [px, pz] of [[0.05, 0.36], [0.6, -0.3]]) {
-    L.fine(cyl(0.006, 0.006, 0.16, 4), 'roofDeep', [px, 0.13, pz])
-    L.fine(box(0.12, 0.05, 0.01), 'white', [px, 0.22, pz])
+  // ---- 站房：橫跨兩股道的玻璃大廳，上面是一整片波浪玻璃屋頂 ----
+  const [X0, X1, Z0, Z1] = [-0.05, 0.58, -1.2, 0.26]
+  const DECK = 0.382 // 跨軌樓層地面（底面 0.352，列車從底下穿過）
+  // 屋頂高度：後高、往前波浪下降，最前緣再微微揚起；兩側略有高低，看起來有扭轉
+  const KEYS = [[-1.34, 0.7], [-1.12, 0.745], [-0.86, 0.75], [-0.6, 0.7], [-0.34, 0.63], [-0.1, 0.6], [0.14, 0.565], [0.32, 0.55], [0.44, 0.558]]
+  const wave = new CatmullRomCurve3(KEYS.map(([z, y]) => v3(0, y, z)), false, 'centripetal').getPoints(240)
+  const roofAt = (x, z) => {
+    const i = Math.max(1, wave.findIndex((p) => p.z >= z))
+    const [p, q] = [wave[i - 1], wave[i]]
+    return p.y + ((q.y - p.y) * (z - p.z)) / (q.z - p.z) + (x - 0.265) * 0.05 * Math.sin((z + 1.34) * 3.5)
   }
-  // 第一月台的列車（三節）：停在月台正中間，點一下開出再進站、停回原位
-  const train = L.rig([0.12, 0, 0.0], { type: 'train', dir: [1, 0], distance: 2.4 })
-  trainCar(train, -0.52, -1)
-  trainCar(train, 0, 0)
-  trainCar(train, 0.52, 1)
-  // 第二股道停一列短車（對齊島式月台中間）
-  const parked = L.rig([0.12, 0, 0.6], { type: 'train', dir: [-1, 0], distance: 2.0 })
-  trainCar(parked, -0.26, -1)
-  trainCar(parked, 0.26, 1)
-  // 前方步道與綠地
-  L.add(rbox(2.12, 0.03, 0.3, 0.02), 'wall', [0, 0.015, 0.92])
-  for (const [tx, tz] of [[-0.85, 0.9], [0.88, 0.88]]) {
-    L.add(puck(0.13, 0.04, 0.015), 'grass', [tx, 0.02, tz])
-    bloom(L, [tx, tz], 0.8)
+  // 樓板、側梁與橋墩
+  L.fine(box(X1 - X0, 0.03, 1.17), 'stationFrame', [(X0 + X1) / 2, DECK - 0.015, (Z0 + WALL) / 2 + 0.01])
+  L.fine(box(X1 - X0 - 0.03, 0.002, 1.15), 'pearlPave', [(X0 + X1) / 2, DECK + 0.001, (Z0 + WALL) / 2 + 0.01])
+  for (const x of [X0, X1]) {
+    L.fine(box(0.026, 0.05, 1.46), 'pinkSoft', [x, DECK - 0.006, (Z0 + Z1) / 2])
+    for (const z of [-1.17, -0.97, -0.64, -0.36]) L.fine(rbox(0.036, DECK - P, 0.036, 0.006), 'stationFrame', [x === X0 ? x + 0.03 : x - 0.03, (DECK + P) / 2 - 0.012, z])
   }
-  for (const [lx, lz] of [[-0.45, 0.85], [0.35, 0.85]]) lamp(L, lx, lz, 0.3)
-  for (const sx of [-0.15, 0.6]) L.fine(rbox(0.16, 0.025, 0.05, 0.01), 'roof', [sx, 0.06, 0.96])
-  car(L, [-0.95, -0.25], Math.PI / 2, 'white')
-  for (let i = 0; i < 4; i += 1) shrub(L, [-1.0 + i * 0.12, -0.42], 1.1)
-  // 旅客站在月台（頂面 0.05）與前方步道（頂面 0.03）上，散步範圍避開雨棚柱子、長椅與站牌
-  people(L, [[-0.43, -0.25, 0.05], [0.22, -0.22, 0.05], [0.27, 0.3, 0.05], [-0.38, 0.36, 0.05], [0.1, 0.9, 0.03], [-0.6, 0.95, 0.03], [-0.32, 0.88, 0.03]])
+  // 玻璃牆：沿一條邊排直框，上緣跟著屋頂曲線
+  const glazing = (from, to, low, { step = 0.07, rows = 0.075, truss = false } = {}) => {
+    const w = Math.hypot(to[0] - from[0], to[1] - from[1])
+    const n = Math.round(w / step)
+    const alongX = Math.abs(to[0] - from[0]) > Math.abs(to[1] - from[1])
+    const at = (t) => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
+    const top = (t) => roofAt(...at(t)) - 0.012
+    for (let i = 0; i <= n; i += 1) {
+      const [x, z] = at(i / n)
+      const y = top(i / n)
+      const main = i === 0 || i === n || (truss && i % 2 === 0)
+      L.fine(box(main ? 0.017 : 0.006, y - low, main ? 0.017 : 0.006), 'stationFrame', [x, (y + low) / 2, z])
+      if (i === n) break
+      const [mx, mz] = at((i + 0.5) / n)
+      const [y1, y2] = [y, top((i + 1) / n)]
+      const [nx, nz] = at((i + 1) / n)
+      const [ox, oz] = alongX ? [0, 0.0025] : [0.0025, 0]
+      L.fine(quadsOf([
+        [[x + ox, low, z + oz], [nx + ox, low, nz + oz], [nx + ox, y2, nz + oz], [x + ox, y1, z + oz]],
+        [[nx - ox, low, nz - oz], [x - ox, low, z - oz], [x - ox, y1, z - oz], [nx - ox, y2, nz - oz]],
+      ]), 'stationGlass')
+      if (truss) {
+        // 上半部的桁架：下弦、斜撐
+        const chord = low + 0.105
+        L.fine(box(alongX ? w / n : 0.014, 0.012, alongX ? 0.014 : w / n), 'stationFrame', [mx, chord, mz])
+        const up = i % 2 ? [y1, chord] : [chord, y2]
+        L.strut([x, up[0], z], [nx, up[1], nz], 0.0055, 'stationFrame', false, 6)
+        L.fine(box(alongX ? w / n : 0.005, 0.004, alongX ? 0.005 : w / n), 'stationFrame', [mx, low + 0.054, mz])
+      } else for (let y = low + rows; y < Math.min(y1, y2) - 0.02; y += rows) L.fine(box(alongX ? w / n : 0.0055, 0.0045, alongX ? 0.0055 : w / n), 'stationFrame', [mx, y, mz])
+    }
+  }
+  glazing([X0, Z1], [X1, Z1], 0.016)
+  glazing([X0, WALL + 0.004], [X0, Z1], 0.016)
+  glazing([X1, WALL + 0.004], [X1, Z1], 0.016)
+  glazing([X0, Z0], [X0, WALL], DECK + 0.018, { step: 0.066, truss: true })
+  glazing([X1, Z0], [X1, WALL], DECK + 0.018, { step: 0.066, truss: true })
+  glazing([X0, Z0], [X1, Z0], DECK)
+  L.fine(box(X1 - X0, 0.022, 0.02), 'stationFrame', [(X0 + X1) / 2, DECK - 0.004, Z1 + 0.002])
+  L.fine(box(X1 - X0, 0.036, 0.02), 'pinkSoft', [(X0 + X1) / 2, DECK - 0.006, Z0])
+  // 大廳裡：二樓樓板前緣欄杆、手扶梯、服務台、看板與旅客，隔著玻璃看得見
+  L.fine(box(X1 - X0 - 0.02, H + 0.05, 0.012), 'concrete', [(X0 + X1) / 2, (H + 0.05) / 2, WALL + 0.004])
+  ironRail(L, [[X0 + 0.03, WALL - 0.02], [X1 - 0.03, WALL - 0.02]], DECK, 0.045)
+  L.fine(rbox(0.16, 0.04, 0.04, 0.008), 'pinkSoft', [0.42, DECK + 0.02, -0.72])
+  L.fine(rbox(0.13, 0.05, 0.012, 0.004), 'stationDark', [0.27, DECK + 0.13, -0.18])
+  for (let i = 0; i < 3; i += 1) L.fine(box(0.1 - (i % 2) * 0.03, 0.005, 0.0135), i ? 'linen' : 'lamp', [0.27, DECK + 0.144 - i * 0.013, -0.18])
+  for (const x of [0.245, 0.295]) L.fine(box(0.003, 0.09, 0.003), 'stationSteel', [x, DECK + 0.195, -0.18])
+  ;[[0.1, -1.05, 1], [0.3, -0.95, 4], [0.18, -0.55, 2], [0.44, -0.42, 0], [0.12, -0.27, 5]].forEach(([x, z, n]) => rider(L, x, z, DECK + 0.002, n, n))
+  for (const z of [-0.88, -0.46]) stationSeat(L, [0.27, z], DECK + 0.002, 0, 0.12, false)
+  // ---- 波浪玻璃屋頂：玻璃、沿波浪走的白色大梁、一格格細框與收邊 ----
+  const [RX0, RX1, RZ0, RZ1] = [X0 - 0.075, X1 + 0.075, -1.31, 0.4]
+  const zs = Array.from({ length: 49 }, (_, i) => RZ0 + ((RZ1 - RZ0) * i) / 48)
+  const skin = (y) => zs.slice(1).flatMap((z, i) => Array.from({ length: 4 }, (_, k) => {
+    const [xa, xb] = [RX0 + ((RX1 - RX0) * k) / 4, RX0 + ((RX1 - RX0) * (k + 1)) / 4]
+    const p = (x, q) => [x, roofAt(x, q) + y, q]
+    const quad = [p(xa, zs[i]), p(xa, z), p(xb, z), p(xb, zs[i])]
+    return y > 0.006 ? quad : quad.reverse()
+  }))
+  L.fine(quadsOf(skin(0.009)), 'stationRoof')
+  L.fine(quadsOf(skin(0.003)), 'stationRoof')
+  const beam = (x, [a, c], dy, thick, token = 'pearl') => deckStrip(L, zs.map((z) => v3(x, roofAt(x, z), z)), [a, c], dy, thick, token)
+  for (let i = 0; i <= 4; i += 1) {
+    const edge = i === 0 || i === 4
+    const x = RX0 + ((RX1 - RX0) * i) / 4
+    beam(x, edge ? [-0.016, 0.016] : [-0.008, 0.008], edge ? 0.022 : 0.019, edge ? 0.042 : 0.026)
+    if (i < 4) for (const t of [1 / 3, 2 / 3]) beam(x + ((RX1 - RX0) / 4) * t, [-0.0025, 0.0025], 0.013, 0.008, 'stationFrame')
+  }
+  for (let i = 0; i <= 24; i += 1) {
+    const z = RZ0 + ((RZ1 - RZ0) * i) / 24
+    const edge = i === 0 || i === 24
+    for (let k = 0; k < 4; k += 1) {
+      const [xa, xb] = [RX0 + ((RX1 - RX0) * k) / 4, RX0 + ((RX1 - RX0) * (k + 1)) / 4]
+      const [ya, yb] = [roofAt(xa, z), roofAt(xb, z)]
+      L.fine(box(Math.hypot(xb - xa, yb - ya), edge ? 0.042 : 0.008, edge ? 0.03 : 0.006), edge ? 'pearl' : 'stationFrame', [(xa + xb) / 2, (ya + yb) / 2 + (edge ? 0.001 : 0.009), z], [0, 0, Math.atan2(yb - ya, xb - xa)])
+    }
+  }
+  // 入口：玻璃門廊與雨庇
+  const DX = 0.3
+  L.fine(box(0.3, 0.016, 0.13), 'pearl', [DX, 0.17, Z1 + 0.058])
+  L.fine(box(0.31, 0.008, 0.138), 'stationSteel', [DX, 0.181, Z1 + 0.058])
+  for (let i = 0; i <= 6; i += 1) L.fine(box(i % 6 ? 0.005 : 0.012, 0.146, 0.01), 'stationFrame', [DX - 0.138 + i * 0.046, 0.089, Z1 + 0.108])
+  for (const s of [-1, 1]) L.fine(box(0.004, 0.14, 0.1), 'stationGlass', [DX + s * 0.138, 0.088, Z1 + 0.056])
+  L.fine(box(0.276, 0.14, 0.004), 'stationGlass', [DX, 0.088, Z1 + 0.106])
+  L.fine(box(0.276, 0.005, 0.008), 'stationFrame', [DX, 0.12, Z1 + 0.109])
+  L.fine(rbox(0.15, 0.022, 0.008, 0.003), 'stationDark', [DX, 0.147, Z1 + 0.115])
+  L.fine(box(0.1, 0.004, 0.002), 'lamp', [DX, 0.147, Z1 + 0.12])
+
+  // ---- 兩側附屬小屋（粉色平頂） ----
+  const annex = (x0, x1, z1, h) => {
+    const [w, d, cx, cz] = [x1 - x0, z1 - WALL, (x0 + x1) / 2, (z1 + WALL) / 2]
+    L.fine(rbox(w, h, d, 0.006), 'pinkSoft', [cx, h / 2 + 0.01, cz])
+    L.fine(rbox(w + 0.016, 0.022, d + 0.004, 0.005), 'stationQuoin', [cx, h + 0.014, cz + 0.006])
+    L.fine(box(w - 0.02, 0.004, d - 0.02), 'platformTop', [cx, h + 0.026, cz])
+    L.fine(rbox(0.07, 0.024, 0.05, 0.005), 'stationSteel', [cx + 0.03, h + 0.038, cz - 0.02])
+    const n = Math.max(2, Math.round(w / 0.085))
+    for (let i = 0; i < n; i += 1) {
+      const x = x0 + (w / n) * (i + 0.5)
+      L.fine(box(w / n - 0.022, h - 0.05, 0.004), 'stationSteel', [x, h / 2 + 0.004, z1 + 0.001])
+      for (const [dx, dy] of [[-1, 0.5], [1, 0.5], [-1, -0.5], [1, -0.5]]) L.fine(box((w / n - 0.034) / 2, (h - 0.066) / 2, 0.004), 'trainGlass', [x + (dx * (w / n - 0.028)) / 4, h / 2 + 0.004 + dy * (h - 0.06) / 2, z1 + 0.0025])
+    }
+    for (const [x, s] of [[x0, -1], [x1, 1]]) {
+      L.fine(box(0.004, h * 0.5, d * 0.5), 'stationSteel', [x + s * 0.001, h * 0.6, cz + 0.02])
+      L.fine(box(0.004, h * 0.5 - 0.012, d * 0.5 - 0.012), 'trainGlass', [x + s * 0.0022, h * 0.6, cz + 0.02])
+    }
+  }
+  annex(-0.36, -0.062, 0.17, 0.2)
+  annex(0.592, 0.86, 0.13, 0.185)
+  // 廣場往小屋平台的樓梯：沿著擋土牆往上
+  for (const [top, dir] of [[-0.372, -1]]) {
+    withTag({ kind: 'steps' }, () => {
+      const [z0, z1] = [WALL + 0.004, WALL + 0.12]
+      const [w, n] = [0.17, 7]
+      const h = 0.1
+      L.fine(box(0.06, h, z1 - z0), 'concrete', [top + dir * 0.03, h / 2 + 0.01, (z0 + z1) / 2])
+      for (let i = 0; i < n; i += 1) L.fine(box(w / n, (h * (n - i - 0.5)) / n, z1 - z0), i % 2 ? 'concrete' : 'platformTop', [top + dir * (0.06 + (w / n) * (i + 0.5)), (h * (n - i - 0.5)) / n / 2 + 0.01, (z0 + z1) / 2])
+      ironRail(L, [[top + dir * 0.002, z1 - 0.005, h + 0.01], [top + dir * 0.06, z1 - 0.005, h + 0.01], [top + dir * 0.23, z1 - 0.005, 0.014]], 0)
+    })
+    L.fine(box(0.004, 0.082, 0.05), 'stationWood', [top + 0.0105, 0.152, 0.0])
+  }
+
+  // ---- 月台設施：板條雨棚、電扶梯、看板、長椅、電線桿 ----
+  const awningRoof = (x0, x1, z, w) => withTag({ kind: 'building' }, () => {
+    const [len, cx] = [x1 - x0, (x0 + x1) / 2]
+    const y = 0.172
+    const slope = 0.09
+    const C = placed(G, [cx, y, z])
+    const n = Math.round(len / 0.0165)
+    C.fine(box(len, 0.006, w), 'stationQuoin', [0, 0, 0], [slope, 0, 0])
+    for (let i = 0; i < n; i += 1) C.fine(box(0.011, 0.007, w), 'stationFrame', [-len / 2 + (len / n) * (i + 0.5), 0.0045, 0], [slope, 0, 0])
+    for (const s of [-1, 1]) {
+      C.fine(box(len + 0.012, 0.014, 0.009), 'pearl', [0, -s * w * 0.5 * Math.sin(slope), s * w * 0.5], [slope, 0, 0])
+      C.fine(box(0.009, 0.014, w), 'pearl', [s * (len / 2 + 0.003), 0, 0], [slope, 0, 0])
+    }
+    C.fine(box(len - 0.03, 0.012, 0.014), 'stationFrame', [0, -0.012, 0])
+    for (const s of [-1, 1]) {
+      C.fine(box(0.026, y - 0.012, 0.03), 'dusty', [s * (len / 2 - 0.08), -(y - 0.012) / 2 - 0.012, 0])
+      for (const k of [-1, 1]) C.strut([s * (len / 2 - 0.08), -0.06, 0], [s * (len / 2 - 0.08), -0.004 - k * w * 0.34 * slope, k * w * 0.36], 0.005, 'dusty', false, 6)
+    }
+    C.fine(rbox(0.1, 0.028, 0.01, 0.003), 'stationDark', [0, -0.045, 0.02])
+    C.fine(box(0.06, 0.005, 0.0115), 'linen', [0.008, -0.045, 0.02])
+    C.fine(box(0.01, 0.01, 0.0115), 'pinkDeep', [-0.036, -0.045, 0.02])
+    for (const s of [-1, 1]) C.fine(box(0.003, 0.02, 0.003), 'stationSteel', [s * 0.04, -0.024, 0.02])
+  })
+  awningRoof(-0.94, -0.46, -0.5, 0.3)
+  awningRoof(-0.94, -0.46, -1.07, 0.26)
+  awningRoof(0.68, 1.12, -0.5, 0.3)
+  awningRoof(0.68, 1.12, -1.07, 0.26)
+  const escalator = (x0, x1, z) => withTag({ kind: 'steps' }, () => {
+    const rise = DECK - P
+    const w = Math.abs(x1 - x0)
+    const n = 14
+    for (let i = 0; i < n; i += 1) {
+      const h = (rise * (i + 0.5)) / n
+      G.fine(box(w / n + 0.001, 0.012, 0.05), i % 2 ? 'stationSteel' : 'stationDark', [x0 + ((x1 - x0) * (i + 0.5)) / n, h, z])
+    }
+    for (const s of [-1, 1]) {
+      const skirt = new Shape([[0, -0.0], [w, rise - 0.0], [w, rise + 0.046], [w - 0.02, rise + 0.046], [0.006, 0.046], [-0.012, 0.03], [-0.012, 0]].map(([a, h]) => new Vector2(a * Math.sign(x1 - x0), h)))
+      G.fine(new ExtrudeGeometry(skirt, { depth: 0.006, bevelEnabled: false }), 'taihu', [x0, 0, z + s * 0.03 - 0.003])
+      G.strut([x0 - Math.sign(x1 - x0) * 0.004, 0.05, z + s * 0.03], [x1, rise + 0.05, z + s * 0.03], 0.0058, 'stationDark', false, 6)
+    }
+    const under = new Shape([[0.03, 0], [w, rise - 0.03], [w, rise], [0, 0]].map(([a, h]) => new Vector2(a * Math.sign(x1 - x0), h)))
+    G.fine(new ExtrudeGeometry(under, { depth: 0.05, bevelEnabled: false }), 'concrete', [x0, -0.002, z - 0.025])
+  })
+  escalator(-0.36, X0 - 0.012, -0.5)
+  escalator(-0.36, X0 - 0.012, -1.07)
+  // 電扶梯與側牆之間的入口框
+  for (const z of [-0.5, -1.07]) L.fine(box(0.022, 0.012, 0.1), 'stationFrame', [X0 - 0.002, DECK + 0.102, z])
+  for (const [x, z, turn] of [[-0.62, -0.53, 0], [0.84, -0.53, 0], [-0.62, -1.12, 0], [0.84, -1.12, 0]]) stationSeat(G, [x, z], 0, turn)
+  departureBoard(G, [-1.05, -1.0], 0, 0.15, HALF)
+  departureBoard(G, [1.17, -0.96], 0, 0.15, HALF)
+  signalPost(G, [-1.03, -0.62], 0, 0.12)
+  signalPost(G, [1.18, -0.6], 0, 0.16)
+  litterBin(G, [-0.42, -1.18], 0)
+  litterBin(G, [0.64, -0.61], 0)
+  // 電線桿：橫臂伸到股道上方，接觸線往站房方向略微降低，從樓板底下穿過
+  const mast = (x, z, track, base) => withTag({ kind: 'prop' }, () => {
+    const top = 0.56
+    const reach = track - z
+    L.fine(cyl(0.0065, 0.009, top - base, 8), 'stationSteel', [x, (top + base) / 2, z])
+    L.fine(box(0.024, 0.012, 0.024), 'concreteDeep', [x, base + 0.006, z])
+    L.strut([x, 0.5, z], [x, 0.5, track + Math.sign(reach) * 0.02], 0.0036, 'stationSteel', false, 5)
+    L.strut([x, 0.55, z], [x, 0.5, z + reach * 0.75], 0.0024, 'stationSteel', false, 4)
+    L.strut([x, 0.44, z], [x, 0.47, track], 0.0028, 'stationSteel', false, 5)
+    L.fine(cyl(0.006, 0.006, 0.016, 8), 'stationWood', [x, 0.486, track])
+  })
+  for (const s of [-1, 1]) {
+    for (const x of [1.19, 0.64]) {
+      const at = x === 0.64 && s < 0 ? -0.42 : s * x
+      mast(at, T1 - 0.104, T1, P)
+      mast(at, WALL - 0.034, T2, H)
+      const inner = s < 0 ? -0.42 : 0.64
+      if (x === 1.19) for (const z of [T1, T2]) {
+        L.strut([s * 1.24, 0.47, z], [s * 1.19, 0.47, z], 0.0016, 'stationDark', false, 4)
+        L.strut([s * 1.19, 0.47, z], [inner, 0.44, z], 0.0016, 'stationDark', false, 4)
+        L.strut([s * 1.24, 0.5, z], [inner, 0.5, z], 0.0014, 'stationDark', false, 4)
+        L.strut([inner, 0.44, z], [s < 0 ? X0 : X1, 0.408, z], 0.0016, 'stationDark', false, 4)
+        for (let k = 1; k < 5; k += 1) {
+          const t = k / 5
+          L.strut([s * 1.19 + (inner - s * 1.19) * t, 0.47 - 0.03 * t, z], [s * 1.19 + (inner - s * 1.19) * t, 0.5, z], 0.001, 'stationDark', false, 3)
+        }
+      }
+    }
+  }
+  // 月台旅客
+  ;[[-1.12, -1.12, 0.4, 0, true], [-0.8, -1.0, 2.2, 1, true], [-0.74, -0.98, 3.6, 3, false], [-0.5, -0.42, 1.0, 4, true], [-1.1, -0.45, 2.6, 2, true], [0.98, -0.62, 0.6, 5, true], [0.7, -0.4, 1.9, 1, false], [1.14, -1.1, 2.4, 0, true], [0.66, -1.0, 4.0, 3, false]].forEach(([x, z, turn, n, bag]) => rider(G, x, z, 0, turn, n, bag))
+
+  // ---- 站前廣場 ----
+  const S = 0.016 // 廣場面
+  const roadZ = (x) => 0.995 - 0.4 * (1 - smoothstep((x + 1.02) / 0.68)) // 車道中心：左端順順彎往左側出口
+  const RW = 0.208
+  const xs = Array.from({ length: 40 }, (_, i) => -E + ((-0.3 + E) * i) / 39)
+  const line = (o) => xs.map((x) => {
+    const slope = (roadZ(x + 0.01) - roadZ(x - 0.01)) / 0.02
+    const k = o / Math.hypot(1, slope)
+    return [x - slope * k, roadZ(x) + k]
+  }).map(([x, z]) => [Math.max(x, -E), z])
+  const near = line(-RW)
+  const far = line(RW)
+  L.fine(flatSlab([[-E, WALL - 0.01], [E, WALL - 0.01], [E, 0.787], ...near.slice().reverse()], S - 0.002), 'pearlTrim')
+  L.fine(flatSlab([[-E + 0.002, WALL - 0.01], [E - 0.002, WALL - 0.01], [E - 0.002, 0.775], ...near.slice().reverse().map(([x, z]) => [x, z - 0.012])], S), 'pearlPave')
+  L.fine(flatSlab([...near, [E, 0.787], ...roundRect(0, E, 0, E, 0.1).slice(13, 19), ...far.slice().reverse().filter(([, z]) => z < E - 0.05), ].map(([x, z]) => [x, Math.min(z, E)]), 0.0125), 'hkRoad')
+  // 石磚縫
+  withTag({ kind: 'flat' }, () => {
+    for (let i = 0; i < 19; i += 1) {
+      const x = -1.2 + i * 0.132
+      const end = x < -0.3 ? roadZ(x) - RW - 0.03 : 0.77
+      L.fine(box(0.0022, 0.0008, end - WALL), 'pearlPaveDeep', [x, S, (end + WALL) / 2])
+    }
+    for (let i = 0; i < 6; i += 1) {
+      const z = 0.06 + i * 0.132
+      const from = z > 0.33 ? xs.find((x) => roadZ(x) - RW > z + 0.03) ?? -0.3 : -E
+      L.fine(box(E - from - 0.004, 0.0008, 0.0022), 'pearlPaveDeep', [(E + from) / 2, S, z])
+    }
+  })
+  // 左前綠島
+  const isle = far.filter(([x, z]) => z < E - 0.09 && x < -0.3)
+  const island = (g) => [...isle.map(([x, z]) => [Math.max(x, -E + g), z + g * 1.3]), [isle.at(-1)[0] + 0.03 - g * 2, E - 0.05], [isle.at(-1)[0] - g, E - g], [-E + 0.1, E - g], [-E + 0.03 + g * 0.6, E - 0.03 - g * 0.6], [-E + g, E - 0.1]]
+  L.fine(flatSlab(island(0), 0.02), 'concrete')
+  L.fine(flatSlab(island(0.014), 0.024), 'lawn')
+  ;[[-1.19, 0.9], [-1.1, 0.895], [-1.01, 0.91], [-1.15, 0.98], [-1.06, 0.985], [-0.97, 1.0], [-1.2, 1.06], [-1.1, 1.07]].forEach(([x, z], i) => lowShrub(L, [x, z], 1.2, ['petal', 'blossom', null][i % 3], 0.022))
+  ;[[-0.88, 1.12], [-0.78, 1.165], [-0.67, 1.2], [-1.12, 1.165], [-0.98, 1.2]].forEach(([x, z]) => lowShrub(L, [x, z], 1.7, null, 0.022))
+  // 車道線與斑馬線
+  zebra(L, [-1.12, roadZ(-1.12)], true, 0.36, 0.13)
+  zebra(L, [-0.2, 0.995], true, 0.37, 0.13)
+  dashes(L, 0.995, -0.02, 1.2, true, 0.17)
+  withTag({ kind: 'lane', alongX: true, fixed: roadZ(-1.12), from: -0.99, to: -0.93 }, () => {
+    for (let i = 0; i < 4; i += 1) {
+      const x = -0.92 + i * 0.16
+      L.fine(box(0.08, 0.003, 0.014), 'white', [x, 0.0135, roadZ(x)], [0, -Math.atan((roadZ(x + 0.01) - roadZ(x - 0.01)) / 0.02), 0])
+    }
+  })
+  // 公車停靠區黃色網格
+  const strip = (x1, z1, x2, z2) => L.fine(box(Math.hypot(x2 - x1, z2 - z1), 0.002, 0.008), 'taxi', [(x1 + x2) / 2, 0.0132, (z1 + z2) / 2], [0, -Math.atan2(z2 - z1, x2 - x1), 0])
+  for (const [x1, z1, x2, z2] of [[0.4, 0.8, 0.72, 0.8], [0.4, 0.97, 0.72, 0.97], [0.4, 0.8, 0.4, 0.97], [0.72, 0.8, 0.72, 0.97], [0.4, 0.8, 0.56, 0.97], [0.56, 0.8, 0.72, 0.97], [0.4, 0.97, 0.56, 0.8], [0.56, 0.97, 0.72, 0.8]]) strip(x1, z1, x2, z2)
+  // 車輛：靠右行駛
+  const RY = 0.0125
+  const bus = (x, z, angle) => stationBus(L, [x, z], angle, RY)
+  const C = sized(placed(L, [0, RY, 0]), 0.82)
+  const car = (x, z, angle, token, drive = null) => sedan(C, [x / 0.82, z / 0.82], angle, token, drive && drive.map((v) => v / 0.82))
+  bus(-0.78, roadZ(-0.78) + 0.1, -Math.atan((roadZ(-0.77) - roadZ(-0.79)) / 0.02))
+  car(-0.6, roadZ(-0.6) - 0.105, Math.PI - Math.atan((roadZ(-0.59) - roadZ(-0.61)) / 0.02), 'taxi')
+  bus(0.12, 0.89, Math.PI)
+  car(0.79, 0.89, Math.PI, 'cream')
+  bus(1.09, 0.89, Math.PI)
+  car(0.12, 1.1, 0, 'trainRose', [-0.17, 1.1])
+  // 噴水池、樹池、長椅、街燈
+  grandFountain(L, [0.28, 0.585], 0.088, false)
+  L.fine(new RingGeometry(0.1, 0.125, 40).rotateX(-HALF), 'pinkSoft', [0.28, S + 0.001, 0.585])
+  lawnBed(L, -E + 0.01, -0.98, 0.04, 0.34, S)
+  for (const at of [[-1.18, 0.1], [-1.045, 0.18], [-1.18, 0.27]]) stationTree(L, at, S + 0.018)
+  lawnBed(L, -0.67, -0.22, 0.33, 0.47, S)
+  for (const x of [-0.6, -0.445, -0.29]) stationTree(L, [x, 0.4], S + 0.018, 1.7)
+  lawnBed(L, 1.06, E - 0.01, -0.03, 0.24, S)
+  for (const at of [[1.13, 0.03], [1.19, 0.18]]) stationTree(L, at, S + 0.018, 1.7)
+  lawnBed(L, 0.9, E - 0.01, 0.33, 0.43, S)
+  for (const x of [0.97, 1.16]) stationTree(L, [x, 0.38], S + 0.018, 1.75)
+  lawnBed(L, 0.68, 0.96, 0.53, 0.65, S)
+  for (const x of [0.735, 0.9]) stationTree(L, [x, 0.59], S + 0.018, 1.7)
+  ;[[-1.22, 0.185], [-1.03, 0.08], [1.1, 0.13], [1.065, 0.38], [0.82, 0.57]].forEach(([x, z], i) => lowShrub(L, [x, z], 1.1, i % 2 ? 'petal' : null, S + 0.018))
+  for (const [x, z, turn] of [[-0.52, 0.505, 0], [-0.36, 0.505, 0], [-0.17, 0.4, HALF], [0.78, 0.49, Math.PI], [0.62, 0.59, -HALF], [1.0, 0.47, 0], [1.16, 0.47, 0], [-0.93, 0.28, HALF]]) stationSeat(L, [x, z], S, turn, 0.085)
+  for (const [x, z] of [[0.02, 0.42], [0.62, 0.4], [0.5, 0.74], [-0.1, 0.72], [1.2, 0.74]]) stationLamp(L, [x, z], S, 0.23, 1)
+  for (const [x, z] of [[-0.95, 0.35], [0.64, 0.74]]) signalPost(L, [x, z], S, 0.1)
+  litterBin(L, [0.42, 0.74], S, 'stationSteel')
+  litterBin(L, [0.02, 0.62], S, 'stationSteel')
+  ironRail(L, [[0.88, 0.02], [0.88, 0.2], [0.99, 0.2]].map(([x, z]) => [x, z, S]), S, 0.042)
+  // 公車候車亭
+  withTag({ kind: 'building' }, () => {
+    const B = placed(L, [0.99, S, 0.71])
+    B.fine(rbox(0.25, 0.008, 0.075, 0.003), 'stationSteel', [0, 0.115, 0])
+    B.fine(box(0.236, 0.084, 0.003), 'stationGlass', [0, 0.062, -0.03])
+    for (const s of [-1, 1]) {
+      B.fine(box(0.003, 0.084, 0.05), 'stationGlass', [s * 0.118, 0.062, -0.006])
+      for (const z of [-0.031, 0.022]) B.fine(box(0.006, 0.114, 0.006), 'stationSteel', [s * 0.118, 0.057, z])
+    }
+    B.fine(box(0.004, 0.09, 0.004), 'stationSteel', [0, 0.06, -0.03])
+    B.fine(box(0.15, 0.005, 0.02), 'stationWood', [-0.02, 0.026, -0.014])
+    for (const s of [-1, 1]) B.fine(box(0.004, 0.024, 0.016), 'stationSteel', [-0.02 + s * 0.06, 0.012, -0.014])
+  })
+  // 廣場旅客
+  ;[[0.14, 0.42, 0.3, 0, true], [0.42, 0.44, 2.4, 1, true], [0.47, 0.48, 3.9, 2, false], [0.02, 0.52, 1.2, 4, true], [0.12, 0.7, 5.2, 5, true], [0.52, 0.66, 2.0, 3, true], [-0.7, 0.26, 0.8, 1, false], [-0.83, 0.14, 2.8, 5, true], [0.97, 0.05, 0.4, 0, true], [0.82, 0.3, 1.5, 2, true], [-0.05, 0.75, 1.1, 4, true], [1.24, 0.52, 2.0, 5, false], [0.56, 0.52, 4.4, 0, false]].forEach(([x, z, turn, n, bag]) => rider(L, x, z, S, turn, n, bag))
+  rider(L, -0.15, 0.62, S, 0, 3, false, [[0, 1], 0.08])
+  rider(L, 0.72, 0.28, S, HALF, 1, false, [[1, 0], 0.07])
+
+  // ---- 列車 ----
+  // 第二股道：一長列高速列車，兩端都是流線車頭，從站房底下穿過
+  const express = L.rig([stop, H + 0.016, T2], { type: 'train', dir: [-1, 0], distance: 2.6, track: 1 })
+  for (const [i, end] of [[-1.5, -1], [-0.5, 0], [0.5, 0], [1.5, 1]]) expressCar(express, i * CAR_GAP, end)
+  // 第一股道：平常空著，有鐵軌相連時才停區間列車
+  const local = L.rig([stop, H + 0.016, T1], { type: 'train', dir: [1, 0], distance: 2.6, track: 0, hidden: true })
+  for (const i of [-1, 0, 1]) localCar(local, i * CAR_GAP, i)
+}
+const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
+// 站前公車：粉白車身、整排車窗與頂部冷氣
+const stationBus = tagged('vehicle', function stationBus(L, [x, z], angle, y, w = 0.29) {
+  const V = placed(L, [x, y, z], angle)
+  const h = 0.094
+  V.fine(rbox(w, h, 0.094, 0.015), 'pearl', [0, h / 2 + 0.013, 0])
+  V.fine(rbox(w + 0.001, 0.03, 0.0955, 0.006), 'trainRose', [0, 0.03, 0])
+  V.fine(box(w - 0.024, 0.034, 0.0962), 'autoGlass', [-0.004, 0.073, 0])
+  for (const s of [-1, 1]) {
+    V.fine(rbox(0.004, 0.046, 0.08, 0.0018), 'autoGlass', [s * (w / 2 - 0.0005), 0.071, 0])
+    for (let i = 1; i < 6; i += 1) V.fine(box(0.005, 0.036, 0.0025), 'pearl', [-w / 2 + (w / 6) * i, 0.073, s * 0.0482])
+    for (const k of [-0.31, 0.3]) {
+      V.fine(cyl(0.019, 0.019, 0.012, 14).rotateX(HALF), 'stationDark', [w * k, 0.019, s * 0.043])
+      V.fine(cyl(0.01, 0.01, 0.014, 10).rotateX(HALF), 'rockLight', [w * k, 0.019, s * 0.0435])
+    }
+    V.fine(box(0.004, 0.009, 0.015), 'lamp', [w / 2 + 0.0002, 0.032, s * 0.033])
+    V.fine(box(0.004, 0.009, 0.013), 'lanternRed', [-w / 2 - 0.0002, 0.032, s * 0.034])
+  }
+  V.fine(box(0.034, 0.066, 0.002), 'autoGlass', [w * 0.38, 0.054, 0.0478])
+  V.fine(rbox(w * 0.32, 0.012, 0.06, 0.005), 'trainRoof', [-0.03, h + 0.017, 0])
+})
+
+// ---------- 小火車站（cat_transit） ----------
+// 法式鄉村站房：兩層主樓、左側矮翼與右側小屋，正面整排木柱披簷；兩條股道、對面月台的瓦頂候車棚、拱形木天橋，前方小廣場與停車場
+function smallStation(b) {
+  const L = unlined(plinth(b, '小火車站', 2.4, 1, { ornate: 0.16 }))
+  b.outline = 'soft'
+  const E = 1.162
+  const { z: T1, gap, end, stop } = STATION_PORTS.small
+  const T2 = T1 + gap
+  const P = 0.05 // 月台面
+  const [Q1, Q2] = [T1 - 0.086, T2 + 0.086] // 月台邊緣
+  const FRONT = 0.545 // 對面月台後方的矮石牆
+  // ---- 地面：後方草地、道床、兩座月台 ----
+  L.fine(flatSlab(roundRect(-E, E, -E, E, 0.1), 0.006), 'pearlTrim')
+  L.fine(flatSlab(roundRect(-E + 0.006, E - 0.006, -E + 0.006, Q1 - 0.03, 0.095, [1, 1, 0, 0]), 0.014), 'lawn')
+  L.fine(box(E * 2 - 0.004, 0.006, Q2 - Q1 + 0.02), 'ballast', [0, 0.0045, (Q1 + Q2) / 2])
+  gravel(L, [-E + 0.02, E - 0.02, Q1 + 0.01, Q2 - 0.01], 0.0075, 620, 5)
+  for (const z of [T1, T2]) stationTrack(L, z, -end, end, 0.004)
+  const platform = (points, edge, s) => {
+    L.fine(flatSlab(points, P - 0.004), 'concreteDeep')
+    L.fine(flatSlab(points, 0.004), 'platformTop', [0, P - 0.004, 0])
+    L.fine(box(E * 2 - 0.16, 0.007, 0.014), 'pearlTrim', [0, P - 0.0025, edge + s * 0.008])
+    L.fine(box(E * 2 - 0.18, 0.002, 0.009), 'taxi', [0, P + 0.0008, edge + s * 0.034])
+    for (let i = 0; i < 24; i += 1) L.fine(box(0.003, 0.03, 0.001), 'ballastDeep', [-1.05 + i * 0.0915, 0.03, edge - s * 0.0005])
+  }
+  platform(roundRect(-1.08, 1.1, -0.66, Q1, 0.02), Q1, -1)
+  platform(roundRect(-1.08, 1.1, Q2, FRONT, 0.02), Q2, 1)
+  for (let i = 0; i < 14; i += 1) {
+    L.fine(box(0.002, 0.0008, 0.22), 'concreteDeep', [-1.0 + i * 0.155, P, -0.39])
+    L.fine(box(0.002, 0.0008, 0.2), 'concreteDeep', [-1.0 + i * 0.155, P, 0.42])
+  }
+  const G = placed(L, [0, P, 0])
+
+  // ---- 站房 ----
+  const wall = (x0, x1, z0, z1, h) => {
+    L.fine(box(x1 - x0, h, z1 - z0), 'stationWall', [(x0 + x1) / 2, P + h / 2, (z0 + z1) / 2])
+    L.fine(box(x1 - x0 + 0.012, 0.034, z1 - z0 + 0.012), 'stationQuoin', [(x0 + x1) / 2, P + 0.013, (z0 + z1) / 2])
+  }
+  // 轉角隅石：一長一短交錯
+  const quoin = (x, z, h, sx, sz) => {
+    const n = Math.round(h / 0.03)
+    for (let i = 0; i < n; i += 1) {
+      const [a, c] = i % 2 ? [0.036, 0.024] : [0.024, 0.036]
+      L.fine(box(a, h / n - 0.003, c), 'stationQuoin', [x - sx * (a / 2 - 0.004), P + (h / n) * (i + 0.5), z - sz * (c / 2 - 0.004)])
+    }
+  }
+  // 兩坡瓦頂（屋脊沿 x；turn 為 HALF 時沿 z），山牆補滿
+  const tiles = (T, [x, y, z], w, d, h, { over = 0.045, side = 0.035, gable = 'stationWall' } = {}) => {
+    const drop = (h * over) / (d / 2)
+    withTiles('stationTile', 'stationTileDeep', () => tiledGable(T, [x, y - drop + 0.01, z], w + side * 2, d + over * 2, h + drop, 0.03, false))
+    if (!gable) return
+    const face = new Shape().moveTo(-d / 2, -0.006).lineTo(d / 2, -0.006).lineTo(d / 2, 0.002).lineTo(0, h).lineTo(-d / 2, 0.002).closePath()
+    T.fine(new ExtrudeGeometry(face, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(HALF), gable, [x, y, z])
+    // 山牆封簷板
+    const slope = Math.atan2(h, d / 2)
+    const len = Math.hypot(h + drop, d / 2 + over)
+    for (const s of [-1, 1]) for (const k of [-1, 1]) T.fine(box(0.007, 0.02, len), 'stationWoodDeep', [x + s * (w / 2 + side + 0.001), y + (h - drop) / 2 + 0.004, z + k * (d / 2 + over) * 0.5], [k * slope, 0, 0])
+  }
+  // 窗：木框、十字窗格、窗台與兩片百葉窗；turn 決定朝向
+  const window = ([x, y, z], turn, w = 0.05, h = 0.08, shutters = true) => {
+    const W = placed(L, [x, P + y, z], turn)
+    W.fine(box(w + 0.014, h + 0.014, 0.008), 'stationWoodDeep', [0, 0, 0.002])
+    W.fine(box(w, h, 0.009), 'window', [0, 0, 0.003])
+    W.fine(box(0.004, h, 0.01), 'cream', [0, 0, 0.0035])
+    for (const k of [-0.18, 0.18]) W.fine(box(w, 0.004, 0.01), 'cream', [0, h * k, 0.0035])
+    W.fine(box(w + 0.026, 0.008, 0.018), 'stationQuoin', [0, -h / 2 - 0.01, 0.006])
+    W.fine(box(w + 0.02, 0.009, 0.01), 'stationQuoin', [0, h / 2 + 0.011, 0.003])
+    if (!shutters) return
+    for (const s of [-1, 1]) {
+      W.fine(box(0.024, h + 0.01, 0.006), 'stationWood', [s * (w / 2 + 0.021), 0, 0.005])
+      for (let i = 0; i < 7; i += 1) W.fine(box(0.018, 0.0035, 0.003), 'stationWoodDeep', [s * (w / 2 + 0.021), -h / 2 + (h / 7) * (i + 0.5), 0.0085])
+    }
+  }
+  // 拱頂木門
+  const door = ([x, z], turn, w = 0.07, h = 0.125) => {
+    const D = placed(L, [x, P, z], turn)
+    const arch = (g) => new Shape().moveTo(-w / 2 - g, 0).lineTo(w / 2 + g, 0).lineTo(w / 2 + g, h - w * 0.3).absarc(0, h - w * 0.3, w / 2 + g, 0, Math.PI, false).lineTo(-w / 2 - g, 0)
+    D.fine(new ExtrudeGeometry(arch(0.013), { depth: 0.008, bevelEnabled: false, curveSegments: 10 }), 'stationQuoin', [0, 0, 0])
+    D.fine(new ExtrudeGeometry(arch(0), { depth: 0.0105, bevelEnabled: false, curveSegments: 10 }), 'stationWoodDeep', [0, 0, 0])
+    for (const s of [-1, 1]) {
+      D.fine(box(w * 0.36, 0.05, 0.004), 'window', [s * w * 0.23, 0.082, 0.0105])
+      D.fine(box(w * 0.36, 0.034, 0.004), 'stationWood', [s * w * 0.23, 0.028, 0.0105])
+      D.fine(box(0.003, 0.05, 0.006), 'stationWoodDeep', [s * w * 0.23, 0.082, 0.0105])
+    }
+    D.fine(ball(0.0035, 6, 5), 'gold', [0.006, 0.055, 0.014])
+  }
+  withTag({ kind: 'building' }, () => {
+    const Z = -0.52 // 主樓正面
+    // 兩層主樓
+    const [M0, M1, MB] = [-0.42, 0.42, -0.98]
+    const MH = 0.45
+    wall(M0, M1, MB, Z, MH)
+    for (const x of [M0, M1]) for (const [z, s] of [[Z, 1], [MB, -1]]) quoin(x, z, MH, Math.sign(x), s)
+    tiles(L, [0, P + MH, (MB + Z) / 2], M1 - M0, Z - MB, 0.245)
+    L.fine(box(M1 - M0 + 0.01, 0.012, 0.012), 'stationQuoin', [0, P + 0.245, Z + 0.002])
+    // 正面山牆與時鐘
+    const face = new Shape().moveTo(-0.15, -0.05).lineTo(0.15, -0.05).lineTo(0.15, 0.012).lineTo(0, 0.185).lineTo(-0.15, 0.012).closePath()
+    L.fine(new ExtrudeGeometry(face, { depth: 0.25, bevelEnabled: false }), 'stationWall', [0, P + MH, Z - 0.196])
+    const N = placed(L, [0, P + MH + 0.012, Z - 0.07], HALF)
+    tiles(N, [0, 0, 0], 0.25, 0.3, 0.176, { over: 0.034, side: 0.022, gable: null })
+    for (const k of [-1, 1]) L.fine(box(0.246, 0.019, 0.008), 'stationWoodDeep', [k * 0.0915, P + MH + 0.087, Z + 0.078], [0, 0, -k * 0.865])
+    const K = sized(placed(L, [0, P + MH + 0.066, Z + 0.054]), 1.25)
+    K.fine(cyl(0.044, 0.044, 0.01, 28).rotateX(HALF), 'stationWoodDeep', [0, 0, 0.003])
+    K.fine(cyl(0.038, 0.038, 0.012, 28).rotateX(HALF), 'pearl', [0, 0, 0.004])
+    for (let i = 0; i < 12; i += 1) K.fine(box(0.0024, i % 3 ? 0.004 : 0.0075, 0.002), 'stationDark', [Math.sin((i * Math.PI) / 6) * 0.031, Math.cos((i * Math.PI) / 6) * 0.031, 0.0105], [0, 0, (-i * Math.PI) / 6])
+    K.fine(box(0.0034, 0.022, 0.002), 'stationDark', [-0.0065, 0.0075, 0.011], [0, 0, 0.75])
+    K.fine(box(0.0026, 0.03, 0.002), 'stationDark', [0.008, 0.011, 0.0115], [0, 0, -0.65])
+    // 老虎窗（前後各兩座）
+    for (const [x, s] of [[-0.255, 1], [0.255, 1], [-0.2, -1], [0.2, -1]]) {
+      const T = sized(placed(L, [x, P + MH + 0.084, (MB + Z) / 2 + s * 0.182], s > 0 ? 0 : Math.PI), 1.2)
+      T.fine(box(0.07, 0.07, 0.1), 'stationWall', [0, 0.012, -0.045])
+      T.fine(box(0.05, 0.044, 0.006), 'stationWoodDeep', [0, 0.014, 0.005])
+      T.fine(box(0.038, 0.034, 0.008), 'window', [0, 0.014, 0.005])
+      for (let i = 0; i < 3; i += 1) T.fine(box(0.038, 0.003, 0.01), 'cream', [0, 0.003 + i * 0.011, 0.005])
+      const lid = placed(T, [0, 0.047, -0.045], HALF)
+      tiles(lid, [0, 0, 0], 0.13, 0.07, 0.04, { over: 0.016, side: 0.016 })
+    }
+    // 煙囪
+    L.fine(rbox(0.056, 0.17, 0.056, 0.004), 'stationWall', [0.32, P + MH + 0.225, (MB + Z) / 2 - 0.02])
+    L.fine(rbox(0.07, 0.016, 0.07, 0.003), 'stationQuoin', [0.32, P + MH + 0.314, (MB + Z) / 2 - 0.02])
+    for (const s of [-1, 1]) L.fine(cyl(0.011, 0.014, 0.034, 10), 'stationTile', [0.32 + s * 0.015, P + MH + 0.337, (MB + Z) / 2 - 0.02])
+    // 二樓窗
+    for (const x of [-0.27, 0, 0.27]) window([x, 0.355, Z], 0)
+    for (const x of [-0.27, 0, 0.27]) for (const y of [0.13, 0.35]) window([x, y, MB], Math.PI)
+    window([M0, 0.46, (MB + Z) / 2], -HALF, 0.04, 0.066, false)
+    window([M1, 0.5, (MB + Z) / 2], HALF, 0.04, 0.05, false)
+    // 一樓：兩扇門、告示與窗
+    door([-0.1, Z], 0)
+    door([0.16, Z], 0)
+    for (const x of [-0.31, 0.32]) window([x, 0.115, Z], 0, 0.05, 0.08, false)
+    for (const x of [-0.215, 0.03]) {
+      L.fine(box(0.042, 0.056, 0.006), 'stationWoodDeep', [x, P + 0.12, Z + 0.002])
+      L.fine(box(0.034, 0.048, 0.008), 'linen', [x, P + 0.12, Z + 0.002])
+      for (let i = 0; i < 3; i += 1) L.fine(box(0.024, 0.003, 0.009), 'dusty', [x, P + 0.106 + i * 0.012, Z + 0.002])
+    }
+    // 左側矮翼
+    const [A0, AZ0, AZ1, AH] = [-0.86, -0.92, -0.5, 0.245]
+    wall(A0, M0 + 0.002, AZ0, AZ1, AH)
+    for (const [z, s] of [[AZ1, 1], [AZ0, -1]]) quoin(A0, z, AH, -1, s)
+    quoin(M0 - 0.004, AZ1, AH, 1, 1)
+    tiles(L, [(A0 + M0) / 2 - 0.018, P + AH, (AZ0 + AZ1) / 2], M0 - A0 - 0.036, AZ1 - AZ0, 0.17)
+    for (const z of [-0.8, -0.62]) window([A0, 0.13, z], -HALF, 0.048, 0.085, false)
+    const O = placed(L, [A0, P + AH + 0.058, (AZ0 + AZ1) / 2], -HALF)
+    O.fine(cyl(0.032, 0.032, 0.01, 20).rotateX(HALF), 'stationQuoin')
+    O.fine(cyl(0.024, 0.024, 0.013, 20).rotateX(HALF), 'window')
+    for (const k of [0, HALF]) O.fine(box(0.046, 0.003, 0.015), 'cream', [0, 0, 0], [0, 0, k])
+    door([-0.62, AZ1], 0, 0.085, 0.14)
+    window([-0.76, 0.13, AZ1], 0, 0.036, 0.07, false)
+    window([-0.51, 0.13, AZ1], 0, 0.03, 0.055, false)
+    window([-0.64, 0.13, AZ0], Math.PI)
+    // 右側小屋
+    const [B1, BZ0, BZ1, BH] = [0.74, -0.94, -0.56, 0.3]
+    wall(M1 - 0.002, B1, BZ0, BZ1, BH)
+    for (const [z, s] of [[BZ1, 1], [BZ0, -1]]) quoin(B1, z, BH, 1, s)
+    tiles(L, [(M1 + B1) / 2 + 0.018, P + BH, (BZ0 + BZ1) / 2], B1 - M1 - 0.036, BZ1 - BZ0, 0.19)
+    window([0.62, 0.17, BZ1], 0, 0.05, 0.085)
+    window([0.58, 0.16, BZ0], Math.PI)
+    window([B1, 0.16, (BZ0 + BZ1) / 2], HALF, 0.05, 0.085)
+    // 正面披簷：木柱、斜撐與屋瓦
+    const [V0, V1, VZ] = [-0.41, 0.52, -0.345]
+    const [hi, lo] = [0.272, 0.2]
+    const run = VZ - 0.03 - Z
+    const tilt = Math.atan2(hi - lo, -Math.abs(run))
+    const len = Math.hypot(hi - lo, run) + 0.012
+    const mid = [(V0 + V1) / 2, P + (hi + lo) / 2, (Z + VZ + 0.03) / 2]
+    L.fine(box(V1 - V0, 0.01, len), 'stationTile', [mid[0], mid[1], (Z + VZ + 0.03) / 2], [Math.atan2(hi - lo, VZ + 0.03 - Z), 0, 0])
+    const rows = 9
+    const lean = Math.atan2(hi - lo, VZ + 0.03 - Z)
+    for (let r = 0; r < rows; r += 1) {
+      const t = (r + 0.5) / rows
+      L.fine(box(V1 - V0 + 0.006, 0.0075, len / rows + 0.003), r % 2 ? 'stationTile' : 'stationTileDeep', [mid[0], P + hi - (hi - lo) * t + 0.0062, Z + (VZ + 0.03 - Z) * t], [lean + 0.09, 0, 0])
+    }
+    L.fine(box(V1 - V0 + 0.014, 0.018, 0.01), 'stationWoodDeep', [mid[0], P + lo - 0.002, VZ + 0.034])
+    L.fine(box(V1 - V0 - 0.02, 0.014, 0.014), 'stationWood', [mid[0], P + lo + 0.003, VZ])
+    for (const x of [V0 + 0.03, -0.185, 0.045, 0.275, V1 - 0.03]) {
+      const top = P + lo - 0.002
+      L.fine(cyl(0.0085, 0.0085, lo, 10), 'stationWood', [x, P + lo / 2, VZ])
+      L.fine(rbox(0.024, 0.02, 0.024, 0.003), 'stationWoodDeep', [x, P + 0.01, VZ])
+      L.fine(cyl(0.012, 0.0085, 0.01, 10), 'stationWoodDeep', [x, top - 0.012, VZ])
+      for (const s of [-1, 1]) L.strut([x, top - 0.055, VZ], [x + s * 0.042, top - 0.006, VZ], 0.0045, 'stationWood', false, 6)
+      L.strut([x, top - 0.05, VZ], [x, P + lo + 0.02, VZ - 0.05], 0.0045, 'stationWood', false, 6)
+    }
+  })
+  // 站名牌與門廊吊燈
+  L.fine(rbox(0.13, 0.036, 0.008, 0.003), 'pearl', [0.045, P + 0.163, -0.352])
+  L.fine(box(0.09, 0.005, 0.01), 'stationWoodDeep', [0.045, P + 0.163, -0.352])
+  for (const x of [-0.28, 0.16, 0.4]) L.fine(ball(0.01, 8, 6), 'lamp', [x, P + 0.18, -0.43])
+
+  // ---- 第一月台 ----
+  for (const [x, z] of [[-0.22, -0.475], [0.28, -0.475], [0.6, -0.51]]) stationSeat(G, [x, z], 0, 0)
+  for (const [x, z] of [[-0.86, -0.38], [0.6, -0.36]]) stationLamp(G, [x, z], 0, 0.21, 2, 'stationWood')
+  litterBin(G, [-0.8, -0.44], 0)
+  litterBin(G, [0.5, -0.5], 0, 'stationSteel')
+  // 路線告示牌
+  withTag({ kind: 'prop' }, () => {
+    const B = placed(G, [-1.0, 0, -0.43], HALF * 0.86)
+    for (const s of [-1, 1]) B.fine(box(0.007, 0.115, 0.007), 'stationSteel', [s * 0.055, 0.057, 0])
+    B.fine(box(0.112, 0.074, 0.008), 'stationSteel', [0, 0.078, 0])
+    for (const s of [-1, 1]) {
+      B.fine(box(0.1, 0.062, 0.001), 'linen', [0, 0.078, s * 0.0045])
+      for (let i = 0; i < 4; i += 1) B.fine(box(0.036, 0.004, 0.0015), 'dusty', [-0.024, 0.099 - i * 0.012, s * 0.0046])
+      B.fine(box(0.036, 0.04, 0.0015), 'sage', [0.026, 0.08, s * 0.0046])
+    }
+    B.fine(box(0.122, 0.006, 0.026), 'stationSteel', [0, 0.118, 0])
+  })
+  // 門邊花箱
+  for (const x of [-0.72, -0.5, 0.69]) withTag({ kind: 'prop' }, () => {
+    const z = x > 0 ? -0.525 : -0.468
+    G.fine(rbox(0.06, 0.022, 0.026, 0.003), 'stationWood', [x, 0.011, z])
+    foliage(G, [x, 0.026, z], [0.024, 0.01, 0.007], 12, 0.0085, ['parkLeaf', 'petal', 'moss', 'blossom'], x * 9)
+  })
+  // ---- 對面月台：瓦頂候車棚、玻璃候車亭、長椅與路燈 ----
+  withTag({ kind: 'building' }, () => {
+    const [x0, x1, z] = [-0.36, 0.36, 0.42]
+    const top = 0.185
+    tiles(G, [(x0 + x1) / 2, top, z], x1 - x0, 0.15, 0.06, { over: 0.032, side: 0.03, gable: null })
+    for (const s of [-1, 1]) G.fine(box(x1 - x0 + 0.05, 0.012, 0.012), 'stationWood', [(x0 + x1) / 2, top - 0.004, z + s * 0.06])
+    for (const x of [x0 + 0.02, (x0 + x1) / 2, x1 - 0.02]) {
+      G.fine(box(0.012, 0.012, 0.14), 'stationWood', [x, top - 0.004, z])
+      G.strut([x, top, z], [x, top + 0.056, z], 0.004, 'stationWood', false, 5)
+      for (const s of [-1, 1]) {
+        G.fine(cyl(0.0078, 0.0078, top, 10), 'stationWood', [x, top / 2, z + s * 0.06])
+        G.fine(rbox(0.021, 0.018, 0.021, 0.003), 'stationWoodDeep', [x, 0.009, z + s * 0.06])
+        for (const k of [-1, 1]) if (Math.abs(x + k * 0.04 - (x0 + x1) / 2) < (x1 - x0) / 2) G.strut([x, top - 0.05, z + s * 0.06], [x + k * 0.04, top - 0.006, z + s * 0.06], 0.0042, 'stationWood', false, 6)
+      }
+    }
+    G.fine(rbox(0.13, 0.034, 0.008, 0.003), 'pearl', [-0.16, top - 0.034, z - 0.06])
+    G.fine(box(0.09, 0.005, 0.01), 'stationWoodDeep', [-0.16, top - 0.034, z - 0.06])
+  })
+  for (const x of [-0.2, 0.18]) stationSeat(G, [x, 0.445], 0, Math.PI)
+  withTag({ kind: 'building' }, () => {
+    const B = placed(G, [0.5, 0, 0.455])
+    B.fine(rbox(0.17, 0.008, 0.084, 0.003), 'stationWood', [0, 0.118, 0])
+    B.fine(box(0.156, 0.092, 0.003), 'stationGlass', [0, 0.064, 0.036])
+    for (const s of [-1, 1]) {
+      B.fine(box(0.003, 0.092, 0.06), 'stationGlass', [s * 0.079, 0.064, 0.004])
+      for (const z of [-0.028, 0.036]) B.fine(box(0.006, 0.116, 0.006), 'stationWood', [s * 0.079, 0.058, z])
+    }
+    B.fine(box(0.004, 0.1, 0.005), 'stationWood', [0, 0.062, 0.036])
+    B.fine(box(0.12, 0.005, 0.02), 'stationWood', [0, 0.026, 0.018])
+    for (const s of [-1, 1]) B.fine(box(0.004, 0.024, 0.016), 'stationWoodDeep', [s * 0.045, 0.012, 0.018])
+  })
+  for (const x of [-0.72, 0.625]) stationLamp(G, [x, x < 0 ? 0.42 : 0.34], 0, 0.21, 2, 'stationWood')
+  stationSeat(G, [-0.86, 0.46], 0, Math.PI)
+  stationSeat(G, [-0.56, 0.47], 0, Math.PI)
+  litterBin(G, [-0.44, 0.42], 0)
+
+  // ---- 拱形木天橋：兩端樓梯往左下，中間拱起的橋面跨過兩條股道 ----
+  const [CX, Z1, Z2] = [1.0, -0.42, 0.44]
+  const TOP = 0.255
+  withTag({ kind: 'bridge' }, () => {
+    const [zA, zB] = [Z1 - 0.065, Z2 + 0.065]
+    const rise = (z) => TOP + 0.05 * Math.sin(Math.PI * Math.min(1, Math.max(0, (z - Z1 - 0.06) / (Z2 - Z1 - 0.12))))
+    const n = 26
+    const zs = Array.from({ length: n + 1 }, (_, i) => zA + ((zB - zA) * i) / n)
+    const half = 0.062
+    for (let i = 0; i < n; i += 1) {
+      const [y1, y2] = [rise(zs[i]), rise(zs[i + 1])]
+      const slope = -Math.atan2(y2 - y1, zs[1] - zs[0])
+      L.fine(box(half * 2, 0.008, Math.hypot(zs[1] - zs[0], y2 - y1) - 0.002), i % 2 ? 'stationWood' : 'stationWoodDeep', [CX, (y1 + y2) / 2, (zs[i] + zs[i + 1]) / 2], [slope, 0, 0])
+    }
+    // 兩側格子欄杆與拱形桁架
+    for (const s of [-1, 1]) {
+      const x = CX + s * half
+      const open = (z) => s < 0 && (Math.abs(z - Z1) < 0.056 || Math.abs(z - Z2) < 0.056) // 接樓梯的缺口
+      for (let i = 0; i < n; i += 1) {
+        const [a, c] = [zs[i], zs[i + 1]]
+        L.strut([x, rise(a) - 0.012, a], [x, rise(c) - 0.012, c], 0.0068, 'stationWoodDeep', false, 6)
+        if (open((a + c) / 2)) continue
+        for (const [dy, r] of [[0.088, 0.0052], [0.014, 0.0034]]) L.strut([x, rise(a) + dy, a], [x, rise(c) + dy, c], r, 'stationWood', false, 6)
+        if (i % 2) continue
+        const e = zs[Math.min(i + 2, n)]
+        if (open((c + e) / 2)) continue
+        L.strut([x, rise(a) + 0.014, a], [x, rise(e) + 0.088, e], 0.003, 'stationWood', false, 5)
+        L.strut([x, rise(a) + 0.088, a], [x, rise(e) + 0.014, e], 0.003, 'stationWood', false, 5)
+        L.strut([x, rise(a) - 0.01, a], [x, rise(a) + 0.092, a], 0.0044, 'stationWood', false, 6)
+      }
+    }
+    for (const z of [zA, zB]) {
+      for (const dy of [0.014, 0.088]) L.strut([CX - half, TOP + dy, z], [CX + half, TOP + dy, z], 0.0048, 'stationWood', false, 6)
+      for (const k of [-1, 1]) L.strut([CX - half * k, TOP + 0.014, z], [CX + half * k, TOP + 0.088, z], 0.003, 'stationWood', false, 5)
+    }
+    // 橋塔木柱與交叉斜撐
+    for (const z of [Z1, Z2]) {
+      const feet = [-0.052, 0.052].flatMap((dx) => [-0.05, 0.05].map((dz) => [CX + dx, z + dz]))
+      for (const [x, c] of feet) {
+        L.fine(box(0.013, TOP - P, 0.013), 'stationWoodDeep', [x, (TOP + P) / 2 - 0.004, c])
+        L.fine(box(0.022, 0.012, 0.022), 'concrete', [x, P + 0.006, c])
+      }
+      for (const dz of [-0.05, 0.05]) {
+        L.strut([CX - 0.052, P + 0.03, z + dz], [CX + 0.052, TOP - 0.03, z + dz], 0.0045, 'stationWood', false, 6)
+        L.strut([CX + 0.052, P + 0.03, z + dz], [CX - 0.052, TOP - 0.03, z + dz], 0.0045, 'stationWood', false, 6)
+      }
+    }
+  })
+  for (const z of [Z1, Z2]) withTag({ kind: 'steps' }, () => {
+    const [x0, x1] = [CX - 0.36, CX - 0.062]
+    const steps = 12
+    for (let i = 0; i < steps; i += 1) {
+      const y = P + ((TOP - P) * (i + 0.6)) / steps
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / steps
+      L.fine(box((x1 - x0) / steps + 0.004, 0.006, 0.096), i % 2 ? 'stationWood' : 'stationTile', [x, y, z])
+      L.fine(box(0.003, (TOP - P) / steps, 0.09), 'stationWoodDeep', [x + (x1 - x0) / steps / 2, y + 0.007, z])
+    }
+    for (const s of [-1, 1]) {
+      const c = z + s * 0.05
+      L.strut([x0, P + 0.008, c], [x1, TOP - 0.004, c], 0.0085, 'stationWoodDeep', false, 6)
+      L.strut([x0, P + 0.092, c], [x1, TOP + 0.088, c], 0.0052, 'stationWood', false, 6)
+      L.strut([x0, P + 0.03, c], [x1, TOP + 0.02, c], 0.0034, 'stationWood', false, 6)
+      const k = 5
+      for (let i = 0; i <= k; i += 1) {
+        const at = (t, dy) => [x0 + (x1 - x0) * t, P + (TOP - P) * t + dy, c]
+        L.strut(at(i / k, 0), at(i / k, 0.094), 0.0046, 'stationWood', false, 6)
+        if (i === k) break
+        L.strut(at(i / k, 0.03), at((i + 1) / k, 0.088), 0.0028, 'stationWood', false, 5)
+        L.strut(at(i / k, 0.088), at((i + 1) / k, 0.026), 0.0028, 'stationWood', false, 5)
+      }
+      // 樓梯中段的支柱
+      const mx = (x0 + x1) / 2 + 0.03
+      L.fine(box(0.011, (TOP - P) * 0.58, 0.011), 'stationWoodDeep', [mx, P + (TOP - P) * 0.29, c])
+    }
+  })
+
+  // ---- 木柵欄與矮石牆 ----
+  const picket = (points, y = 0.012, h = 0.07) => points.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const F = placed(L, [(x1 + x2) / 2, y, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    for (const k of [0.3, 0.72]) F.fine(box(w, 0.007, 0.005), 'stationWoodDeep', [0, h * k, 0])
+    const n = Math.max(1, Math.round(w / 0.0205))
+    for (let k = 0; k <= n; k += 1) {
+      F.fine(box(0.0115, h - 0.008, 0.005), 'stationWood', [-w / 2 + (w / n) * k, (h - 0.008) / 2, 0.004])
+      F.fine(cone(0.0072, 0.01, 4).rotateY(Math.PI / 4), 'stationWood', [-w / 2 + (w / n) * k, h - 0.003, 0.004], [0, 0, 0], [1.1, 1, 0.5])
+    }
+  })
+  picket([[-1.13, -0.62], [-1.13, -0.28]])
+  picket([[0.8, -1.1], [1.04, -1.1], [1.12, -1.02], [1.12, -0.7]], 0.012)
+  picket([[-0.94, -1.1], [-0.3, -1.1]], 0.012, 0.06)
+  picket([[0.05, -1.1], [0.72, -1.1]], 0.012, 0.06)
+  // 對面月台後方：一塊塊砌的矮石牆，上面是木柵欄（中間留一段斜坡走上月台）
+  const RAMP = [-0.52, -0.36]
+  const stoneWall = (x0, x1) => {
+    for (let r = 0; r < 3; r += 1) for (let x = x0, i = 0; x < x1 - 0.004; i += 1) {
+      const w = Math.min(x1 - x, 0.045 + ((r * 5 + i * 3) % 5) * 0.008)
+      L.fine(rbox(w - 0.003, 0.0215, 0.022 + ((i + r) % 3) * 0.002, 0.003), ['pearlPaveDeep', 'concrete', 'concreteDeep', 'pearlPave'][(i * 3 + r) % 4], [x + w / 2, 0.017 + r * 0.0235, FRONT + 0.014])
+      x += w
+    }
+    L.fine(rbox(x1 - x0 + 0.008, 0.01, 0.034, 0.003), 'pearlTrim', [(x0 + x1) / 2, 0.082, FRONT + 0.014])
+  }
+  stoneWall(-1.08, RAMP[0])
+  stoneWall(RAMP[1], 1.1)
+  picket([[-0.94, FRONT + 0.014], [-0.55, FRONT + 0.014]], 0.086, 0.052)
+  picket([[-0.33, FRONT + 0.014], [0.38, FRONT + 0.014]], 0.086, 0.052)
+  picket([[0.62, FRONT + 0.014], [1.09, FRONT + 0.014]], 0.086, 0.052)
+  withTag({ kind: 'steps' }, () => {
+    const ramp = new Shape().moveTo(0, 0).lineTo(0, P).lineTo(0.14, 0.014).lineTo(0.14, 0).closePath()
+    L.fine(new ExtrudeGeometry(ramp, { depth: RAMP[1] - RAMP[0], bevelEnabled: false }).rotateY(-HALF).translate(RAMP[1] - RAMP[0], 0, 0), 'platformTop', [RAMP[0], 0, FRONT - 0.002])
+  })
+
+  // ---- 前方：石磚小廣場、左前花圃、右側停車場 ----
+  const S = 0.014
+  L.fine(box(0.07, 0.014, FRONT - Q2 + 0.01), 'lawn', [-1.118, 0.007, (Q2 + FRONT) / 2 + 0.006])
+  L.fine(box(0.05, 0.014, FRONT - Q2 + 0.01), 'lawn', [1.128, 0.007, (Q2 + FRONT) / 2 + 0.006])
+  L.fine(flatSlab(roundRect(-E + 0.006, E - 0.006, FRONT + 0.002, E - 0.006, 0.095, [0, 0, 1, 1]), S - 0.004), 'pearlTrim')
+  const paving = [[-0.66, FRONT + 0.004], [0.3, FRONT + 0.004], [0.36, 0.66], [0.31, 0.8], [0.2, 0.93], [0.02, 1.02], [-0.16, 1.07], [-0.18, E - 0.02], [-0.5, E - 0.02], [-0.62, 1.05], [-0.8, 1.0], [-0.92, 0.88], [-0.84, 0.74]]
+  L.fine(flatSlab(roundRect(-E + 0.014, 0.1, FRONT + 0.004, E - 0.014, 0.09, [0, 0, 0, 1]), S + 0.002), 'lawn')
+  L.fine(gardenSlab(paving, S + 0.005), 'pearlTrim')
+  L.fine(gardenSlab(paving.map(([x, z]) => [x * 0.985 - 0.004, z + (z > 0.8 ? -0.012 : 0.004)]), S + 0.0065), 'pearlPave')
+  const Y = S + 0.0065
+  withTag({ kind: 'flat' }, () => {
+    for (let r = 0; r < 14; r += 1) for (let i = 0; i < 24; i += 1) {
+      const [x, z] = [-0.86 + i * 0.05 + (r % 2) * 0.025, 0.585 + r * 0.035]
+      if (!withinPlan(paving, [x, z], 0.035)) continue
+      L.fine(box(0.046, 0.002, 0.031), ['pearlPaveDeep', 'platformTop', 'pearlPave', 'concrete'][Math.floor(ljNoise(i, r) * 4)], [x, Y, z])
+    }
+  })
+  // 停車場
+  const lot = [[0.4, 0.6], [E - 0.014, 0.6], [E - 0.014, 1.06], [E - 0.045, 1.115], [1.06, E - 0.014], [0.12, E - 0.014], [0.14, 1.07], [0.29, 0.94], [0.38, 0.8]]
+  L.fine(flatSlab(lot, S + 0.002), 'hkRoad')
+  for (const [x, z0, z1] of [[0.27, 0.99, 1.13], [0.46, 0.82, 1.13], [0.73, 0.82, 1.13], [0.92, 0.82, 1.13], [1.1, 0.82, 1.08]]) L.fine(box(0.007, 0.002, z1 - z0), 'linen', [x, S + 0.0025, (z0 + z1) / 2])
+  L.fine(flatSlab(roundRect(0.44, E - 0.02, 0.575, 0.645, 0.025), S + 0.012), 'concrete')
+  L.fine(flatSlab(roundRect(0.452, E - 0.032, 0.587, 0.633, 0.02), S + 0.015), 'lawn')
+  for (let i = 0; i < 9; i += 1) lowShrub(L, [0.49 + i * 0.075, 0.61], 1.15, [null, 'petal', null, 'blossom'][i % 4], S + 0.013)
+  const VY = S + 0.002
+  const C = sized(placed(L, [0, VY, 0]), 0.82)
+  sedan(C, [0.365 / 0.82, 1.0 / 0.82], -HALF, 'cream')
+  stationBus(L, [0.6, 0.98], -HALF, VY, 0.3)
+  sedan(C, [0.825 / 0.82, 0.97 / 0.82], -HALF, 'trainRose')
+  // 公車站牌
+  withTag({ kind: 'prop' }, () => {
+    L.fine(cyl(0.004, 0.005, 0.16, 7), 'stationSteel', [0.335, Y + 0.08, 0.64])
+    L.fine(rbox(0.036, 0.05, 0.005, 0.003), 'trainRose', [0.335, Y + 0.15, 0.64])
+    L.fine(box(0.024, 0.016, 0.0065), 'linen', [0.335, Y + 0.158, 0.64])
+    L.fine(box(0.024, 0.004, 0.0065), 'linen', [0.335, Y + 0.14, 0.64])
+  })
+  // 腳踏車架與腳踏車
+  withTag({ kind: 'prop' }, () => {
+    for (const z of [0.655, 0.735]) L.strut([-0.72, Y + 0.022, z], [-0.38, Y + 0.022, z], 0.0028, 'stationSteel', false, 5)
+    for (const x of [-0.72, -0.38]) for (const z of [0.655, 0.735]) L.strut([x, Y, z], [x, Y + 0.022, z], 0.0028, 'stationSteel', false, 5)
+  })
+  for (let i = 0; i < 5; i += 1) dutchBike(L, [-0.69 + i * 0.07, 0.695], Y, HALF, ['trainRose', 'sage', 'pinkDeep', 'slate', 'stationWood'][i])
+  // 樹、長椅、花叢
+  stationTree(L, [-0.98, 0.84], S, 2.0, true)
+  stationTree(L, [-0.42, 1.0], Y, 2.0, true)
+  stationTree(L, [0.12, 0.8], Y, 2.0, true)
+  stationTree(L, [1.05, 0.73], VY, 2.0, true)
+  for (const at of [[-1.0, -0.86], [-0.98, -0.62], [0.88, -0.98], [1.0, -0.8]]) stationTree(L, at, 0.012, at[0] === 0.88 ? 2.5 : 2.2)
+  stationSeat(L, [-0.72, 0.88], Y, 0.35)
+  stationSeat(L, [-0.6, 1.0], Y, 0.35)
+  stationSeat(L, [-0.08, 0.66], Y, 0)
+  for (const [x, z, size, flower] of [[-0.74, 1.1, 1.8, null], [-0.87, 1.06, 1.5, 'petal'], [-1.08, 0.98, 1.5, null], [-1.1, 0.64, 1.5, 'blossom'], [-1.0, 0.62, 1.6, 'petal'], [-0.9, 0.61, 1.2, null], [-0.09, 1.11, 1.5, 'petal'], [0.02, 1.1, 1.6, 'blossom'], [-1.1, -1.0, 1.9, null], [-1.08, -0.72, 1.7, null], [-0.86, -1.04, 1.6, 'petal'], [-0.7, -1.02, 1.5, null], [-0.5, -1.04, 1.5, 'blossom'], [-0.2, -1.06, 1.6, null], [0.1, -1.05, 1.4, 'petal'], [0.45, -1.04, 1.7, null], [0.64, -1.03, 1.5, 'blossom'], [0.82, -0.8, 1.5, 'petal'], [0.93, -0.7, 1.4, null], [1.07, -0.94, 1.6, null], [1.12, 0.8, 1.1, 'petal']]) lowShrub(L, [x, z], size, flower, 0.013)
+  for (let i = 0; i < 7; i += 1) lowShrub(L, [-0.915, -0.89 + i * 0.066], 0.95, i % 2 ? 'petal' : 'blossom', 0.013)
+
+  // ---- 旅客 ----
+  ;[[-0.72, -0.35, 0.3, 0, true], [-0.62, -0.39, 1.4, 4, true], [-0.06, -0.4, 0.2, 1, true], [0.34, -0.38, 5.6, 5, false], [0.45, -0.31, 2.2, 3, true], [-0.05, 0.36, 3.4, 2, true], [0.08, 0.44, 2.6, 5, false], [-0.64, 0.35, 3.0, 3, true]].forEach(([x, z, turn, n, bag]) => rider(G, x, z, 0, turn, n, bag))
+  ;[[-0.2, 0.78, 0.6, 1, true], [0.02, 0.92, 2.0, 4, false], [-0.3, 0.68, 4.4, 0, true]].forEach(([x, z, turn, n, bag]) => rider(L, x, z, Y, turn, n, bag))
+  rider(L, -0.18, 0.9, Y, HALF, 3, false, [[1, 0], 0.08])
+
+  // ---- 列車 ----
+  const local = L.rig([stop, 0.016, T1], { type: 'train', dir: [1, 0], distance: 2.4, track: 0 })
+  for (const i of [-1, 0, 1]) localCar(local, i * CAR_GAP, i)
+  // 第二股道平常空著，有鐵軌相連、又沒有連外支線時才停一列短車
+  const short = L.rig([stop, 0.016, T2], { type: 'train', dir: [-1, 0], distance: 2.4, track: 1, hidden: true })
+  for (const i of [-0.5, 0.5]) localCar(short, i * CAR_GAP, i * 2)
+}
+// 點是否在多邊形內（edge：離邊緣至少這麼遠）
+function withinPlan(points, [x, z], edge = 0) {
+  let inside = false
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const [[x1, z1], [x2, z2]] = [points[i], points[j]]
+    if (z1 > z !== z2 > z && x < ((x2 - x1) * (z - z1)) / (z2 - z1) + x1) inside = !inside
+    const t = Math.min(1, Math.max(0, ((x - x1) * (x2 - x1) + (z - z1) * (z2 - z1)) / ((x2 - x1) ** 2 + (z2 - z1) ** 2)))
+    if (Math.hypot(x - x1 - (x2 - x1) * t, z - z1 - (z2 - z1) * t) < edge) return false
+  }
+  return inside
 }
 
 // ---------- 餐廳（類別通用 cat_food） ----------
@@ -19408,8 +20254,8 @@ export const DIORAMAS = {
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
   disneyland,
-  cat_transit: trainStation,
-  cat_transit_modern: (b) => trainStation(b, modernHouse),
+  cat_transit: smallStation,
+  cat_transit_modern: modernStation,
   cat_food: cafe,
   shantang,
   xiyuan,
