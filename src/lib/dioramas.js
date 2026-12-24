@@ -19050,6 +19050,60 @@ function skyline(b) {
   line(0.85, -0.82, -0.6, false)
   for (const [x, z, alongX, w] of [[-0.76, 0.65, true, 0.16], [-0.44, 0.65, true, 0.16], [0.15, 0.65, true, 0.16], [0.4, 0.65, true, 0.16], [0.94, 0.65, true, 0.16], [-0.52, -0.515, false, 0.24], [0.275, 0.515, false, 0.15], [0.85, 0.515, false, 0.16], [-0.35, -0.95, true, 0.16], [0.72, -0.95, true, 0.16]]) zebra(C, [c(x), c(z)], alongX, c(w), 0.12)
 
+  // ---- 高架道路下方的平面道路：中央分隔島（橋墩立在島上）、北側一車道往左、南側兩車道往右 ----
+  // 標線：solid 為停止線、edge 為車道邊線，arrow 為直行箭頭（heading 0 往右、-HALF 往名牌、HALF 往後、Math.PI 往左）
+  const solid = (x0, x1, z0, z1) => C.fine(box(c(x1 - x0), 0.004, c(z1 - z0)), 'white', [c((x0 + x1) / 2), 0.014, c((z0 + z1) / 2)])
+  const edge = (fixed, from, to, alongX) => withTag({ kind: 'lane', alongX, fixed: c(fixed), from: c(from), to: c(to) }, () => (alongX ? solid(from, to, fixed - 0.0018, fixed + 0.0018) : solid(fixed - 0.0018, fixed + 0.0018, from, to)))
+  const arrow = (x, z, heading) => placed(T, [x, 0, z], heading).fine(flatSlab([[-0.03, -0.0022], [0.006, -0.0022], [0.006, -0.0085], [0.03, 0], [0.006, 0.0085], [0.006, 0.0022], [-0.03, 0.0022]], 0.0074), 'white')
+  // 分隔島：兩端圓弧的路緣石、草皮與矮灌木（避開 piers 的橋墩），島頭立靠右行駛的藍色圓牌
+  const island = (from, to, fixed, half, alongX, piers, signs) => {
+    const at = (t, o) => (alongX ? [t, fixed + o] : [fixed - o, t])
+    const oval = (g) => [[to - half, -HALF], [from + half, HALF]].flatMap(([t, s]) => Array.from({ length: 9 }, (_, i) => at(t + Math.cos(s + (i * Math.PI) / 8) * (half - g), Math.sin(s + (i * Math.PI) / 8) * (half - g))))
+    T.fine(flatSlab(oval(0), 0.0125), 'pearlTrim')
+    T.fine(flatSlab(oval(0.006), 0.014), 'lawn')
+    const size = (half - 0.008) / 0.0385
+    const count = Math.floor((to - from - half * 2) / (0.09 * size)) || 1
+    for (let i = 0; i <= count; i += 1) {
+      const t = from + half * 1.5 + ((to - from - half * 3) * i) / count
+      if (piers.every((q) => Math.abs(q - t) > 0.016 + 0.0385 * size)) lowShrub(T, at(t, 0), size, [null, 'blossom', null, 'petal'][i % 4], 0.012)
+    }
+    for (const [t, facing] of signs) {
+      withTag({ kind: 'prop' }, () => {
+        const G = placed(T, [at(t, 0)[0], 0.013, at(t, 0)[1]], facing)
+        G.fine(cyl(0.0018, 0.0018, 0.036, 6), 'pearlSteel', [0, 0.018, 0])
+        G.fine(cyl(0.0095, 0.0095, 0.003, 16), 'truckBlue', [0.002, 0.04, 0], [0, 0, HALF])
+        G.fine(box(0.001, 0.011, 0.0026), 'white', [0.0038, 0.04, 0])
+      })
+    }
+  }
+  const [LANE_N, LANE_IN, LANE_OUT] = [-0.438, -0.306, -0.236]
+  const PIERS = [-1.16, -0.86, -0.3, 0.02, 0.44, 0.66, 1.06, 1.2]
+  for (const [a, d, signs] of [[-E + 0.012, -0.8, [[-0.812, 0]]], [-0.325, 0.128, [[0.116, 0]]], [0.372, 0.694, [[0.384, Math.PI], [0.682, 0]]], [1.005, E - 0.012, [[1.017, Math.PI]]]]) {
+    island(a, d, -0.3725, 0.0325, true, [...PIERS, ...signs.map(([t]) => t)], signs)
+    line(-0.271, a + 0.03, d - 0.03, true)
+    for (const z of [-0.461, -0.413, -0.332, -0.209]) edge(z, a, d, true)
+  }
+  for (const x of [-0.755, -0.37, 0.172, 0.738, 0.961]) zebra(C, [c(x), c(-0.335)], true, c(0.27), 0.12)
+  // 停止線與直行箭頭：南側在路口左邊、北側在路口右邊
+  for (const x of [-0.797, 0.131, 0.697]) {
+    solid(x - 0.004, x + 0.004, -0.33, -0.21)
+    for (const z of [LANE_IN, LANE_OUT]) arrow(x - 0.06, z, 0)
+  }
+  for (const x of [-0.328, 1.002]) {
+    solid(x - 0.004, x + 0.004, -0.459, -0.415)
+    arrow(x + 0.06, LANE_N, Math.PI)
+  }
+
+  // ---- 匝道兩旁的平面車道：左側往名牌、右側往後，中間是匝道下方的分隔島 ----
+  island(-0.13, 0.295, -0.6, 0.03, false, [-0.07, 0.1, -0.118], [[-0.118, HALF]])
+  for (const x of [-0.7035, -0.6525, -0.5475, -0.4965]) edge(x, -0.12, 0.545, false)
+  solid(-0.701, -0.655, 0.546, 0.554)
+  solid(-0.545, -0.499, -0.136, -0.128)
+  arrow(-0.678, 0.48, -HALF)
+  arrow(-0.678, 0.06, -HALF)
+  arrow(-0.522, -0.06, HALF)
+  arrow(-0.522, 0.36, HALF)
+
   // ---- 高架道路與匝道 ----
   const D = 0.135
   withTag({ kind: 'bridge' }, () => {
@@ -19068,11 +19122,17 @@ function skyline(b) {
     rail(ramp.filter((q) => q.x < -0.3), -0.048)
     rail(ramp.filter((q) => q.x < -0.53 || q.z > -0.21), 0.048)
     // 橋墩：圓柱與托樑，立在兩側車道中間
-    for (const x of [-1.16, -0.86, -0.3, 0.02, 0.44, 0.66, 1.06, 1.2]) {
+    for (const x of PIERS) {
       T.fine(cyl(0.012, 0.014, D - 0.03, 12), 'pearlTrim', [x, (D - 0.03) / 2, -0.38])
       T.fine(box(0.022, 0.012, 0.12), 'pearlTrim', [x, D - 0.026, -0.38])
     }
     for (const [x, z, h] of [[-0.592, -0.07, D], [-0.6, 0.1, D * 0.8]]) T.fine(cyl(0.011, 0.013, h - 0.014, 12), 'pearlTrim', [x, (h - 0.014) / 2, z])
+    // 匝道落地段：橋面太低，下方以實心擋土牆收到地面
+    for (let i = 1; i < ramp.length; i += 1) {
+      const [q, r] = [ramp[i - 1], ramp[i]]
+      const h = Math.min(q.y, r.y) - 0.012
+      if (q.z > 0.29 && h > 0.002) T.fine(box(0.098, h, r.z - q.z + 0.0005), 'pearlTrim', [(q.x + r.x) / 2, h / 2, (q.z + r.z) / 2])
+    }
     for (let x = -1.2; x < 1.22; x += 0.08) T.fine(box(0.036, 0.0008, 0.0035), 'white', [x, D + 0.0014, -0.38])
     for (let i = 12; i < 57; i += 3) {
       const [q, r] = [ramp[i], ramp[i + 1]]
@@ -19290,12 +19350,19 @@ function skyline(b) {
   go(0.312, 0.12, HALF, 'pearl')
   go(0.89, 0.3, HALF, 'carRed')
   go(0.81, 0.42, -HALF, 'curtainDeep')
-  go(-1.12, -0.25, 0, 'berrySoft')
+  go(-1.12, LANE_IN, 0, 'berrySoft')
+  go(-1.04, LANE_N, Math.PI, 'pearl')
+  go(-0.17, LANE_OUT, 0, 'taxi')
+  go(0.0, LANE_IN, 0, 'silver')
+  go(0.55, LANE_N, Math.PI, 'carRed')
+  go(0.52, LANE_OUT, 0, 'truckBlue')
+  go(-0.678, 0.27, -HALF, 'pearl')
+  go(-0.522, 0.17, HALF, 'curtainDeep')
   const coach = (x, z, a) => shuttle(C, [c(x), c(z)], a, 0, 0.36)
   coach(-0.46, -0.93, HALF)
-  coach(-0.86, -0.25, 0)
+  coach(-0.93, LANE_OUT, 0)
   coach(0.892, 0.1, HALF)
-  coach(1.1, -0.25, 0)
+  coach(1.1, LANE_OUT, 0)
 
   // ---- 遊江船 ----
   const W = 0.032
