@@ -49,7 +49,7 @@ export default function CollectionPreview({ model, image, visits, position, onPr
   useEffect(() => viewer?.setNight(night), [viewer, night])
 
   const loading = ready !== model.key || failed
-  const arrow = 'flex size-10 items-center justify-center rounded-full text-xl transition active:scale-90'
+  const arrow = 'flex size-11 items-center justify-center rounded-full text-xl transition active:scale-90'
 
   return (
     <dialog
@@ -69,33 +69,38 @@ export default function CollectionPreview({ model, image, visits, position, onPr
           {image ? <img src={image} alt="" className="max-h-[70%] max-w-[78%] object-contain" /> : <span className="text-7xl">{model.icon}</span>}
         </div>
 
-        <div className="absolute top-3 left-3 z-10 flex items-center rounded-full border border-white/80 bg-white/85 text-rose-deep shadow-card">
-          <button type="button" aria-label="上一款" onClick={onPrev} className={arrow}>
-            ‹
-          </button>
-          <span className="min-w-12 text-center text-xs font-medium text-ink-soft tabular-nums">{position}</span>
-          <button type="button" aria-label="下一款" onClick={onNext} className={arrow}>
-            ›
-          </button>
-        </div>
         <button type="button" aria-label="關閉" onClick={() => dialogRef.current.close()} className="absolute top-3 right-3 z-10 flex size-10 items-center justify-center rounded-full border border-white/80 bg-white/85 text-lg text-rose-deep shadow-card">
           ✕
         </button>
 
-        {failed ? (
-          <p className="absolute inset-x-4 bottom-4 text-center text-xs text-ink-soft">現在無法顯示 3D，先看展示圖 🧸</p>
-        ) : (
-          <>
+        <div className="absolute bottom-3 left-3 z-10 flex items-center gap-2">
+          {!failed && (
             <button
               type="button"
               aria-pressed={night}
               onClick={() => setNight(!night)}
-              className="absolute bottom-3 left-3 z-10 flex min-h-10 items-center gap-1.5 rounded-full border border-white/80 bg-white/85 px-3.5 text-sm font-medium text-rose-deep shadow-card"
+              className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-white/80 bg-white/85 px-3.5 text-sm font-medium text-rose-deep shadow-card"
             >
               <span aria-hidden="true">{night ? '☀️' : '🌙'}</span>
-              {night ? '看白天' : '看夜景'}
+              <span className="max-[359px]:sr-only">{night ? '看白天' : '看夜景'}</span>
             </button>
-            <p role="status" className={`pointer-events-none absolute inset-x-0 top-16 text-center text-xs text-ink-soft transition-opacity ${loading || !touched ? '' : 'opacity-0'}`}>
+          )}
+          <div className="flex h-11 items-center rounded-full border border-white/80 bg-white/85 text-rose-deep shadow-card">
+            <button type="button" aria-label="上一款" onClick={onPrev} className={arrow}>
+              ‹
+            </button>
+            <span className="min-w-12 text-center text-xs font-medium text-ink-soft tabular-nums">{position}</span>
+            <button type="button" aria-label="下一款" onClick={onNext} className={arrow}>
+              ›
+            </button>
+          </div>
+        </div>
+
+        {failed ? (
+          <p className="absolute inset-x-16 top-5 text-center text-xs text-ink-soft">現在無法顯示 3D，先看展示圖 🧸</p>
+        ) : (
+          <>
+            <p role="status" className={`pointer-events-none absolute inset-x-0 top-5 text-center text-xs text-ink-soft transition-opacity ${loading || !touched ? '' : 'opacity-0'}`}>
               <span className="rounded-full bg-white/75 px-2.5 py-1">{loading ? '模型擺放中…' : '拖曳旋轉・雙指縮放'}</span>
             </p>
             <ZoomControls
