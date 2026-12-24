@@ -122,7 +122,12 @@ export const SWATCHES = {
   straw: ['#D9BC8C', 'matte'],
   lanternRed: ['#E5776C', 'satin'],
   clay: ['#B9785F', 'matte'],
-  // 中式旅館：青瓦、朱漆木作與玫瑰色門框
+  // 中式旅館：淡灰瓦、深褐木作與玫瑰色門框
+  suzhouTile: ['#93979B', 'matte'],
+  suzhouRidge: ['#74787E', 'matte'],
+  suzhouWood: ['#75503F', 'matte'],
+  suzhouWoodDeep: ['#573A2E', 'matte'],
+  // 寒山寺：青瓦、朱漆木作
   azureTile: ['#6D889F', 'matte'],
   azureRidge: ['#4F6A82', 'matte'],
   cinnabar: ['#9E4C3F', 'matte'],
