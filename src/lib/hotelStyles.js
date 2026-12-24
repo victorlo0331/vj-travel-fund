@@ -84,7 +84,7 @@ const SPECIAL_STYLES = [
   ['overwater', new Set([...SOUTHEAST_ASIA, 'MV', 'PW', 'FJ', 'GU'])],
   ['moorish', new Set(['AE', 'TR', 'EG', 'MA'])],
   ['oceania', new Set(['AU', 'NZ'])],
-  ['rajasthan', new Set(['IN', 'NP', 'LK'])],
+  ['rajasthan', new Set(['IN'])],
   ['ger', new Set(['MN'])],
   ['savanna', new Set(['ZA', 'KE'])],
   ['taiwan', new Set(['TW'])],

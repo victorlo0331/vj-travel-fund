@@ -3789,7 +3789,7 @@ function xiyuan(b) {
 // 參考使用者提供的兩張等角插畫（前、後兩個方向）：河道沿 x 橫過中間，右側（+x）石拱橋連接兩岸；
 // 名牌面（+z）這一岸由左到右為臨水方亭與木棧碼頭、兩層茶樓（臨河水榭）、月洞圍牆、兩層民居；
 // 後方（−z）這一岸由左到右為兩棟兩層店屋、天井圍牆、平房、觀音兜山牆的大宅，前面有架在河上的水榭
-// 換瓦色：沿用同一套曲面瓦頂，七里山塘為深灰黛瓦、中式旅館為青瓦
+// 換瓦色：沿用同一套曲面瓦頂，七里山塘為深灰黛瓦、中式旅館為淡灰瓦
 const withTiles = (roof, ridge, fn) => {
   const previous = [ROOF, RIDGE]
   ;[ROOF, RIDGE] = [roof, ridge]
@@ -4223,13 +4223,13 @@ function shantangScene(b) {
   ])
 }
 
-// ---------- 中式旅館：青瓦樓閣、二樓飛廊、曲池石橋與粉牆大門 ----------
+// ---------- 中式旅館：灰瓦樓閣、二樓飛廊、曲池石橋與粉牆大門 ----------
 // 參考使用者提供的等角插畫（鏡頭在左前方）：右後方為三層主樓，左後方為兩層樓閣，以二樓飛廊相連；右側（+x）兩棟客房樓沿牆排開；
 // 中間是一池曲水，石拱橋沿 x 跨過水面最窄處；名牌面（+z）為三段式瓦頂的拱門大門，左側（−x）另有小門，左前角圍牆切斜角
 const INN_WOOD = { pillar: 'cinnabar', cedar: 'cinnabar', cedarDeep: 'cinnabarDeep', roseTileDeep: 'cinnabarDeep' }
-const RED_GABLE = { templeWall: 'cinnabar' } // 歇山頂的山花為朱紅木板
+const RED_GABLE = { templeWall: 'cinnabar' } // 歇山頂的山花為木板
 // 一層樓閣：四面木格窗、角柱、樑枋；y 為樓板高度，railOut 為外圈欄杆離牆的距離（0 = 沒有欄杆），open 為正面大門寬度
-function innStorey(L, y, w, d, h, { railOut = 0, open = 0, skirt = 0.3 } = {}) {
+function innStorey(L, y, w, d, h, { railOut = 0, open = 0, skirt = 0.3, trim = 'gold' } = {}) {
   L.fine(box(w, h, d), 'templeWall', [0, y + h / 2, 0])
   if (railOut) L.fine(box(w + railOut * 2 + 0.02, 0.018, d + railOut * 2 + 0.02), 'cinnabar', [0, y + 0.002, 0])
   for (const [rot, span, depth] of [[0, w, d], [Math.PI / 2, d, w], [Math.PI, w, d], [-Math.PI / 2, d, w]]) {
@@ -4248,7 +4248,7 @@ function innStorey(L, y, w, d, h, { railOut = 0, open = 0, skirt = 0.3 } = {}) {
       }
     } else cedarLattice(F, [0, 0.012, z + 0.006], span - 0.03, tall, Math.max(4, Math.round(span / 0.075)), skirt)
     F.fine(box(span + 0.03, 0.026, 0.02), 'cinnabar', [0, h - 0.015, z + 0.012])
-    F.fine(box(span + 0.032, 0.006, 0.023), 'gold', [0, h - 0.031, z + 0.012])
+    F.fine(box(span + 0.032, 0.006, 0.023), trim, [0, h - 0.031, z + 0.012])
     if (railOut) cedarRail(F, [0, 0.012, z + railOut], span + railOut * 2, 0.05)
   }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) L.fine(cyl(0.013, 0.014, h, 8), 'cinnabar', [sx * (w / 2 + 0.004), y + h / 2, sz * (d / 2 + 0.004)])
@@ -4257,7 +4257,7 @@ function innStorey(L, y, w, d, h, { railOut = 0, open = 0, skirt = 0.3 } = {}) {
 function eaveLanterns(L, y, w, d, size = 1.35) {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) silkLantern(L, [sx * (w / 2 - 0.035), y + 0.02, sz * (d / 2 - 0.035)], size)
 }
-// 三層主樓：粉牆底層（透光八角窗、金色樑枋彩畫）、兩層木構樓閣、腰簷與歇山頂
+// 三層主樓：粉牆底層（透光八角窗、素面木樑枋）、兩層木構樓閣、腰簷與歇山頂
 function innTower(L) {
   const [P, H1, W] = [0.05, 0.23, 0.56]
   L.fine(rbox(0.7, P, 0.7, 0.008), 'rockLight', [0, P / 2, 0])
@@ -4269,7 +4269,7 @@ function innTower(L) {
     const F = placed(L, [0, 0, 0], (i * Math.PI) / 2)
     stoneRail(F, [-0.335, 0.335], [0.335, 0.335], P, 0.05)
     for (const x of [-0.17, 0, 0.17]) {
-      // 八角窗：朱紅窗框、暖色窗紙與格子
+      // 八角窗：深褐窗框、暖色窗紙與格子
       const O = placed(F, [x, P + 0.12, W / 2])
       O.fine(polyPrism(8, 0.05, 0.012).rotateX(Math.PI / 2), 'cinnabar')
       O.fine(polyPrism(8, 0.039, 0.015).rotateX(Math.PI / 2), 'window')
@@ -4278,17 +4278,17 @@ function innTower(L) {
         O.fine(box(0.072, 0.004, 0.004), 'cinnabar', [0, t, 0.008])
       }
     }
-    F.fine(box(W + 0.02, 0.03, 0.016), 'gold', [0, y2 - 0.034, W / 2 + 0.002])
-    for (let k = 0; k < 9; k += 1) F.fine(box(0.034, 0.014, 0.02), k % 2 ? 'cream' : 'cinnabar', [-0.24 + k * 0.06, y2 - 0.034, W / 2 + 0.002])
+    F.fine(box(W + 0.02, 0.03, 0.016), 'cinnabar', [0, y2 - 0.034, W / 2 + 0.002])
+    for (const dy of [-0.012, 0.012]) F.fine(box(W + 0.022, 0.004, 0.02), 'cinnabarDeep', [0, y2 - 0.034 + dy, W / 2 + 0.002])
     brackets(F, [0, y2 - 0.012, W / 2 + 0.012], W - 0.02, 11)
   }
-  innStorey(L, y2 + 0.008, 0.5, 0.5, 0.22, { railOut: 0.055 })
+  innStorey(L, y2 + 0.008, 0.5, 0.5, 0.22, { railOut: 0.055, trim: 'cinnabarDeep' })
   const e1 = y2 + 0.235
   for (let i = 0; i < 4; i += 1) brackets(placed(L, [0, 0, 0], (i * Math.PI) / 2), [0, e1 - 0.006, 0.272], 0.52, 9)
   skirtRoof(L, [0, e1, 0], 0.92, 0.92, 0.22, 0.1, { lift: 0.06, pitch: 0.044 })
   eaveLanterns(L, e1, 0.92, 0.92)
   const y3 = e1 + 0.1
-  innStorey(L, y3, 0.41, 0.41, 0.215, { railOut: 0.042 })
+  innStorey(L, y3, 0.41, 0.41, 0.215, { railOut: 0.042, trim: 'cinnabarDeep' })
   const e2 = y3 + 0.225
   for (let i = 0; i < 4; i += 1) brackets(placed(L, [0, 0, 0], (i * Math.PI) / 2), [0, e2 - 0.006, 0.227], 0.43, 8)
   xieshanRoof(retoken(L, RED_GABLE), [0, e2, 0], 0.78, 0.7, 0.235, { lift: 0.065, out: 0.032, ornament: 1, pitch: 0.044 })
@@ -4304,7 +4304,7 @@ function innPavilion(L) {
     stoneRail(L, [s * 0.155, 0.345], [s * 0.415, 0.345], P, 0.045)
     stoneRail(L, [s * 0.415, 0.345], [s * 0.415, -0.345], P, 0.045)
   }
-  innStorey(L, P, 0.54, 0.4, 0.245, { open: 0.13 })
+  innStorey(L, P, 0.54, 0.4, 0.245, { open: 0.13, trim: 'cinnabarDeep' })
   const e1 = P + 0.255
   // 簷廊：一圈朱柱、額枋與木欄杆
   const [CX, CZ] = [0.355, 0.285]
@@ -4321,7 +4321,7 @@ function innPavilion(L) {
   skirtRoof(L, [0, e1, 0], 0.92, 0.78, 0.215, 0.095, { lift: 0.06, pitch: 0.044 })
   eaveLanterns(L, e1, 0.92, 0.78)
   const y2 = e1 + 0.095
-  innStorey(L, y2, 0.45, 0.31, 0.21, { railOut: 0.04 })
+  innStorey(L, y2, 0.45, 0.31, 0.21, { railOut: 0.04, trim: 'cinnabarDeep' })
   const e2 = y2 + 0.22
   xieshanRoof(retoken(L, RED_GABLE), [0, e2, 0], 0.8, 0.62, 0.215, { lift: 0.065, out: 0.032, ornament: 0.95, pitch: 0.044 })
   eaveLanterns(L, e2, 0.8, 0.62)
@@ -4426,12 +4426,14 @@ const floatingPlanter = tagged('prop', function floatingPlanter(L, [x, z], y) {
 })
 
 function chineseHotel(b) {
-  withTiles('azureTile', 'azureRidge', () => chineseHotelScene(b))
+  withTiles('suzhouTile', 'suzhouRidge', () => chineseHotelScene(b))
 }
 function chineseHotelScene(b) {
   const ground = plinth(b, '中式旅館', 3.0, 1.5, { ornate: 0.25 })
   b.outline = 'soft'
-  const L = retoken({ ...ground, add: ground.fine, strut: (from, to, radius, token, _outline, segments) => ground.strut(from, to, radius, token, false, segments) }, INN_WOOD)
+  const plain = { ...ground, add: ground.fine, strut: (from, to, radius, token, _outline, segments) => ground.strut(from, to, radius, token, false, segments) }
+  // 蘇州園林的木作是不刺眼的深褐色，不用朱漆
+  const L = retoken(retoken(plain, { cinnabar: 'suzhouWood', cinnabarDeep: 'suzhouWoodDeep' }), INN_WOOD)
   const S = retoken(L, { white: 'rockLight', stone: 'flagstone', creamDeep: 'taihu' }) // 灰白石料
   // 地面：外圈石板步道 → 院內石板鋪面
   L.fine(roundedSlab(2.92, 0.16, 0.013), 'flagstone')
@@ -6114,9 +6116,9 @@ function europeanHotel(b) {
   ])
 }
 
-// ---------- 迪士尼樂園：童話城堡、護城河、摩天輪、雲霄飛車、旋轉木馬、美國小鎮大街與環園小火車 ----------
+// ---------- 迪士尼樂園：童話城堡、護城河、雲霄飛車、旋轉木馬、美國小鎮大街與環園小火車 ----------
 // 參考使用者提供的兩張等角插畫（前、後兩個方向）：右前角（+x+z）為入口大門與圓形廣場，左後角（−x−z）為面向大門的城堡，
-// 沿名牌面（+z）為高架車站與小火車、內側一排大街店屋；左側（−x）為木構小鎮，後方（−z）為摩天輪與咖啡杯，右後角為雲霄飛車與岩山
+// 沿名牌面（+z）為高架車站與小火車、內側一排大街店屋；左側（−x）為木構小鎮，後方（−z）為咖啡杯與小樹林，右後角為雲霄飛車與岩山
 const PARK_Y = 0.04 // 園區地面高度（護城河低於地面）
 // 四邊往上收的方台（孟莎屋頂）：k 為頂面相對底面的比例
 function frustum(w, d, h, k) {
@@ -6503,46 +6505,6 @@ function parkCarousel(L, [x, z], R = 0.24) {
   S.fine(cyl(0.028, 0.03, 0.03, 12), 'rosePale', [0, TOP + 0.2, 0])
   spireRoof(S, [0, TOP + 0.215, 0], 0.03, 0.05, { token: 'gilt', tip: 0.03, flag: 'rose' })
 }
-// 摩天輪（輪面朝 ±z）：雙輪圈、輻條、16 個保持直立的座艙與兩組斜撐
-function parkWheel(L, [x, z], R, cy, lift) {
-  const [half, legs] = [0.036, 0.1]
-  for (const s of [-1, 1]) {
-    for (const e of [-1, 1]) {
-      L.strut([x + e * 0.24, 0.02, z + s * (legs + 0.03)], [x, cy, z + s * (half + 0.02)], 0.011, 'rosePale', false, 8)
-      L.fine(box(0.05, 0.02, 0.05), 'castleStoneLight', [x + e * 0.24, 0.01, z + s * (legs + 0.03)])
-    }
-    L.strut([x - 0.13, cy * 0.46, z + s * 0.086], [x + 0.13, cy * 0.46, z + s * 0.086], 0.006, 'rosePale', false, 6)
-  }
-  L.fine(cyl(0.018, 0.018, 0.14, 12).rotateX(Math.PI / 2), 'champagne', [x, cy, z])
-  const W = L.rig([x, cy, z], { type: 'spin', axis: 'z', turns: 1, ms: 30000 })
-  const N = 16
-  for (const s of [-1, 1]) {
-    for (const [r, t] of [[R, 0.007], [R * 0.9, 0.0045], [R * 0.3, 0.004]]) W.fine(new TorusGeometry(r, t, 6, 64), 'rosePale', [0, 0, s * half])
-    W.fine(cyl(0.045, 0.045, 0.008, 20).rotateX(Math.PI / 2), 'champagne', [0, 0, s * half])
-    for (let i = 0; i < N; i += 1) {
-      const a = (i / N) * Math.PI * 2
-      const b = a + Math.PI / N
-      W.strut([Math.cos(a) * 0.04, Math.sin(a) * 0.04, s * half], [Math.cos(a) * R, Math.sin(a) * R, s * half], 0.0032, 'rosePale', false, 5)
-      W.strut([Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9, s * half], [Math.cos(b) * R, Math.sin(b) * R, s * half], 0.0025, 'rosePale', false, 4)
-      W.strut([Math.cos(b) * R, Math.sin(b) * R, s * half], [Math.cos(a + (Math.PI * 2) / N) * R * 0.9, Math.sin(a + (Math.PI * 2) / N) * R * 0.9, s * half], 0.0025, 'rosePale', false, 4)
-      W.fine(ball(0.006, 6, 4), 'lamp', [Math.cos(b) * R, Math.sin(b) * R, s * (half + 0.007)])
-    }
-  }
-  for (let i = 0; i < N; i += 1) {
-    const a = (i / N) * Math.PI * 2
-    W.strut([Math.cos(a) * R, Math.sin(a) * R, -half], [Math.cos(a) * R, Math.sin(a) * R, half], 0.004, 'champagne', false, 6)
-    const C = L.rig([x + Math.cos(a) * R, cy + Math.sin(a) * R, z], { type: 'orbit', center: [x, cy + lift], radius: R, angle: a, turns: 1, ms: 30000 })
-    const color = ['petal', 'parkSky', 'parkButter', 'rosePale'][i % 4]
-    C.fine(rbox(0.052, 0.022, 0.05, 0.007), color, [0, -0.052, 0])
-    C.fine(box(0.044, 0.024, 0.042), 'suiteLit', [0, -0.032, 0])
-    C.fine(rbox(0.056, 0.01, 0.054, 0.004), color, [0, -0.016, 0])
-  }
-  // 登乘平台與售票亭
-  L.fine(rbox(0.3, 0.02, 0.14, 0.006), 'castleStoneLight', [x, 0.01, z])
-  L.fine(box(0.07, 0.06, 0.05), 'petal', [x + 0.1, 0.05, z + 0.04])
-  L.fine(box(0.05, 0.03, 0.054), 'suiteLit', [x + 0.1, 0.055, z + 0.04])
-  L.fine(frustum(0.09, 0.07, 0.03, 0.3), 'castleBlue', [x + 0.1, 0.095, z + 0.04])
-}
 // 咖啡杯：轉盤上五個粉彩茶杯
 function teaCups(L, [x, z], R = 0.16) {
   L.fine(cyl(R + 0.02, R + 0.025, 0.014, 32), 'castleStoneLight', [x, 0.007, z])
@@ -6694,9 +6656,8 @@ function disneyland(b) {
     jets[i % 2].fine(ball(i === 8 ? 0.01 : 0.0055, 7, 5), 'white', [x, y + h, z])
   }
 
-  // ---- 旋轉木馬、摩天輪、咖啡杯 ----
+  // ---- 旋轉木馬、咖啡杯 ----
   parkCarousel(T, [0.3, -0.52])
-  parkWheel(T, [0.42, -1.2], 0.42, 0.53, G)
   teaCups(T, [0.82, -0.76])
 
   // ---- 雲霄飛車與岩山 ----
@@ -6914,6 +6875,11 @@ function disneyland(b) {
     for (const [px, , pz] of [from, to]) tagged('prop', () => T.fine(cyl(0.003, 0.004, 0.2, 6), 'parkIron', [px, 0.1, pz]))()
     stringLights(T, from, to, 8, 0.035)
   }
+
+  // 雲霄飛車圍起來的小樹林
+  for (const [x, z, s] of [[0.16, -1.18, 0.85], [0.4, -1.12, 0.7], [0.62, -1.2, 0.8]]) parkTree(T, [x, z], s)
+  for (const [x, z, s] of [[0.28, -1.27, 0.8], [0.51, -1.27, 0.9]]) spruce(T, [x, z], s)
+  for (const [x, z, s, flower] of [[0.28, -1.13, 0.5, 'blossom'], [0.51, -1.13, 0.5, null], [0.4, -1.25, 0.5, 'ginkgo']]) azalea(T, [x, z], s, flower)
 
   // ---- 花床、樹木、路燈與長椅 ----
   flowerBed(T, [0.52, 0.74], [0.08, 0.05], ['blossom', 'white', 'ginkgo', 'rose'], 0.6)
@@ -11184,7 +11150,7 @@ function moorishHotel(b) {
       for (const dx of [-0.19, 0.19]) wallFanous(W, dx, 0.24)
     }
     moorTurret(F, [m * -0.83, 0.64, -1.23], 1.08)
-    // 端塔旁的客房、圓頂主樓、內側客房
+    // 端塔旁的客房、平屋頂主樓、內側客房
     block(-0.6, -0.3, -FAR, B, 0, 0.56)
     roofRim(-0.6, -0.3, -FAR, B, 0.56)
     const D0 = [-0.3, 0.3, -FAR + 0.02, -0.76]
@@ -11193,8 +11159,11 @@ function moorishHotel(b) {
     roofRim(0.3, 0.62, -FAR, B, 0.6)
     merlons(F, [D0[0] + 0.008, D0[1] - 0.008, D0[2] + 0.008, D0[3] - 0.008], 0.8, 'riadLight')
     F.fine(box(0.58, 0.006, 0.66), 'riadPink', [0, 0.802, (D0[2] + D0[3]) / 2])
-    moorDome(F, [0, 0.8, -1.1], 0.205, m > 0 ? 'domeRose' : 'domeCream')
-    // 圓頂主樓正面：雕花大拱與露台陽台
+    // 平屋頂露台：木棚架、躺椅與盆栽
+    timberPergola(F, [0, -1.2], 0.36, 0.24, 0.805, 0.13)
+    loungeSet(F, [0, -1.2], 0, 0.805)
+    for (const [x, z, flower] of [[-0.23, -0.84, 'berrySoft'], [0.23, -0.84, null], [-0.23, -1.37, null], [0.23, -1.37, 'berrySoft']]) pottedPlant(placed(F, [0, 0.805, 0]), [m * x, z], 0.95, flower, 'clay')
+    // 主樓正面：雕花大拱與露台陽台
     const G = P(0, 0, D0[3])
     moorBand(G, 0, 0.765, 0.6, 0.034)
     for (const s of [-1, 1]) for (let i = 0; i < 13; i += 1) {
@@ -16379,7 +16348,7 @@ function britDoor(F, x, w, h) {
   F.fine(ball(0.004, 6, 4), 'gilt', [x + w * 0.3, 0.06, 0.021])
 }
 const SLATE = { shake: 'britSlate', shakeLight: 'britSlateLight', shakeDeep: 'britSlateDeep', logDeep: 'britSlateDeep' }
-// 階梯狀山牆的石屋：屋脊沿自己的 x；fronts 為要砌石塊與開窗的牆
+// 尖山牆的石屋：屋脊沿自己的 x；fronts 為要砌石塊與開窗的牆
 function manorBlock(L, [x, z], y, rot, { w, d, h, rise, front = [], back = [], left = [], right = [], doors = [], gables = [1, 1], dormers = [], seed = 1 }) {
   const T = placed(L, [x, y, z], rot)
   T.fine(box(w - 0.008, h, d - 0.008), 'britStoneDeep', [0, h / 2, 0])
@@ -16405,18 +16374,19 @@ function manorBlock(L, [x, z], y, rot, { w, d, h, rise, front = [], back = [], l
   const S = retoken(placed(T, [0, h + rise, 0]), SLATE)
   for (const s of [-1, 1]) shakeSlope(S, 0, s, d / 2 + 0.018, rise + 0.012, [-w / 2 + 0.02, w / 2 - 0.02], [-w / 2 + 0.02, w / 2 - 0.02], seed)
   T.fine(rbox(w - 0.03, 0.016, 0.026, 0.006), 'britSlateDeep', [0, h + rise + 0.006, 0])
-  // 階梯山牆
+  // 尖山牆：三角形石牆，兩側沿屋面壓上石條，山尖立一顆石球
   ;[L1, R1].forEach((F, i) => {
     if (!gables[i]) return
-    const n = 7
-    for (let k = 0; k < n; k += 1) {
-      const half = (d / 2 + 0.012) * (1 - k / n)
-      const y0 = h + (rise * k) / n - 0.004
-      F.fine(box(half * 2, rise / n + 0.024, 0.044), 'britStoneDeep', [0, y0 + rise / n / 2 + 0.006, -0.02])
-      rubbleFace(F, -half, half, y0, y0 + rise / n + 0.004, () => true, 0.022, seed + k)
-      for (const s of [-1, 1]) F.fine(box(d / 2 / n + 0.014, 0.01, 0.056), 'britTrim', [s * (half - d / 4 / n), y0 + rise / n + 0.022, -0.02])
+    const [half, top] = [d / 2 + 0.012, rise + 0.024]
+    F.fine(new ExtrudeGeometry(new Shape().moveTo(-half, 0).lineTo(half, 0).lineTo(0, top).closePath(), { depth: 0.044, bevelEnabled: false }), 'britStoneDeep', [0, h - 0.004, -0.042])
+    rubbleFace(F, -half, half, h - 0.004, h + top - 0.012, (px, py) => Math.abs(px) < half * (1 - (py - h + 0.014) / top) - 0.018, 0.022, seed)
+    const slope = Math.atan2(top, half)
+    for (const s of [-1, 1]) {
+      F.fine(box(Math.hypot(half, top) + 0.012, 0.014, 0.058), 'britTrim', [(s * half) / 2, h + top / 2 + 0.002, -0.02], [0, 0, -s * slope])
+      F.fine(box(0.034, 0.03, 0.058), 'britTrim', [s * (half - 0.006), h + 0.004, -0.02])
     }
-    F.fine(box(0.05, 0.03, 0.05), 'britTrim', [0, h + rise + 0.03, -0.02])
+    F.fine(box(0.03, 0.026, 0.05), 'britTrim', [0, h + top + 0.01, -0.02])
+    F.fine(ball(0.012, 9, 7), 'britTrim', [0, h + top + 0.032, -0.02])
   })
   dormers.forEach(([dx, side]) => {
     const D = placed(T, [dx, h + rise * 0.16, side * (d / 2) * 0.86], side > 0 ? 0 : Math.PI)
