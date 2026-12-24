@@ -170,8 +170,7 @@ export default function CollectionCabinet({ goals }) {
           image={imageOf(open)}
           visits={visits[open]}
           position={`${index + 1} / ${models.length}`}
-          onPrev={() => step(-1)}
-          onNext={() => step(1)}
+          onStep={step}
           onClose={() => setOpen(null)}
         />
       )}
