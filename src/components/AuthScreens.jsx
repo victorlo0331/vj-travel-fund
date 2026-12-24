@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSplash } from '../lib/splash.js'
 import { signIn, signOut } from '../services/auth.js'
 import { GoogleIcon } from './Icons.jsx'
 
@@ -19,14 +20,10 @@ const signInErrors = {
   'auth/unauthorized-domain': '這個網址還沒加入 Firebase 的授權網域。',
 }
 
+// 確認登入狀態時沿用 index.html 的開場動畫
 export function LoadingScreen() {
-  return (
-    <Shell>
-      <p role="status" className="text-ink-soft">
-        確認登入狀態中…
-      </p>
-    </Shell>
-  )
+  useSplash()
+  return null
 }
 
 export function LoginScreen() {

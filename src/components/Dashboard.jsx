@@ -17,6 +17,7 @@ import { storeItineraries } from '../services/itinerary.js'
 import { storeTaskCards } from '../services/tripTasks.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
+import { LoadingScreen } from './AuthScreens.jsx'
 import Avatar from './Avatar.jsx'
 import BottomNav, { TABS } from './BottomNav.jsx'
 import CollectionCabinet from './CollectionCabinet.jsx'
@@ -197,9 +198,10 @@ export default function Dashboard({ user, role }) {
     )
   }
   if (!fund) {
+    if (!offline) return <LoadingScreen />
     return (
       <p role="status" className="p-10 text-center text-ink-soft">
-        {offline ? '目前離線，這台裝置還沒有存下資料。連上網路後會自動讀取。' : '讀取中…'}
+        目前離線，這台裝置還沒有存下資料。連上網路後會自動讀取。
       </p>
     )
   }

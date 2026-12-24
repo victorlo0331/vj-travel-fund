@@ -3,6 +3,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import releaseNotes from './src/releaseNotes.js'
+import { startupLinks } from './scripts/startup-screens.js'
+
+const BASE = '/vj-travel-fund/'
 
 // 以建置時間當版本號，每次 npm run build（含 GitHub Actions 部署）都會自動更新。
 const version = new Date().toISOString()
@@ -47,8 +50,14 @@ const offlineFile = {
   },
 }
 
+// iPhone／iPad 的開啟圖：沒有剛好符合螢幕大小的圖時，深色模式下開啟會先黑一下
+const startupScreens = {
+  name: 'startup-screens',
+  transformIndexHtml: () => startupLinks(BASE),
+}
+
 export default defineConfig({
-  base: '/vj-travel-fund/',
+  base: BASE,
   define: { __APP_VERSION__: JSON.stringify(version), __MODEL_FILES__: JSON.stringify(modelFiles) },
-  plugins: [react(), tailwindcss(), versionFile, collectionCheck, offlineFile],
+  plugins: [react(), tailwindcss(), startupScreens, versionFile, collectionCheck, offlineFile],
 })

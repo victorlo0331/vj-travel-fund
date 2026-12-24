@@ -215,12 +215,18 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 細項的地址可一鍵複製或開啟 Google 地圖搜尋。
 - 「✨ 依行程一鍵建立」（空白時的主要按鈕；已有卡片時為列表下方的「✨ 依行程補上任務」，`SuggestTasksModal`）：`src/lib/taskSuggestions.js` 的 `suggestTaskCards(goal, items)` 在本地依航班、住宿（含缺少或待確認的）、跨城移動、景點、美食、季節與換飯店日產生卡片（證件與訂位、門票與預約、網路與支付、行李、必吃清單、兩人必拍），不使用 AI；預覽可逐項取消，確認後才以 `addSuggestedCards` 一次寫入。卡片文件 id 固定為 `{goalId}_auto_{key}`、細項 id 為 `auto_{來源}`，再按一次只補上還沒有的細項，不改動使用者已編輯或勾選的內容。會變動的規定（證件、行動電源、預約）修改前要先查證，不確定的寫「先查官方公告」，不寫死票價。
 
+### 開場動畫
+
+- 打開網站時不可出現黑屏或「讀取中」文字（使用者指定）：開場動畫直接寫在 `index.html` 的 `#splash`（內嵌樣式與 SVG，標題畫成路徑，不依賴字型、CSS 檔與程式），兩個胖嘟嘟的字母 V（莓果粉）與 J（蜜桃色）輪流跳跳、中間愛心跳動並冒出小愛心（使用者指定要有愛心）、小飛機沿虛線飛。只用 transform／opacity 動畫，`prefers-reduced-motion` 時不動；12 秒還沒好就顯示「重新整理」。
+- 收起時機在 `src/lib/splash.js`：讀取中的畫面呼叫 `useSplash()`（`LoadingScreen`：確認登入狀態、等待基金資料），全部讀好且至少播 1.5 秒後淡出 0.4 秒；「本次更新亮點」用 `useSplashGone()` 等動畫收起後才跳出（dialog 在最上層會蓋住動畫）。
+- 手機深色模式：`index.html` 設 `color-scheme: light` 與粉色底。iPhone／iPad 從主畫面開啟時，網頁載入前的畫面只認 `apple-touch-startup-image`，尺寸必須和螢幕完全相同，否則是黑底：清單在 `scripts/startup-screens.js`（由 `vite.config.js` 插入 `<link>`），圖片在 `public/startup/`。改過開場動畫造型或新增機型後執行 `npm run startup` 重畫並一起提交；圖片是動畫的第一格，`--lift` 讓兩者位置對齊。iOS 在「加入主畫面」時就存下開啟圖，已安裝的要重新加入才會更新。
+
 ### 離線查看
 
 - 沒有網路，或連得上網但連不到服務（例如在中國大陸）時，網站仍可打開並查看上次存下的基金、行程與任務；離線時**只能看不能改**，所有寫入先經過 `requireOnline()`（`src/lib/offline.js`）擋下，不排隊等連線後才送出，避免重複記帳。新增任何寫入 Firestore 的函式都要先呼叫它。不使用 Firestore 內建的離線快取（`persistentLocalCache`），因為它會把沒送出的寫入留到下次。
 - 離線副本存在 `localStorage` 的 `vj_offline_*`（`fund`、`session`、`tasks`、`trip_{goalId}`），由 `withCopy` 在每次收到伺服器的最新內容時更新；連線時 `Dashboard` 另把所有旅程的行程與任務先存好（`storeItineraries`、`storeTaskCards`，切回網站超過 10 分鐘再存一次），沒打開過的旅程也能離線看。登出、換帳號或 `permission-denied` 時全部清除（`clearCopies`）。
 - 3 秒內沒有伺服器回應就改顯示副本，頂部顯示「📴 目前離線」與存下的時間（`OfflineBar`、`useOffline`）；連上後自動換成最新內容。離線時停用存入、取出與登出，不顯示發薪日橫幅。`useSession` 在登入服務沒回應時用上次的身分進入。
-- `vite.config.js` 產生 `dist/offline.json`（所有 JS／CSS，不含各國行政區界線），`public/sw.js` 收到 `store-offline` 訊息後事先存好；頁面請求 4 秒沒回應就用存好的頁面；快取比對一律 `ignoreVary`。`index.html` 的 Google 字型不可阻擋畫面。地圖底圖、AI 與匯率更新仍需要網路。
+- `vite.config.js` 產生 `dist/offline.json`（所有 JS／CSS，不含各國行政區界線），`public/sw.js` 收到 `store-offline` 訊息後事先存好；頁面請求 1.5 秒（其他檔案 4 秒）沒回應就用存好的頁面；快取比對一律 `ignoreVary`。`index.html` 的 Google 字型不可阻擋畫面。地圖底圖、AI 與匯率更新仍需要網路。
 
 ### 匯率換算
 
