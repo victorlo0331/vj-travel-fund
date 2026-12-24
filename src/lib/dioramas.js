@@ -16503,7 +16503,7 @@ const mallard = tagged('prop', function mallard(L, [x, y, z], angle, white = fal
   T.fine(box(0.008, 0.0025, 0.005), 'gilt', [0.023, 0.026, 0])
 })
 // 乾砌石牆：沿折線，頂上一排立石
-function dryWall(L, points, height, h = 0.07) {
+function dryWall(L, points, height, h = 0.07, coping = rbox) { // coping 為 box 時壓頂石不磨圓角，長牆用（資料量小）
   points.slice(1).forEach(([x2, z2], i) => {
     const [x1, z1] = points[i]
     const w = Math.hypot(x2 - x1, z2 - z1)
@@ -16513,7 +16513,7 @@ function dryWall(L, points, height, h = 0.07) {
     F.fine(box(w + 0.006, hh, 0.032), 'britStoneDeep', [0, hh / 2, 0])
     for (const s of [0, Math.PI]) rubbleFace(placed(F, [0, 0, s ? -0.016 : 0.016], s), -w / 2, w / 2, 0, hh, () => true, 0.019, i * 7 + s)
     const n = Math.max(1, Math.round(w / 0.022))
-    for (let k = 0; k < n; k += 1) F.fine(rbox(w / n - 0.002, 0.02 + (k % 3) * 0.003, 0.042, 0.004), BRIT_STONES[(k * 5 + i) % 6], [-w / 2 + (w / n) * (k + 0.5), hh + 0.008, 0], [0, 0, 0.1])
+    for (let k = 0; k < n; k += 1) F.fine(coping(w / n - 0.002, 0.02 + (k % 3) * 0.003, 0.042, 0.004), BRIT_STONES[(k * 5 + i) % 6], [-w / 2 + (w / n) * (k + 0.5), hh + 0.008, 0], [0, 0, 0.1])
   })
 }
 function britishManor(b) {
@@ -18123,6 +18123,271 @@ function czechInn(b) {
   const spill = placed(L, [-0.98, 0, 1.04], -0.75)
   wallVine(spill, 0, 0.12, 0.03, -0.004, 5, 1.1, 'tulipWhite')
   wild((x, z) => !street(x, z) && !(z > -1.42 && z < 1.3 && x > -1.16 && x < 1.42) && inset(x, z) > 0.05)
+}
+
+// ---------- 愛爾蘭特色住宿 ----------
+// 愛爾蘭鄉間：白灰泥石屋、厚厚的茅草屋頂、拱形門廊，四周是乾砌石牆與野花
+const IRISH_WALL = { britStone: 'irishLime', britStoneLight: 'irishLimeLight', britStoneDeep: 'irishLimeDeep', britStoneGray: 'irishLime' }
+const IRISH_THATCH = { britThatch: 'irishThatch', britThatchLight: 'irishThatchLight', britThatchDeep: 'irishThatchDeep' }
+// 刷白的石牆：看得出石塊起伏，零星露出灰石；inside(x, y) 為牆面範圍，holes 為門窗 [中心 x, 底 y, 寬, 高]
+function limeStoneWall(F, w, h, holes = [], seed = 0, inside = () => true) {
+  const free = (px, py) => inside(px, py) && !holes.some(([a, c, e, g]) => Math.abs(px - a) < e / 2 + 0.02 && py > c - 0.02 && py < c + g + 0.03)
+  rubbleFace(retoken(F, IRISH_WALL), -w / 2, w / 2, 0, h, (px, py) => free(px, py) && hash2(Math.round(px * 40) + seed, Math.round(py * 50)) < 0.72, 0.03, seed)
+  const n = Math.round(w * h * 13)
+  for (let i = 0; i < n; i += 1) { // 石灰剝落的地方露出原來的石頭
+    const [px, py] = [(hash2(i, seed + 1) - 0.5) * (w - 0.08), 0.03 + hash2(i, seed + 2) * (h - 0.06)]
+    if (free(px - 0.02, py) && free(px + 0.02, py)) F.fine(box(0.03 + hash2(i, seed) * 0.024, 0.017, 0.013), i % 2 ? 'britStoneLight' : 'britStoneGray', [px, py, 0.003])
+  }
+}
+// 轉角的大塊石
+function irishQuoins(F, w, h, sides = [-1, 1]) {
+  for (const s of sides) for (let i = 0; i < Math.floor(h / 0.052); i += 1) F.fine(box(i % 2 ? 0.05 : 0.032, 0.046, 0.017), ['britStoneLight', 'britStoneGray', 'irishLimeDeep'][i % 3], [s * (w / 2 - (i % 2 ? 0.025 : 0.016)), 0.026 + i * 0.052, 0.002])
+}
+// 石樑門窗：上方一塊長石、下方窗台
+function irishWindow(F, x, y, w, h, flowers = true) {
+  gerWindow(F, x, y, w, h, { shutters: false, flowers, frame: 'gerShutterDeep' })
+  F.fine(box(w + 0.05, 0.024, 0.02), 'britStoneGray', [x, y + h + 0.021, 0.004])
+  if (!flowers) F.fine(box(w + 0.036, 0.012, 0.026), 'britStoneLight', [x, y - 0.014, 0.007])
+}
+function irishDoor(F, x, w = 0.1, h = 0.21) {
+  F.fine(box(w + 0.02, h + 0.01, 0.014), 'gerShutterDeep', [x, h / 2, 0.002])
+  for (let i = 0; i < 5; i += 1) F.fine(box(w / 5 - 0.002, h - 0.008, 0.018), i % 2 ? 'kilimRed' : 'gerShutter', [x - w / 2 + (w / 5) * (i + 0.5), h / 2, 0.002])
+  for (const t of [0.2, 0.5, 0.82]) F.fine(box(w - 0.008, 0.012, 0.021), 'gerShutterDeep', [x, h * t, 0.002])
+  F.fine(ball(0.0045, 6, 4), 'gilt', [x + w * 0.34, h * 0.46, 0.014])
+  F.fine(box(w + 0.06, 0.026, 0.022), 'britStoneGray', [x, h + 0.016, 0.004])
+}
+// 刷白的石煙囪，頂上兩支陶管
+function irishChimney(L, [x, y, z], h, pots = 2) {
+  const T = placed(L, [x, y, z])
+  T.fine(box(0.12, h, 0.12), 'irishLime', [0, h / 2, 0])
+  for (let k = 0; k < 4; k += 1) limeStoneWall(placed(T, [Math.sin(k * HALF) * 0.06, 0, Math.cos(k * HALF) * 0.06], k * HALF), 0.12, h, [], k + x * 9)
+  T.fine(box(0.142, 0.016, 0.142), 'britStoneLight', [0, h + 0.004, 0])
+  T.fine(box(0.122, 0.016, 0.122), 'britStoneGray', [0, h + 0.018, 0])
+  for (let i = 0; i < pots; i += 1) {
+    const dx = (i - (pots - 1) / 2) * 0.05
+    T.fine(cyl(0.013, 0.016, 0.046, 12), 'terra', [dx, h + 0.048, 0])
+    T.fine(cyl(0.0165, 0.0165, 0.007, 12), 'terra', [dx, h + 0.07, 0])
+  }
+}
+// 鑄鐵手壓水泵與石砌水槽
+const handPump = tagged('prop', function handPump(L, [x, z], y) {
+  const T = placed(L, [x, y, z])
+  for (let i = 0; i < 10; i += 1) for (let k = 0; k < 2; k += 1) {
+    const a = ((i + k / 2) / 10) * Math.PI * 2
+    T.fine(box(0.02, 0.026, 0.041), BRIT_STONES[(i * 3 + k) % 6], [Math.cos(a) * 0.066, 0.014 + k * 0.027, Math.sin(a) * 0.066], [0, -a, 0])
+  }
+  T.fine(cyl(0.058, 0.058, 0.044, 18), 'britStoneDeep', [0, 0.022, 0])
+  T.fine(cyl(0.057, 0.057, 0.004, 18), 'pool', [0, 0.045, 0])
+  const P = placed(T, [-0.1, 0, 0])
+  P.fine(cyl(0.022, 0.026, 0.014, 12), 'britStoneGray', [0, 0.007, 0])
+  P.fine(cyl(0.011, 0.014, 0.13, 12), 'dutchIron', [0, 0.075, 0])
+  P.fine(cyl(0.0165, 0.0165, 0.042, 12), 'dutchIron', [0, 0.146, 0])
+  P.fine(cap(0.0165, 12, 5), 'dutchIron', [0, 0.166, 0])
+  P.fine(ball(0.005, 6, 5), 'dutchIron', [0, 0.186, 0])
+  P.fine(taperTube(smoothLine([[0.012, 0.136, 0], [0.042, 0.142, 0], [0.056, 0.12, 0]], 8), () => 0.0058, { sides: 7 }), 'dutchIron')
+  P.fine(taperTube(smoothLine([[-0.008, 0.16, 0], [-0.034, 0.158, 0], [-0.052, 0.12, 0], [-0.054, 0.07, 0]], 10), () => 0.0036, { sides: 6 }), 'dutchIron')
+})
+// 農用手推車：兩個大木輪、斜放在地上的車桿
+const farmCart = tagged('prop', function farmCart(L, [x, z], y, rotY) {
+  const T = placed(L, [x, y, z], rotY)
+  const B = placed(T, [0, 0.072, 0])
+  B.fine(box(0.17, 0.008, 0.1), 'gerWoodDeep', [0, 0, 0])
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i += 1) B.fine(box(0.17, 0.018, 0.006), i ? 'gerWoodLight' : 'gerWood', [0, 0.014 + i * 0.02, s * 0.049])
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i += 1) B.fine(box(0.006, 0.018, 0.1), i ? 'gerWood' : 'gerWoodLight', [s * 0.084, 0.014 + i * 0.02, 0])
+  for (const s of [-1, 1]) {
+    const W = placed(T, [-0.02, 0.058, s * 0.066])
+    W.fine(new TorusGeometry(0.054, 0.0055, 6, 24), 'gerWoodDeep')
+    W.fine(cyl(0.011, 0.011, 0.016, 9).rotateX(HALF), 'gerWoodLight')
+    for (let i = 0; i < 6; i += 1) W.fine(box(0.005, 0.106, 0.005), 'gerWood', [0, 0, 0], [0, 0, (i * Math.PI) / 6])
+    T.strut([0.08, 0.07, s * 0.034], [0.24, 0.01, s * 0.03], 0.0048, 'gerWoodDeep', false, 6)
+    T.strut([-0.07, 0.068, s * 0.03], [-0.09, 0.004, s * 0.03], 0.004, 'gerWoodDeep', false, 5)
+  }
+  T.fine(cyl(0.005, 0.005, 0.14, 6).rotateX(HALF), 'gerWoodDeep', [-0.02, 0.058, 0])
+})
+// 五根橫木的農場柵門，從 (x, z) 往 angle 方向開
+function farmGate(L, [x, z], angle, w = 0.24, h = 0.13, y = 0.02) {
+  const F = placed(L, [x, y, z], angle)
+  for (let i = 0; i < 4; i += 1) F.fine(box(w, 0.012, 0.008), i % 2 ? 'gerTable' : 'gerTableLight', [w / 2, 0.026 + (i * (h - 0.03)) / 3, 0])
+  for (const t of [0.02, 0.5, 0.98]) F.fine(box(0.013, h, 0.011), 'gerTable', [w * t, h / 2 + 0.006, 0.002])
+  F.strut([0.01, 0.024, 0.006], [w - 0.01, h - 0.012, 0.006], 0.0052, 'gerTableLight', false, 5)
+}
+
+function irishCottage(b) {
+  const { L, Y, inset, smooth, cells, cobbles, border, stroll, lamps, wild } = townKit(b, '愛爾蘭特色住宿')
+  const T = (part) => retoken(part, IRISH_THATCH)
+  // ---- 地面：碎石中庭、石板步道 ----
+  const flags = [smooth([[-1.7, -0.32], [-1.3, -0.33], [-1.06, -0.32], [-0.86, -0.3]], 20), smooth([[0.3, 1.7], [0.3, 1.3], [0.26, 0.9], [0.12, 0.45], [0.05, 0.05], [0.05, -0.3]], 40)].flat()
+  const nearFlag = nearestOf(flags)
+  const court = insideOf(smooth([[-1.02, -0.7], [-1.04, -0.12], [-0.92, 0.1], [-0.5, 0.18], [-0.1, 0.26], [0.2, 0.3], [0.5, 0.22], [0.7, 0.2], [0.72, -0.5]], 40))
+  const onFlag = (x, z) => nearFlag(x, z) < 0.135
+  const paved = (x, z) => onFlag(x, z) || court(x, z)
+  cells(paved, 'irishGravel', 0.0165)
+  for (let i = 0; i < 1500; i += 1) { // 碎石子
+    const [x, z] = [-1.06 + hash2(i, 3) * 1.8, -0.76 + hash2(i, 7) * 1.1]
+    if (court(x, z) && !onFlag(x, z)) L.fine(box(0.014, 0.009, 0.012), ['irishGravelLight', 'gerCobbleWarm', 'irishGravel', 'gerCobble'][i % 4], [x, 0.0215, z], [0, i, 0])
+  }
+  cobbles(onFlag, [0.082, 0.062], ['gerCobbleLight', 'britStoneLight', 'gerCobble', 'gerCobbleLight', 'britStoneGray'], 0.021)
+
+  // ---- 主屋：屋脊沿 x、兩端石煙囪 ----
+  const [HW, HD, E, RISE] = [1.44, 0.92, 0.62, 0.62]
+  const H = placed(L, [0, Y - 0.012, -0.94])
+  const [front, left, back, right] = [[HD / 2, 0, 0], [0, -HW / 2, -HALF], [-HD / 2, 0, Math.PI], [0, HW / 2, HALF]].map(([pz, px, r]) => placed(H, [px, 0, pz], r))
+  const gableIn = (half, e, rise) => (px, py) => py < e || Math.abs(px) < half * (1 - (py - e) / rise) - 0.02
+  H.fine(box(HW, E, HD), 'irishLime', [0, E / 2, 0])
+  H.fine(gablePane(HD / 2, RISE + 0.03, HW).rotateY(HALF), 'irishLime', [-HW / 2, E, 0])
+  const ground = [[-0.36, 0.13, 0.15, 0.15], [0.46, 0.13, 0.15, 0.15]]
+  const upper = [[-0.38, 0.47, 0.13, 0.15], [0.44, 0.47, 0.13, 0.15]]
+  limeStoneWall(front, HW, E, [...ground, ...upper, [0.05, 0, 0.25, 0.4]], 1)
+  for (const [x, y, w, h] of ground) irishWindow(front, x, y, w, h)
+  for (const [x, y, w, h] of upper) irishWindow(front, x, y, w, h)
+  const backs = [[-0.5, 0.13, 0.11, 0.15], [-0.05, 0.13, 0.11, 0.15], [0.5, 0.13, 0.11, 0.15], [-0.42, 0.44, 0.1, 0.12], [0.1, 0.44, 0.1, 0.12]]
+  limeStoneWall(back, HW, E, [...backs, [0.24, 0, 0.1, 0.21]], 2)
+  for (const [x, y, w, h] of backs) irishWindow(back, x, y, w, h, y < 0.2)
+  irishDoor(back, 0.24)
+  const inGable = gableIn(HD / 2, E, RISE)
+  limeStoneWall(left, HD, E + RISE, [[0.1, 0.62, 0.07, 0.11]], 3, inGable)
+  irishWindow(left, 0.1, 0.62, 0.07, 0.11, false)
+  limeStoneWall(right, HD, E + RISE, [], 4, (px, py) => (py > 0.5 || px > 0.26) && inGable(px, py))
+  for (const F of [front, back]) irishQuoins(F, HW, E - 0.04)
+  irishQuoins(left, HD, E - 0.02)
+  cottageThatch(T(H), HW + 0.1, HD, E, RISE, { brows: [[-0.38, 0.13, 0.115], [0.44, 0.13, 0.115]], over: 0.085 })
+  irishChimney(H, [-HW / 2 + 0.085, E + RISE - 0.16, 0], 0.36)
+  irishChimney(H, [HW / 2 - 0.085, E + RISE - 0.16, 0], 0.36)
+  chimneySmoke(H, [-HW / 2 + 0.085, E + RISE + 0.28, 0], 1)
+  // 拱形門廊：小小的茅草雙坡頂
+  const P = placed(front, [0.05, 0, 0])
+  P.fine(box(0.25, 0.27, 0.13), 'irishLime', [0, 0.135, 0.065])
+  P.fine(gablePane(0.125, 0.13, 0.13), 'irishLime', [0, 0.27, 0])
+  const PF = placed(P, [0, 0, 0.13])
+  limeStoneWall(PF, 0.25, 0.4, [[0, 0, 0.12, 0.23]], 8, gableIn(0.125, 0.27, 0.13))
+  for (const s of [-1, 1]) limeStoneWall(placed(P, [s * 0.125, 0, 0.065], s * HALF), 0.13, 0.27, [], 9 + s)
+  stoneArch(PF, 0, 0.105, 0.225, { stone: ['britStoneLight', 'britStoneGray', 'irishLimeDeep'], band: 0.024, door: 'gerShutterDeep' })
+  PF.fine(box(0.024, 0.032, 0.01), 'suiteLit', [0, 0.165, 0.006])
+  cottageThatch(T(placed(P, [0, 0, 0.078], HALF)), 0.2, 0.25, 0.262, 0.145, { over: 0.045, trim: false })
+  withTag({ kind: 'steps' }, () => { for (let i = 0; i < 2; i += 1) P.fine(rbox(0.26 + i * 0.04, 0.034 - i * 0.017, 0.05, 0.005), 'britStoneLight', [0, 0.018 - i * 0.008, 0.155 + i * 0.034]) })
+  PF.strut([0, 0.33, 0], [0, 0.335, 0.035], 0.003, 'dutchIron', false, 5)
+  PF.fine(cyl(0.012, 0.009, 0.03, 6), 'lamp', [0, 0.306, 0.036])
+  PF.fine(cone(0.0155, 0.012, 6), 'dutchIron', [0, 0.327, 0.036])
+  for (const s of [-1, 1]) { // 門兩側的吊籃
+    const B = placed(front, [0.05 + s * 0.185, 0.24, 0.032])
+    B.strut([0, 0.07, -0.03], [0, 0.07, 0], 0.0022, 'dutchIron', false, 4)
+    B.strut([0, 0.07, 0], [0, 0.02, 0], 0.0014, 'dutchIron', false, 4)
+    B.fine(cap(0.022, 10, 5), 'gerWoodDeep', [0, 0.01, 0], [Math.PI, 0, 0])
+    foliage(B, [0, 0.014, 0], [0.022, 0.012, 0.022], 12, 0.0115, ['moss', 'britRose', 'tulipWhite'], s + 2)
+  }
+  ironSign(front, -0.6, 0.45)
+
+  // ---- 左側的單坡小屋 ----
+  const [lw, ld, l0, l1] = [0.46, 0.72, 0.27, 0.56] // 寬、深、低側牆高、靠主屋的高度
+  const A = placed(L, [-HW / 2 - lw / 2, Y - 0.012, -1.06])
+  const wedge = new Shape([new Vector2(-lw / 2, 0), new Vector2(lw / 2, 0), new Vector2(lw / 2, l1), new Vector2(-lw / 2, l0)])
+  A.fine(new ExtrudeGeometry(wedge, { depth: ld, bevelEnabled: false }), 'irishLime', [0, 0, -ld / 2])
+  const slope = (px) => l0 + ((l1 - l0) * (px + lw / 2)) / lw
+  const [af, al, ab] = [placed(A, [0, 0, ld / 2]), placed(A, [-lw / 2, 0, 0], -HALF), placed(A, [0, 0, -ld / 2], Math.PI)]
+  limeStoneWall(af, lw, l1, [[0.07, 0, 0.1, 0.22]], 11, (px, py) => py < slope(px) - 0.03)
+  limeStoneWall(ab, lw, l1, [], 12, (px, py) => py < slope(-px) - 0.03)
+  limeStoneWall(al, ld, l0, [[0.12, 0.09, 0.09, 0.1]], 13)
+  irishDoor(af, 0.07)
+  irishWindow(al, 0.12, 0.09, 0.09, 0.1, false)
+  irishQuoins(af, lw, l0 - 0.02, [-1])
+  irishQuoins(al, ld, l0 - 0.03)
+  // 單坡茅草：一條條往下的草束
+  const pitch = Math.atan2(l1 - l0, lw)
+  const reach = (lw + 0.09) / Math.cos(pitch)
+  for (let i = 0; i < 84; i += 1) {
+    const z = -ld / 2 - 0.05 + ((ld + 0.1) / 84) * (i + 0.5)
+    for (let k = 0; k < 4; k += 1) {
+      const n = hash2(i, k + 5)
+      const u = -reach + (reach / 4) * (k + 0.5) + lw / 2 / Math.cos(pitch)
+      T(A).fine(box(reach / 4 + 0.012, 0.05 + n * 0.006, (ld + 0.1) / 84 + 0.001), n < 0.42 ? 'britThatch' : n < 0.76 ? 'britThatchLight' : 'britThatchDeep', [u * Math.cos(pitch) - 0.012, (l0 + l1) / 2 + u * Math.sin(pitch) + 0.026 - k * 0.0, z], [0, 0, pitch])
+    }
+  }
+  const rim0 = placed(T(A), [lw / 2 - 0.05, l1 + 0.026, 0])
+  for (let i = 0; i < 11; i += 1) { // 靠牆的壓邊
+    const z = -ld / 2 + (ld / 11) * (i + 0.5)
+    rim0.fine(box(0.1, 0.014, ld / 11 - 0.001), 'britThatchLight', [0.0, -0.005, z], [0, 0, pitch])
+    for (const a of [-1, 1]) rim0.fine(box(0.004, 0.004, 0.07), 'britThatchDeep', [0.0, 0.004, z], [a * 0.0, a * 0.7, pitch])
+  }
+
+  // ---- 右側的側翼：屋脊沿 z，屋簷拱起兩扇老虎窗 ----
+  const [ww, wd, WE, WR] = [1.62, 0.6, 0.4, 0.5]
+  const W = placed(L, [HW / 2 + wd / 2, Y - 0.012, -0.38], -HALF) // 自己的 x = 世界 z、自己的 +z = 世界 −x
+  W.fine(box(ww, WE, wd), 'irishLime', [0, WE / 2, 0])
+  W.fine(gablePane(wd / 2, WR + 0.025, ww).rotateY(HALF), 'irishLime', [-ww / 2, WE, 0])
+  const [wIn, wOut] = [placed(W, [0, 0, wd / 2]), placed(W, [0, 0, -wd / 2], Math.PI)]
+  const [wF, wB] = [placed(W, [ww / 2, 0, 0], HALF), placed(W, [-ww / 2, 0, 0], -HALF)]
+  const inWins = [[0.12, 0.12, 0.1, 0.13], [0.62, 0.12, 0.13, 0.14], [0.11, 0.36, 0.11, 0.125], [0.56, 0.36, 0.11, 0.125]]
+  limeStoneWall(wIn, ww, WE, [...inWins, [0.37, 0, 0.1, 0.21]], 21, (px) => px > -0.1)
+  for (const [x, y, w, h] of inWins.slice(0, 2)) irishWindow(wIn, x, y, w, h, x > 0.5)
+  for (const [x, y, w, h] of inWins.slice(2)) { // 草簷下的老虎窗
+    wIn.fine(box(w + 0.05, h + 0.05, 0.1), 'irishLime', [x, y + h / 2, -0.045])
+    gerWindow(placed(wIn, [0, 0, 0.006]), x, y, w, h, { shutters: false, flowers: false, frame: 'gerShutterDeep' })
+  }
+  irishDoor(wIn, 0.37)
+  withTag({ kind: 'steps' }, () => wIn.fine(rbox(0.16, 0.02, 0.05, 0.005), 'britStoneLight', [0.37, 0.012, 0.03]))
+  const outWins = [[-0.55, 0.13, 0.11, 0.14], [-0.1, 0.13, 0.11, 0.14], [0.4, 0.13, 0.11, 0.14]]
+  limeStoneWall(wOut, ww, WE, outWins, 22)
+  for (const [x, y, w, h] of outWins) irishWindow(wOut, x, y, w, h)
+  const inWing = gableIn(wd / 2, WE, WR)
+  const gWins = [[0.06, 0.13, 0.12, 0.14], [0.05, 0.47, 0.085, 0.12]]
+  limeStoneWall(wF, wd, WE + WR, gWins, 23, inWing)
+  for (const [x, y, w, h] of gWins) irishWindow(wF, x, y, w, h, false)
+  limeStoneWall(wB, wd, WE + WR, [[0, 0.13, 0.11, 0.14]], 24, inWing)
+  irishWindow(wB, 0, 0.13, 0.11, 0.14)
+  irishQuoins(wF, wd, WE)
+  irishQuoins(wB, wd, WE)
+  irishQuoins(wOut, ww, WE - 0.03)
+  cottageThatch(T(placed(W, [-0.02, 0, 0])), ww - 0.02, wd, WE, WR, { brows: [[0.13, 0.105, 0.11], [0.58, 0.105, 0.11]], over: 0.075 })
+  for (const s of [-1, 1]) for (let i = 0; i < 12; i += 1) { // 前端石砌的山牆收邊
+    const t = (i + 0.5) / 12
+    wF.fine(box(0.07, 0.022, 0.07), i % 3 ? 'britStoneLight' : 'britStoneGray', [s * (wd / 2 + 0.02) * (1 - t), WE + 0.03 + WR * t, -0.03], [0, 0, -s * Math.atan2(WR, wd / 2)])
+  }
+  irishChimney(W, [ww / 2 - 0.075, WE + WR - 0.1, 0], 0.27, 1)
+
+  // ---- 乾砌石牆、柵門 ----
+  const flat = () => 0.016
+  dryWall(L, smooth([[-1.12, -1.5], [-1.36, -1.5], [-1.5, -1.38], [-1.53, -1.1], [-1.46, -0.8], [-1.3, -0.52]], 16), flat, 0.13, box)
+  dryWall(L, smooth([[-1.18, -0.14], [-1.12, 0.1], [-1.1, 0.5], [-1.08, 0.86], [-0.96, 1.08], [-0.72, 1.18], [-0.4, 1.18], [0.08, 1.16]], 24), flat, 0.12, box)
+  dryWall(L, smooth([[0.52, 1.16], [0.9, 1.16], [1.2, 1.14], [1.4, 1.02], [1.46, 0.8], [1.47, 0.3], [1.47, -0.3], [1.47, -1.0], [1.44, -1.3], [1.3, -1.45], [1.0, -1.47], [0.4, -1.49], [-0.6, -1.49], [-1.12, -1.48]], 56), flat, 0.12, box)
+  for (const [x, z, h] of [[-1.29, -0.47, 0.2], [-1.2, -0.17, 0.18], [0.12, 1.16, 0.19], [0.48, 1.16, 0.19]]) for (let i = 0; i < 5; i += 1) L.fine(rbox(0.074 - (i % 2) * 0.006, h / 5 - 0.002, 0.074 - (i % 2) * 0.006, 0.006), i === 4 ? 'britStoneLight' : BRIT_STONES[(i * 2 + Math.round(x * 5) + 12) % 6], [x, 0.016 + (h / 5) * (i + 0.5), z])
+  farmGate(L, [0.44, 1.16], Math.PI - 0.42)
+
+  // ---- 中庭：水泵、圓桌、長椅、旅客 ----
+  const yy = 0.026
+  handPump(L, [-0.62, 0.72], yy - 0.01)
+  terraceTable(L, [0.46, -0.14], yy, { chairs: 3, r: 0.056, turn: 0.4, guests: [[0, 'britRose', 'bark'], [1, 'truckBlue', 'cedar'], [2, 'linen', 'cedarDeep']] })
+  slatBench(retoken(placed(L, [0, yy, 0]), { hanokWood: 'gerTable', hanokDark: 'gerWoodDeep' }), [-0.36, -0.4], 0)
+  farmCart(L, [-1.47, -0.42], 0.014, -HALF + 0.12)
+  lamps([[-1.24, -0.62], [-1.3, 0.04]])
+  traveler(L, [-0.42, 0.1], yy, 0.3, ['gerWood', 'graphite', 'bark'], 'cedar')
+  traveler(L, [0.52, 0.62], yy, -0.9, ['gerCanvasDeep', 'gerWoodDeep', 'straw'], 'cedarDeep')
+  stroll(0.26, 1.3, [0, 1], 0.09, 0, ['dutchGreen', 'linen', 'cedar'], 'cedarDeep')
+
+  // ---- 草地上的花、石頭與樹 ----
+  const lawn = placed(L, [0, 0.012, 0])
+  const pot = placed(L, [0, yy - 0.004, 0])
+  for (const [x, z, s, f] of [[-0.55, -0.35, 1.0, 'foxglove'], [-0.14, -0.38, 1.0, 'tulipWhite'], [0.3, -0.36, 1.1, 'foxglove'], [0.62, -0.4, 1.6, null], [0.64, 0.16, 1.2, 'britRose'], [0.32, 0.28, 1.0, 'britRose'], [-0.78, -0.62, 0.9, null], [0.62, -0.14, 0.9, 'tulipRose']]) pottedPlant(pot, [x, z], s, f)
+  coneTree(L, [-0.66, -0.38], 1.35, yy, true)
+  for (const [x, z, n, f, s] of [[-0.94, 0.3, 5, 'foxglove', 1.1], [-0.36, 0.46, 6, 'foxglove', 1.2], [-0.28, 0.98, 5, 'foxglove', 1.1], [0.56, 0.92, 5, 'britRose', 1.1], [-1.24, 0.94, 6, 'foxglove', 1.2], [0.72, 1.32, 5, 'tulipLilac', 1], [1.0, 1.34, 5, 'foxglove', 1.1], [-0.18, 1.34, 4, 'britRose', 1], [1.28, 0.98, 4, 'foxglove', 1], [-0.72, 0.38, 4, 'tulipWhite', 0.9], [-1.32, 0.56, 4, 'britRose', 1]]) foxgloves(L, [x, z], 0.014, n, f, s)
+  for (const [x, z, s, f] of [[-0.84, 0.86, 1, null], [-0.6, 1.02, 0.8, 'tulipWhite'], [-0.06, 0.98, 1.1, null], [-0.84, 0.5, 0.8, null], [0.86, 0.68, 1.1, 'tulipWhite'], [1.1, 0.82, 1.2, 'britRose'], [0.74, 0.86, 0.7, null], [1.34, 0.62, 1, 'britRose'], [0.88, 1.34, 0.8, null], [1.24, 1.36, 1, null], [1.36, 1.24, 0.7, 'tulipWhite'], [-0.4, 1.36, 0.8, null], [0.0, 1.36, 0.9, 'tulipWhite'], [-0.9, 1.34, 0.8, null], [-1.36, 0.3, 0.7, null], [-0.7, 1.4, 0.7, 'britRose']]) azalea(lawn, [x, z], s, f)
+  border([[-0.86, 0.24], [-0.6, 0.3], [-0.42, 0.34]], 0.05)
+  border([[0.6, 0.42], [0.6, 0.72], [0.62, 0.94]], 0.05)
+  border([[1.38, 0.3], [1.39, -0.2], [1.39, -0.9]], 0.035)
+  for (const [x, z, s, f] of [[-1.3, 1.2, 1, 'tulipWhite'], [-1.42, 0.98, 0.8, null], [-1.1, 1.44, 0.9, 'britRose'], [-1.38, 0.72, 0.7, 'tulipWhite'], [1.42, 1.0 + 0.44, 0.6, null], [-0.44, 0.76, 0.7, 'britRose'], [-0.86, 1.06 - 0.36, 0.6, null], [1.02, 1.02, 0.9, null], [0.94, 0.92, 0.6, 'tulipWhite']]) azalea(lawn, [x, z], s, f)
+  for (const [x, z, n, f, s] of [[-1.12, 1.4 - 0.08, 5, 'foxglove', 1.1], [-0.96, 1.46, 5, 'tulipLilac', 1], [-1.42, 1.1, 4, 'foxglove', 1], [-0.5, 1.28, 4, 'tulipLilac', 0.9], [-0.96, 0.52, 5, 'tulipLilac', 1.1], [0.24 - 0.2, 0.78, 5, 'foxglove', 1.1], [0.7, 0.56, 5, 'foxglove', 1.1], [1.18, 1.0, 5, 'tulipLilac', 1.1], [1.44, 1.3, 4, 'foxglove', 1]]) foxgloves(L, [x, z], 0.014, n, f, s)
+  border([[-1.34, 1.08], [-1.2, 1.3], [-1.0, 1.42 - 0.04]], 0.05)
+  border([[-0.94, 0.72], [-0.92, 0.9], [-0.78, 1.02]], 0.045)
+  const rocky = ['britStoneLight', 'taihu', 'britStoneGray']
+  for (const [x, z, r, k] of [[-0.5, 1.42, 0.05, 1], [-0.24, 1.46, 0.04, 2], [0.8, 1.44, 0.035, 3], [1.14, 1.46, 0.05, 4], [-1.4, 0.42, 0.04, 5], [-1.1, 1.24, 0.04, 6], [1.52, 0.1, 0.03, 7]]) crag(L, [x, z], 0.004, r, k, rocky)
+  chestnutTree(L, [-1.44, -1.38], 0.012, 0.6, 0.8)
+  coneTree(L, [1.39, -1.18], 1.5, 0.012)
+  chestnutTree(L, [1.28, 0.74], 0.012, 0.62, 1.4)
+  wallVine(wF, -0.2, 0.03, 0.002, 0.03, 13, 1.25)
+  wallVine(wF, -0.17, 0.4, 0.028, 0.022, 7, 1.1)
+  wallVine(wF, -0.23, 0.3, 0.03, 0.026, 5, 1.0)
+  wallVine(wIn, 0.76, 0.03, 0, 0.03, 11, 1.2)
+  wallVine(wIn, 0.73, 0.32, -0.032, 0.001, 9, 1.0)
+  wild((x, z) => !paved(x, z) && inset(x, z) > 0.05 && !(x > -1.24 && x < 1.36 && z < 0.5 && z > -1.46), 420)
 }
 
 // ---------- 秘魯式特色住宿 ----------
@@ -21920,6 +22185,7 @@ export const DIORAMAS = {
   hotel_british: britishManor,
   hotel_german: germanInn,
   hotel_czech: czechInn,
+  hotel_irish: irishCottage,
   hotel_inca: incaTerraces,
   hotel_russian: snowTerem,
   hotel_himalaya: himalayaLodge,

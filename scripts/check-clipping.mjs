@@ -257,8 +257,10 @@ function checkFootprint(key) {
   return size === FOOTPRINTS[key] || Math.abs(size - FOOTPRINTS[key]) < 0.001 ? [] : [`底座邊長是 ${size}，src/lib/footprints.js 寫的是 ${FOOTPRINTS[key]}，請更新`]
 }
 
+// 不帶參數時檢查全部（建置時一律全部）；開發時可指定：node scripts/check-clipping.mjs hotel_irish
+const only = process.argv.slice(2)
 let total = 0
-for (const key of Object.keys(PLACEHOLDERS)) {
+for (const key of Object.keys(PLACEHOLDERS).filter((k) => !only.length || only.includes(k))) {
   const problems = [...check(key), ...checkFootprint(key)]
   total += problems.length
   if (problems.length) {

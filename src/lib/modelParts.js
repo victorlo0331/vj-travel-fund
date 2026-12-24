@@ -544,6 +544,15 @@ export const SWATCHES = {
   britLaneDeep: ['#BFA280', 'matte'],
   foxglove: ['#C98BB6', 'matte'],
   britRose: ['#E7A3AC', 'matte'],
+  // 愛爾蘭特色住宿：刷白的石牆、茅草與碎石
+  irishLime: ['#F5EEE6', 'matte'],
+  irishLimeLight: ['#FBF7F1', 'matte'],
+  irishLimeDeep: ['#EBE2D8', 'matte'],
+  irishThatch: ['#CFA878', 'matte'],
+  irishThatchLight: ['#DFBD8E', 'matte'],
+  irishThatchDeep: ['#B08A5F', 'matte'],
+  irishGravel: ['#C9B6A2', 'matte'],
+  irishGravelLight: ['#E2D3C1', 'matte'],
   // 歐洲老城（捷克、匈牙利、波蘭）：粉色灰泥牆與奶油色石飾
   townPink: ['#E9BDB6', 'matte'],
   townPinkLight: ['#F1CFC8', 'matte'],
