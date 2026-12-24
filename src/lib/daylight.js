@@ -116,7 +116,7 @@ export function skyIcon(minutes) {
 }
 
 // 入夜後會亮的共用材質與亮度：窗戶、玻璃與燈具加上暖黃自發光（新模型有會發光的材質時加在這裡，微縮導覽與收藏櫃一起生效）
-const GLOWS = { window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12, neonRed: 0.6, neonPink: 0.95, neonGreen: 0.8, neonViolet: 0.85, expoPane: 0.75, pearlGem: 0.75, pearlGemDeep: 0.5, pearlGemLight: 0.9, pearlCopper: 0.22, pearlCopperLight: 0.42, ljGlass: 0.34, ljGlassLight: 0.62, ljGlassDeep: 0.16, ljPane: 0.2, ljPaneLight: 0.45, ljLit: 1.3, ljHall: 0.8, stationGlass: 0.4, stationRoof: 0.1, trainGlass: 0.9, wkLit: 1.25, wkPane: 0.12 }
+const GLOWS = { pvgGlass: 0.8, window: 1.15, cabin: 1.7, glass: 0.6, glassPink: 0.75, skyGlass: 0.9, lanternRed: 0.7, suiteLit: 1, shoji: 0.7, tatami: 0.28, suiteDim: 0.12, neonRed: 0.6, neonPink: 0.95, neonGreen: 0.8, neonViolet: 0.85, expoPane: 0.75, pearlGem: 0.75, pearlGemDeep: 0.5, pearlGemLight: 0.9, pearlCopper: 0.22, pearlCopperLight: 0.42, ljGlass: 0.34, ljGlassLight: 0.62, ljGlassDeep: 0.16, ljPane: 0.2, ljPaneLight: 0.45, ljLit: 1.3, ljHall: 0.8, stationGlass: 0.4, stationRoof: 0.1, trainGlass: 0.9, wkLit: 1.25, wkPane: 0.12 }
 const NEON_GLOW = { neonRed: '#FF4A3C', neonPink: '#FF8E86', neonGreen: '#4FDDB4', neonViolet: '#8C82FF', pearlGem: '#F0457F', pearlGemDeep: '#C22E78', pearlGemLight: '#FF7FB0' } // 霓虹燈維持自己的顏色，其他為暖黃光
 export function applyGlow(kit, glow) {
   for (const [token, strength] of Object.entries(GLOWS)) {

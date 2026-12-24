@@ -3,7 +3,7 @@
 export const FOOTPRINTS = {
   airport: 6.4,
   airport_pvg: 6.4,
-  garden: 2.875,
+  garden: 4.62,
   tower: 3,
   skyline: 3.25,
   cat_hotel: 4.5,

@@ -617,6 +617,15 @@ export const SWATCHES = {
   tulouWoodDeep: ['#7B5141', 'matte'],
   tulouPath: ['#DCC6A6', 'matte'],
   hillStoneWarm: ['#C9B6A4', 'matte'],
+  // 豫園：黃石大假山與玉玲瓏；浦東機場：藍色天花板與玻璃
+  yuRock: ['#C8AE86', 'matte'],
+  yuRockLight: ['#DAC5A0', 'matte'],
+  yuRockDeep: ['#A58C69', 'matte'],
+  yuRockWarm: ['#CDB094', 'matte'],
+  yuJade: ['#CBC5C0', 'matte'],
+  yuJadeDeep: ['#B0A9A6', 'matte'],
+  pvgSky: ['#8FB6CE', 'matte'],
+  pvgGlass: ['#B9D3DE', 'satin'],
   // 歐洲老城（捷克、匈牙利、波蘭）：粉色灰泥牆與奶油色石飾
   townPink: ['#E9BDB6', 'matte'],
   townPinkLight: ['#F1CFC8', 'matte'],
