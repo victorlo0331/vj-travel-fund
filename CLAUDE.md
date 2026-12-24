@@ -137,7 +137,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 「收藏」分頁（`CollectionCabinet`，樣式 `collection.css`）：所有微縮模型擺在玫瑰木收藏櫃上，分成各地住宿（再依地區分層）、景點地標（依 `landmarks` 的 `place` 城市分層）、機場與車站、旅途日常四座櫃子，上方膠囊可只看一座。清單由 `src/lib/collection.js` 從 `HOTEL_STYLES` 與 `modelRegistry` 自動產生，住宿的地區由 `hotelStylesFor` 反推，新增款式不用改這裡。
 - 櫃上只放預先算好的展示圖（`src/assets/collection/{模型 key}.webp`，透明背景、統一角度），不建立 WebGL。新增或改過模型造型後要執行 `npm run thumbs -- {key}` 重新產生並一起提交（`scripts/render-thumbnails.mjs`，需要全域安裝的 Playwright；不帶 key 時補齊缺少的）；住宿缺圖時建置會警告、櫃上改顯示圖示。
 - 解鎖（`visitedModels`）：旅程已按「完成出發」，而且那一天已到（`tripDateOf`；算不出日期時視為去過），那天微縮導覽出現的模型就算去過，待確認的住宿不算。站點由 `src/lib/tripStations.js` 的 `stationsOfTripDay` 產生，與行程頁共用；行程取自這台裝置的離線副本，不新增 Firestore 欄位。
-- 未解鎖的反灰並加鎖頭，但一樣可以點開（使用者指定）。點開為 `CollectionPreview`：`src/lib/showcase.js` 延遲載入，一次只建立一個模型，慢慢自轉，可拖曳、縮放、切換白天／夜景與上下一款；關閉時釋放 WebGL。已收藏的列出是哪趟旅程、哪一天。
+- 未解鎖的反灰並加鎖頭，但一樣可以點開（使用者指定）。點開為 `CollectionPreview`：`src/lib/showcase.js` 延遲載入，一次只建立一個模型，慢慢自轉，可拖曳、縮放、切換白天／夜景與上下一款；關閉時釋放 WebGL。已收藏的列出是哪趟旅程、哪一天。「‹ 1 / N ›」切換按鈕固定在 3D 畫面左下角「看夜景」右邊，高 44px，方便單手操作（使用者指定，不可移回上方）；窄於 360px 時「看夜景」只留圖示，才不會碰到右下角的縮放按鈕。
 - 3D 共用程式：舞台 `src/lib/stage.js`、入夜發光的材質表 `daylight.js` 的 `applyGlow`、循環小動畫 `motions.js` 的 `loopMotion`、相連車站的造型 `modelRegistry.js` 的 `stationPlaceholders`，微縮導覽與收藏櫃一起使用。
 
 ### 旅行
