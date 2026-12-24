@@ -8,7 +8,7 @@ import { ball, capsule, cone, cyl, PLINTH_TOP, puck, rbox, ring, vault } from '.
 import { swimPose } from './motions.js'
 import { STATION_PORTS } from './stationPorts.js'
 import { roofGeometry, taperTube } from './sweptRoof.js'
-import { CAR_GAP, expressCar, localCar } from './trains.js'
+import { CARS, CAR_GAP, EXPRESS_GAP, expressCar, localCar, noseOf } from './trains.js'
 
 const SIZE = 2.3
 
@@ -987,6 +987,11 @@ const rider = (L, x, z, y, turn, n, bag = false, walk = null) => {
   })()
 }
 
+// 停在月台的列車：四節各自是一個會動的零件，開出、進站時一節節在底座邊緣淡出淡入，不會整列伸到底座外面
+function parkTrain(L, car, gap, [x, y, z], motion) {
+  for (const slot of CARS) car(L.rig([x + slot * gap, y, z], { type: 'train', distance: 2.6, half: gap / 2, ...motion }), noseOf(slot))
+}
+
 function modernStation(b) {
   const L = unlined(plinth(b, '現代火車站', 2.6, 1, { ornate: 0.18 }))
   b.outline = 'soft'
@@ -1382,11 +1387,9 @@ function modernStation(b) {
 
   // ---- 列車 ----
   // 第二股道：一長列高速列車，兩端都是流線車頭，從站房底下穿過
-  const express = L.rig([stop, H + 0.016, T2], { type: 'train', dir: [-1, 0], distance: 2.6, track: 1 })
-  for (const [i, end] of [[-1.5, -1], [-0.5, 0], [0.5, 0], [1.5, 1]]) expressCar(express, i * CAR_GAP, end)
+  parkTrain(L, expressCar, EXPRESS_GAP, [stop, H + 0.016, T2], { dir: [-1, 0], edge: E, track: 1 })
   // 第一股道：平常空著，有鐵軌相連時才停區間列車
-  const local = L.rig([stop, H + 0.016, T1], { type: 'train', dir: [1, 0], distance: 2.6, track: 0, hidden: true })
-  for (const i of [-1, 0, 1]) localCar(local, i * CAR_GAP, i)
+  parkTrain(L, localCar, CAR_GAP, [stop, H + 0.016, T1], { dir: [1, 0], edge: E, track: 0, hidden: true })
 }
 const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 // 站前公車：粉白車身、整排車窗與頂部冷氣
@@ -1419,6 +1422,7 @@ function smallStation(b) {
   const { z: T1, gap, end, stop } = STATION_PORTS.small
   const T2 = T1 + gap
   const P = 0.05 // 月台面
+  const PL = 1.146 // 月台半長：和整列列車一樣長，幾乎佔滿底座
   const [Q1, Q2] = [T1 - 0.086, T2 + 0.086] // 月台邊緣
   const FRONT = 0.545 // 對面月台後方的矮石牆
   // ---- 地面：後方草地、道床、兩座月台 ----
@@ -1430,12 +1434,12 @@ function smallStation(b) {
   const platform = (points, edge, s) => {
     L.fine(flatSlab(points, P - 0.004), 'concreteDeep')
     L.fine(flatSlab(points, 0.004), 'platformTop', [0, P - 0.004, 0])
-    L.fine(box(E * 2 - 0.16, 0.007, 0.014), 'pearlTrim', [0, P - 0.0025, edge + s * 0.008])
-    L.fine(box(E * 2 - 0.18, 0.002, 0.009), 'taxi', [0, P + 0.0008, edge + s * 0.034])
-    for (let i = 0; i < 24; i += 1) L.fine(box(0.003, 0.03, 0.001), 'ballastDeep', [-1.05 + i * 0.0915, 0.03, edge - s * 0.0005])
+    L.fine(box(PL * 2 - 0.016, 0.007, 0.014), 'pearlTrim', [0, P - 0.0025, edge + s * 0.008])
+    L.fine(box(PL * 2 - 0.036, 0.002, 0.009), 'taxi', [0, P + 0.0008, edge + s * 0.034])
+    for (let i = 0; i < 25; i += 1) L.fine(box(0.003, 0.03, 0.001), 'ballastDeep', [-1.098 + i * 0.0915, 0.03, edge - s * 0.0005])
   }
-  platform(roundRect(-1.08, 1.1, -0.66, Q1, 0.02), Q1, -1)
-  platform(roundRect(-1.08, 1.1, Q2, FRONT, 0.02), Q2, 1)
+  platform(roundRect(-PL, PL, -0.66, Q1, 0.02), Q1, -1)
+  platform(roundRect(-PL, PL, Q2, FRONT, 0.02), Q2, 1)
   for (let i = 0; i < 14; i += 1) {
     L.fine(box(0.002, 0.0008, 0.22), 'concreteDeep', [-1.0 + i * 0.155, P, -0.39])
     L.fine(box(0.002, 0.0008, 0.2), 'concreteDeep', [-1.0 + i * 0.155, P, 0.42])
@@ -1744,7 +1748,7 @@ function smallStation(b) {
       F.fine(cone(0.0072, 0.01, 4).rotateY(Math.PI / 4), 'stationWood', [-w / 2 + (w / n) * k, h - 0.003, 0.004], [0, 0, 0], [1.1, 1, 0.5])
     }
   })
-  picket([[-1.13, -0.62], [-1.13, -0.28]])
+  picket([[-1.13, -0.62], [-1.13, -0.28]], P)
   picket([[0.8, -1.1], [1.04, -1.1], [1.12, -1.02], [1.12, -0.7]], 0.012)
   picket([[-0.94, -1.1], [-0.3, -1.1]], 0.012, 0.06)
   picket([[0.05, -1.1], [0.72, -1.1]], 0.012, 0.06)
@@ -1758,8 +1762,8 @@ function smallStation(b) {
     }
     L.fine(rbox(x1 - x0 + 0.008, 0.01, 0.034, 0.003), 'pearlTrim', [(x0 + x1) / 2, 0.082, FRONT + 0.014])
   }
-  stoneWall(-1.08, RAMP[0])
-  stoneWall(RAMP[1], 1.1)
+  stoneWall(-PL, RAMP[0])
+  stoneWall(RAMP[1], PL)
   picket([[-0.94, FRONT + 0.014], [-0.55, FRONT + 0.014]], 0.086, 0.052)
   picket([[-0.33, FRONT + 0.014], [0.38, FRONT + 0.014]], 0.086, 0.052)
   picket([[0.62, FRONT + 0.014], [1.09, FRONT + 0.014]], 0.086, 0.052)
@@ -1770,8 +1774,6 @@ function smallStation(b) {
 
   // ---- 前方：石磚小廣場、左前花圃、右側停車場 ----
   const S = 0.014
-  L.fine(box(0.07, 0.014, FRONT - Q2 + 0.01), 'lawn', [-1.118, 0.007, (Q2 + FRONT) / 2 + 0.006])
-  L.fine(box(0.05, 0.014, FRONT - Q2 + 0.01), 'lawn', [1.128, 0.007, (Q2 + FRONT) / 2 + 0.006])
   L.fine(flatSlab(roundRect(-E + 0.006, E - 0.006, FRONT + 0.002, E - 0.006, 0.095, [0, 0, 1, 1]), S - 0.004), 'pearlTrim')
   const paving = [[-0.66, FRONT + 0.004], [0.3, FRONT + 0.004], [0.36, 0.66], [0.31, 0.8], [0.2, 0.93], [0.02, 1.02], [-0.16, 1.07], [-0.18, E - 0.02], [-0.5, E - 0.02], [-0.62, 1.05], [-0.8, 1.0], [-0.92, 0.88], [-0.84, 0.74]]
   L.fine(flatSlab(roundRect(-E + 0.014, 0.1, FRONT + 0.004, E - 0.014, 0.09, [0, 0, 0, 1]), S + 0.002), 'lawn')
@@ -1828,11 +1830,9 @@ function smallStation(b) {
   rider(L, -0.18, 0.9, Y, HALF, 3, false, [[1, 0], 0.08])
 
   // ---- 列車 ----
-  const local = L.rig([stop, 0.016, T1], { type: 'train', dir: [1, 0], distance: 2.4, track: 0 })
-  for (const i of [-1, 0, 1]) localCar(local, i * CAR_GAP, i)
-  // 第二股道平常空著，有鐵軌相連、又沒有連外支線時才停一列短車
-  const short = L.rig([stop, 0.016, T2], { type: 'train', dir: [-1, 0], distance: 2.4, track: 1, hidden: true })
-  for (const i of [-0.5, 0.5]) localCar(short, i * CAR_GAP, i * 2)
+  parkTrain(L, localCar, CAR_GAP, [stop, 0.016, T1], { dir: [1, 0], edge: E, track: 0 })
+  // 第二股道平常空著，有鐵軌相連、又沒有連外支線時才停另一列區間列車
+  parkTrain(L, localCar, CAR_GAP, [stop, 0.016, T2], { dir: [-1, 0], edge: E, track: 1, hidden: true })
 }
 // 點是否在多邊形內（edge：離邊緣至少這麼遠）
 function withinPlan(points, [x, z], edge = 0) {

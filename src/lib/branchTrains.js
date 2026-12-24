@@ -1,16 +1,15 @@
 // 連外支線（railway.js 的 freight）的列車：一班接一班從底板後緣開進車站、在第二股道的月台停一下，再沿支線開走
 // 支線是單線，同一時間只有一列車；一班開出底板，隔 GAP_MS 後下一班（換另一款車頭）才開進來
-// 每列固定三節、和主線列車一樣長，停站時整列對齊月台正中間：高速與電力列車為「車頭＋客車＋車頭」；
-// 蒸汽與柴油列車只有一個車頭（使用者指定）拉兩節客車，單線沒有地方迴轉，所以停站時車頭與尾端的客車原地互換（淡出再淡入），
+// 每列固定四節、和主線列車一樣長（使用者指定要和月台一樣長），停站時整列對齊月台正中間：高速與電力列車為「車頭＋兩節客車＋車頭」；
+// 蒸汽與柴油列車只有一個車頭（使用者指定）拉三節客車，單線沒有地方迴轉，所以停站時車頭與尾端的客車原地互換（淡出再淡入），
 // 列車不必移動、一直停在月台正中間，進站與離站都是車頭在前
 import { BoxGeometry, Group, Matrix4, Mesh } from 'three'
 import { bake, ball, builder, cone, cyl, loft, rbox } from './modelParts.js'
 import { fade } from './motions.js'
+import { CARS, CAR_GAP } from './trains.js'
 
-const CAR_GAP = 0.52 // 相鄰兩節中心的距離
-const CAR_HALF = 0.26 // 半節車的長度
-const SLOTS = [-1, 0, 1] // 三節車離列車中心幾個 CAR_GAP；整列約 1.6，停得進 1.7 長的月台
-const BOGIE = 0.16 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
+const CAR_HALF = CAR_GAP / 2 // 半節車的長度
+const BOGIE = 0.174 // 前後轉向架離車廂中心的距離：車廂兩端都貼著鐵軌，過彎不會甩出去
 const SPEED = 0.95 // 行駛速度（每秒幾單位）
 const BRAKE_MS = 2600 // 進站減速、離站加速各花多久
 const DWELL_MS = 15000 // 停在月台多久（使用者指定至少 15 秒才駛離）
@@ -19,15 +18,15 @@ const SWAP = [5000, 6200, 7400] // 停站幾毫秒時：單車頭列車的兩端
 const SMOKE_COLOR = '#B7A6B0' // 灰紫色的煙，奶油色底板上才看得清楚
 const PUFFS = 30 // 蒸汽火車的煙最多幾團
 const PUFF_EVERY = 80 // 每隔幾毫秒冒一團
-const CHIMNEY = [0.226, 0.163] // 煙囪離車頭中心的距離與離軌面的高度
+const CHIMNEY = [0.245, 0.163] // 煙囪離車頭中心的距離與離軌面的高度
 const EDGE_FADE = 0.55 // 離底板後緣這個距離內逐節淡入淡出
 // 車頭與車廂離軌面不可高過 0.165：支線從主線高架底下穿過，淨高只有約 0.17
 
 const box = (w, h, d) => new BoxGeometry(w, h, d)
 const lying = (r, length, segments = 18) => cyl(r, r, length, segments).rotateZ(Math.PI / 2) // 沿 x 橫躺的圓柱
-// 使用者指定支線列車和主線列車（railway.js 的 buildRideTrain）一樣大：每節長約 0.5、寬 0.15、車頂離軌面約 0.145、間距 0.52。
+// 使用者指定支線列車和主線列車（railway.js 的 buildRideTrain）一樣大：每節長約 0.54、寬 0.15、車頂離軌面約 0.145、間距 CAR_GAP。
 // 下面的零件以設計尺寸畫（長 0.44、寬 0.094、高 0.12），烘焙時一起乘上 SIZE 換成主線的尺寸
-const SIZE = [1.12, 1.15, 1.6]
+const SIZE = [1.215, 1.15, 1.6]
 const HALF_W = 0.047 // 設計尺寸的車身半寬
 const ROUND = [1, 1, SIZE[0] / SIZE[2]] // 圓形零件（鍋爐、煙囪、車燈）抵銷左右方向多出來的放大，放大後仍是圓的
 const RAIL_Z = 0.045 / SIZE[2] // 車輪對齊鋼軌
@@ -189,6 +188,7 @@ function vehicle(kit, name, make) {
   return group
 }
 
+const isMiddle = (slot) => Math.abs(slot) < 1 // 中間的客車
 const clamp = (t) => Math.min(Math.max(t, 0), 1)
 const edgeAlpha = (length, d) => clamp((length - d - CAR_HALF) / EDGE_FADE) // 接近底板後緣時的不透明度
 
@@ -196,8 +196,8 @@ function buildTrain(kit, { key, single, smoke, head, coach: middle }) {
   const group = new Group()
   group.visible = false
   // 兩端放車頭、中間放客車；單車頭列車的兩端另外各備一節客車，和車頭輪流出現
-  const cars = SLOTS.flatMap((slot) =>
-    (slot === 0 ? ['coach'] : single ? ['head', 'coach'] : ['head']).map((kind) => {
+  const cars = CARS.flatMap((slot) =>
+    (isMiddle(slot) ? ['coach'] : single ? ['head', 'coach'] : ['head']).map((kind) => {
       const node = vehicle(kit, `${key}|${kind}`, kind === 'head' ? head : middle)
       group.add(node)
       return { node, slot, kind }
@@ -205,9 +205,9 @@ function buildTrain(kit, { key, single, smoke, head, coach: middle }) {
   )
   // 單車頭列車：進站時車頭在內側、離站時在外側，停站中間兩端互換
   function endAlpha({ slot, kind }, { phase, ms }) {
-    if (!single || slot === 0) return 1
+    if (!single || isMiddle(slot)) return 1
     const swapped = phase === 'out' || (phase === 'dwell' && ms >= SWAP[1])
-    const headSlot = swapped ? 1 : -1
+    const headSlot = swapped ? CARS.at(-1) : CARS[0]
     if ((kind === 'head') !== (slot === headSlot)) return 0
     if (phase !== 'dwell') return 1
     return swapped ? clamp((ms - SWAP[1]) / (SWAP[2] - SWAP[1])) : 1 - clamp((ms - SWAP[0]) / (SWAP[1] - SWAP[0]))
@@ -291,7 +291,7 @@ function buildSmoke(kit, services, timetable) {
       const { path, stop } = services[route]
       const length = path.getLength()
       const forward = phase === 'out' ? 1 : -1
-      const head = stop + away + forward * CAR_GAP
+      const head = stop + away + forward * CARS.at(-1) * CAR_GAP
       const alpha = edgeAlpha(length, head)
       if (!alpha) return
       const at = path.getPointAt(clamp((head + forward * CHIMNEY[0]) / length))
@@ -312,7 +312,7 @@ export function buildBranchTrains(kit, services) {
   const trains = DESIGNS.map((design) => buildTrain(kit, design))
   group.add(...trains.map((train) => train.group))
   // 最後一節也淡出後才算離開底板
-  const trips = services.map(({ path, stop }) => path.getLength() - stop - SLOTS[0] * CAR_GAP - CAR_HALF)
+  const trips = services.map(({ path, stop }) => path.getLength() - stop - CARS[0] * CAR_GAP - CAR_HALF)
   const timetable = (t) => branchTimetable(trips, t)
   const smoke = buildSmoke(kit, services, timetable)
   group.add(smoke.group)

@@ -245,6 +245,8 @@ export function applyMotion(node, motion, p, loop = false) {
         offset = -(1 - easeOut(t)) * motion.distance
         alpha = clamp(t / 0.55)
       }
+      // edge：底座半邊長。這節車廂（半長 half）超出底座邊緣多少就淡出多少，長列車開出時一節節消失，不會懸在底座外
+      if (motion.edge) alpha = 1 - clamp((Math.abs(px + dx * offset) + motion.half - motion.edge) / 0.3)
       node.position.set(px + dx * offset, py, pz + dz * offset)
       fade(node, alpha)
       break
