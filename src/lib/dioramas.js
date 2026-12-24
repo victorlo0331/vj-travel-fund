@@ -19931,6 +19931,465 @@ function nileHouse(b) {
   stroll(-0.03, 1.46, [1, 0], 0.05, HALF, ['tulipRose', 'gerWood', 'straw'], 'cedarDeep')
 }
 
+// ---------- 墨西哥特色住宿 ----------
+// 殖民時期的莊園：L 形兩層拱廊圍著紅陶磚中庭，中間是四瓣形磁磚噴泉，右側有掛著銅鐘的小禮拜堂
+const TERRACOTTA = ['mexTile', 'mexTileLight', 'mexTile', 'mexTileDeep', 'mexTileWarm']
+// 灰泥牆上的斑駁：深淺不一的灰泥塊與露出的紅磚
+function mexPatina(F, w, y0, y1, seed) {
+  for (let k = 0, n = Math.max(2, Math.round((w * (y1 - y0)) / 0.09)); k < n; k += 1) {
+    const [px, py] = [(hash2(seed + k, 1) - 0.5) * (w - 0.13), y0 + 0.03 + hash2(seed + k, 2) * Math.max(0.01, y1 - y0 - 0.1)]
+    for (let a = 0; a < 4; a += 1) for (let r = 0; r < 3; r += 1) if (hash2(a + k * 4, r * 2.3 + seed) > 0.5) F.fine(box(0.024, 0.011, 0.004), r % 2 ? 'mexPinkDeep' : 'mexPinkWarm', [px + (a - 1.5) * 0.027 + (r % 2) * 0.012, py + r * 0.015, 0.0006])
+  }
+}
+// 半圓筒瓦斜面：T 的 +z 為下坡方向，x0～x1 可隨離屋脊的距離 s 改變（limits）
+function tejaSlope(T, y, run, drop, limits, seed = 0) {
+  const len = Math.hypot(run, drop)
+  const tilt = Math.atan2(drop, run)
+  const rows = Math.max(1, Math.round(len / 0.062))
+  for (let r = 0; r < rows; r += 1) {
+    const d = (len / rows) * (r + 0.5)
+    const [x0, x1] = limits((d / len) * run)
+    if (x1 - x0 < 0.02) continue
+    const [py, pz] = [y - Math.sin(tilt) * d, Math.cos(tilt) * d]
+    T.fine(box(x1 - x0, 0.01, len / rows + 0.006), 'mexTileDeep', [(x0 + x1) / 2, py - 0.004, pz], [tilt, 0, 0])
+    const n = Math.max(1, Math.round((x1 - x0) / 0.033))
+    for (let i = 0; i < n; i += 1) T.fine(cyl(0.0112, 0.0142, len / rows + 0.014, 7).rotateX(HALF), TERRACOTTA[Math.floor(hash2(i + seed, r * 1.9) * 5)], [x0 + ((x1 - x0) / n) * (i + 0.5), py + 0.003, pz], [tilt, 0, 0], [1, 1, 1])
+  }
+}
+// 拱廊：圓拱、石柱頭與方石墩；F 的 +z 為正面
+function mexArcade(F, w, n, h, spring, depth = 0.05) {
+  const bw = w / n
+  const r = bw / 2 - 0.026
+  for (let i = 0; i < n; i += 1) {
+    const s = new Shape().moveTo(-bw / 2, spring).lineTo(-r, spring)
+    s.absarc(0, spring, r, Math.PI, 0, true).lineTo(bw / 2, spring).lineTo(bw / 2, h).lineTo(-bw / 2, h).closePath()
+    const x = -w / 2 + bw * (i + 0.5)
+    F.fine(new ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 16 }), 'mexPink', [x, 0, -depth / 2])
+    for (let k = 0; k < 11; k += 1) { // 一塊塊拱石
+      const a = ((k + 0.5) / 11) * Math.PI
+      F.fine(box(0.018, ((r + 0.01) * Math.PI) / 11 - 0.002, depth + 0.01), k % 2 ? 'mexStone' : 'mexStoneLight', [x + Math.cos(a) * (r + 0.007), spring + Math.sin(a) * (r + 0.007), 0], [0, 0, a])
+    }
+  }
+  for (let i = 0; i <= n; i += 1) {
+    const x = -w / 2 + bw * i
+    F.fine(box(0.052, 0.035, 0.06), 'mexStoneDeep', [x, 0.0175, 0])
+    F.fine(cyl(0.02, 0.023, spring - 0.06, 14), 'mexStone', [x, 0.035 + (spring - 0.06) / 2, 0])
+    F.fine(box(0.048, 0.012, 0.056), 'mexStoneLight', [x, spring - 0.02, 0])
+    F.fine(box(0.056, 0.014, 0.062), 'mexStone', [x, spring - 0.007, 0])
+  }
+}
+// 藍白磁磚（talavera）腰帶
+function talaveraBand(F, x0, x1, y, rows = 3, s = 0.022) {
+  const n = Math.max(1, Math.round((x1 - x0) / s))
+  const w = (x1 - x0) / n
+  F.fine(box(x1 - x0 + 0.004, s * rows + 0.008, 0.006), 'kilimCream', [(x0 + x1) / 2, y + (s * rows) / 2, 0.001])
+  for (let i = 0; i < n; i += 1) for (let r = 0; r < rows; r += 1) F.fine(box(w * 0.62, s * 0.62, 0.007), (i + r) % 2 ? 'talavera' : (i + r) % 4 ? 'talaveraLight' : 'mexTile', [x0 + w * (i + 0.5), y + s * (r + 0.5), 0.0022], [0, 0, 0.785])
+}
+// 鐵窗：外凸的鐵欄罩著石框窗
+function mexGrille(F, x, y, w, h) {
+  gerWindow(F, x, y, w, h, { shutters: false, flowers: false, frame: 'mexStoneLight' })
+  F.fine(box(w + 0.05, 0.016, 0.044), 'mexStone', [x, y - 0.014, 0.016])
+  F.fine(box(w + 0.05, 0.016, 0.044), 'mexStone', [x, y + h + 0.014, 0.016])
+  for (let i = 0; i < 6; i += 1) F.fine(box(0.003, h + 0.012, 0.003), 'dutchIron', [x - w / 2 - 0.006 + ((w + 0.012) / 5) * i, y + h / 2, 0.034])
+  for (const t of [0.03, 0.5, 0.97]) F.fine(box(w + 0.016, 0.0034, 0.0045), 'dutchIron', [x, y + h * t, 0.034])
+  for (let i = 0; i < 3; i += 1) F.fine(new TorusGeometry(w * 0.13, 0.0014, 4, 12), 'dutchIron', [x + (i - 1) * w * 0.31, y + h + 0.022, 0.034])
+}
+// 小陽台：木門、鑄鐵欄杆、花盆與上方的紅瓦小披簷
+function mexBalcony(F, x, y, w = 0.17) {
+  F.fine(box(0.13, 0.25, 0.012), 'mexStoneLight', [x, y + 0.125, 0.001])
+  F.fine(box(0.1, 0.232, 0.016), 'nileWood', [x, y + 0.118, 0.001])
+  for (const s of [-1, 1]) {
+    F.fine(box(0.036, 0.1, 0.0175), 'suiteLit', [x + s * 0.0235, y + 0.165, 0.001])
+    F.fine(box(0.036, 0.07, 0.0175), 'nileWoodDeep', [x + s * 0.0235, y + 0.05, 0.001])
+  }
+  F.fine(box(w, 0.016, 0.085), 'mexStone', [x, y - 0.008, 0.042])
+  for (const s of [-1, 1]) F.fine(box(0.018, 0.034, 0.05), 'mexStoneDeep', [x + s * w * 0.34, y - 0.03, 0.024])
+  canalRail(placed(F, [x, y, 0]), [[-w / 2 + 0.006, 0, 0.004], [-w / 2 + 0.006, 0, 0.078], [w / 2 - 0.006, 0, 0.078], [w / 2 - 0.006, 0, 0.004]], 0.017, 0.085)
+  geraniums(F, x, y + 0.03, w * 0.6, Math.round(x * 31 + y * 7))
+  tejaSlope(placed(F, [x, 0, 0]), y + 0.33, 0.085, 0.045, () => [-w / 2 - 0.012, w / 2 + 0.012], x * 7)
+  F.fine(box(w + 0.02, 0.012, 0.012), 'mexPinkLight', [x, y + 0.335, 0.004])
+}
+// 石造尖飾：方座、束腰與圓錐
+function mexFinial(T, [x, y, z], s = 1) {
+  const F = placed(T, [x, y, z])
+  F.fine(box(0.04 * s, 0.022 * s, 0.04 * s), 'mexStone', [0, 0.011 * s, 0])
+  F.fine(new LatheGeometry(smoothLine([[0.012, 0.022, 0], [0.01, 0.032, 0], [0.023, 0.05, 0], [0.018, 0.064, 0], [0.007, 0.08, 0], [0.0045, 0.098, 0], [0.0006, 0.104, 0]], 14).map((p) => new Vector2(p.x * s, p.y * s)), 14), 'mexStoneLight')
+}
+// 粉色圍牆：厚牆、圓頂壓頂
+function mexWall(L, points, y, h = 0.2) {
+  points.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const F = placed(L, [(x1 + x2) / 2, y, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    F.fine(box(w + 0.046, h, 0.046), 'mexPink', [0, h / 2, 0])
+    F.fine(box(w + 0.056, 0.034, 0.056), 'mexPinkDeep', [0, 0.017, 0])
+    F.fine(box(w + 0.062, 0.018, 0.062), 'mexPinkLight', [0, h + 0.004, 0])
+    F.fine(cyl(0.024, 0.024, w + 0.05, 8).rotateZ(HALF), 'mexPinkLight', [0, h + 0.012, 0], [0, 0, 0], [1, 0.55, 1])
+    for (const s of [0, 1]) mexPatina(placed(F, [0, 0, s ? -0.023 : 0.023], s * Math.PI), w, 0.04, h, i * 7 + s)
+  })
+}
+// 四瓣形的輪廓點
+const quatrefoil = (R, n = 72) => Array.from({ length: n }, (_, i) => {
+  const a = (i / n) * Math.PI * 2
+  const q = ((a + Math.PI / 4) % HALF) - Math.PI / 4
+  const r = R * (0.56 * Math.cos(q) + Math.sqrt(0.44 ** 2 - (0.56 * Math.sin(q)) ** 2))
+  return [Math.cos(a) * r, Math.sin(a) * r]
+})
+// 四瓣形噴泉：磁磚池壁、石壓頂與三層水盤
+const talaveraFountain = tagged('prop', function talaveraFountain(L, [x, z], y, R = 0.27) {
+  const W = placed(L, [x, y, z])
+  W.fine(flatSlab(quatrefoil(R + 0.055), 0.016), 'mexStone')
+  const ringShape = (outer, inner) => {
+    const s = shapeOf(quatrefoil(outer))
+    s.holes.push(shapeOf(quatrefoil(inner)))
+    return s
+  }
+  W.fine(slabOf(ringShape(R, R - 0.03), 0.074), 'mexStoneLight')
+  W.fine(slabOf(ringShape(R + 0.01, R - 0.036), 0.014).translate(0, 0.072, 0), 'mexStone')
+  W.fine(flatSlab(quatrefoil(R - 0.028), 0.062), 'nilePool')
+  const line = quatrefoil(R, 96)
+  line.forEach(([px, pz], i) => {
+    const [nx, nz] = line[(i + 1) % 96]
+    const t = -Math.atan2(nz - pz, nx - px)
+    const len = Math.hypot(nx - px, nz - pz)
+    for (let r = 0; r < 2; r += 1) W.fine(box(len * 0.82, 0.021, 0.005), (i + r) % 2 ? 'talavera' : 'talaveraLight', [(px + nx) / 2, 0.028 + r * 0.025, (pz + nz) / 2], [0, t, 0])
+  })
+  const dish = (dy, r) => {
+    W.fine(new LatheGeometry([[0.001, 0], [r * 0.3, 0], [r * 0.82, 0.014], [r, 0.032], [r * 1.03, 0.036], [r * 0.93, 0.036], [r * 0.86, 0.028], [0.001, 0.024]].map(([a, c]) => new Vector2(a, c)), 28), 'mexStoneLight', [0, dy, 0])
+    W.fine(cyl(r * 0.9, r * 0.9, 0.003, 26), 'nilePool', [0, dy + 0.032, 0])
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2 + dy * 9
+      W.fine(taperTube(smoothLine([[Math.cos(a) * r, dy + 0.034, Math.sin(a) * r], [Math.cos(a) * r * 1.12, dy + 0.02, Math.sin(a) * r * 1.12], [Math.cos(a) * r * 1.17, dy - 0.05, Math.sin(a) * r * 1.17]], 6), () => 0.0017, { sides: 4 }), 'snow')
+    }
+  }
+  W.fine(cyl(0.028, 0.04, 0.075, 14), 'mexStone', [0, 0.095, 0])
+  dish(0.128, 0.115)
+  W.fine(cyl(0.018, 0.026, 0.05, 12), 'mexStone', [0, 0.18, 0])
+  dish(0.2, 0.074)
+  W.fine(cyl(0.011, 0.017, 0.04, 10), 'mexStone', [0, 0.248, 0])
+  dish(0.262, 0.042)
+  W.fine(ball(0.014, 10, 8), 'mexStoneLight', [0, 0.304, 0])
+  W.fine(cone(0.008, 0.028, 8), 'mexStoneLight', [0, 0.326, 0])
+})
+// 陶盆裡的團扇仙人掌與柱狀仙人掌
+const nopalPot = tagged('prop', function nopalPot(L, [x, z], y, s = 1, tall = false) {
+  const T = placed(L, [x, y, z], x * 7 + z * 3)
+  T.fine(new LatheGeometry([[0.001, 0], [0.026, 0], [0.036, 0.03], [0.037, 0.044], [0.042, 0.046], [0.041, 0.054], [0.001, 0.05]].map(([a, c]) => new Vector2(a * s, c * s)), 16), 'mexTile')
+  if (tall) {
+    for (const [dx, dz, h] of [[0, 0, 0.17], [0.022, 0.006, 0.11], [-0.018, 0.012, 0.085]]) {
+      T.fine(capsule(0.012 * s, h * s), 'nopal', [dx * s, (0.05 + h / 2) * s, dz * s])
+      for (let i = 0; i < 6; i += 1) T.fine(box(0.0024 * s, h * s, 0.0024 * s), 'nopalLight', [(dx + Math.cos(i * 1.05) * 0.012) * s, (0.05 + h / 2) * s, (dz + Math.sin(i * 1.05) * 0.012) * s])
+    }
+    return
+  }
+  for (const [dx, dy, dz, r, a] of [[0, 0.082, 0, 0.034, 0], [-0.022, 0.128, 0.004, 0.027, 0.5], [0.026, 0.126, -0.004, 0.026, -0.55], [-0.044, 0.162, 0.008, 0.021, 0.7], [0.004, 0.158, 0, 0.024, 0.05], [0.048, 0.158, -0.008, 0.02, -0.7]]) {
+    T.fine(ball(r * s, 12, 9), a > 0.3 ? 'nopalLight' : 'nopal', [dx * s, dy * s, dz * s], [0, 0, a], [0.78, 1, 0.26])
+    if (dy > 0.15) for (const k of [-1, 1]) T.fine(ball(0.0055 * s, 6, 4), 'bougainLight', [(dx + k * 0.008 - Math.sin(a) * r * 0.9) * s, (dy + r * Math.cos(a) * 0.95) * s, dz * s])
+  }
+})
+// 四輪木馬車
+const mexWagon = tagged('prop', function mexWagon(L, [x, z], y, rotY, s = 1.1) {
+  const T = sized(placed(L, [x, y, z], rotY), s)
+  T.fine(box(0.2, 0.009, 0.082), 'nileWood', [0, 0.075, 0])
+  for (const k of [-1, 1]) {
+    for (const h of [0.09, 0.108, 0.126]) T.fine(box(0.19, 0.014, 0.006), h > 0.1 ? 'logLight' : 'nileWood', [-0.005, h, k * 0.043])
+    for (const e of [-0.09, -0.03, 0.03, 0.085]) T.fine(box(0.007, 0.066, 0.008), 'nileWoodDeep', [e, 0.102, k * 0.047])
+    T.fine(box(0.006, 0.05, 0.082), 'nileWood', [k * 0.096, 0.1, 0])
+    for (const [wx, r] of [[-0.068, 0.05], [0.072, 0.036]]) {
+      const W = placed(T, [wx, r + 0.002, k * 0.062])
+      W.fine(new TorusGeometry(r - 0.004, 0.0054, 6, 24), 'nileWoodDeep')
+      W.fine(cyl(0.01, 0.01, 0.016, 10).rotateX(HALF), 'nileWoodDeep')
+      for (let i = 0; i < 6; i += 1) W.fine(box(0.0044, r * 1.9, 0.005), 'logLight', [0, 0, 0], [0, 0, (i * Math.PI) / 6])
+    }
+  }
+  T.fine(rbox(0.05, 0.01, 0.078, 0.003), 'nileWoodDeep', [0.05, 0.138, 0])
+  T.strut([0.1, 0.066, 0], [0.24, 0.006, 0], 0.0045, 'nileWoodDeep', false, 6)
+})
+// 九重葛：沿清單的點一團團垂掛
+const bougainFall = (L, list, s = 1, seed = 1) => list.forEach(([x, y, z], i) => foliage(L, [x, y, z], [0.045 * s, 0.034 * s, 0.045 * s], 14, 0.016, ['bougainLight', 'britRose', 'moss', 'bougainLight', 'bougain', 'parkLeaf'], seed + i * 3))
+// 牆上的鐵提燈
+function mexLantern(F, x, y) {
+  F.strut([x, y + 0.03, 0], [x, y + 0.036, 0.03], 0.0028, 'dutchIron', false, 5)
+  F.fine(cyl(0.012, 0.0095, 0.03, 6), 'lamp', [x, y, 0.03])
+  F.fine(cone(0.0155, 0.013, 6), 'dutchIron', [x, y + 0.021, 0.03])
+  F.fine(cyl(0.0095, 0.006, 0.006, 6), 'dutchIron', [x, y - 0.018, 0.03])
+}
+
+function haciendaMexicana(b) {
+  const { L, Y, inset, smooth, cells, cobbles, kerb, rim, stroll, lamps, wild } = townKit(b, '墨西哥特色住宿')
+  // ---- 地面：圍牆外的石板步道與紅陶磚中庭 ----
+  const [WX, WZ] = [-1.16, 1.12] // 圍牆
+  const curb = smooth([[-1.32, -1.7], [-1.32, -1.2], [-1.32, 0.7], [-1.27, 1.06], [-1.06, 1.26], [-0.7, 1.29], [0.4, 1.29], [1.7, 1.29]], 70)
+  const walk = insideOf([...curb, [1.7, 1.7], [-1.7, 1.7]])
+  const apron = (x, z) => (x > -1.36 && x < WX && z > -0.62 && z < -0.18) || (z > WZ && z < 1.32 && x > 0.06 && x < 0.58)
+  cells((x, z) => walk(x, z) || apron(x, z))
+  cobbles((x, z) => walk(x, z) && !apron(x, z), [0.072, 0.05], ['gerCobbleLight', 'gerCobble', 'gerCobbleWarm', 'gerCobbleLight', 'gerStone'])
+  cobbles(apron, [0.052, 0.042])
+  kerb(curb.filter(([x, z]) => !(z < -0.16 && z > -0.64) && !(x > 0.04 && x < 0.6 && z > 1)))
+  rim((x, z) => walk(x, z))
+  const FC = [-0.02, 0.06]
+  const court = (x, z) => x > WX + 0.02 && x < 1.42 && z > -1.0 && z < WZ - 0.02
+  L.fine(box(1.42 - WX, 0.008, WZ + 1.0), 'mexTileDeep', [(1.42 + WX) / 2, 0.016, (WZ - 1.0) / 2])
+  cobbles((x, z) => court(x, z) && Math.hypot(x - FC[0], z - FC[1]) > 0.27, [0.066, 0.066], TERRACOTTA, 0.02)
+  for (let i = 0; i < 64; i += 1) { // 噴泉外圈的磁磚
+    const line = quatrefoil(0.375, 64)
+    const [[px, pz], [nx, nz]] = [line[i], line[(i + 1) % 64]]
+    L.fine(box(0.026, 0.01, 0.026), i % 2 ? 'talavera' : 'mexStoneLight', [FC[0] + (px + nx) / 2, 0.026, FC[1] + (pz + nz) / 2], [0, -Math.atan2(nz - pz, nx - px) + 0.785, 0])
+  }
+
+  // ---- L 形主屋：兩翼與左前方的方樓，紅陶磚平屋頂 ----
+  const [G, FL, H, PAR] = [0.02, 0.42, 0.88, 0.075]
+  const [X0, X1, Z0] = [-0.82, 1.46, -1.46]
+  const [bx, bz, IX, IZ, PZ] = [0.98, -0.98, 0.7, -0.7, -0.62] // 主牆、拱廊線、方樓前緣
+  const masses = [[X0, X1, Z0, bz], [X0, -0.34, bz, PZ], [bx, X1, bz, 0.02]]
+  for (const [x0, x1, z0, z1] of masses) {
+    L.fine(box(x1 - x0, H, z1 - z0), 'mexPink', [(x0 + x1) / 2, G + H / 2, (z0 + z1) / 2])
+    L.fine(box(x1 - x0 - 0.02, 0.01, z1 - z0 - 0.02), 'mexTileDeep', [(x0 + x1) / 2, G + H + 0.003, (z0 + z1) / 2])
+  }
+  const onRoof = (x, z) => masses.some(([x0, x1, z0, z1]) => x > x0 + 0.03 && x < x1 - 0.03 && z > z0 + 0.03 && z < z1 - 0.03) || (x > X0 + 0.03 && x < -0.37 && z > bz - 0.05 && z < PZ - 0.03) || (x > bx + 0.03 && x < X1 - 0.03 && z > bz - 0.05 && z < -0.01)
+  for (let r = 0, z = Z0 + 0.05; z < 0; r += 1, z += 0.05) for (let k = 0, x = X0 + 0.05; x < X1; k += 1, x += 0.05) if (onRoof(x, z)) L.fine(box(0.046, 0.009, 0.046), TERRACOTTA[Math.floor(hash2(k, r * 1.3) * 5)], [x, G + H + 0.01, z])
+  const outline = [[X0, Z0], [X1, Z0], [X1, 0.02], [bx, 0.02], [bx, bz], [-0.34, bz], [-0.34, PZ], [X0, PZ], [X0, Z0]]
+  outline.slice(1).forEach(([x2, z2], i) => { // 女兒牆、石壓頂與腰線
+    const [x1, z1] = outline[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const F = placed(L, [(x1 + x2) / 2, G, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    F.fine(box(w + 0.03, PAR, 0.034), 'mexPink', [0, H + PAR / 2, 0])
+    F.fine(box(w + 0.05, 0.016, 0.05), 'mexStoneLight', [0, H + PAR + 0.004, 0])
+    if (i !== 3 && i !== 4) F.fine(box(w + 0.03, 0.014, 0.05), 'mexStoneLight', [0, H - 0.03, 0])
+  })
+  for (const [x, z] of [[X0, Z0], [X1, Z0], [X1, 0.02], [bx, 0.02], [bx, bz], [-0.34, PZ], [X0, PZ]]) mexFinial(L, [x, G + H + PAR + 0.01, z], 1.05)
+  // 外牆
+  const west = placed(L, [X0, G, (Z0 + PZ) / 2], -HALF)
+  const pav = placed(L, [(X0 - 0.34) / 2, G, PZ])
+  const north = placed(L, [(X0 + X1) / 2, G, Z0], Math.PI)
+  const east = placed(L, [X1, G, (Z0 + 0.02) / 2], HALF)
+  const south = placed(L, [(bx + X1) / 2, G, 0.02])
+  const quoins = (F, w, sides = [-1, 1]) => { for (const s of sides) for (let i = 0; i < 17; i += 1) F.fine(box(i % 2 ? 0.045 : 0.068, 0.046, 0.014), i % 3 ? 'mexStone' : 'mexStoneLight', [s * (w / 2 - (i % 2 ? 0.02 : 0.032)), 0.04 + i * 0.049, 0.001]) }
+  for (const [F, w, s] of [[west, PZ - Z0, 3], [pav, 0.48, 5], [north, X1 - X0, 7], [east, 1.48, 9], [south, X1 - bx, 11]]) {
+    mexPatina(F, w, 0.08, H - 0.06, s)
+    F.fine(box(w + 0.012, 0.04, 0.014), 'mexStoneDeep', [0, 0.02, 0])
+  }
+  quoins(west, PZ - Z0)
+  quoins(pav, 0.48, [-1])
+  mexBalcony(west, -0.02, 0.47)
+  mexBalcony(pav, 0.0, 0.47)
+  mexGrille(pav, 0.0, 0.12, 0.13, 0.2)
+  talaveraBand(west, -0.36, 0.36, 0.045)
+  for (const x of [-0.3, 0.28]) mexLantern(west, x * 0.55, 0.64)
+  for (const s of [-1, 1]) mexLantern(pav, s * 0.15, 0.62)
+  for (const x of [-0.9, -0.45, 0, 0.45, 0.9]) {
+    mexGrille(north, x, 0.52, 0.11, 0.18)
+    if (x) mexGrille(north, x, 0.12, 0.11, 0.18)
+  }
+  stoneArch(north, 0, 0.13, 0.28, { stone: ['mexStoneLight', 'mexStone', 'mexStoneLight'], door: 'nileWood', band: 0.028 })
+  for (const x of [-0.5, -0.08, 0.34]) for (const y of [0.12, 0.52]) mexGrille(east, x, y, 0.11, 0.18)
+  mexGrille(south, 0.02, 0.52, 0.13, 0.22)
+  for (const [x, y] of [[-0.16, 0.78], [0, 0.78], [0.16, 0.78]]) south.fine(cyl(0.0105, 0.0105, 0.07, 7).rotateX(HALF), 'nileWoodDeep', [x, y, 0.024]) // 外露樑頭
+  // 方樓頂上的波浪山牆
+  const wave = new Shape().moveTo(0.2, 0).lineTo(0.2, 0.03)
+  wave.bezierCurveTo(0.16, 0.03, 0.15, 0.05, 0.145, 0.075).lineTo(0.1, 0.075).bezierCurveTo(0.09, 0.13, 0.03, 0.14, 0, 0.14)
+  curvedGable(pav, wave.getPoints(8).map((q) => [q.x, q.y]), H + PAR, { depth: 0.034, wall: 'mexPink', trim: 'mexStoneLight' })
+  for (const [x, z] of [[-0.42, -1.24], [0.45, -1.24], [1.24, -0.36]]) { // 頂著小瓦頂的煙囪
+    const C = placed(L, [x, G + H + 0.01, z])
+    C.fine(box(0.095, 0.15, 0.095), 'mexPink', [0, 0.075, 0])
+    C.fine(box(0.112, 0.016, 0.112), 'mexStone', [0, 0.152, 0])
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) C.fine(box(0.02, 0.045, 0.02), 'mexPink', [sx * 0.036, 0.18, sz * 0.036])
+    C.fine(box(0.05, 0.045, 0.05), 'suiteDim', [0, 0.18, 0])
+    for (const s of [0, Math.PI]) tejaSlope(placed(C, [0, 0, 0], s), 0.25, 0.07, 0.042, () => [-0.066, 0.066], x * 5 + s)
+    C.fine(cyl(0.012, 0.012, 0.13, 8).rotateZ(HALF), 'mexTileDeep', [0, 0.253, 0])
+  }
+
+  // ---- 內側拱廊、二樓外廊與紅瓦披簷 ----
+  const [ax0, az1] = [-0.34, 0.02]
+  const back = placed(L, [(ax0 + IX) / 2, G, IZ])
+  const side = placed(L, [IX, G, (IZ + az1) / 2], -HALF)
+  mexArcade(back, IX - ax0, 3, FL, 0.205)
+  mexArcade(side, az1 - IZ, 2, FL, 0.205)
+  L.fine(box(IX - ax0 + 0.29, 0.03, bz * -1 + IZ + 0.02), 'mexStone', [(ax0 + IX + 0.28) / 2, G + FL + 0.012, (bz + IZ) / 2])
+  L.fine(box(bx - IX + 0.02, 0.03, az1 - IZ + 0.02), 'mexStone', [(bx + IX) / 2, G + FL + 0.012, (IZ + az1) / 2])
+  for (const [F, w] of [[back, IX - ax0], [side, az1 - IZ]]) { // 樓板線腳
+    F.fine(box(w + 0.03, 0.02, 0.07), 'mexStoneLight', [0, FL + 0.012, 0])
+    F.fine(box(w + 0.03, 0.01, 0.06), 'mexStone', [0, FL - 0.012, 0])
+  }
+  const end = placed(L, [(IX + bx) / 2, G, az1])
+  mexArcade(end, bx - IX, 1, FL, 0.205)
+  end.fine(box(bx - IX + 0.03, 0.02, 0.07), 'mexStoneLight', [0, FL + 0.012, 0])
+  const deck = G + FL + 0.027
+  const post = (x, z, top) => {
+    L.fine(box(0.044, 0.03, 0.044), 'mexStoneDeep', [x, deck + 0.015, z])
+    L.fine(cyl(0.0155, 0.018, top - deck - 0.05, 12), 'mexStone', [x, (deck + 0.02 + top - 0.03) / 2, z])
+    L.fine(box(0.046, 0.022, 0.046), 'mexStoneLight', [x, top - 0.02, z])
+  }
+  const [rTop, rRun, rDrop] = [G + H - 0.045, bx - IX + 0.055, 0.115]
+  const eaveY = rTop - (rDrop * (bx - IX)) / rRun
+  const zEnd = -0.24 // 右翼披簷的盡頭，再過去是露天平台
+  for (let i = 0; i <= 3; i += 1) post(ax0 + 0.02 + ((IX - ax0 - 0.02) / 3) * i, IZ, eaveY - 0.012)
+  for (const z of [-0.47, zEnd]) post(IX, z, eaveY - 0.012)
+  L.fine(box(IX - ax0 + 0.03, 0.02, 0.026), 'nileWoodDeep', [(ax0 + IX) / 2, eaveY - 0.014, IZ])
+  L.fine(box(0.026, 0.02, zEnd - IZ + 0.03), 'nileWoodDeep', [IX, eaveY - 0.014, (IZ + zEnd) / 2])
+  tejaSlope(placed(L, [0, 0, bz]), rTop, rRun, rDrop, (s) => [ax0 + 0.004, bx - s], 3)
+  tejaSlope(placed(L, [bx, 0, 0], -HALF), rTop, rRun, rDrop, (s) => [bz + s, zEnd + 0.045], 9) // 自己的 x = 世界 z
+  L.strut([bx, rTop + 0.012, bz], [bx - rRun, rTop - rDrop + 0.012, bz + rRun], 0.012, 'mexTileDeep', false, 7)
+  for (let i = 0; i < 13; i += 1) L.fine(box(0.012, 0.012, rRun - 0.01), 'nileWood', [ax0 + 0.06 + i * 0.082, rTop - rDrop / 2 - 0.017, bz + rRun / 2], [Math.atan2(rDrop, rRun), 0, 0])
+  canalRail(L, [[ax0 + 0.02, deck, IZ], [IX, deck, IZ], [IX, deck, az1], [bx - 0.01, deck, az1]], 0.026, 0.1)
+  // 廊內的門窗、磁磚腰帶與長椅
+  const inB = placed(L, [(ax0 + bx) / 2, G, bz])
+  const inS = placed(L, [bx, G, (bz + az1) / 2], -HALF)
+  for (const x of [-0.36, 0.06, 0.45]) {
+    stoneArch(inB, x, 0.11, 0.25, { stone: ['mexStoneLight', 'mexStone', 'mexStoneLight'], door: 'nileWood', band: 0.022 })
+    stoneArch(inB, x, 0.1, 0.24, { y: FL + 0.027, stone: ['mexStoneLight', 'mexStone', 'mexStoneLight'], door: 'nileWood', band: 0.02 })
+  }
+  for (const x of [-0.17, 0.25]) { gerWindow(inB, x, 0.13, 0.08, 0.13, { shutters: false, flowers: false, frame: 'mexStoneLight' }); gerWindow(inB, x, FL + 0.13, 0.08, 0.12, { shutters: false, flowers: false, frame: 'mexStoneLight' }) }
+  for (const [a, c] of [[-0.6, -0.44], [-0.28, -0.02], [0.14, 0.37], [0.53, 0.64]]) talaveraBand(inB, a, c, 0.012)
+  for (const x of [-0.08, 0.3]) for (const y of [0, FL + 0.027]) stoneArch(inS, x, 0.11, 0.25, { y, stone: ['mexStoneLight', 'mexStone', 'mexStoneLight'], door: y || x < 0 ? 'nileWood' : 'suiteLit', band: 0.022 })
+  gerWindow(inS, 0.11, FL + 0.13, 0.08, 0.12, { shutters: false, flowers: false, frame: 'mexStoneLight' })
+  for (const [a, c] of [[-0.3, -0.17], [0.0, 0.21], [0.39, 0.5]]) talaveraBand(inS, a, c, 0.012)
+  const yy = 0.028
+  const seats = retoken(placed(L, [0, yy, 0]), { hanokWood: 'nileWood', hanokDark: 'nileWoodDeep' })
+  slatBench(seats, [0.17, -0.92], 0)
+  slatBench(seats, [0.92, -0.3], -HALF)
+  const up = placed(L, [0, deck, 0])
+  for (const [x, z, s, f] of [[-0.24, -0.77, 1.0, 'britRose'], [0.05, -0.77, 0.9, 'bougain'], [0.36, -0.77, 1.0, 'tulipRose'], [0.76, -0.6, 0.9, 'britRose'], [0.76, -0.34, 1.0, 'bougain'], [0.76, -0.08, 0.95, null], [0.9, -0.1, 1.0, 'britRose']]) pottedPlant(up, [x, z], s, f)
+
+  // ---- 右側小禮拜堂：波浪山牆與鐘架，筒瓦屋頂 ----
+  const [cx0, cz0, cz1, CE, CR] = [0.9, 0.2, 0.68, 0.46, 0.17]
+  const [cm, cw] = [(cz0 + cz1) / 2, cz1 - cz0]
+  L.fine(box(X1 - cx0, CE, cw), 'mexPink', [(X1 + cx0) / 2, G + CE / 2, cm])
+  L.fine(gablePane(cw / 2, CR, X1 - cx0 - 0.02).rotateY(HALF), 'mexPink', [cx0 + 0.01, G + CE - 0.002, cm])
+  const nave = placed(L, [0, 0, cm])
+  const [nx0, nx1] = [cx0 + 0.03, X1 + 0.045]
+  for (const s of [0, 1]) tejaSlope(placed(nave, [0, 0, 0], s * Math.PI), G + CE + CR + 0.012, cw / 2 + 0.045, (CR * (cw / 2 + 0.045)) / (cw / 2), () => (s ? [-nx1, -nx0] : [nx0, nx1]), 13 + s)
+  nave.fine(cyl(0.015, 0.015, nx1 - nx0, 8).rotateZ(HALF), 'mexTileDeep', [(nx0 + nx1) / 2, G + CE + CR + 0.018, 0])
+  const front = placed(L, [cx0, G, cm], -HALF)
+  const scroll = new Shape().moveTo(cw / 2 + 0.012, 0).lineTo(cw / 2 + 0.012, 0.03)
+  scroll.bezierCurveTo(0.19, 0.03, 0.17, 0.07, 0.165, 0.1).lineTo(0.13, 0.1).bezierCurveTo(0.12, 0.16, 0.085, 0.18, 0.075, 0.23).lineTo(0, 0.23)
+  front.fine(box(cw + 0.02, CE, 0.04), 'mexPink', [0, CE / 2, -0.012])
+  curvedGable(placed(front, [0, 0, 0.012]), scroll.getPoints(8).map((q) => [q.x, q.y]), CE, { depth: 0.045, wall: 'mexPink', trim: 'mexStoneLight' })
+  const doorF = placed(front, [0, 0, 0.012])
+  stoneArch(doorF, 0, 0.15, 0.3, { stone: ['mexStoneLight', 'mexStone', 'mexStoneLight'], door: 'nileWood', band: 0.032 })
+  doorF.fine(box(0.27, 0.018, 0.026), 'mexStone', [0, 0.355, 0.004])
+  for (const s of [-1, 1]) {
+    doorF.fine(box(0.024, 0.345, 0.018), 'mexStone', [s * 0.12, 0.172, 0.002])
+    mexLantern(doorF, s * 0.185, 0.24)
+    mexFinial(doorF, [s * (cw / 2 - 0.01), CE + 0.035, -0.022], 0.75)
+  }
+  doorF.fine(new TorusGeometry(0.046, 0.011, 7, 24), 'mexStoneLight', [0, 0.445, 0.003])
+  doorF.fine(cyl(0.042, 0.042, 0.01, 22).rotateX(HALF), 'suiteLit', [0, 0.445, 0.002])
+  for (let i = 0; i < 4; i += 1) doorF.fine(box(0.003, 0.084, 0.003), 'mexStone', [0, 0.445, 0.009], [0, 0, (i * Math.PI) / 4])
+  const bell = placed(doorF, [0, CE + 0.235, -0.022]) // 鐘架
+  for (const s of [-1, 1]) bell.fine(box(0.03, 0.09, 0.044), 'mexPink', [s * 0.052, 0.045, 0])
+  const arch = new Shape().moveTo(-0.067, 0).absarc(0, 0, 0.067, Math.PI, 0, true).lineTo(0.037, 0)
+  arch.absarc(0, 0, 0.037, 0, Math.PI, false).closePath()
+  bell.fine(new ExtrudeGeometry(arch, { depth: 0.044, bevelEnabled: false, curveSegments: 14 }), 'mexPink', [0, 0.09, -0.022])
+  bell.fine(new TorusGeometry(0.067, 0.007, 5, 18, Math.PI), 'mexStoneLight', [0, 0.09, 0.012])
+  for (const s of [-1, 1]) bell.fine(box(0.042, 0.012, 0.056), 'mexStoneLight', [s * 0.052, 0.088, 0])
+  bell.strut([-0.04, 0.1, 0], [0.04, 0.1, 0], 0.003, 'nileWoodDeep', false, 6)
+  bell.fine(new LatheGeometry([[0.0006, 0.042], [0.011, 0.04], [0.015, 0.024], [0.018, 0.01], [0.025, 0], [0.0006, 0.002]].map(([a, c]) => new Vector2(a, c)), 16), 'copper', [0, 0.056, 0])
+  mexFinial(bell, [0, 0.158, 0], 0.7)
+  const naveS = placed(L, [(cx0 + X1) / 2, G, cz1])
+  const naveE = placed(L, [X1, G, cm], HALF)
+  for (const x of [-0.08, 0.14]) archedWindow(naveS, x, 0.2, 0.066, 0.16, { trim: 'mexStoneLight' })
+  mexLantern(naveS, 0.03, 0.3)
+  archedWindow(naveE, 0, 0.24, 0.08, 0.17, { trim: 'mexStoneLight' })
+  mexPatina(naveS, X1 - cx0, 0.05, CE, 21)
+  mexPatina(naveE, cw, 0.05, CE, 23)
+
+  // ---- 圍牆、大拱門與左側鐵柵門 ----
+  mexWall(L, [[X0, Z0 + 0.1], [WX, Z0 + 0.1], [WX, -0.63]], G, 0.26)
+  mexWall(L, [[WX, -0.17], [WX, WZ], [0.08, WZ]], G, 0.2)
+  mexWall(L, [[1.44, 0.04], [1.44, cz0 - 0.02]], G, 0.3)
+  mexWall(L, [[0.56, WZ], [1.46, WZ], [1.46, cz1 + 0.02]], G, 0.2)
+  for (const z of [-0.6, -0.2]) { // 鐵門柱
+    L.fine(box(0.082, 0.3, 0.082), 'mexPink', [WX, G + 0.15, z])
+    L.fine(box(0.1, 0.018, 0.1), 'mexStoneLight', [WX, G + 0.306, z])
+    mexFinial(L, [WX, G + 0.314, z], 1.0)
+    mexLantern(placed(L, [WX - 0.041, G, z], -HALF), 0, 0.2)
+  }
+  townGate(L, [WX, -0.555], -HALF, 0.155, 0.23)
+  townGate(L, [WX, -0.245], HALF, 0.155, 0.23)
+  const gate = placed(L, [0.32, G, WZ])
+  const portal = new Shape().moveTo(-0.24, 0).lineTo(-0.24, 0.3)
+  portal.bezierCurveTo(-0.19, 0.3, -0.17, 0.35, -0.16, 0.39).lineTo(-0.115, 0.39).bezierCurveTo(-0.1, 0.46, -0.05, 0.47, 0, 0.47)
+  portal.bezierCurveTo(0.05, 0.47, 0.1, 0.46, 0.115, 0.39).lineTo(0.16, 0.39).bezierCurveTo(0.17, 0.35, 0.19, 0.3, 0.24, 0.3).lineTo(0.24, 0).lineTo(0.125, 0).lineTo(0.125, 0.19)
+  portal.absarc(0, 0.19, 0.125, 0, Math.PI, false).lineTo(-0.125, 0).closePath()
+  gate.fine(new ExtrudeGeometry(portal, { depth: 0.1, bevelEnabled: false, curveSegments: 14 }), 'mexPink', [0, 0, -0.05])
+  const top = new Shape().moveTo(0.24, 0.3).bezierCurveTo(0.19, 0.3, 0.17, 0.35, 0.16, 0.39).lineTo(0.115, 0.39).bezierCurveTo(0.1, 0.46, 0.05, 0.47, 0, 0.47).getPoints(8)
+  const rail = [...top, ...top.slice(0, -1).reverse().map((q) => new Vector2(-q.x, q.y))]
+  rail.slice(1).forEach((q, i) => {
+    const p = rail[i]
+    gate.fine(box(Math.hypot(q.x - p.x, q.y - p.y) + 0.008, 0.018, 0.124), 'mexStoneLight', [(p.x + q.x) / 2, (p.y + q.y) / 2, 0], [0, 0, Math.atan2(q.y - p.y, q.x - p.x)])
+  })
+  for (const f of [0, Math.PI]) {
+    const F = placed(gate, [Math.sin(f) * 0.05, 0, Math.cos(f) * 0.05], f)
+    for (let k = 0; k < 13; k += 1) {
+      const a = ((k + 0.5) / 13) * Math.PI
+      F.fine(box(0.034, 0.029, 0.014), k % 2 ? 'mexStone' : 'mexStoneLight', [Math.cos(a) * 0.14, 0.19 + Math.sin(a) * 0.14, 0.001], [0, 0, a])
+    }
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 4; k += 1) F.fine(box(0.034, 0.044, 0.014), k % 2 ? 'mexStoneLight' : 'mexStone', [s * 0.14, 0.024 + k * 0.047, 0.001])
+      for (let k = 0; k < 6; k += 1) F.fine(box(0.05, 0.046, 0.024), k % 2 ? 'mexStone' : 'mexStoneLight', [s * 0.21, 0.024 + k * 0.049, 0.002]) // 石柱
+      F.fine(box(0.062, 0.018, 0.034), 'mexStoneLight', [s * 0.21, 0.31, 0.004])
+      mexLantern(F, s * 0.215, 0.2)
+    }
+    F.fine(archPane(0.05, 0.075, 0.008), 'mexStoneLight', [0, 0.36, 0.0]) // 小壁龕
+    F.fine(archPane(0.032, 0.058, 0.01), 'mexPinkDeep', [0, 0.367, 0.0])
+  }
+  for (const s of [-1, 1]) {
+    mexFinial(gate, [s * 0.215, 0.315, 0], 1.1)
+    const leaf = placed(gate, [s * 0.12, 0, -0.045], s > 0 ? Math.PI * 0.62 : Math.PI * 0.38) // 往內打開的木門
+    leaf.fine(box(0.116, 0.27, 0.014), 'nileWood', [0.06, 0.137, 0])
+    for (let i = 0; i < 4; i += 1) for (const k of [-1, 1]) leaf.fine(box(0.024, 0.255, 0.004), i % 2 ? 'nileWoodDeep' : 'logLight', [0.018 + i * 0.028, 0.137, k * 0.008])
+    for (const y of [0.05, 0.15, 0.24]) leaf.fine(box(0.112, 0.01, 0.022), 'dutchIron', [0.06, y, 0])
+  }
+
+  // ---- 中庭：噴泉、木棚架、白布棚餐桌與盆栽 ----
+  talaveraFountain(L, FC, yy - 0.006)
+  const [gx0, gx1, gz0, gz1] = [-1.1, -0.86, -1.22, -0.76] // 方樓旁的木棚架
+  for (const x of [gx0, gx1]) for (const z of [gz0, gz1]) L.fine(box(0.024, 0.32, 0.024), 'nileWood', [x, yy + 0.16, z])
+  for (const x of [gx0, gx1]) L.fine(box(0.02, 0.022, gz1 - gz0 + 0.1), 'nileWoodDeep', [x, yy + 0.325, (gz0 + gz1) / 2])
+  for (let i = 0; i < 9; i += 1) L.fine(box(gx1 - gx0 + 0.08, 0.016, 0.018), i % 2 ? 'nileWood' : 'logLight', [(gx0 + gx1) / 2, yy + 0.344, gz0 - 0.03 + i * 0.065])
+  terraceTable(L, [-0.98, -0.98], yy, { chairs: 2, turn: HALF / 2 })
+  terraceTable(L, [-0.62, -0.32], yy, { turn: 0.3, guests: [[1, 'truckBlue', 'cedar']] })
+  slatBench(seats, [-0.58, -0.54], 0)
+  const [tx0, tx1, tz0, tz1] = [-0.86, -0.46, 0.62, 0.94] // 白布棚
+  for (const x of [tx0, tx1]) for (const z of [tz0, tz1]) {
+    L.fine(box(0.018, 0.25, 0.018), 'nileWood', [x, yy + 0.125, z])
+    L.fine(taperTube(smoothLine([[x, yy + 0.245, z], [x + 0.012, yy + 0.15, z], [x + 0.006, yy + 0.06, z], [x + 0.014, yy + 0.02, z]], 7), (t) => 0.011 - 0.006 * Math.sin(t * Math.PI), { sides: 7 }), 'linen')
+  }
+  for (const z of [tz0, tz1]) L.fine(box(tx1 - tx0 + 0.03, 0.014, 0.016), 'nileWoodDeep', [(tx0 + tx1) / 2, yy + 0.25, z])
+  for (let i = 0; i < 10; i += 1) L.fine(box((tx1 - tx0 + 0.05) / 10 + 0.001, 0.005, tz1 - tz0 + 0.05), i % 3 ? 'linen' : 'gerCanvas', [tx0 - 0.02 + (i + 0.5) * ((tx1 - tx0 + 0.04) / 10), yy + 0.262 - Math.sin(((i + 0.5) / 10) * Math.PI) * 0.018, (tz0 + tz1) / 2], [0, 0, -Math.cos(((i + 0.5) / 10) * Math.PI) * 0.14])
+  terraceTable(L, [-0.66, 0.78], yy, { turn: 0.6, r: 0.045, guests: [[0, 'britRose', 'cedarDeep']] })
+  terraceTable(L, [-0.22, 0.82], yy, { turn: 0.2 })
+  const pot = placed(L, [0, yy - 0.004, 0])
+  for (const [x, z, s, f] of [[-0.42, 0.3, 1.0, 'britRose'], [0.3, 0.42, 1.0, 'tulipRose'], [-0.34, -0.3, 1.1, null], [0.34, -0.26, 1.0, 'bougain'], [0.0, -0.61, 1.2, 'britRose'], [0.34, -0.61, 1.1, 'tulipRose'], [0.6, -0.5, 1.4, 'britRose'], [0.6, -0.12, 1.2, 'bougain'], [0.62, 0.14, 1.1, null], [0.62, -0.62, 1.2, null], [0.8, 0.76, 1.0, 'britRose'], [-1.02, 0.6, 1.1, 'bougain'], [-1.02, 0.98, 1.0, null]]) pottedPlant(pot, [x, z], s, f)
+  nopalPot(L, [-0.36, -0.54], yy, 1.1, true)
+  nopalPot(L, [0.8, 0.94], yy, 1.2, true)
+  bigAgave(L, [0.98, 0.9], yy, 0.9)
+  bigAgave(L, [0.64, 0.96], yy, 0.8)
+  traveler(L, [0.44, 0.02], yy, 0.6, ['linen', 'gerWood', 'cedar'], 'cedarDeep')
+  traveler(L, [0.5, 0.1], yy, 0.6, ['britRose', 'tulipRose', 'bark'])
+  // ---- 九重葛 ----
+  bougainFall(L, [[-0.32, 0.08, -0.62], [-0.315, 0.17, -0.63], [-0.32, 0.26, -0.63], [-0.29, 0.34, -0.63], [-0.2, 0.4, -0.64], [-0.1, 0.43, -0.65], [0.0, 0.43, -0.65], [-0.24, 0.46, -0.64]], 0.9, 1)
+  bougainFall(L, [[0.42, 0.42, -0.65], [0.54, 0.41, -0.65], [0.64, 0.4, -0.63], [0.65, 0.41, -0.5], [0.65, 0.39, -0.38], [0.65, 0.33, -0.33], [0.65, 0.25, -0.33], [0.65, 0.17, -0.34]], 0.9, 40)
+  bougainFall(L, [[-1.22, 0.06, -0.8], [-1.22, 0.14, -0.82], [-1.21, 0.22, -0.8], [-1.2, 0.29, -0.86], [-1.2, 0.3, -0.72]], 1.1, 82)
+  bougainFall(L, [[0.78, 0.06, 1.18], [0.78, 0.14, 1.18], [0.74, 0.22, 1.17], [0.86, 0.24, 1.17], [0.96, 0.23, 1.16]], 1.1, 120)
+
+  // ---- 牆外：木馬車、仙人掌、街燈與旅客 ----
+  const s0 = 0.014
+  const lawn = placed(L, [0, s0, 0])
+  mexWagon(L, [-0.36, 1.4], Y, Math.PI)
+  for (const [x, z, s, tall] of [[-1.24, 0.06, 1.15], [-1.25, 0.66, 1.25], [-1.24, -0.94, 1.0], [1.28, 1.22, 1.15], [-1.02, 1.21, 0.9]]) nopalPot(L, [x, z], s0, s, tall)
+  for (const [x, z, s] of [[-1.26, 0.84, 0.8], [-0.72, 1.22, 0.7], [0.7, 1.23, 0.6], [1.04, 1.23, 0.6]]) bigAgave(L, [x, z], s0, s)
+  for (const [x, z, s, f] of [[-1.25, 0.22, 0.55, 'britRose'], [-1.25, 0.42, 0.6, null], [-1.25, -1.1, 0.55, 'bougain'], [-0.12, 1.22, 0.5, 'britRose'], [1.44, 1.22, 0.45, null], [-0.4, -1.53, 0.5, 'bougain'], [0.4, -1.53, 0.5, null], [1.1, -1.53, 0.5, 'britRose'], [1.53, -1.0, 0.5, null], [1.53, -0.3, 0.5, 'bougain'], [1.53, 0.4, 0.5, null]]) azalea(lawn, [x, z], s, f)
+  oliveTree(L, [-1.37, -1.36], s0, 1.75, false)
+  oliveTree(L, [1.24, 0.9], yy, 2.1, false)
+  lamps([[-1.42, -1.0], [-0.72, 1.36], [1.14, 1.4]], 0.31)
+  traveler(L, [0.86, 1.4], Y, 0.6, ['gerCanvasDeep', 'truckBlue', 'cedar'], 'cedarDeep')
+  traveler(L, [0.74, 1.44], Y, 0.3, ['tulipRose', 'linen', 'straw'])
+  stroll(-1.45, 0.5, [0, 1], 0.12, 0, ['linen', 'gerWoodDeep', 'straw'])
+  wild((x, z) => !walk(x, z) && !apron(x, z) && (x < WX - 0.05 || z > WZ + 0.05 || z < -1.5 || x > 1.5) && inset(x, z) > 0.05)
+}
+
 // ---------- 秘魯式特色住宿 ----------
 // 馬丘比丘：雲霧中的山峰、層層梯田、無頂的石造遺跡、茅草石屋與羊駝
 const INCA_STONES = ['incaStone', 'incaStoneLight', 'incaStone', 'incaStoneDeep', 'incaStoneLight']
@@ -23731,6 +24190,7 @@ export const DIORAMAS = {
   hotel_belgian: belgianCanal,
   hotel_polish: polishTownhouses,
   hotel_nile: nileHouse,
+  hotel_mexican: haciendaMexicana,
   hotel_inca: incaTerraces,
   hotel_russian: snowTerem,
   hotel_himalaya: himalayaLodge,
