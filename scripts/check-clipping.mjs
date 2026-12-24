@@ -1,5 +1,5 @@
 // 微縮模型穿模檢查：npm run check:models（npm run build 會先跑這支，有穿模就中止建置）
-// 逐一組裝 placeholders.js 的每個模型（含 dioramas.js 的微縮場景），用每個零件的方向包圍盒（OBB）互相比對：
+// 逐一組裝 modelShapes.js 的每個模型（含 dioramas.js 的微縮場景），用每個零件的方向包圍盒（OBB）互相比對：
 // 1. 會動的小人與車船（walk／drive）沿整段移動路徑取樣，不可碰到建築、立體地面（抬高的廣場、草地、水池）、固定小物件與其他小人車船
 // 2. 停著的車（標記 vehicle、沒有動作）同上，只檢查原地
 // 3. 固定小物件（路燈、樹、盆栽，標記 prop）、獨立大樓（building）與天橋高架（bridge）不可插進建築或彼此；比自己底部高不到 PROP_GROUND 的地面不算（標記 steps 的階梯與低平台一律要算）
@@ -8,7 +8,8 @@
 import { Box3, DoubleSide, Matrix4, Ray, Vector3 } from 'three'
 import { OBB } from 'three/examples/jsm/math/OBB.js'
 import { MeshBVH } from 'three-mesh-bvh'
-import { PLACEHOLDERS } from '../src/lib/placeholders.js'
+import { PLACEHOLDERS } from '../src/lib/modelShapes.js'
+import { FOOTPRINTS } from '../src/lib/footprints.js'
 import { builder } from '../src/lib/modelParts.js'
 import { swimPose } from '../src/lib/motions.js'
 
@@ -248,9 +249,17 @@ function markingProblems(parts) {
   return problems
 }
 
+// 底座邊長另外列在 footprints.js（微縮導覽在模型組裝好之前就要排站點）：兩邊要一致
+function checkFootprint(key) {
+  const b = builder()
+  PLACEHOLDERS[key](b)
+  const size = b.ownBase ? b.size : undefined
+  return size === FOOTPRINTS[key] || Math.abs(size - FOOTPRINTS[key]) < 0.001 ? [] : [`底座邊長是 ${size}，src/lib/footprints.js 寫的是 ${FOOTPRINTS[key]}，請更新`]
+}
+
 let total = 0
 for (const key of Object.keys(PLACEHOLDERS)) {
-  const problems = check(key)
+  const problems = [...check(key), ...checkFootprint(key)]
   total += problems.length
   if (problems.length) {
     console.log(`\n✗ ${key}：${problems.length} 處問題`)

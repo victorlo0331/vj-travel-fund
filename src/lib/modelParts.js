@@ -1,24 +1,25 @@
 // 微縮模型的共用零件：材質色票、幾何零件、組裝器（builder）與依材質合併（bake）
 // placeholders.js（簡易占位模型）與 dioramas.js（粉色等角微縮場景）共用
 import {
-  BackSide, BufferGeometry, DoubleSide, Float32BufferAttribute,
+  BackSide, BufferAttribute, BufferGeometry, DoubleSide, Float32BufferAttribute,
   CapsuleGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
   Euler,
   LatheGeometry,
+  Matrix3,
   Matrix4,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   Quaternion,
+  Sphere,
   SphereGeometry,
   TorusGeometry,
   Vector2,
   Vector3,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // ---------- 材質 ----------
 const FINISHES = {
@@ -884,25 +885,92 @@ export function builder() {
   return { add, strut, rig, parts, rigs }
 }
 
-// 依材質合併成少數網格，另外合併一份給描邊用
-export function bake(kit, parts) {
-  const byToken = new Map()
-  const outlined = []
-  const temporary = []
-  for (const { geometry, token, matrix, outline } of parts) {
-    const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-    geometry.dispose()
-    piece.applyMatrix4(matrix)
-    for (const name of Object.keys(piece.attributes)) if (name !== 'position' && name !== 'normal') piece.deleteAttribute(name)
-    temporary.push(piece)
-    if (!byToken.has(token)) byToken.set(token, [])
-    byToken.get(token).push(piece)
-    if (outline) outlined.push(piece)
+// 把一組零件合併成一份陣列（位置、法線、頂點索引與包圍球）
+function mergeList(parts) {
+  let vertices = 0
+  let corners = 0
+  for (const { geometry } of parts) {
+    if (!geometry.attributes.normal) geometry.computeVertexNormals()
+    vertices += geometry.attributes.position.count
+    corners += geometry.index ? geometry.index.count : geometry.attributes.position.count
   }
-  const meshes = [...byToken].map(([token, list]) => ({ geometry: kit.own(mergeGeometries(list)), material: kit.material(token), token }))
-  const outline = outlined.length ? kit.own(mergeGeometries(outlined)) : null
-  temporary.forEach((piece) => piece.dispose())
-  return { meshes, outline }
+  const position = new Float32Array(vertices * 3)
+  const normal = new Float32Array(vertices * 3)
+  const index = vertices > 65535 ? new Uint32Array(corners) : new Uint16Array(corners)
+  const turn = new Matrix3()
+  let base = 0
+  let at = 0
+  for (const { geometry, matrix } of parts) {
+    const { array: p, count } = geometry.attributes.position
+    const n = geometry.attributes.normal.array
+    const m = matrix.elements
+    const t = turn.getNormalMatrix(matrix).elements
+    for (let i = 0; i < count; i += 1) {
+      const from = i * 3
+      const to = (base + i) * 3
+      const [x, y, z] = [p[from], p[from + 1], p[from + 2]]
+      position[to] = m[0] * x + m[4] * y + m[8] * z + m[12]
+      position[to + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]
+      position[to + 2] = m[2] * x + m[6] * y + m[10] * z + m[14]
+      const [u, v, w] = [n[from], n[from + 1], n[from + 2]]
+      const nx = t[0] * u + t[3] * v + t[6] * w
+      const ny = t[1] * u + t[4] * v + t[7] * w
+      const nz = t[2] * u + t[5] * v + t[8] * w
+      const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
+      normal[to] = nx / length
+      normal[to + 1] = ny / length
+      normal[to + 2] = nz / length
+    }
+    if (geometry.index) {
+      const { array, count: total } = geometry.index
+      for (let i = 0; i < total; i += 1) index[at + i] = base + array[i]
+      at += total
+    } else {
+      for (let i = 0; i < count; i += 1) index[at + i] = base + i
+      at += count
+    }
+    base += count
+  }
+  return { position, normal, index, sphere: sphereOf(position) }
+}
+// 包圍球 [x, y, z, 半徑]：先算好，第一次繪製時就不必在主執行緒逐點計算
+function sphereOf(position) {
+  const low = [Infinity, Infinity, Infinity]
+  const high = [-Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < position.length; i += 3)
+    for (let k = 0; k < 3; k += 1) {
+      const value = position[i + k]
+      if (value < low[k]) low[k] = value
+      if (value > high[k]) high[k] = value
+    }
+  const [cx, cy, cz] = low.map((value, k) => (value + high[k]) / 2)
+  let far = 0
+  for (let i = 0; i < position.length; i += 3) far = Math.max(far, (position[i] - cx) ** 2 + (position[i + 1] - cy) ** 2 + (position[i + 2] - cz) ** 2)
+  return [cx, cy, cz, Math.sqrt(far)]
+}
+// 依材質合併成少數網格，另外合併一份給描邊用；只有陣列、沒有材質，可以在背景執行緒執行
+export function mergeParts(parts) {
+  const byToken = new Map()
+  for (const part of parts) {
+    if (!byToken.has(part.token)) byToken.set(part.token, [])
+    byToken.get(part.token).push(part)
+  }
+  const outlined = parts.filter(({ outline }) => outline)
+  return { meshes: [...byToken].map(([token, list]) => ({ token, ...mergeList(list) })), outline: outlined.length ? mergeList(outlined) : null }
+}
+// 合併好的陣列 → 幾何
+export function geometryOf(kit, { position, normal, index, sphere: [x, y, z, radius] }) {
+  const geometry = kit.own(new BufferGeometry())
+  geometry.setAttribute('position', new BufferAttribute(position, 3))
+  geometry.setAttribute('normal', new BufferAttribute(normal, 3))
+  geometry.setIndex(new BufferAttribute(index, 1))
+  geometry.boundingSphere = new Sphere(new Vector3(x, y, z), radius)
+  return geometry
+}
+// 少量零件（列車、底板風景）直接在主執行緒合併成幾何
+export function bake(kit, parts) {
+  const { meshes, outline } = mergeParts(parts)
+  return { meshes: meshes.map(({ token, ...data }) => ({ token, geometry: geometryOf(kit, data), material: kit.material(token) })), outline: outline && geometryOf(kit, outline) }
 }
 
 // 小盆栽／樹叢

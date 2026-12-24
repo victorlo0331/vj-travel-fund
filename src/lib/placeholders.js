@@ -1,75 +1,13 @@
-// 微縮導覽框的占位模型：只用 three 內建幾何＋圓角方塊組成，做出陶瓷／軟膠玩具質感
-// - 材質分層：釉面（屋頂、球體）、軟膠（牆面）、玫瑰金屬（點綴）、薄紫玻璃（窗格、帷幕）
+// 微縮模型：把背景組裝好的零件（modelLoader.js）變成場景裡的模型
+// - 造型在 modelShapes.js 與 dioramas.js，組裝很花時間，一律在背景執行緒進行，畫面不會卡住
 // - 每個模型依材質合併成少數幾個網格（手機繪製次數少），再加一層反面外擴的細描邊
-// - 每個模型底部在 y = 0、占地約 2.2 × 2.2；同一種模型在場景中只烘焙一次（createKit 快取），卸載時一次釋放
-// - 機場、豫園、東方明珠、陸家嘴、飯店、遊樂園為自帶底座與名牌的微縮場景（dioramas.js）
-import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
-import { DIORAMAS } from './dioramas.js'
+// - 每個模型底部在 y = 0；同一種模型在同一個 kit 只建立一次幾何（kit.baked），卸載時一次釋放
+import { CanvasTexture, CatmullRomCurve3, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
 import { createFireworks } from './fireworks.js'
-import { awning, bake, ball, builder, cone, cyl, ring, rbox, tree } from './modelParts.js'
-export { SWATCHES, createKit, puck } from './modelParts.js'
-
-// ---------- 類別通用 ----------
-
-// 商圈購物：粉色店面、展示櫥窗、條紋遮陽棚、招牌、購物袋與禮物盒
-function catShop(b) {
-  b.add(rbox(1.42, 1.0, 0.8), 'pinkSoft', [-0.15, 0.5, -0.3])
-  b.add(rbox(1.5, 0.1, 0.88, 0.04), 'pinkDeep', [-0.15, 1.05, -0.3])
-  b.add(rbox(1.0, 0.24, 0.06, 0.03), 'rose', [-0.15, 1.25, 0.05])
-  for (const x of [-0.45, -0.15, 0.15]) b.add(ball(0.035, 8, 6), 'white', [x, 1.25, 0.09])
-  for (const x of [-0.58, 0.28]) {
-    b.add(rbox(0.42, 0.4, 0.04, 0.02), 'glass', [x, 0.42, 0.11])
-    b.add(rbox(0.46, 0.04, 0.08, 0.015), 'white', [x, 0.2, 0.13])
-  }
-  b.add(rbox(0.26, 0.52, 0.04, 0.02), 'gold', [-0.15, 0.27, 0.11])
-  awning(b, [-0.15, 0.84, 0.3], 1.4, 7)
-  b.add(rbox(0.32, 0.38, 0.16, 0.03), 'berry', [0.76, 0.19, 0.6])
-  b.add(ring(0.09, 0.018, Math.PI), 'gold', [0.76, 0.38, 0.6])
-  b.add(rbox(0.26, 0.32, 0.14, 0.03), 'pink', [0.5, 0.16, 0.78], [0, 0.45, 0])
-  b.add(ring(0.075, 0.016, Math.PI), 'gold', [0.5, 0.32, 0.78], [0, 0.45, 0])
-  b.add(rbox(0.26, 0.22, 0.26, 0.03), 'white', [0.92, 0.11, 0.24])
-  b.add(rbox(0.27, 0.23, 0.05, 0.01), 'rose', [0.92, 0.11, 0.24])
-  b.add(rbox(0.05, 0.23, 0.27, 0.01), 'rose', [0.92, 0.11, 0.24])
-}
-
-// 寄放行李：圓角行李箱（直條紋、提把、拉桿、輪子、貼紙、吊牌）
-function catLuggage(b) {
-  b.add(rbox(0.9, 1.15, 0.5, 0.1), 'pink', [0, 0.7, 0])
-  for (const x of [-0.22, 0.22]) b.add(rbox(0.05, 1.08, 0.52, 0.02), 'pinkDeep', [x, 0.7, 0])
-  b.add(ring(0.16, 0.035, Math.PI), 'gold', [0, 1.28, 0])
-  for (const x of [-0.12, 0.12]) b.add(cyl(0.02, 0.02, 0.4, 8), 'gold', [x, 1.45, -0.2])
-  b.add(rbox(0.3, 0.05, 0.05, 0.02), 'gold', [0, 1.66, -0.2])
-  for (const x of [-0.34, 0.34]) for (const z of [-0.16, 0.16]) b.add(cyl(0.065, 0.065, 0.06, 14), 'creamDeep', [x, 0.07, z], [Math.PI / 2, 0, 0])
-  b.add(cyl(0.12, 0.12, 0.02, 20), 'berry', [0.08, 0.9, 0.26], [Math.PI / 2, 0, 0])
-  b.add(cyl(0.08, 0.08, 0.02, 18), 'white', [-0.06, 0.5, 0.26], [Math.PI / 2, 0, 0])
-  b.add(rbox(0.13, 0.18, 0.02, 0.02), 'cream', [0.38, 1.05, 0.27], [0, 0, 0.2])
-}
-
-// 其他景點：三層小塔（翹簷＋寶頂）、小樹、長椅
-function catDefault(b) {
-  const x = -0.3
-  b.add(rbox(0.9, 0.14, 0.9), 'stone', [x, 0.07, 0])
-  const tiers = [[0.66, 0.42, 0.14], [0.48, 0.32, 0.72], [0.34, 0.26, 1.2]]
-  for (const [w, h, y] of tiers) {
-    b.add(rbox(w, h, w), 'cream', [x, y + h / 2, 0])
-    b.add(rbox(w * 0.5, h * 0.5, 0.03, 0.01), 'glassPink', [x, y + h / 2, w / 2])
-    b.add(cone(w * 1.0, 0.24, 4), 'pinkDeep', [x, y + h + 0.1, 0], [0, Math.PI / 4, 0])
-  }
-  b.add(cyl(0.025, 0.04, 0.3, 8), 'gold', [x, 1.85, 0])
-  b.add(ball(0.05), 'berry', [x, 2.02, 0])
-  tree(b, [0.62, -0.25], 0.95)
-  b.add(rbox(0.5, 0.05, 0.16, 0.02), 'pink', [0.55, 0.22, 0.6])
-  b.add(rbox(0.5, 0.16, 0.04, 0.02), 'pink', [0.55, 0.33, 0.52])
-  for (const sx of [-0.2, 0.2]) b.add(cyl(0.02, 0.02, 0.2, 6), 'gold', [0.55 + sx, 0.1, 0.6])
-}
-
-// 地標：airport、airport_pvg、garden、tower、skyline 與 cat_hotel、cat_park 為微縮場景（dioramas.js）；其餘類別為簡易模型
-export const PLACEHOLDERS = {
-  ...DIORAMAS,
-  cat_shop: catShop,
-  cat_luggage: catLuggage,
-  cat_default: catDefault,
-}
+import { FOOTPRINTS } from './footprints.js'
+import { loadModel } from './modelLoader.js'
+import { geometryOf } from './modelParts.js'
+export { createKit, puck } from './modelParts.js'
 
 // 微縮場景的名牌：把文字畫成貼圖貼在底座前方的名牌上（同一個名稱只畫一次）
 function plateOf(kit, { text, width, height, position, strong = false, gilded = false }) {
@@ -119,25 +57,32 @@ function plateOf(kit, { text, width, height, position, strong = false, gilded = 
 }
 
 // 沒有自帶底座的模型放在站點的圓形底座上（直徑 2.5）
-export const PAD_SIZE = 2.5
-// 模型在畫面上的占地邊長：排站點時先問（同一種只烘焙一次，之後建立模型時直接沿用）
-export function footprintOf(kit, type) {
-  const key = PLACEHOLDERS[type] ? type : 'cat_default'
-  if (!kit.baked.has(key)) buildPlaceholder(kit, key)
-  return kit.baked.get(key).size
+const PAD_SIZE = 2.5
+// 模型在畫面上的占地邊長與是否自帶底座：排站點時還沒組裝好，從 footprints.js 查
+export const footprintOf = (key) => FOOTPRINTS[key] ?? PAD_SIZE
+export const hasOwnBase = (key) => key in FOOTPRINTS
+
+// 先準備好一種模型（背景組裝），之後 buildPlaceholder 才能建立；urgent：排到最前面
+export async function prepareModel(kit, key, urgent = false) {
+  if (kit.baked.has(key)) return
+  const raw = await loadModel(key, urgent)
+  if (kit.baked.has(key)) return
+  const bakedOf = ({ meshes, outline }) => ({
+    meshes: meshes.map(({ token, ...data }) => ({ token, geometry: geometryOf(kit, data), material: kit.material(token) })),
+    outline: outline && geometryOf(kit, outline),
+  })
+  const rigs = raw.rigs.map(({ pivot, motion, ...parts }) => ({
+    pivot,
+    motion: motion.curve ? { ...motion, curve: new CatmullRomCurve3().fromJSON(motion.curve) } : motion,
+    ...bakedOf(parts),
+  }))
+  kit.baked.set(key, { ...raw, ...bakedOf(raw), rigs, plate: raw.plate && plateOf(kit, raw.plate) })
 }
 
-// 建立一個占位模型（同一種只烘焙一次，之後共用幾何）
+// 建立一個模型（要先 prepareModel；同一種共用幾何）
 const FLAT_GROUND = new Set(['tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet', 'reefWater', 'canLake', 'aurora'])
-export function buildPlaceholder(kit, type) {
-  const key = PLACEHOLDERS[type] ? type : 'cat_default'
-  if (!kit.baked.has(key)) {
-    const b = builder()
-    PLACEHOLDERS[key](b)
-    const rigs = b.rigs.map(({ pivot, motion, parts }) => ({ pivot, motion, ...bake(kit, parts) }))
-    kit.baked.set(key, { ...bake(kit, b.parts), rigs, plate: b.plate && plateOf(kit, b.plate), ownBase: Boolean(b.ownBase), fit: b.fit ?? 1, size: b.size ?? PAD_SIZE, soft: b.outline === 'soft', fireworks: b.fireworks })
-  }
-  const { meshes, outline, rigs, plate, ownBase, fit, size, soft, fireworks } = kit.baked.get(key)
+export function buildPlaceholder(kit, key) {
+  const { meshes, outline, rigs, plate, ownBase, fit, soft, fireworks } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
     for (const { geometry, material, token } of list) {
@@ -177,7 +122,6 @@ export function buildPlaceholder(kit, type) {
     group.add(label)
   }
   group.scale.setScalar(fit) // 場景依武康大樓的比例等比放大（plinth 的 scale）
-  group.userData.size = size // 畫面上的占地邊長（微縮導覽依此排站距、光圈與風景留白）
   group.userData.ownBase = ownBase // 自帶底座：場景不再畫站點的圓形底座
   return group
 }

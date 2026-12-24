@@ -29,7 +29,7 @@ try {
       async ([root, name, size]) => {
         await document.fonts.ready
         const { renderThumbnails } = await import(`${root}src/lib/showcase.js`)
-        return renderThumbnails(document.body, [name], size)[name]
+        return (await renderThumbnails(document.body, [name], size))[name]
       },
       [base, key, SIZE],
     )
