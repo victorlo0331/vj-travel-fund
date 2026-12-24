@@ -2,7 +2,7 @@
 // 新增場景或改底座時要一併更新；scripts/check-clipping.mjs 會核對，不一致就中止建置
 export const FOOTPRINTS = {
   airport: 6.4,
-  airport_pvg: 6.4,
+  airport_pvg: 7.38,
   garden: 4.62,
   tower: 3,
   skyline: 3.25,
