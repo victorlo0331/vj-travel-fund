@@ -255,7 +255,7 @@ function fin(points, t) {
   return new ExtrudeGeometry(shape, { depth: t, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 2, curveSegments: 4 }).translate(0, 0, -t / 2)
 }
 // look：塗裝色票；lite 為停著的遠景飛機，圓形零件用較少的面（一座機場停十幾架時）
-function plane(L0, [x0, z0], angle, size = 1, fly = null, { body = 'white', wing: wingToken = 'white', tail = 'roof', stripe = 'roof', lite = false } = {}) {
+function plane(L0, [x0, z0], angle, size = 1, fly = null, { body = 'white', wing: wingToken = 'white', tail = 'roof', stripe = 'roof', lite = false, line = 'pinkDeep', door = 'pinkSoft', metal = 'gold', dark = 'roofDeep', nozzle = 'dusty', badge = 'blossom' } = {}) {
   const sides = (n) => (lite ? Math.max(6, Math.round(n * 0.4)) : n)
   const L = fly ? L0.rig([x0, 0, z0], fly) : L0
   const [x, z] = fly ? [0, 0] : [x0, z0]
@@ -265,7 +265,7 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null, { body = 'white', wing
   // 機身與腰線
   put(fuselage(sides(28) + (lite ? 5 : 0)), body)
   fine(box(0.25, 0.006, FUSE_R * 2 + 0.003).translate(0.035, FUSE_Y - 0.008, 0), stripe)
-  fine(box(0.22, 0.003, FUSE_R * 2 + 0.002).translate(0.03, FUSE_Y - 0.016, 0), 'pinkDeep')
+  fine(box(0.22, 0.003, FUSE_R * 2 + 0.002).translate(0.03, FUSE_Y - 0.016, 0), line)
   // 駕駛艙擋風玻璃：沿機鼻上緣排成一圈四片，順著機鼻往前下的斜面貼在表面上
   const COCKPIT_X = 0.236
   const cockpitR = fuseRadius(COCKPIT_X) - 0.0015
@@ -278,7 +278,7 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null, { body = 'white', wing
       fine(cyl(0.0058, 0.0058, 0.004, sides(12)).rotateX(Math.PI / 2).translate(lx, FUSE_Y + 0.011, side * 0.0425), 'cabin')
     }
     // 前艙門（接空橋）
-    fine(rbox(0.017, 0.032, 0.006, 0.002).translate(0.19, FUSE_Y + 0.001, side * (fuseRadius(0.19) - 0.002)), 'pinkSoft')
+    fine(rbox(0.017, 0.032, 0.006, 0.002).translate(0.19, FUSE_Y + 0.001, side * (fuseRadius(0.19) - 0.002)), door)
   }
   // 主翼：後掠下單翼＋上反角＋翼尖小翼（右翼 side 1、左翼 side −1）
   const WING_Y = FUSE_Y - 0.026
@@ -294,17 +294,17 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null, { body = 'white', wing
     const ey = WING_Y + 0.105 * Math.sin(tilt) - 0.03
     fine(rbox(0.05, 0.022, 0.007, 0.003).translate(0.018, ey + 0.02, ez), wingToken)
     put(cyl(0.021, 0.017, 0.085, lite ? 12 : 18).rotateZ(-Math.PI / 2).translate(0.045, ey, ez), wingToken)
-    fine((lite ? new TorusGeometry(0.019, 0.0038, 4, 12) : ring(0.019, 0.0038)).rotateY(Math.PI / 2).translate(0.088, ey, ez), 'gold')
-    fine(cyl(0.017, 0.017, 0.004, lite ? 10 : 16).rotateZ(-Math.PI / 2).translate(0.086, ey, ez), 'roofDeep')
-    fine(cone(0.006, 0.012, 10).rotateZ(-Math.PI / 2).translate(0.09, ey, ez), 'gold') // 風扇鼻錐
-    fine(cyl(0.011, 0.008, 0.02, 12).rotateZ(-Math.PI / 2).translate(-0.006, ey, ez), 'dusty') // 尾噴口
+    fine((lite ? new TorusGeometry(0.019, 0.0038, 4, 12) : ring(0.019, 0.0038)).rotateY(Math.PI / 2).translate(0.088, ey, ez), metal)
+    fine(cyl(0.017, 0.017, 0.004, lite ? 10 : 16).rotateZ(-Math.PI / 2).translate(0.086, ey, ez), dark)
+    fine(cone(0.006, 0.012, 10).rotateZ(-Math.PI / 2).translate(0.09, ey, ez), metal) // 風扇鼻錐
+    fine(cyl(0.011, 0.008, 0.02, 12).rotateZ(-Math.PI / 2).translate(-0.006, ey, ez), nozzle) // 尾噴口
   }
   // 機尾（使用者提醒注意機尾）：機身尾錐往上收，後掠垂直尾翼帶背鰭、上緣圓潤，兩側有圓形徽記；水平尾翼後掠、略帶上反角
   const tailTop = FUSE_Y + FUSE_R + tailLift(-0.2) - 0.012
   put(fin([[-0.09, FUSE_Y + 0.036], [-0.15, FUSE_Y + 0.052], [-0.215, tailTop + 0.11], [-0.25, tailTop + 0.115], [-0.262, tailTop + 0.1], [-0.268, tailTop - 0.005], [-0.18, FUSE_Y + 0.03]], 0.007), tail)
   for (const side of [-1, 1]) {
     fine(cyl(0.017, 0.017, 0.003, 18).rotateX(Math.PI / 2).translate(-0.225, tailTop + 0.06, side * 0.0058), 'white')
-    fine(ball(0.008, 12, 8).scale(1, 1, 0.3).translate(-0.225, tailTop + 0.06, side * 0.0072), 'blossom')
+    fine(ball(0.008, 12, 8).scale(1, 1, 0.3).translate(-0.225, tailTop + 0.06, side * 0.0072), badge)
     const stab = plate([[-0.19, side * 0.008], [-0.235, side * 0.1], [-0.262, side * 0.1], [-0.262, side * 0.008]], 0.005)
     put(stab.rotateX(-side * 0.06).translate(0, FUSE_Y + 0.006 + tailLift(-0.23), 0), wingToken)
   }
@@ -312,8 +312,8 @@ function plane(L0, [x0, z0], angle, size = 1, fly = null, { body = 'white', wing
   fine(ball(0.005, 8, 6).translate(-0.02, FUSE_Y + FUSE_R + 0.002, 0), 'lamp') // 機背防撞燈
   // 起落架：機鼻一組、主翼下兩組（深色輪胎）
   const gear = (lx, lz, wheels) => {
-    fine(cyl(0.0035, 0.0035, FUSE_Y - FUSE_R + 0.004).translate(lx, (FUSE_Y - FUSE_R + 0.004) / 2 + 0.008, lz), 'gold')
-    for (const dz of wheels) fine(cyl(0.011, 0.011, 0.007, 12).rotateX(Math.PI / 2).translate(lx, 0.011, lz + dz), 'roofDeep')
+    fine(cyl(0.0035, 0.0035, FUSE_Y - FUSE_R + 0.004).translate(lx, (FUSE_Y - FUSE_R + 0.004) / 2 + 0.008, lz), metal)
+    for (const dz of wheels) fine(cyl(0.011, 0.011, 0.007, 12).rotateX(Math.PI / 2).translate(lx, 0.011, lz + dz), dark)
   }
   gear(0.19, 0, [-0.006, 0.006])
   for (const side of [-1, 1]) gear(-0.03, side * 0.04, [-0.007, 0.007])
@@ -24864,6 +24864,8 @@ const PVG = {
   gates: [-1.16, -0.795, -0.43, -0.065, 0.3, 0.665, 1.03],
   deck: 0.12, // 高架車道與磁浮的高度
 }
+// 客機配色：白色機身、藍色尾翼（通用塗裝，不對應任何真實航空公司）
+const PVG_JET = { body: 'pvgPlane', wing: 'pvgWing', tail: 'pvgTail', stripe: 'pvgTail', line: 'pvgWing', door: 'pvgWing', metal: 'pvgSeam', dark: 'pvgDark', nozzle: 'pvgSeam', badge: 'pvgTail' }
 const PVG_BEND = 0.127 // 滑行道轉角的半徑（平行滑行道到跑道的一半）
 
 // 會動的那架飛機（兩側各一架）：機頭朝航廈停靠，機尾甩向北邊後推，往南滑到跑道頭對正，向北起飛；
@@ -25195,8 +25197,8 @@ const pvgBaggage = tagged('vehicle', function pvgBaggage(L, [x, z], angle, carts
   for (let i = 0; i < carts; i += 1) {
     const cx = -0.036 - i * 0.034
     V.fine(box(0.027, 0.004, 0.02), 'pvgSeam', [cx, 0.009, 0])
-    V.fine(rbox(0.012, 0.013, 0.016, 0.002), ['pvgTree', 'pvgTrim', 'pvgWall'][i % 3], [cx - 0.006, 0.0175, 0])
-    V.fine(rbox(0.01, 0.01, 0.015, 0.002), ['pvgTrim', 'pvgSeam', 'pvgTreeLight'][i % 3], [cx + 0.006, 0.016, 0])
+    V.fine(rbox(0.012, 0.013, 0.016, 0.002), ['pvgTail', 'pvgTrim', 'pvgWall'][i % 3], [cx - 0.006, 0.0175, 0])
+    V.fine(rbox(0.01, 0.01, 0.015, 0.002), ['pvgTrim', 'pvgSeam', 'pvgWall'][i % 3], [cx + 0.006, 0.016, 0])
     V.fine(box(0.01, 0.002, 0.003), 'pvgDark', [cx + 0.017, 0.008, 0])
     for (const s of [-1, 1]) V.fine(cyl(0.004, 0.004, 0.003, 6).rotateX(HALF), 'pvgDark', [cx, 0.005, s * 0.009])
   }
@@ -25245,7 +25247,7 @@ function pvgGarage(L, [x0, x1, z0, z1], seed) {
   }
   // 屋頂：車格線與停好的車（位置依編號固定，留幾格空位）
   const top = F * 3
-  const tokens = ['white', 'pvgTree', 'pvgSeam', 'pvgTrim', 'pvgRoofDeep', 'pvgBus']
+  const tokens = ['white', 'pvgTail', 'pvgSeam', 'pvgTrim', 'pvgRoofDeep', 'pvgBus']
   const bays = Math.floor((d - 0.07) / 0.034)
   for (const s of [-1, 1]) {
     for (let i = 0; i <= bays; i += 1) L.fine(box(0.052, 0.001, 0.0018), 'pvgLine', [cx + s * 0.052, top + 0.0008, cz - (bays * 0.034) / 2 + i * 0.034])
@@ -25415,7 +25417,7 @@ function pudongAirport(b) {
     const stand = (F, index, flying = null) => {
       pvgBridge(F, !empty.includes(index))
       if (flying) return
-      plane(F, [PVG.gate - PVG.pier[1], 0], Math.PI, PVG.plane, null, { lite: true, body: 'pvgPlane', wing: 'pvgWing', tail: 'pvgTail', stripe: 'pvgTrim' })
+      plane(F, [PVG.gate - PVG.pier[1], 0], Math.PI, PVG.plane, null, { ...PVG_JET, lite: true })
     }
     PVG.gates.forEach((z, i) => {
       const F = placed(L, [X(PVG.pier[1]), 0, z], side > 0 ? 0 : Math.PI)
@@ -25429,7 +25431,7 @@ function pudongAirport(b) {
         pvgBaggage(F, [0.3, -0.07], -0.5, 2)
         pvgTruck(F, [0.24, 0.1], 2.4)
       } else stand(F, z, z === active)
-      if (z === active) plane(L, [X(PVG.gate), z], HALF, PVG.plane, pvgTrip(side, z, side > 0 ? 0 : 23500))
+      if (z === active) plane(L, [X(PVG.gate), z], HALF, PVG.plane, pvgTrip(side, z, side > 0 ? 0 : 23500), PVG_JET)
       // 機身旁的地勤車
       else if (i % 2) pvgBaggage(F, [0.31, -0.1], HALF + 0.2, 1)
       else pvgTruck(F, [0.165, -0.085], 0.3, i % 4 === 0)
@@ -25441,7 +25443,7 @@ function pudongAirport(b) {
   const endPlane = (x, z, rot) => {
     const F = placed(L, [x, 0, z], rot)
     pvgBridge(F, true)
-    plane(F, [PVG.gate - PVG.pier[1], 0], Math.PI, PVG.plane, null, { lite: true, body: 'pvgPlane', wing: 'pvgWing', tail: 'pvgTail', stripe: 'pvgTrim' })
+    plane(F, [PVG.gate - PVG.pier[1], 0], Math.PI, PVG.plane, null, { ...PVG_JET, lite: true })
   }
   endPlane(-0.95, PVG.pierZ[1], -HALF)
   endPlane(0.95, PVG.pierZ[1], -HALF)
@@ -25493,15 +25495,15 @@ function pudongAirport(b) {
   for (const side of [-1, 1]) {
     const [right, left] = lanes[side]
     pvgRolling(L, right, side > 0 ? 0.36 : 0.62, DECK + 0.003, 26000, true, (V) => drawCoach(V))
-    pvgRolling(L, right, side > 0 ? 0.68 : 0.33, DECK + 0.003, 26000, true, (V) => drawCoach(V, 'pvgTrim', 'pvgTree'))
-    pvgRolling(L, left, side > 0 ? 0.5 : 0.45, DECK + 0.003, 21000, true, (V) => drawCar(V, side > 0 ? 'pvgTree' : 'white'))
+    pvgRolling(L, right, side > 0 ? 0.68 : 0.33, DECK + 0.003, 26000, true, (V) => drawCoach(V, 'pvgTrim', 'pvgTail'))
+    pvgRolling(L, left, side > 0 ? 0.5 : 0.45, DECK + 0.003, 21000, true, (V) => drawCar(V, side > 0 ? 'pvgTail' : 'white'))
     pvgRolling(L, left, side > 0 ? 0.16 : 0.84, DECK + 0.003, 21000, true, (V) => drawCar(V, 'pvgRoofDeep'))
   }
   // 地面環路上的巴士與小車（逆時針、靠右）
   const orbit = new CatmullRomCurve3([...ringRoad].reverse().map(([x, z]) => v3(x * 0.925, 0, z * 0.972)), true, 'centripetal')
   pvgRolling(L, orbit, 0.09, 0.003, 30000, false, (V) => drawCoach(V))
-  pvgRolling(L, orbit, 0.43, 0.003, 30000, false, (V) => drawCoach(V, 'pvgTrim', 'pvgTree'))
-  pvgRolling(L, orbit, 0.72, 0.003, 30000, false, (V) => drawCar(V, 'pvgTree'))
+  pvgRolling(L, orbit, 0.43, 0.003, 30000, false, (V) => drawCoach(V, 'pvgTrim', 'pvgTail'))
+  pvgRolling(L, orbit, 0.72, 0.003, 30000, false, (V) => drawCar(V, 'pvgTail'))
 
   // 停車場四座
   let seed = 0
@@ -25605,7 +25607,7 @@ function pudongAirport(b) {
   pvgBaggage(L, [0.75, 0.78], 1.9)
   pvgBaggage(L, [0.72, -1.1], 0.7)
   pvgBaggage(L, [-0.72, -1.2], 2.2)
-  for (const [x, z, a, token] of [[-0.84, 1.57, 0, 'white'], [0.87, 1.59, 3.1, 'pvgTree'], [0.45, -1.5, 1.2, 'white']]) pvgCar(L, [x, z], a, token)
+  for (const [x, z, a, token] of [[-0.84, 1.57, 0, 'white'], [0.87, 1.59, 3.1, 'pvgTail'], [0.45, -1.5, 1.2, 'white']]) pvgCar(L, [x, z], a, token)
   for (const [x, z] of [[-0.44, 1.56], [0.44, 1.56], [-0.44, -1.62], [0.44, -1.62], [0.03, 1.12], [-0.03, -1.12]]) pvgLamp(L, [x, z], 0.1)
 }
 
