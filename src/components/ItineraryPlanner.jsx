@@ -6,6 +6,7 @@ import { endsAtStayOn, stationsOfTripDay } from '../lib/tripStations.js'
 import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
 import { categoryOf, resolveModel } from '../lib/modelRegistry.js'
 import { STATION_STYLES, isSameStation, stationStyleOf } from '../lib/stationStyles.js'
+import { TRAIN_STYLES, linkedStations, trainStyleOf } from '../lib/trainStyles.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
@@ -739,7 +740,7 @@ function HotelStylePicker({ stay, country, onStyle }) {
 }
 
 // 車站的微縮模型款式：自動（相連的車站兩款交錯）、小火車站或現代火車站；同名車站在整趟旅程一起換
-function StationStylePicker({ place, value, onStyle }) {
+function StationStylePicker({ place, value, onStyle, onTrain }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5" onClick={(event) => event.stopPropagation()}>
       <span className="text-[11px] font-medium text-ink-soft">🧸 微縮模型</span>
@@ -750,6 +751,15 @@ function StationStylePicker({ place, value, onStyle }) {
         options={[{ key: 'auto', text: '自動' }, ...Object.entries(STATION_STYLES).map(([key, { label }]) => ({ key, text: label }))]}
         value={value ?? 'auto'}
         onChange={(key) => onStyle(place, key === 'auto' ? undefined : key)}
+      />
+      <span className="text-[11px] font-medium text-ink-soft">🚆 列車款式</span>
+      <Segmented
+        label="列車款式"
+        name={`train-style-${place.id}`}
+        wrap
+        options={[{ key: 'auto', text: '自動' }, ...Object.entries(TRAIN_STYLES).map(([key, { label }]) => ({ key, text: label }))]}
+        value={trainStyleOf(place) ?? 'auto'}
+        onChange={(key) => onTrain(place, key === 'auto' ? undefined : key)}
       />
     </div>
   )
@@ -1166,6 +1176,7 @@ function PlaceCard({
   date,
   located = place,
   stationStyle,
+  onTrainStyle,
   onStationStyle,
 }) {
   const [editing, setEditing] = useState(false)
@@ -1259,7 +1270,7 @@ function PlaceCard({
               <p className="mt-1 text-[11px] font-medium text-amber-deep">⚠️ 這個時段通常人多（{place.timing.grounded ? '網路評價' : 'AI 推測'}）</p>
             )}
             {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
-            {onStationStyle && <StationStylePicker place={place} value={stationStyle} onStyle={onStationStyle} />}
+            {onStationStyle && <StationStylePicker place={place} value={stationStyle} onStyle={onStationStyle} onTrain={onTrainStyle} />}
             {isPendingStayName(place.name) && (
               <button
                 type="button"
@@ -2066,6 +2077,17 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
       '車站模型沒有儲存成功，請確認網路後再試一次。',
     )
 
+  // 切換列車款式：同一天前後相連的車站跑的是同一列車，一起換
+  const pickTrainStyle = (place, style) => {
+    const ids = linkedStations(guideStations, place.id, (station) => resolveModel(station).key === 'cat_transit')
+    pickModel(
+      `train|${ids.join('|')}`,
+      { matches: (item) => ids.includes(item.id), changes: { trainStyle: style } },
+      guideStations.find((entry) => entry.id === place.id),
+      '列車款式沒有儲存成功，請確認網路後再試一次。',
+    )
+  }
+
   // 切換微縮模型款式：畫面立刻換、鏡頭移到那一站，再存檔。
   // 同一座住宿或車站一次只送一個請求，存檔中再按就等這次結束後存最後選的那一款（連點時先後順序不會顛倒）
   async function pickModel(key, pick, station, failure) {
@@ -2617,6 +2639,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                           located={shown[index]}
                           stationStyle={stationStyleOf(items, place)}
                           onStationStyle={resolveModel(place).key === 'cat_transit' ? pickStationStyle : undefined}
+                          onTrainStyle={pickTrainStyle}
                           leg={
                             from(index) && (
                               <Leg

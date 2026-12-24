@@ -5,7 +5,7 @@
 // - orbit：跟著 spin 一起繞圓心公轉、自己不轉（摩天輪座艙保持直立）
 // - track：沿著封閉曲線跑 laps 圈（雲霄飛車）
 // - float：緩緩上下漂浮（熱氣球）
-// - train：開出月台、漸漸淡出，再從另一側淡入滑進來停好（列車進站離站）
+// - train：開出月台、在底座邊緣一節節淡出，再從另一側淡入滑進來停好（列車進站離站）
 // - plane：依關鍵影格移動的機場飛機。node.userData.leg 由微縮導覽依站點決定：
 //   入境的起點機場為 'arrive'（從跑道降落、滑回停機位），回程的機場站為 'depart'（滑出停機位、起飛離開）
 // - drive：沿著道路往前開，開到盡頭淡出、從另一頭淡入（車、公車、小船）
@@ -174,6 +174,12 @@ function collect(node) {
   return list
 }
 
+// 列車一輪的位移（以 distance 為 1）：0～0.42 開出、0.42～0.55 不在畫面、0.55～1 從另一側進站
+export function trainOffset(p) {
+  if (p < 0.55) return easeIn(Math.min(p / 0.42, 1))
+  return -(1 - easeOut((p - 0.55) / 0.45))
+}
+
 export const motionMs = (motion) => motion.ms ?? PLAY_MS
 const TAU = Math.PI * 2
 
@@ -231,24 +237,11 @@ export function applyMotion(node, motion, p, loop = false) {
       break
     }
     case 'train': {
-      // 0～0.42 開出、0.42～0.55 不在畫面、0.55～1 進站
-      const [dx, dz] = motion.dir
-      let offset = 0
-      let alpha = 1
-      if (p < 0.42) {
-        const t = p / 0.42
-        offset = easeIn(t) * motion.distance
-        alpha = 1 - clamp((t - 0.35) / 0.55)
-      } else if (p < 0.55) alpha = 0
-      else {
-        const t = (p - 0.55) / 0.45
-        offset = -(1 - easeOut(t)) * motion.distance
-        alpha = clamp(t / 0.55)
-      }
       // edge：底座半邊長。這節車廂（半長 half）超出底座邊緣多少就淡出多少，長列車開出時一節節消失，不會懸在底座外
-      if (motion.edge) alpha = 1 - clamp((Math.abs(px + dx * offset) + motion.half - motion.edge) / 0.3)
+      const [dx, dz] = motion.dir
+      const offset = trainOffset(p) * motion.distance
       node.position.set(px + dx * offset, py, pz + dz * offset)
-      fade(node, alpha)
+      fade(node, 1 - clamp((Math.abs(px + dx * offset) + motion.half - motion.edge) / 0.3))
       break
     }
     case 'drive': {
