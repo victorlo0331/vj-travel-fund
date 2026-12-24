@@ -20390,6 +20390,411 @@ function haciendaMexicana(b) {
   wild((x, z) => !walk(x, z) && !apron(x, z) && (x < WX - 0.05 || z > WZ + 0.05 || z < -1.5 || x > 1.5) && inset(x, z) > 0.05)
 }
 
+// ---------- 中式特色住宿（福建土樓） ----------
+// 圓形夯土大樓：厚土牆裡三層木迴廊圍成一圈、環形雙坡瓦頂，前方開口看得見木構，中庭是重簷祖堂
+const TULOU_TILES = ['tulouTile', 'tulouTileLight', 'tulouTile', 'tulouTileDeep', 'tulouTileRose']
+// 木窗：深木框、直櫺，屋裡透著燈光
+function tulouWindow(F, x, y, w = 0.06, h = 0.09) {
+  F.fine(box(w + 0.016, h + 0.016, 0.012), 'tulouWood', [x, y + h / 2, 0])
+  F.fine(box(w, h, 0.015), 'suiteLit', [x, y + h / 2, 0])
+  for (let i = 1; i < 5; i += 1) F.fine(box(0.0032, h, 0.017), 'tulouWoodDeep', [x - w / 2 + (w / 5) * i, y + h / 2, 0])
+  F.fine(box(w, 0.0032, 0.017), 'tulouWoodDeep', [x, y + h * 0.5, 0])
+}
+// 農家木桌與四張長凳
+const tulouTable = tagged('prop', function tulouTable(L, [x, z], y, turn = 0, guests = []) {
+  const T = placed(L, [x, y, z], turn)
+  for (let i = 0; i < 4; i += 1) T.fine(box(0.029, 0.009, 0.12), i % 2 ? 'tulouWoodLight' : 'logLight', [-0.045 + i * 0.03, 0.068, 0])
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.fine(box(0.009, 0.064, 0.009), 'tulouWoodDeep', [sx * 0.05, 0.032, sz * 0.05])
+  for (const s of [-1, 1]) {
+    T.fine(box(0.024, 0.008, 0.11), 'tulouWoodLight', [s * 0.088, 0.036, 0])
+    for (const sz of [-1, 1]) T.fine(box(0.018, 0.034, 0.007), 'tulouWoodDeep', [s * 0.088, 0.017, sz * 0.043])
+  }
+  for (const [dx, dz] of [[-0.02, 0.02], [0.025, -0.02], [0.02, 0.03]]) T.fine(cyl(0.009, 0.006, 0.009, 10), 'linen', [dx, 0.077, dz])
+  T.fine(ball(0.013, 9, 7), 'clay', [-0.005, 0.082, -0.028], [0, 0, 0], [1, 0.8, 1])
+  for (const [s, cloth, hair] of guests) {
+    const P = placed(T, [s * 0.088, 0.04, 0.01], s > 0 ? -HALF : HALF)
+    P.fine(capsule(0.0125, 0.026), cloth, [0, 0.026, 0])
+    P.fine(ball(0.0125, 9, 7), 'cat', [0, 0.062, 0.002])
+    P.fine(ball(0.0132, 9, 6), hair, [0, 0.066, -0.002], [0, 0, 0], [1, 0.75, 1])
+    for (const k of [-1, 1]) P.strut([k * 0.012, 0.034, 0.002], [k * 0.009, 0.034, 0.03], 0.004, cloth, false, 5)
+    for (const k of [-1, 1]) P.strut([k * 0.006, 0.006, 0.004], [k * 0.006, -0.026, 0.022], 0.005, 'graphite', false, 5)
+  }
+})
+// 石砌水井與木轆轤
+const tulouWell = tagged('prop', function tulouWell(L, [x, z], y) {
+  const W = placed(L, [x, y, z])
+  for (let r = 0; r < 3; r += 1) for (let i = 0; i < 15; i += 1) {
+    const a = ((i + (r % 2) / 2) / 15) * Math.PI * 2
+    W.fine(box(0.034, 0.022, 0.024), ['hillStone', 'hillStoneLight', 'hillStoneDeep'][(i * 2 + r) % 3], [Math.sin(a) * 0.082, 0.012 + r * 0.023, Math.cos(a) * 0.082], [0, a, 0])
+  }
+  W.fine(new TorusGeometry(0.082, 0.014, 7, 24).rotateX(HALF), 'hillStoneLight', [0, 0.073, 0], [0, 0, 0], [1, 0.55, 1])
+  W.fine(cyl(0.069, 0.069, 0.05, 18), 'suiteDim', [0, 0.027, 0])
+  W.fine(cyl(0.068, 0.068, 0.004, 18), 'jadePond', [0, 0.055, 0])
+  for (const s of [-1, 1]) W.fine(cyl(0.007, 0.008, 0.2, 7), 'tulouWood', [s * 0.084, 0.1, 0])
+  W.strut([-0.105, 0.19, 0], [0.105, 0.19, 0], 0.007, 'tulouWoodDeep', false, 7)
+  W.strut([0, 0.19, 0], [0, 0.13, 0], 0.0018, 'straw', false, 4)
+  W.fine(cyl(0.017, 0.013, 0.026, 10), 'tulouWoodLight', [0, 0.117, 0])
+})
+// 小門樓的瓦頂
+const tulouRoof = (T, at, w, d, h, opts = {}) => withTiles('tulouTile', 'tulouTileDeep', () => xieshanRoof(T, at, w, d, h, { lift: 0.035, out: 0.018, pitch: 0.032, ornament: 0.45, overhang: 0.05, ...opts }))
+
+function fujianTulou(b) {
+  const S = 3.6
+  const { L, M, inset, smooth, cells, cobbles, rings, kerb, border, stroll } = townKit(b, '中式特色住宿', S, 1.4)
+  const C = [0.2, -0.2]
+  const at = (p, r, y = 0) => [C[0] + Math.sin(p) * r, y, C[1] + Math.cos(p) * r]
+  const deg = Math.PI / 180
+  const [P0, P1] = [7 * deg, 263 * deg] // 大樓的弧：正前方（−x+z）留開口
+  const inOpen = (x, z) => { // 開口那一側
+    const p = Math.atan2(x - C[0], z - C[1])
+    const q = (p + Math.PI * 2) % (Math.PI * 2)
+    return q > P1 || q < P0
+  }
+  const [RO, RI, RW, RP] = [1.32, 1.24, 1.04, 0.86] // 土牆外、內緣、房間木牆、迴廊柱
+  const G = 0.026
+  const [F2, F3, EV] = [0.35, 0.66, 0.98]
+  const sector = (r0, r1, p0 = P0, p1 = P1, n = 72) => [...Array.from({ length: n + 1 }, (_, i) => at(p0 + ((p1 - p0) * i) / n, r1)), ...Array.from({ length: n + 1 }, (_, i) => at(p1 - ((p1 - p0) * i) / n, r0))].map(([x, , z]) => [x, z])
+  const slab = (r0, r1, y, h, token, p0 = P0, p1 = P1, n = 72) => placed(L, [0, y, 0]).fine(flatSlab(sector(r0, r1, p0, p1, n), h), token)
+
+  // ---- 地面：土徑、門前石板與中庭的放射石鋪 ----
+  const dist = (x, z) => Math.hypot(x - C[0], z - C[1])
+  const street = insideOf(smooth([[-1.9, -0.78], [-1.5, -0.72], [-1.12, -0.56], [-0.98, -0.2], [-0.95, 0.2], [-0.8, 0.62], [-0.5, 0.9], [-0.12, 1.02], [0.36, 1.06], [0.68, 1.2], [0.86, 1.5], [0.9, 1.9], [-1.9, 1.9]], 90))
+  const green = insideOf(smooth([[-1.36, 0.52], [-1.16, 0.42], [-0.96, 0.62], [-0.74, 0.9], [-0.42, 1.12], [-0.3, 1.28], [-0.46, 1.38], [-0.8, 1.2], [-1.1, 0.94], [-1.36, 0.52]], 60))
+  const corner = insideOf(smooth([[-1.7, 0.98], [-1.42, 1.1], [-1.1, 1.42], [-0.98, 1.72], [-1.8, 1.8], [-1.7, 0.98]], 40))
+  const paved = (x, z) => street(x, z) && !green(x, z) && !corner(x, z) && dist(x, z) > 1.0
+  cells((x, z) => paved(x, z) || dist(x, z) < 1.26)
+  cobbles((x, z) => paved(x, z) && !(inOpen(x, z) && dist(x, z) < 1.18), [0.076, 0.058], ['hillStone', 'hillStoneLight', 'hillStoneWarm', 'hillStoneLight', 'gerCobbleLight'])
+  rings((x, z) => inOpen(x, z) || dist(x, z) < 1.02, C, 0.42, 1.18, ['hillStone', 'hillStoneLight', 'hillStoneWarm', 'hillStoneLight', 'gerCobbleLight'], { w: 0.072, d: 0.052 })
+  const trail = (points, half) => { // 邊緣平順的土徑
+    const line = smooth(points, 40)
+    const side = (k) => line.map(([x, z], i) => {
+      const [p, q] = [line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]]
+      const w = Math.hypot(q[0] - p[0], q[1] - p[1])
+      const h = half * (1 + 0.16 * Math.sin(i * 0.9 + k)) * k
+      return [x - ((q[1] - p[1]) / w) * h, z + ((q[0] - p[0]) / w) * h]
+    })
+    placed(L, [0, 0.013, 0]).fine(flatSlab([...side(1), ...side(-1).reverse()], 0.006), 'tulouPath')
+  }
+  slab(1.28, 1.47, 0.0125, 0.006, 'tulouPath')
+  trail([[1.5, 1.52], [1.42, 1.2], [1.34, 0.9], [1.3, 0.62]], 0.08)
+  trail([[-1.62, -0.84], [-1.42, -0.96], [-1.14, -0.86]], 0.09)
+  trail([[-0.62, -1.24], [-0.9, -1.36], [-1.2, -1.56]], 0.07)
+  for (const line of [smooth([[-1.36, 0.52], [-1.1, 0.94], [-0.8, 1.2], [-0.46, 1.38], [-0.3, 1.28]], 40), smooth([[-1.7, 0.98], [-1.42, 1.1], [-1.1, 1.42], [-0.98, 1.72]], 30)]) kerb(line, ['hillStone', 'hillStoneLight', 'hillStoneDeep'])
+
+  // ---- 夯土外牆：石牆腳、一層層夯土紋、木窗 ----
+  slab(RI, RO, G, EV, 'tulouEarth')
+  slab(RI, RO + 0.03, G - 0.01, 0.1, 'hillStoneDeep')
+  const N = Math.round((RO * (P1 - P0)) / 0.075)
+  for (let r = 0; r < 3; r += 1) for (let i = 0; i < N; i += 1) {
+    const p = P0 + ((P1 - P0) / N) * (i + 0.5 + ((r % 2) - 0.5) * 0.4)
+    L.fine(box(0.068 + hash2(i, r) * 0.012, 0.03, 0.02), ['hillStone', 'hillStoneLight', 'hillStoneWarm', 'hillStoneDeep'][Math.floor(hash2(i + 3, r * 2) * 4)], [at(p, RO + 0.028)[0], G + 0.016 + r * 0.034, at(p, RO + 0.028)[2]], [0, p, 0])
+  }
+  for (let r = 1; r < 9; r += 1) slab(RO - 0.02, RO + 0.0025, G + 0.1 + r * 0.097, 0.005, r % 2 ? 'tulouEarthDeep' : 'tulouEarthLight')
+  for (let i = 0; i < 130; i += 1) { // 牆面深淺不一的夯土塊與裂痕
+    const p = P0 + 0.03 + hash2(i, 1) * (P1 - P0 - 0.06)
+    const F = placed(L, at(p, RO, G), p)
+    F.fine(box(0.03 + hash2(i, 2) * 0.05, 0.012 + hash2(i, 4) * 0.02, 0.004), i % 3 ? 'tulouEarthDeep' : 'tulouEarthLight', [0, 0.14 + hash2(i, 3) * 0.78, 0.001])
+  }
+  const outerN = 17
+  for (let i = 0; i < outerN; i += 1) {
+    const p = P0 + ((P1 - P0) / outerN) * (i + 0.5)
+    const F = placed(L, at(p, RO, G), p)
+    for (const [y, dx] of [[0.76, -0.05], [0.46, 0.06]]) {
+      F.fine(box(0.082, 0.112, 0.01), 'tulouEarthLight', [dx, y + 0.045, 0.001])
+      tulouWindow(placed(F, [0, 0, 0.004]), dx, y, 0.05, 0.08)
+    }
+    if (i % 5 === 1) { // 靠牆的木架
+      withTag({ kind: 'prop' }, () => {
+        for (const s of [-1, 1]) F.strut([s * 0.06 + 0.08, 0.01, 0.12], [s * 0.06 + 0.08, 0.36, 0.03], 0.0065, 'tulouWood', false, 6)
+        for (let k = 0; k < 5; k += 1) F.strut([0.02, 0.06 + k * 0.065, 0.107 - k * 0.0165], [0.14, 0.06 + k * 0.065, 0.107 - k * 0.0165], 0.005, 'tulouWoodLight', false, 5)
+      })
+    }
+  }
+
+  // ---- 三層木迴廊 ----
+  slab(RP - 0.02, RI, G - 0.012, 0.03, 'hillStoneLight')
+  slab(RW, RW + 0.02, G, EV, 'tulouWood')
+  for (const [y, r] of [[F2, RP], [F3, RP]]) {
+    slab(r - 0.015, RI, G + y, 0.018, 'tulouWoodLight')
+    slab(r - 0.02, r + 0.012, G + y - 0.022, 0.026, 'tulouWoodDeep')
+  }
+  slab(RP - 0.012, RP + 0.012, G + EV - 0.045, 0.028, 'tulouWoodDeep')
+  const BAY = 26
+  const step = (P1 - P0) / BAY
+  for (let i = 0; i <= BAY; i += 1) {
+    const p = P0 + step * i + (i === 0 ? 0.012 : i === BAY ? -0.012 : 0)
+    const F = placed(L, at(p, RP, G), p)
+    F.fine(cyl(0.0125, 0.014, EV - 0.02, 8), 'tulouWood', [0, (EV - 0.02) / 2, 0])
+    F.fine(box(0.034, 0.02, 0.034), 'hillStone', [0, 0.014, 0])
+    F.fine(box(0.013, 0.016, RW - RP), 'tulouWoodDeep', [0, F2 - 0.012, (RW - RP) / 2])
+    F.fine(box(0.013, 0.016, RW - RP), 'tulouWoodDeep', [0, F3 - 0.012, (RW - RP) / 2])
+    if (i % 2 === 0) for (const y of [F2, F3]) if (hash2(i, y * 9) > 0.18) silkLantern(F, [0, y + 0.255, -0.03], 1.0)
+    if (i === BAY) continue
+    const q = P0 + step * (i + 0.5)
+    const W = 2 * RP * Math.sin(step / 2)
+    const B = placed(L, at(q, RP * Math.cos(step / 2), G), q + Math.PI) // +z 朝中庭
+    B.fine(box(W - 0.02, 0.09, 0.009), 'tulouWood', [0, F2 + 0.06, 0]) // 二樓木板欄
+    for (let k = 0; k < 6; k += 1) B.fine(box(0.0035, 0.086, 0.012), 'tulouWoodDeep', [-W / 2 + (W / 6) * (k + 0.5), F2 + 0.06, 0])
+    for (const y of [F2 + 0.02, F2 + 0.11, F3 + 0.025, F3 + 0.115]) B.fine(box(W, 0.011, 0.015), 'tulouWoodLight', [0, y, 0])
+    for (let k = 0; k < 8; k += 1) B.fine(box(0.0058, 0.085, 0.0058), 'tulouWood', [-W / 2 + (W / 8) * (k + 0.5), F3 + 0.07, 0])
+    const I = placed(L, at(q, RW * Math.cos(step / 2) - 0.001, G), q + Math.PI)
+    const wide = 2 * RW * Math.sin(step / 2)
+    for (const [f, y] of [[0, 0.0], [1, F2 + 0.018], [2, F3 + 0.018]]) {
+      const stair = i % 9 === 4
+      I.fine(box(wide - 0.02, 0.02, 0.012), 'tulouWoodLight', [0, y + 0.27, 0.002])
+      if (stair) { I.fine(box(wide * 0.7, 0.24, 0.012), 'suiteDim', [0, y + 0.12, 0]); for (let k = 0; k < 6; k += 1) I.fine(box(wide * 0.6, 0.011, 0.02), 'tulouWoodLight', [0, y + 0.024 + k * 0.036, 0.004]); continue }
+      const s = (i + f) % 2 ? 1 : -1
+      I.fine(box(0.082, 0.215, 0.012), 'tulouWoodDeep', [s * 0.056, y + 0.108, 0])
+      I.fine(box(0.066, 0.2, 0.016), (i + f) % 3 ? 'cinnabar' : 'tulouWoodLight', [s * 0.056, y + 0.1, 0])
+      I.fine(box(0.003, 0.2, 0.018), 'tulouWoodDeep', [s * 0.056, y + 0.1, 0])
+      tulouWindow(I, -s * 0.052, y + 0.085, 0.058, 0.1)
+    }
+  }
+  // 二樓外廊上方的一圈腰簷
+  const ringRoof = (r0, y0, r1, y1, count, pieces, sag = 0) => { // r0 為高的一側
+    const pts = Array.from({ length: 9 }, (_, i) => { const t = i / 8; return [r0 + (r1 - r0) * t, y0 + (y1 - y0) * t - sag * Math.sin(t * Math.PI)] })
+    const down = [...pts].reverse().map(([r, y]) => [r, y - 0.018])
+    const loop = [...pts, ...down, pts[0]].map(([r, y]) => new Vector2(r, y))
+    if (r1 > r0) loop.reverse()
+    L.fine(new LatheGeometry(loop, 80, P0 - 0.0, P1 - P0), 'tulouTileDeep', [C[0], G, C[1]])
+    for (let i = 0; i < count; i += 1) {
+      const p = P0 + ((P1 - P0) / count) * (i + 0.5)
+      for (let k = 0; k < pieces; k += 1) {
+        const f = (t) => { const j = Math.min(7, Math.floor(t * 8)); const u = t * 8 - j; return [pts[j][0] + (pts[j + 1][0] - pts[j][0]) * u, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * u] }
+        const [a, c] = [f(k / pieces), f(Math.min(1, (k + 1.12) / pieces))]
+        const wide = (r) => Math.min(0.0125, ((P1 - P0) / count) * r * 0.36)
+        L.strut(at(p, a[0], G + a[1] + 0.003), at(p, c[0], G + c[1] + 0.006), wide((a[0] + c[0]) / 2), TULOU_TILES[Math.floor(hash2(i, k * 1.7) * 5)], false, 5)
+      }
+    }
+    for (const t of [1]) { // 簷口的滴水瓦線
+      const [r, y] = pts[8 * t]
+      L.fine(new TorusGeometry(r, 0.006, 5, 90, P1 - P0).rotateX(HALF).rotateY(P1 - HALF), 'tulouTileLight', [C[0], G + y + 0.002, C[1]])
+    }
+  }
+  ringRoof(RP + 0.03, F3 - 0.012, RP - 0.12, F3 - 0.085, 118, 3)
+  // ---- 環形雙坡屋頂 ----
+  const [RR, RY] = [1.12, EV + 0.27]
+  ringRoof(RR, RY, 0.74, EV - 0.02, 128, 7, 0.03)
+  ringRoof(RR, RY, 1.52, EV - 0.02, 172, 8, 0.03)
+  L.fine(new TorusGeometry(RR, 0.021, 8, 110, P1 - P0).rotateX(HALF).rotateY(P1 - HALF), 'tulouTileLight', [C[0], G + RY + 0.012, C[1]])
+  for (let i = 0; i < 150; i += 1) L.fine(box(0.034, 0.012, 0.05), i % 2 ? 'tulouTileDeep' : 'tulouTile', at(P0 + ((P1 - P0) / 150) * (i + 0.5), RR, G + RY + 0.034), [0, P0 + ((P1 - P0) / 150) * (i + 0.5), 0])
+
+  // ---- 開口兩端：山牆、樑架與垂脊，看得見一層層木構 ----
+  for (const [p, s] of [[P0, -1], [P1, 1]]) { // s：開口在 p 的哪一側
+    const E = placed(L, at(p, 0, G), p + HALF) // 自己的 −x 沿半徑往外
+    const X = (r) => -r
+    const Z = s * 0.004
+    const gable = new Shape([[X(1.5), EV - 0.03], [X(0.76), EV - 0.03], [X(0.94), EV + 0.1], [X(1.12), EV + 0.25], [X(1.3), EV + 0.1]].map(([a, c]) => new Vector2(a, c)))
+    E.fine(new ExtrudeGeometry(gable, { depth: 0.012, bevelEnabled: false }), 'tulouWood', [0, 0, Z - 0.006])
+    const beam = (r0, y0, r1, y1, t = 0.011, token = 'tulouWoodLight') => E.strut([X(r0), y0, Z + s * 0.012], [X(r1), y1, Z + s * 0.012], t, token, false, 6)
+    beam(0.8, EV - 0.02, 1.46, EV - 0.02, 0.014)
+    beam(0.94, EV + 0.09, 1.3, EV + 0.09)
+    beam(1.04, EV + 0.17, 1.2, EV + 0.17, 0.009)
+    beam(1.12, EV - 0.02, 1.12, EV + 0.23)
+    for (const r of [0.96, 1.28]) beam(r, EV - 0.02, r, EV + 0.1, 0.009)
+    for (const [a, c] of [[0.74, 1.52]]) {
+      beam(a, EV - 0.02, RR, RY + 0.012, 0.019, 'tulouTileDeep')
+      beam(c, EV - 0.02, RR, RY + 0.012, 0.019, 'tulouTileDeep')
+    }
+    for (const r of [RP, RW]) E.fine(box(0.03, EV - 0.02, 0.03), 'tulouWoodDeep', [X(r), (EV - 0.02) / 2, -s * 0.012])
+    for (const y of [F2, F3]) {
+      beam(RP - 0.01, y, RI, y, 0.013, 'tulouWoodDeep')
+      for (const h of [0.05, 0.12]) beam(RP, y + h, RI, y + h, 0.006)
+      for (let k = 1; k < 9; k += 1) beam(RP + k * 0.042, y + 0.01, RP + k * 0.042, y + 0.12, 0.0042, 'tulouWood')
+    }
+    beam(RW + 0.01, 0.02, RI - 0.02, F2, 0.008) // 斜撐
+    beam(RI - 0.02, F2 + 0.13, RW + 0.02, F3, 0.008)
+    beam(RW + 0.01, F3 + 0.13, RI - 0.02, EV - 0.04, 0.008)
+    for (let k = 0; k < 8; k += 1) E.fine(box(0.062 + (k % 2) * 0.03, 0.045, 0.02), k < 2 ? 'hillStone' : k % 2 ? 'tulouEarthDeep' : 'tulouEarthLight', [X(RI + 0.04), 0.05 + k * 0.118, Z])
+  }
+
+  // ---- 屋脊上的兩座歇山小閣 ----
+  for (const d of [100, 170]) {
+    const p = d * deg
+    const T = placed(L, at(p, RR, G + RY - 0.08), p)
+    T.fine(box(0.34, 0.2, 0.24), 'tulouWood', [0, 0.1, 0])
+    T.fine(box(0.36, 0.014, 0.26), 'tulouWoodDeep', [0, 0.105, 0])
+    for (const [r, w, off] of [[0, 0.34, 0.12], [Math.PI, 0.34, 0.12], [HALF, 0.24, 0.17], [-HALF, 0.24, 0.17]]) {
+      const F = placed(T, [Math.sin(r) * off, 0, Math.cos(r) * off], r)
+      const n = Math.round(w / 0.085)
+      for (let k = 0; k < n; k += 1) tulouWindow(F, -w / 2 + (w / n) * (k + 0.5), 0.12, w / n - 0.026, 0.058)
+      for (let k = 0; k <= n; k += 1) F.fine(box(0.013, 0.2, 0.014), 'tulouWoodDeep', [-w / 2 + (w / n) * k, 0.1, 0.001])
+    }
+    tulouRoof(T, [0, 0.2, 0], 0.46, 0.36, 0.13, { lift: 0.018, ornament: 0.4 })
+  }
+
+  // ---- 中央祖堂：石台基、朱紅柱、重簷歇山頂 ----
+  const A = placed(L, [C[0], G, C[1]])
+  A.fine(box(0.64, 0.03, 0.64), 'hillStone', [0, 0.013, 0])
+  A.fine(box(0.6, 0.05, 0.6), 'hillStoneLight', [0, 0.025, 0])
+  for (const [r] of [[0], [-HALF], [HALF], [Math.PI]]) withTag({ kind: 'steps' }, () => { for (let i = 0; i < 3; i += 1) placed(A, [0, 0, 0], r).fine(box(0.2, 0.046 - i * 0.013, 0.036), i % 2 ? 'hillStone' : 'hillStoneLight', [0, (0.046 - i * 0.013) / 2, 0.315 + i * 0.034]) })
+  const [AY, half] = [0.05, 0.235]
+  for (const sx of [-1, -0.34, 0.34, 1]) for (const sz of [-1, -0.34, 0.34, 1]) {
+    if (Math.abs(sx) < 1 && Math.abs(sz) < 1) continue
+    A.fine(cyl(0.0135, 0.015, 0.25, 10), 'cinnabar', [sx * half, AY + 0.135, sz * half])
+    A.fine(cyl(0.021, 0.024, 0.018, 10), 'hillStone', [sx * half, AY + 0.009, sz * half])
+  }
+  for (let k = 0; k < 4; k += 1) {
+    const F = placed(A, [Math.sin(k * HALF) * half, AY, Math.cos(k * HALF) * half], k * HALF)
+    F.fine(box(half * 2, 0.026, 0.018), 'cinnabarDeep', [0, 0.247, 0])
+    F.fine(box(half * 2, 0.012, 0.014), 'gold', [0, 0.228, 0])
+    for (const s of [-1, 1]) {
+      const [a, c] = [half * 0.34, half]
+      for (const y of [0.03, 0.082]) F.fine(box(c - a, 0.009, 0.012), 'cinnabar', [(s * (a + c)) / 2, y, 0])
+      for (let i = 1; i < 7; i += 1) F.fine(box(0.0045, 0.052, 0.006), 'cinnabarDeep', [s * (a + ((c - a) / 7) * i), 0.056, 0])
+      silkLantern(F, [s * half * 0.34, 0.225, 0.02], 0.85)
+    }
+  }
+  A.fine(box(0.2, 0.17, 0.06), 'cinnabarDeep', [0, AY + 0.085, -0.08]) // 供桌與牌位
+  A.fine(box(0.14, 0.1, 0.064), 'gold', [0, AY + 0.1, -0.078])
+  A.fine(box(0.1, 0.07, 0.068), 'suiteLit', [0, AY + 0.1, -0.077])
+  A.fine(box(0.17, 0.06, 0.06), 'tulouWood', [0, AY + 0.03, 0.02])
+  withTiles('tulouTile', 'tulouTileDeep', () => {
+    skirtRoof(A, [0, AY + 0.262, 0], 0.78, 0.78, 0.24, 0.12, { lift: 0.05, out: 0.024, pitch: 0.034 })
+    A.fine(box(0.33, 0.12, 0.33), 'cinnabarDeep', [0, AY + 0.42, 0])
+    for (let k = 0; k < 4; k += 1) for (const x of [-0.1, 0, 0.1]) tulouWindow(placed(A, [Math.sin(k * HALF) * 0.165, AY + 0.4, Math.cos(k * HALF) * 0.165], k * HALF), x, 0, 0.07, 0.055)
+    xieshanRoof(A, [0, AY + 0.478, 0], 0.54, 0.5, 0.17, { lift: 0.055, out: 0.026, pitch: 0.034, ornament: 0.6, overhang: 0.07 })
+  })
+
+  // ---- 前方：白牆大門、弧形矮土牆與右側小門 ----
+  const gate = placed(L, [-1.06, G, 0.02], -HALF) // +z 朝外（−x）
+  gate.fine(box(0.44, 0.5, 0.11), 'templeWall', [0, 0.25, 0])
+  gate.fine(box(0.46, 0.07, 0.13), 'hillStone', [0, 0.035, 0])
+  for (const f of [0, Math.PI]) {
+    const F = placed(gate, [0, 0, Math.cos(f) * 0.055], f)
+    stoneArch(F, 0, 0.15, 0.29, { stone: ['hillStoneLight', 'hillStone', 'hillStoneLight'], open: true, band: 0.03 })
+    F.fine(box(0.17, 0.06, 0.012), 'tulouWoodDeep', [0, 0.395, 0.001])
+    F.fine(box(0.154, 0.046, 0.015), 'cinnabar', [0, 0.395, 0.001])
+    for (const s of [-1, 1]) {
+      F.fine(box(0.03, 0.19, 0.008), 'cinnabar', [s * 0.14, 0.2, 0.001]) // 春聯
+      F.fine(box(0.018, 0.17, 0.01), 'gold', [s * 0.14, 0.2, 0.0004])
+      if (!f) { F.strut([s * 0.185, 0.385, 0], [s * 0.185, 0.39, 0.06], 0.004, 'tulouWoodDeep', false, 5); silkLantern(F, [s * 0.185, 0.385, 0.055], 1.6) }
+    }
+  }
+  for (let i = 0; i < 3; i += 1) for (const s of [-1, 1]) gate.fine(box(0.05 - i * 0.006, 0.016, 0.15 + i * 0.022), i % 2 ? 'tulouWoodLight' : 'tulouWoodDeep', [s * 0.2, 0.486 + i * 0.014, 0])
+  tulouRoof(gate, [0, 0.515, 0], 0.62, 0.34, 0.13, { lift: 0.05 })
+  const arcA = [-1.0, 0.26]
+  const arcB = [-0.04, 1.1]
+  const line = smooth([arcA, [-0.9, 0.52], [-0.72, 0.76], [-0.46, 0.96], arcB], 26)
+  line.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = line[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const F = placed(L, [(x1 + x2) / 2, G - 0.006, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    F.fine(box(w + 0.008, 0.18, 0.06), 'tulouEarth', [0, 0.09, 0])
+    for (const s of [-1, 1]) {
+      for (let r = 0; r < 2; r += 1) F.fine(box(w - 0.004, 0.024, 0.01), ['hillStone', 'hillStoneLight', 'hillStoneDeep'][(i + r) % 3], [0, 0.014 + r * 0.027, s * 0.032])
+      if (i % 2) F.fine(box(w * 0.8, 0.014, 0.004), 'tulouEarthDeep', [0, 0.1 + (i % 3) * 0.02, s * 0.031])
+      F.fine(box(w + 0.01, 0.012, 0.068), 'tulouTileDeep', [0, 0.196, s * 0.028], [s * 0.42, 0, 0])
+      for (const k of [-0.25, 0.25]) F.strut([w * k, 0.217, 0.004 * s], [w * k, 0.186, s * 0.066], 0.0095, TULOU_TILES[(i + (k > 0 ? 2 : 0)) % 5], false, 6)
+    }
+    F.fine(cyl(0.012, 0.012, w + 0.008, 8).rotateZ(HALF), 'tulouTileLight', [0, 0.223, 0])
+  })
+  const small = placed(L, [0.13, G, 1.1])
+  for (const s of [-1, 1]) {
+    small.fine(box(0.07, 0.36, 0.1), 'tulouEarth', [s * 0.125, 0.18, 0])
+    small.fine(box(0.084, 0.08, 0.114), 'hillStone', [s * 0.125, 0.04, 0])
+    small.fine(box(0.022, 0.33, 0.11), 'tulouWood', [s * 0.083, 0.165, 0])
+    silkLantern(small, [s * 0.125, 0.33, 0.085], 1.5)
+    small.strut([s * 0.125, 0.33, 0.04], [s * 0.125, 0.335, 0.09], 0.004, 'tulouWoodDeep', false, 5)
+  }
+  small.fine(box(0.19, 0.03, 0.11), 'tulouWoodDeep', [0, 0.325, 0])
+  small.fine(box(0.144, 0.3, 0.014), 'cinnabar', [0, 0.155, -0.02])
+  small.fine(box(0.004, 0.3, 0.018), 'cinnabarDeep', [0, 0.155, -0.02])
+  for (const s of [-1, 1]) small.fine(new TorusGeometry(0.009, 0.0022, 5, 12), 'gold', [s * 0.02, 0.16, -0.008])
+  tulouRoof(small, [0, 0.36, 0], 0.46, 0.28, 0.11, { lift: 0.045 })
+
+  // ---- 中庭與前埕的生活小物 ----
+  const yy = G + 0.004
+  const Q = (d, r) => { const [x, , z] = at(d * deg, r); return [x, z] } // 以大樓中心的方位與距離擺放
+  tulouWell(L, Q(-38, 0.82), yy)
+  tulouTable(L, Q(-12, 0.86), yy, 0.4, [[1, 'truckBlue', 'cedarDeep'], [-1, 'linen', 'cedar']])
+  tulouTable(L, Q(36, 0.58), yy, 0.2)
+  tulouTable(L, Q(80, 0.62), yy, 1.1, [[1, 'gerCanvasDeep', 'cedar']])
+  tulouTable(L, Q(-70, 0.92), yy, 1.2, [[-1, 'nileTeal', 'cedarDeep']])
+  const washing = tagged('prop', (p, turn) => { // 晒衣架
+    const T = placed(L, [p[0], yy, p[1]], turn)
+    for (const s of [-1, 1]) for (const k of [-1, 1]) T.strut([s * 0.13, 0, k * 0.04], [s * 0.13, 0.17, 0], 0.0045, 'tulouWood', false, 5)
+    laundry(T, [-0.15, 0.168, 0], [0.15, 0.168, 0], 4)
+  })
+  washing(Q(-100, 0.6), 0.2)
+  washing(Q(-134, 0.62), 0.7)
+  const trough = tagged('prop', (p, turn) => { // 石水槽
+    const T = placed(L, [p[0], yy, p[1]], turn)
+    T.fine(box(0.17, 0.05, 0.09), 'hillStone', [0, 0.025, 0])
+    T.fine(box(0.186, 0.012, 0.106), 'hillStoneLight', [0, 0.052, 0])
+    for (const s of [-1, 1]) T.fine(box(0.072, 0.008, 0.076), 'jadePond', [s * 0.04, 0.056, 0])
+  })
+  trough(Q(-86, 0.86), 0.1)
+  trough(Q(58, 0.74), 1.0)
+  const shade = tagged('prop', () => { // 大門旁的竹棚
+    const T = placed(L, [Q(-58, 0.98)[0], yy, Q(-58, 0.98)[1]], -HALF)
+    for (const s of [-1, 1]) for (const k of [-1, 1]) T.fine(box(0.012, k > 0 ? 0.2 : 0.23, 0.012), 'tulouWood', [s * 0.1, (k > 0 ? 0.2 : 0.23) / 2, k * 0.07])
+    for (let i = 0; i < 12; i += 1) T.fine(cyl(0.008, 0.008, 0.2, 6).rotateX(HALF), i % 2 ? 'tulouWoodLight' : 'straw', [-0.115 + i * 0.021, 0.222, 0], [0.2, 0, 0])
+  })
+  shade()
+  const lean = placed(L, at(150 * deg, RP - 0.1, yy), 150 * deg) // 靠著迴廊的木梯
+  for (const s of [-1, 1]) lean.strut([s * 0.034, 0, -0.06], [s * 0.034, 0.3, 0.05], 0.0055, 'tulouWoodLight', false, 6)
+  for (let k = 0; k < 6; k += 1) lean.strut([-0.034, 0.04 + k * 0.042, -0.045 + k * 0.0155], [0.034, 0.04 + k * 0.042, -0.045 + k * 0.0155], 0.004, 'tulouWood', false, 5)
+  for (const [d, r, s] of [[200, 0.76, 1], [208, 0.74, 0.8], [96, 0.76, 0.9], [120, 0.76, 1.1], [240, 0.76, 1]]) onggiJar(L, Q(d, r), s, 'clay', yy)
+  for (const [d, r, s, f] of [[-60, 0.47, 0.9, 'britRose'], [-30, 0.47, 0.9, 'tulipWhite'], [15, 0.5, 0.9, null]]) pottedPlant(placed(L, [0, yy - 0.004, 0]), Q(d, r), s, f)
+  traveler(L, Q(-24, 0.6), yy, 0.6, ['linen', 'graphite', 'cedarDeep'])
+  traveler(L, Q(56, 0.54), yy, -0.4, ['truckBlue', 'graphite', 'cedarDeep'])
+  traveler(L, Q(-50, 0.68), yy, 1.6, ['gerCanvasDeep', 'gerWoodDeep', 'cedarDeep'])
+
+  // ---- 門外：旅客、手推車、石燈籠、竹叢、大樹與矮石牆 ----
+  traveler(L, [-1.32, -0.2], yy, 1.4, ['truckBlue', 'graphite', 'cedarDeep'], 'cinnabar')
+  traveler(L, [-1.34, 0.18], yy, 1.2, ['britRose', 'tulipRose', 'cedarDeep'], 'cinnabar')
+  traveler(L, [-1.28, 0.28], yy, 1.2, ['tulipYellow', 'graphite', 'cedar'])
+  stroll(0.3, 1.4, [1, 0], 0.09, HALF, ['tulipYellow', 'truckBlue', 'straw'], 'cinnabar')
+  const carts = retoken(L, { hanokWood: 'tulouWood', hanokDark: 'tulouWoodDeep' })
+  oxCart(carts, [-1.0, 1.06], yy, 0.9)
+  oxCart(carts, [0.62, 1.4], yy, -2.5)
+  seokdeung(L, [-1.6, -0.5], 1.15)
+  seokdeung(L, [1.0, 1.58], 1.15)
+  const wallStones = ['hillStone', 'hillStoneLight', 'hillStoneWarm', 'hillStoneDeep']
+  const lowWall = (points) => { // 不規則石塊的矮牆
+    const c = smooth(points, 90)
+    const total = c.reduce((sum, p, i) => (i ? sum + Math.hypot(p[0] - c[i - 1][0], p[1] - c[i - 1][1]) : 0), 0)
+    const n = Math.round(total / 0.062)
+    let [k, walked] = [0, 0]
+    for (let i = 0; i < n; i += 1) {
+      const goal = ((i + 0.5) / n) * total
+      let span = Math.hypot(c[k + 1][0] - c[k][0], c[k + 1][1] - c[k][1])
+      while (walked + span < goal && k < c.length - 2) {
+        walked += span
+        k += 1
+        span = Math.hypot(c[k + 1][0] - c[k][0], c[k + 1][1] - c[k][1])
+      }
+      const [f, q] = [(goal - walked) / span, c[k + 1]]
+      const p = [c[k][0] + (q[0] - c[k][0]) * f, c[k][1] + (q[1] - c[k][1]) * f]
+      const a = -Math.atan2(q[1] - p[1], q[0] - p[0])
+      for (let r = 0; r < 4; r += 1) L.fine(box(0.058 + hash2(i, r) * 0.012, 0.031, 0.075 - r * 0.005), wallStones[Math.floor(hash2(i * 1.3, r + 0.7) * 4)], [p[0] + (hash2(r, i) - 0.5) * 0.008, 0.03 + r * 0.032, p[1]], [0, a + (hash2(i, r + 5) - 0.5) * 0.12, 0])
+      L.fine(box(0.066, 0.016, 0.086), i % 2 ? 'hillStoneLight' : 'hillStone', [p[0], 0.152, p[1]], [0, a, 0])
+    }
+  }
+  const e = M - 0.09
+  lowWall([[-e, -0.62], [-e, -1.2], [-e + 0.09, -e + 0.12], [-e + 0.34, -e], [-0.8, -e], [-0.3, -e]])
+  lowWall([[1.12, e], [1.3, e], [e - 0.1, e - 0.1], [e, 1.26], [e, 0.9], [e, 0.42]])
+  const lawn = placed(L, [0, 0.012, 0])
+  broadTree(lawn, [-1.36, -1.14], 1.0)
+  broadTree(lawn, [1.42, 1.14], 1.0)
+  bambooGrove(lawn, [-0.86, -1.46], 1.1)
+  bambooGrove(lawn, [1.5, 0.62], 1.1)
+  bambooGrove(lawn, [-0.56, 1.14], 0.72)
+  broadTree(lawn, [1.42, -1.42], 0.95) // 樓後的樹、竹叢、柴堆與山石
+  bambooGrove(lawn, [1.0, -1.54], 1.0)
+  bambooGrove(lawn, [1.56, -1.02], 0.8)
+  for (const [x, z, s] of [[0.62, -1.62, 1], [1.62, -0.7, 0.8], [-0.36, -1.6, 0.7], [1.62, -0.32, 0.9]]) {
+    withTag({ kind: 'prop' }, () => {
+      for (const [dx, dz, k] of [[0, 0, 1], [0.05, 0.02, 0.7], [-0.03, 0.045, 0.55]]) L.fine(ball(0.045 * s * k, 7, 5), k < 1 ? 'hillStoneLight' : 'hillStone', [x + dx * s, 0.03, z + dz * s], [0.3, x * 7 + dx * 30, 0.2], [1.25, 0.85, 1])
+    })
+  }
+  chestnutTree(L, [-1.36, 1.36], 0.012, 0.72, 0.5)
+  border([[-1.2, 0.62], [-1.0, 0.86], [-0.78, 1.06]], 0.05)
+  border([[-1.5, 1.24], [-1.2, 1.54]], 0.045)
+  for (const [x, z, s, f] of [[-1.24, 0.5, 0.7, null], [-0.4, 1.28, 0.7, 'britRose'], [-1.54, 1.42, 0.7, null], [-1.14, 1.62, 0.7, 'britRose'], [-1.56, -0.86, 0.7, null], [-1.52, -1.42, 0.8, 'tulipWhite'], [-0.7, -1.62, 0.6, null], [1.6, 0.2, 0.6, null], [1.2, 1.5, 0.7, 'britRose'], [1.64, -1.62 + 0.16, 0.7, null], [1.5, -1.6, 0.8, 'britRose'], [1.62, -1.2, 0.6, null]]) if (inset(x, z) > 0.06) azalea(lawn, [x, z], s, f)
+}
+
 // ---------- 秘魯式特色住宿 ----------
 // 馬丘比丘：雲霧中的山峰、層層梯田、無頂的石造遺跡、茅草石屋與羊駝
 const INCA_STONES = ['incaStone', 'incaStoneLight', 'incaStone', 'incaStoneDeep', 'incaStoneLight']
@@ -24191,6 +24596,7 @@ export const DIORAMAS = {
   hotel_polish: polishTownhouses,
   hotel_nile: nileHouse,
   hotel_mexican: haciendaMexicana,
+  hotel_tulou: fujianTulou,
   hotel_inca: incaTerraces,
   hotel_russian: snowTerem,
   hotel_himalaya: himalayaLodge,
