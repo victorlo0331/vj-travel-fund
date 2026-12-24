@@ -28,7 +28,7 @@ const collectionCheck = {
   apply: 'build',
   async buildStart() {
     const { HOTEL_STYLES } = await import('./src/lib/hotelStyles.js')
-    const missing = Object.values(HOTEL_STYLES).filter(({ placeholder }) => !existsSync(`src/assets/collection/${placeholder}.webp`))
+    const missing = Object.values(HOTEL_STYLES).filter(({ placeholder }) => ['collection', 'collection-night'].some((dir) => !existsSync(`src/assets/${dir}/${placeholder}.webp`)))
     if (missing.length) this.warn(`收藏櫃還沒有展示圖：${missing.map(({ label }) => label).join('、')}，請執行 npm run thumbs`)
     // 預覽下方的介紹：每款展示圖都要有一段，手機寬度最多三行
     const { MODEL_INTROS } = await import('./src/lib/modelIntros.js')

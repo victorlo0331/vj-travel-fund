@@ -110,6 +110,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   let elevation = VIEW.elevation
   let zoom = 1
   let minutes = DAY
+  let target = DAY // 使用者選的白天或夜景；minutes 為過渡中的天色
   let frameId = 0
   let lastRender = 0
   let restUntil = 0
@@ -257,7 +258,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
       const gate = gateOf(turns)
       const next = await createScene(environment, key, gate)
       if (!next) return
-      next.light(minutes)
+      next.light(target)
       await renderer.compileAsync(next.scene, camera)
       // 等待時關掉了，或已經換到別款
       if (!(await gate())) return next.dispose()
@@ -270,6 +271,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
       zoom = 1
       velocity = 0
       task = null
+      minutes = target // 載入途中才切換日夜時，也直接用選好的天色出場
       dirty = true
       applyLight()
       kick()
@@ -291,9 +293,11 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
       kick()
     },
     setNight(night) {
-      const from = minutes
       const to = night ? NIGHT : DAY
-      if (from === to) return
+      if (target === to) return
+      target = to
+      if (!current) return // 第一款還在載入，擺好時會用選好的天色
+      const from = minutes
       animate(900, (p) => {
         minutes = from + (to - from) * p
         applyLight()
@@ -330,8 +334,8 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   }
 }
 
-// 展示圖：透明背景、同一個角度，裁掉四周空白後靠下置中（scripts/render-thumbnails.mjs 在瀏覽器裡呼叫）
-export async function renderThumbnails(host, keys, { width, height, quality }) {
+// 展示圖（night：夜景版）：透明背景、同一個角度，裁掉四周空白後靠下置中（scripts/render-thumbnails.mjs 在瀏覽器裡呼叫）
+export async function renderThumbnails(host, keys, { width, height, quality, night }) {
   const stage = openStage(host, () => {})
   const { renderer, canvas, environment } = stage
   const big = 1400
@@ -344,7 +348,7 @@ export async function renderThumbnails(host, keys, { width, height, quality }) {
   const images = {}
   for (const key of keys) {
     const { scene, model, light, look, fit, dispose } = await createScene(environment, key)
-    light(DAY)
+    light(night ? NIGHT : DAY)
     look(camera, { ...VIEW, distance: fit(camera) * 1.05 })
     renderer.render(scene, camera)
     context.clearRect(0, 0, big, big)
