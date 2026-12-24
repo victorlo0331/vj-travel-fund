@@ -1,5 +1,7 @@
 // 收藏櫃點開的 3D 預覽：模型放在慢慢轉的轉盤上，可旋轉、縮放、切換白天夜晚；3D 程式點開才載入
 import { useEffect, useRef, useState } from 'react'
+import { MODEL_INTROS } from '../lib/modelIntros.js'
+import { CountryTag } from './CountryFlagBadge.jsx'
 import ZoomControls from './ZoomControls.jsx'
 
 const formatDate = (date) => date.replaceAll('-', '/')
@@ -12,6 +14,7 @@ export default function CollectionPreview({ model, image, visits, position, onPr
   const [failed, setFailed] = useState(false)
   const [night, setNight] = useState(false)
   const [touched, setTouched] = useState(false)
+  const [listed, setListed] = useState(null) // 展開國家名單的模型；換到別款時自動收起
 
   useEffect(() => {
     if (!dialogRef.current.open) dialogRef.current.showModal()
@@ -48,6 +51,7 @@ export default function CollectionPreview({ model, image, visits, position, onPr
 
   useEffect(() => viewer?.setNight(night), [viewer, night])
 
+  const expanded = listed === model.key
   const loading = ready !== model.key || failed
   const arrow = 'flex size-11 items-center justify-center rounded-full text-xl transition active:scale-90'
 
@@ -121,12 +125,33 @@ export default function CollectionPreview({ model, image, visits, position, onPr
             <h2 id="collection-preview-title" className="text-xl font-bold text-rose-deeper">
               {model.title}
             </h2>
-            <p className="mt-0.5 text-sm text-ink-soft">
-              {model.place}
-            </p>
+            {model.codes ? (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls="collection-countries"
+                onClick={() => setListed(expanded ? null : model.key)}
+                className="-my-1 flex min-h-11 flex-wrap items-center gap-x-2 text-left text-sm text-ink-soft"
+              >
+                {model.place}
+                <span className="rounded-full border border-blush-200 bg-blush-50 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-rose-deep">{expanded ? '收合 ▴' : '查看 ▾'}</span>
+              </button>
+            ) : (
+              <p className="mt-0.5 text-sm text-ink-soft">{model.place}</p>
+            )}
           </div>
           <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${visits ? 'border-gold-light bg-blush-50 text-rose-deep' : 'border-blush-100 bg-cream text-ink-soft'}`}>{visits ? '已收藏 💕' : '🔒 未解鎖'}</span>
         </div>
+        {expanded && (
+          <ul id="collection-countries" aria-label="適用的國家與地區" className="mt-2 flex flex-wrap gap-1.5">
+            {model.codes.map((code) => (
+              <li key={code} className="flex">
+                <CountryTag code={code} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {MODEL_INTROS[model.key] && <p className={`${expanded || !model.codes ? 'mt-3' : 'mt-1'} text-sm leading-relaxed text-ink`}>{MODEL_INTROS[model.key]}</p>}
         {visits ? (
           <ul className="mt-4 space-y-2">
             {visits.slice(0, 3).map(({ goalId, trip, name, day, date }) => (
@@ -141,7 +166,7 @@ export default function CollectionPreview({ model, image, visits, position, onPr
             {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個一起去過的地方</li>}
           </ul>
         ) : (
-          <p className="mt-4 text-sm leading-relaxed text-pretty text-ink-soft">旅程出發後，走到有這款模型的那一天就會解鎖上色。</p>
+          <p className="mt-3 text-xs text-ink-soft">🔒 旅程出發後，走到這款的那天就會解鎖</p>
         )}
       </div>
     </dialog>
