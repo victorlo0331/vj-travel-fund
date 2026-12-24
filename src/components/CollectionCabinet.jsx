@@ -120,8 +120,6 @@ export default function CollectionCabinet({ goals }) {
   const shown = CABINETS.filter(({ key }) => filter === 'all' || key === filter)
   // 左右切換時只在目前篩選出的櫃子裡走
   const models = shown.flatMap((cabinet) => cabinet.models)
-  const index = models.findIndex(({ key }) => key === open)
-  const step = (by) => setOpen(models[(index + by + models.length) % models.length].key)
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -164,16 +162,7 @@ export default function CollectionCabinet({ goals }) {
         ))}
       </div>
 
-      {index >= 0 && (
-        <CollectionPreview
-          model={models[index]}
-          image={imageOf(open)}
-          visits={visits[open]}
-          position={`${index + 1} / ${models.length}`}
-          onStep={step}
-          onClose={() => setOpen(null)}
-        />
-      )}
+      {open && <CollectionPreview models={models} openKey={open} visits={visits} imageOf={imageOf} onClose={() => setOpen(null)} />}
     </div>
   )
 }
