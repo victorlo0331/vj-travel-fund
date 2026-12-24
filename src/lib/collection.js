@@ -15,10 +15,12 @@ function hotelPlace(style) {
   const countries = COUNTRIES.filter(({ code }) => hotelStylesFor(code).includes(style))
   const regions = REGIONS.filter((region) => countries.some((country) => country.region === region))
   if (!countries.length) return { shelf: EVERYWHERE, place: EVERYWHERE }
-  if (countries.length > 20 && regions.length > 1) return { shelf: EVERYWHERE, place: `${countries.length} 個國家與地區` }
+  // 牌子上寫不下全部國家時，另外帶上完整名單給預覽的「查看」用
+  const codes = countries.length > 3 ? countries.map(({ code }) => code) : undefined
+  if (countries.length > 20 && regions.length > 1) return { shelf: EVERYWHERE, place: `${countries.length} 個國家與地區`, codes }
   const whole = countries.length === COUNTRIES.filter(({ region }) => region === regions[0]).length
   const names = countries.map(({ name }) => name)
-  return { shelf: regions.length > 1 ? EVERYWHERE : regions[0], place: whole && regions.length === 1 ? `${regions[0]}各國` : names.length <= 3 ? names.join('・') : `${names.slice(0, 2).join('・')}等 ${names.length} 地` }
+  return { shelf: regions.length > 1 ? EVERYWHERE : regions[0], place: whole && regions.length === 1 ? `${regions[0]}各國` : names.length <= 3 ? names.join('・') : `${names.slice(0, 2).join('・')}等 ${names.length} 地`, codes }
 }
 
 // 類別模型在櫃上的名稱與說明，比行程裡的類別名稱更具體；沒列到的沿用 modelRegistry 的 label
