@@ -28,6 +28,7 @@ export const FOOTPRINTS = {
   hotel_cappadocia: 5.04,
   hotel_dutch: 5.04,
   hotel_british: 5.04,
+  hotel_german: 4.62,
   hotel_inca: 5.04,
   hotel_russian: 4.5,
   hotel_himalaya: 5.04,
