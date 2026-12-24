@@ -553,6 +553,15 @@ export const SWATCHES = {
   irishThatchDeep: ['#B08A5F', 'matte'],
   irishGravel: ['#C9B6A2', 'matte'],
   irishGravelLight: ['#E2D3C1', 'matte'],
+  // 匈牙利特色住宿：奶油色灰泥、銅皮圓頂與彩釉瓦
+  hungWall: ['#F7E9DE', 'matte'],
+  hungCopper: ['#C98E86', 'satin'],
+  hungCopperDeep: ['#A96F69', 'satin'],
+  zsTeal: ['#8DB3AE', 'glaze'],
+  zsTealLight: ['#B9D0C8', 'glaze'],
+  zsCream: ['#F1DFBE', 'glaze'],
+  zsGold: ['#DDAE62', 'glaze'],
+  zsRust: ['#A95A4E', 'glaze'],
   // 歐洲老城（捷克、匈牙利、波蘭）：粉色灰泥牆與奶油色石飾
   townPink: ['#E9BDB6', 'matte'],
   townPinkLight: ['#F1CFC8', 'matte'],
