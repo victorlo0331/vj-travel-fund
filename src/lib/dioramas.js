@@ -19495,6 +19495,442 @@ function polishTownhouses(b) {
   wild((x, z) => !street(x, z) && !court(x, z) && !apron(x, z) && !(z > -1.42 && z < 1.0 && x < 1.5) && inset(x, z) > 0.05)
 }
 
+// ---------- 埃及特色住宿 ----------
+// 尼羅河畔的泥磚莊園：圓頂方樓、蓮花柱廊、木格凸窗與屋頂露台，圍著長方形泳池的中庭
+const NILE = ['nileMud', 'nileMudLight', 'nileMud', 'nileMudWarm', 'nileMudLight']
+// 一棟泥磚量體：灰泥牆、深色牆腳、剝落露出磚塊的斑駁處；cornice 為埃及式凹弧簷口，parapet 為女兒牆高度
+function nileBlock(L, [x0, x1, z0, z1], y0, h, { cornice = false, parapet = 0.06, seed = 1, floor = 'nilePave', open = [] } = {}) {
+  const [w, d, cx, cz] = [x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2]
+  const T = placed(L, [cx, y0, cz])
+  T.fine(box(w, h, d), 'nileMud', [0, h / 2, 0])
+  if (y0 < 0.1) T.fine(box(w + 0.014, 0.045, d + 0.014), 'nileMudDeep', [0, 0.0225, 0])
+  const sides = [['s', 0, w, d / 2], ['n', Math.PI, w, d / 2], ['e', HALF, d, w / 2], ['o', -HALF, d, w / 2]]
+  for (const [name, r, len, off] of sides) {
+    const F = placed(T, [Math.sin(r) * off, 0, Math.cos(r) * off], r)
+    for (let k = 0; k < 5; k += 1) { // 露出泥磚的斑駁處
+      const [n1, n2] = [hash2(seed + k * 3, r + 2), hash2(seed + k * 5, r + 4)]
+      const [px, py] = [(n1 - 0.5) * (len - 0.14), 0.07 + n2 * Math.max(0.02, h - 0.2)]
+      for (let i = 0; i < 4; i += 1) for (let j = 0; j < 3; j += 1) if (hash2(i + seed + k, j * 2.3 + r) > 0.42) F.fine(box(0.026, 0.012, 0.004), NILE[(i + j + k) % 5] === 'nileMud' ? 'nileMudDeep' : 'nileMudWarm', [px + (i - 1.5) * 0.03 + (j % 2) * 0.012, py + j * 0.016, 0.0005])
+    }
+    if (cornice) { // 凹弧簷口：圓線腳、直條棕葉紋與外挑的平簷
+      F.fine(cyl(0.008, 0.008, len + 0.02, 8).rotateZ(HALF), 'nileMudLight', [0, h - 0.052, 0.004])
+      const n = Math.round(len / 0.024)
+      for (let i = 0; i < n; i += 1) F.fine(box(len / n - 0.006, 0.036, 0.014), i % 2 ? 'nileMudLight' : 'nileMudWarm', [-len / 2 + (len / n) * (i + 0.5), h - 0.027, 0.012], [0.42, 0, 0])
+      F.fine(box(len + 0.066, 0.02, 0.05), 'nileMudLight', [0, h - 0.001, 0.012])
+    }
+    if (parapet && !open.includes(name)) F.fine(box(len + 0.004, parapet, 0.034), 'nileMudLight', [0, h + parapet / 2, -0.015])
+  }
+  T.fine(box(w - 0.05, 0.008, d - 0.05), floor, [0, h + 0.003, 0])
+}
+// 泥磚圓頂：矮鼓座與微尖的穹頂
+function nileDome(L, [x, y, z], r) {
+  L.fine(cyl(r * 1.04, r * 1.07, r * 0.16, 26), 'nileMudLight', [x, y + r * 0.08, z])
+  L.fine(new LatheGeometry(smoothLine([[r, 0, 0], [r * 0.985, r * 0.2, 0], [r * 0.84, r * 0.54, 0], [r * 0.5, r * 0.83, 0], [r * 0.18, r * 0.95, 0], [0.0008, r * 0.97, 0]], 18).map((p) => new Vector2(Math.max(p.x, 0.0006), p.y)), 30), 'nileMudWarm', [x, y + r * 0.15, z])
+}
+// 拱形門窗：雕花框、上方花磚楣；kind 為 'door'（木門）、'lit'（透光窗，前面有木格）、'open'（門洞）
+function nileArch(F, x, y, w, h, kind = 'lit', carved = kind !== 'lit') {
+  if (carved) {
+    F.fine(box(w + 0.09, h + 0.06, 0.012), 'nileMudLight', [x, y + (h + 0.06) / 2, 0.002])
+    F.fine(box(w + 0.066, h + 0.04, 0.014), 'nileMudWarm', [x, y + (h + 0.04) / 2, 0.002])
+    F.fine(box(w + 0.11, 0.016, 0.026), 'nileMudLight', [x, y + h + 0.064, 0.005])
+    const n = Math.round((w + 0.08) / 0.018)
+    for (let i = 0; i < n; i += 1) F.fine(box(0.009, 0.009, 0.018), 'nileMudLight', [x - (w + 0.08) / 2 + ((w + 0.08) / n) * (i + 0.5), y + h + 0.046, 0.003], [0, 0, 0.785])
+  }
+  F.fine(archPane(w + 0.026, h + 0.013, 0.012), 'nileMudLight', [x, y, -0.001])
+  F.fine(archPane(w, h, 0.012), kind === 'lit' ? 'suiteLit' : kind === 'door' ? 'nileWood' : 'nileWoodDeep', [x, y, 0.0015])
+  if (kind === 'lit') {
+    for (let i = 1; i < 4; i += 1) F.fine(box(0.0028, h - (Math.abs(i - 2) * w) / 7, 0.003), 'nileWood', [x - w / 2 + (w / 4) * i, y + (h - (Math.abs(i - 2) * w) / 7) / 2, 0.0145])
+    for (let i = 1; i < 4; i += 1) F.fine(box(w, 0.0028, 0.003), 'nileWood', [x, y + ((h - w * 0.3) / 3.4) * i, 0.0145])
+  } else if (kind === 'door') {
+    F.fine(box(0.003, h - 0.006, 0.003), 'nileWoodDeep', [x, y + h / 2, 0.014])
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i += 1) F.fine(box(w * 0.32, h * 0.18, 0.004), 'nileWoodDeep', [x + s * w * 0.245, y + h * (0.14 + i * 0.23), 0.0135])
+    F.fine(ball(0.0042, 6, 4), 'gilt', [x + 0.012, y + h * 0.42, 0.017])
+  } else F.fine(archPane(w * 0.8, h * 0.9, 0.003), 'suiteLit', [x, y, 0.012])
+}
+// 木格凸窗（mashrabiya）：外挑的木箱、細密斜格、簷板與下方托架
+function nileLattice(F, x, y, w, h, d = 0.062) {
+  F.fine(box(w, h, d), 'nileWood', [x, y + h / 2, d / 2])
+  F.fine(box(w + 0.03, 0.012, d + 0.024), 'nileWoodDeep', [x, y + h + 0.004, d / 2])
+  F.fine(box(w + 0.05, 0.008, d + 0.036), 'nileWood', [x, y + h + 0.013, d / 2])
+  F.fine(box(w + 0.018, 0.014, d + 0.012), 'nileWoodDeep', [x, y - 0.002, d / 2])
+  for (let i = 0; i < 4; i += 1) F.strut([x - w / 2 + 0.014 + ((w - 0.028) / 3) * i, y - 0.05, 0.003], [x - w / 2 + 0.014 + ((w - 0.028) / 3) * i, y - 0.004, d * 0.8], 0.0052, 'nileWoodDeep', false, 5)
+  const panel = (P, pw) => {
+    const n = Math.max(1, Math.round(pw / 0.055))
+    for (let i = 0; i < n; i += 1) for (const [y0, ph] of [[y + 0.018, h * 0.34], [y + h * 0.34 + 0.034, h * 0.66 - 0.05]]) {
+      const [cx, cw] = [-pw / 2 + (pw / n) * (i + 0.5), pw / n - 0.012]
+      P.fine(box(cw, ph, 0.004), 'suiteLit', [cx, y0 + ph / 2, 0.001])
+      const cols = Math.round(cw / 0.0105)
+      for (let k = 0; k <= cols; k += 1) P.fine(box(0.0022, ph, 0.003), 'nileWoodDeep', [cx - cw / 2 + (cw / cols) * k, y0 + ph / 2, 0.0035])
+      const rows = Math.round(ph / 0.0125)
+      for (let k = 1; k < rows; k += 1) P.fine(box(cw, 0.0022, 0.003), 'nileWoodDeep', [cx, y0 + (ph / rows) * k, 0.004])
+    }
+  }
+  panel(placed(F, [x, 0, d]), w - 0.012)
+  panel(placed(F, [x + w / 2, 0, d / 2], HALF), d - 0.008)
+  panel(placed(F, [x - w / 2, 0, d / 2], -HALF), d - 0.008)
+}
+// 蓮花柱：圓柱座、束莖線與綻開的柱頭
+function lotusColumn(L, [x, z], y, h, r = 0.026) {
+  const T = placed(L, [x, y, z])
+  T.fine(cyl(r * 1.5, r * 1.6, 0.018, 18), 'nileMudLight', [0, 0.009, 0])
+  T.fine(new LatheGeometry([[r * 0.86, 0], [r * 1.08, h * 0.1], [r, h * 0.45], [r * 0.86, h * 0.74]].map(([a, c]) => new Vector2(a, c)), 18), 'nileMudWarm', [0, 0.018, 0])
+  for (const t of [0.12, 0.5, 0.68, 0.71, 0.74]) T.fine(cyl(r * 1.1, r * 1.1, 0.006, 18), t > 0.6 ? 'kilimRed' : 'nileMudLight', [0, h * t, 0])
+  T.fine(new LatheGeometry(smoothLine([[r * 0.84, 0, 0], [r * 1.0, h * 0.06, 0], [r * 1.22, h * 0.12, 0], [r * 1.72, h * 0.17, 0], [r * 1.66, h * 0.185, 0], [0.001, h * 0.185, 0]], 10).map((p) => new Vector2(Math.max(0.0006, p.x), p.y)), 20), 'nileMudLight', [0, h * 0.75, 0])
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2
+    T.fine(cone(r * 0.3, h * 0.13, 4), i % 2 ? 'nileMudWarm' : 'nileTeal', [Math.sin(a) * r * 1.06, h * 0.82, Math.cos(a) * r * 1.06], [0.28, a, 0])
+  }
+  T.fine(box(r * 2.3, h * 0.07, r * 2.3), 'nileMudLight', [0, h * 0.965, 0])
+}
+// 蘆葦棚：四根木柱、橫樑與一整排蘆葦稈；rise 為 −z 那側高出的斜度
+function reedShade(L, [x0, x1, z0, z1], y, h, rise = 0, posts = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+  const at = (z) => y + h + (rise * (z1 - z)) / (z1 - z0)
+  for (const [x, z] of posts) {
+    L.fine(box(0.018, at(z) - y, 0.018), 'nileWood', [x, (y + at(z)) / 2, z])
+    L.fine(box(0.026, 0.012, 0.026), 'nileWoodDeep', [x, y + 0.006, z])
+  }
+  for (const z of [z0, z1]) L.fine(box(x1 - x0 + 0.05, 0.014, 0.016), 'nileWoodDeep', [(x0 + x1) / 2, at(z) + 0.005, z])
+  const tilt = Math.atan2(rise, z1 - z0)
+  const len = Math.hypot(z1 - z0, rise) + 0.055
+  const beams = Math.max(2, Math.round((x1 - x0) / 0.1))
+  for (let i = 0; i <= beams; i += 1) L.fine(box(0.011, 0.011, len), 'nileWood', [x0 + ((x1 - x0) / beams) * i, at((z0 + z1) / 2) + 0.017, (z0 + z1) / 2], [tilt, 0, 0])
+  const n = Math.round(len / 0.0115)
+  for (let i = 0; i < n; i += 1) {
+    const t = -len / 2 + (len / n) * (i + 0.5)
+    L.fine(cyl(0.0054, 0.0054, x1 - x0 + 0.05 + hash2(i, 3) * 0.022, 5).rotateZ(HALF), ['nileReed', 'nileReedLight', 'nileReed', 'nileReedDeep'][Math.floor(hash2(i, 7) * 4)], [(x0 + x1) / 2, at((z0 + z1) / 2) + 0.027 - Math.sin(tilt) * t, (z0 + z1) / 2 + Math.cos(tilt) * t])
+  }
+}
+// 陶甕：鼓腹、束頸與兩側小耳
+const nileJar = tagged('prop', function nileJar(L, [x, z], y, s = 1, token = 'clay') {
+  const T = placed(L, [x, y, z], x * 9)
+  T.fine(new LatheGeometry(smoothLine([[0.014, 0, 0], [0.03, 0.026, 0], [0.034, 0.05, 0], [0.018, 0.078, 0], [0.015, 0.088, 0], [0.021, 0.098, 0]], 14).map((p) => new Vector2(p.x * s, p.y * s)), 16), token)
+  T.fine(cyl(0.015 * s, 0.015 * s, 0.004, 12), 'nileWoodDeep', [0, 0.09 * s, 0])
+  T.fine(cyl(0.0335 * s, 0.0335 * s, 0.004 * s, 16), 'nileMudLight', [0, 0.056 * s, 0])
+  for (const a of [-1, 1]) T.fine(new TorusGeometry(0.0095 * s, 0.0026 * s, 5, 9), token, [a * 0.024 * s, 0.074 * s, 0])
+})
+// 驢車：小驢子套著兩根車轅，後面是載著麻袋的雙輪木車
+const donkeyCart = tagged('prop', function donkeyCart(L, [x, z], y, rotY, s = 1.15) {
+  const T = sized(placed(L, [x, y, z], rotY), s)
+  T.fine(box(0.14, 0.008, 0.086), 'nileWood', [-0.07, 0.07, 0])
+  for (const k of [-1, 1]) {
+    for (const h of [0.084, 0.104]) T.fine(box(0.144, 0.013, 0.006), h > 0.09 ? 'logLight' : 'nileWood', [-0.07, h, k * 0.043])
+    for (const e of [-0.135, -0.07, -0.004]) T.fine(box(0.007, 0.05, 0.008), 'nileWoodDeep', [e, 0.092, k * 0.046])
+    T.fine(box(0.006, 0.04, 0.086), 'nileWood', [-0.07 + k * 0.071, 0.092, 0])
+    T.strut([-0.01, 0.068, k * 0.033], [0.17, 0.078, k * 0.033], 0.0042, 'nileWoodDeep', false, 6)
+    const W = placed(T, [-0.075, 0.05, k * 0.062])
+    W.fine(new TorusGeometry(0.044, 0.0056, 6, 24), 'nileWoodDeep')
+    W.fine(cyl(0.01, 0.01, 0.015, 10).rotateX(HALF), 'nileWoodDeep')
+    for (let i = 0; i < 6; i += 1) W.fine(box(0.0046, 0.088, 0.005), 'logLight', [0, 0, 0], [0, 0, (i * Math.PI) / 6])
+  }
+  for (const [sx, sz, t] of [[-0.11, -0.016, 'linen'], [-0.1, 0.02, 'nileReedLight'], [-0.055, 0, 'linen'], [-0.022, 0.012, 'nileReedLight']]) T.fine(ball(0.023, 10, 8), t, [sx, 0.1, sz], [0, sx * 20, 0], [1.1, 0.92, 0.88])
+  const D = placed(T, [0.12, 0, 0]) // 驢子
+  D.fine(ball(0.028, 14, 10), 'nileDonkey', [0, 0.079, 0], [0, 0, 0], [1.7, 0.92, 0.82])
+  for (const a of [-1, 1]) for (const lx of [-0.035, 0.034]) {
+    D.fine(taperTube(smoothLine([[lx, 0.072, a * 0.012], [lx - 0.003, 0.036, a * 0.0125], [lx, 0.006, a * 0.0125]], 5), (t) => 0.0088 - 0.0045 * t, { sides: 7 }), 'nileDonkey')
+    D.fine(cyl(0.0046, 0.0056, 0.008, 8), 'graphite', [lx, 0.004, a * 0.0125])
+  }
+  D.fine(taperTube(smoothLine([[0.032, 0.088, 0], [0.052, 0.108, 0], [0.062, 0.126, 0]], 6), (t) => 0.0165 - 0.006 * t, { sides: 9 }), 'nileDonkey')
+  D.fine(capsule(0.0098, 0.024).rotateZ(-HALF), 'nileDonkey', [0.076, 0.122, 0], [0, 0, -0.62], [1, 1, 0.88])
+  D.fine(ball(0.0085, 8, 6), 'linen', [0.0885, 0.1125, 0])
+  for (const a of [-1, 1]) {
+    D.fine(ball(0.0055, 7, 5), 'nileDonkey', [0.061, 0.145, a * 0.008], [a * 0.25, 0, 0.25], [0.7, 2.7, 0.6])
+    D.fine(ball(0.0018, 5, 4), 'graphite', [0.077, 0.127, a * 0.0085])
+  }
+  D.fine(taperTube(smoothLine([[-0.046, 0.088, 0], [-0.06, 0.07, 0], [-0.06, 0.04, 0]], 5), (t) => 0.003 + t * 0.002, { sides: 5 }), 'nileDonkey')
+  D.fine(rbox(0.036, 0.008, 0.05, 0.003), 'kilimRed', [0.0, 0.104, 0])
+  D.fine(new TorusGeometry(0.0225, 0.0045, 6, 16).rotateY(HALF), 'nileWoodDeep', [0.036, 0.09, 0], [0, 0, 0.5])
+})
+// 塔門式門樓：兩根厚牆柱、凹弧簷口與打開的木門；F 的 +z 朝外
+function pylonGate(L, [x, z], y, angle, w = 0.36, h = 0.36) {
+  const T = placed(L, [x, y, z], angle)
+  const d = 0.12
+  for (const s of [-1, 1]) {
+    T.fine(box(0.1, h - 0.06, d), 'nileMud', [s * (w / 2 - 0.05), (h - 0.06) / 2, 0])
+    T.fine(box(0.112, 0.04, d + 0.014), 'nileMudDeep', [s * (w / 2 - 0.05), 0.02, 0])
+    for (const k of [-1, 1]) {
+      T.fine(box(0.07, h * 0.44, 0.006), 'nileMudLight', [s * (w / 2 - 0.05), h * 0.42, k * (d / 2 + 0.001)])
+      T.fine(box(0.052, h * 0.38, 0.008), 'nileMudWarm', [s * (w / 2 - 0.05), h * 0.42, k * (d / 2 + 0.001)])
+    }
+    T.strut([s * (w / 2 - 0.05), h * 0.58, d / 2], [s * (w / 2 - 0.05), h * 0.585, d / 2 + 0.03], 0.0028, 'dutchIron', false, 5) // 壁燈
+    T.fine(cyl(0.0105, 0.0085, 0.026, 6), 'lamp', [s * (w / 2 - 0.05), h * 0.52, d / 2 + 0.03])
+    T.fine(cone(0.0135, 0.011, 6), 'dutchIron', [s * (w / 2 - 0.05), h * 0.57, d / 2 + 0.03])
+    T.fine(box(0.078, h - 0.12, 0.012), 'nileWood', [s * (w / 2 - 0.104), (h - 0.12) / 2, -d / 2 - 0.03], [0, s * 1.25, 0]) // 往內打開的門扇
+    for (let i = 0; i < 3; i += 1) T.fine(box(0.05, 0.05, 0.016), 'nileWoodDeep', [s * (w / 2 - 0.104), 0.05 + i * 0.075, -d / 2 - 0.03], [0, s * 1.25, 0])
+  }
+  T.fine(box(w, 0.07, d), 'nileMud', [0, h - 0.055, 0])
+  T.fine(box(w - 0.19, 0.012, d + 0.008), 'nileWoodDeep', [0, h - 0.092, 0])
+  for (const [r, len, off] of [[0, w, d / 2], [Math.PI, w, d / 2], [HALF, d, w / 2], [-HALF, d, w / 2]]) {
+    const F = placed(T, [Math.sin(r) * off, 0, Math.cos(r) * off], r)
+    F.fine(cyl(0.007, 0.007, len + 0.016, 8).rotateZ(HALF), 'nileMudLight', [0, h - 0.034, 0.003])
+    const n = Math.round(len / 0.022)
+    for (let i = 0; i < n; i += 1) F.fine(box(len / n - 0.005, 0.034, 0.013), i % 2 ? 'nileMudLight' : 'nileMudWarm', [-len / 2 + (len / n) * (i + 0.5), h - 0.01, 0.011], [0.42, 0, 0])
+    F.fine(box(len + 0.06, 0.018, 0.046), 'nileMudLight', [0, h + 0.014, 0.01])
+  }
+  T.fine(box(w - 0.04, 0.02, d - 0.03), 'nileMudWarm', [0, h + 0.008, 0])
+}
+// 泥磚圍牆：圓潤的牆頂，局部露出磚塊
+function nileWall(L, points, y, h = 0.2) {
+  points.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const F = placed(L, [(x1 + x2) / 2, y, (z1 + z2) / 2], -Math.atan2(z2 - z1, x2 - x1))
+    F.fine(box(w + 0.05, h, 0.05), 'nileMud', [0, h / 2, 0])
+    F.fine(box(w + 0.062, 0.035, 0.064), 'nileMudDeep', [0, 0.0175, 0])
+    F.fine(cyl(0.029, 0.029, w + 0.05, 10).rotateZ(HALF), 'nileMudLight', [0, h - 0.003, 0], [0, 0, 0], [1, 0.62, 1])
+    for (const s of [-1, 1]) for (let k = 0; k < Math.round(w / 0.24); k += 1) {
+      const px = -w / 2 + (w / Math.round(w / 0.24)) * (k + 0.3 + hash2(k + i, s + 2) * 0.4)
+      for (let a = 0; a < 5; a += 1) for (let r = 0; r < 4; r += 1) if (hash2(a + k * 5, r * 2.7 + s) > 0.36) F.fine(box(0.024, 0.0115, 0.005), r % 2 ? 'nileMudWarm' : 'nileMudDeep', [px + (a - 2) * 0.027 + (r % 2) * 0.012, 0.055 + r * 0.0155 + (k % 2) * 0.05, s * 0.0255])
+    }
+  })
+}
+
+function nileHouse(b) {
+  const { L, inset, cobbles, stroll, lamps } = townKit(b, '埃及特色住宿', 3.3, 1.4, { lawn: false })
+  L.fine(roundedSlab(3.2, 0.36, 0.016), 'nileSand')
+  const yy = 0.024
+  // ---- 沙地上的淺色風紋、碎石與門前石板 ----
+  for (let i = 0; i < 90; i += 1) {
+    const [x, z] = [(hash2(i, 1) * 2 - 1) * 1.56, (hash2(i, 2) * 2 - 1) * 1.56]
+    if (inset(x, z) < 0.06 || (x > -1.24 && x < 1.5 && z > -1.5 && z < 1.17)) continue
+    L.fine(ball(0.01 + hash2(i, 3) * 0.013, 6, 4), i % 2 ? 'nileMudWarm' : 'nileMudDeep', [x, 0.018, z], [0, i, 0], [1.2, 0.5, 0.9])
+  }
+  const flagsAt = (x0, x1, z0, z1) => { // 不規則石板步道
+    for (let x = x0, i = 0; x < x1; x += 0.07, i += 1) for (let z = z0 + (i % 2) * 0.03, k = 0; z < z1; z += 0.07, k += 1) if (inset(x, z) > 0.05) L.fine(polyPrism(5 + ((i + k) % 3), 0.036, 0.01), ['nilePave', 'nilePaveLight', 'nileMudLight'][(i * 2 + k) % 3], [x + (hash2(i, k) - 0.5) * 0.012, 0.018, z + (hash2(k, i) - 0.5) * 0.012], [0, i + k, 0])
+  }
+  flagsAt(-1.58, -1.24, -0.32, 0.06)
+  flagsAt(0.12, 0.5, 1.2, 1.58)
+  // ---- 中庭鋪面：米色石板與馬賽克帶 ----
+  const COURT = [-1.17, 1.36, -1.0, 1.1]
+  L.fine(box(COURT[1] - COURT[0], 0.008, COURT[3] - COURT[2]), 'nileMudDeep', [(COURT[0] + COURT[1]) / 2, 0.016, (COURT[2] + COURT[3]) / 2])
+  const [px0, px1, pz0, pz1] = [-0.52, 0.56, -0.3, 0.2]
+  const inPool = (x, z, m = 0) => x > px0 - m && x < px1 + m && z > pz0 - m && z < pz1 + m
+  cobbles((x, z) => x > COURT[0] + 0.04 && x < COURT[1] - 0.04 && z > COURT[2] && z < COURT[3] - 0.03 && !inPool(x, z, 0.1), [0.112, 0.088], ['nilePave', 'nilePaveLight', 'nilePave', 'nileMudLight', 'nilePaveWarm'], 0.021)
+  const ring = (m, d, count) => { // 泳池外圈的彩磚
+    const [x0, x1, z0, z1] = [px0 - m, px1 + m, pz0 - m, pz1 + m]
+    const loop = [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]
+    for (const [ax, az, cx, cz] of loop) {
+      const len = Math.hypot(cx - ax, cz - az)
+      const n = Math.round(len / count)
+      for (let i = 0; i < n; i += 1) {
+        const t = (i + 0.5) / n
+        const p = [ax + (cx - ax) * t, 0.026, az + (cz - az) * t]
+        L.fine(box(d * 0.62, 0.008, d * 0.62), ['kilimRed', 'nileTeal', 'nilePaveLight'][i % 3], p, [0, 0.785, 0])
+      }
+    }
+  }
+  for (const [w, d, x, z] of [[px1 - px0 + 0.2, 0.05, 0.02, pz0 - 0.075], [px1 - px0 + 0.2, 0.05, 0.02, pz1 + 0.075], [0.05, pz1 - pz0 + 0.1, px0 - 0.075, -0.05], [0.05, pz1 - pz0 + 0.1, px1 + 0.075, -0.05]]) L.fine(box(w, 0.012, d), 'nileMudLight', [x, 0.022, z])
+  ring(0.075, 0.026, 0.028)
+  // ---- 長方形泳池：石砌池邊、入水階梯 ----
+  for (const [w, d, x, z] of [[px1 - px0 + 0.1, 0.05, 0.02, pz0 - 0.025], [px1 - px0 + 0.1, 0.05, 0.02, pz1 + 0.025], [0.05, pz1 - pz0, px0 - 0.025, -0.05], [0.05, pz1 - pz0, px1 + 0.025, -0.05]]) L.fine(box(w, 0.036, d), 'nilePaveLight', [x, 0.03, z])
+  L.fine(box(px1 - px0, 0.012, pz1 - pz0), 'nilePool', [(px0 + px1) / 2, 0.028, (pz0 + pz1) / 2])
+  withTag({ kind: 'steps' }, () => { for (let i = 0; i < 4; i += 1) L.fine(box(0.045, 0.01 - i * 0.0014, pz1 - pz0 - 0.004), i % 2 ? 'nilePave' : 'nilePaveLight', [px1 - 0.022 - i * 0.045, 0.0345 - i * 0.0006, (pz0 + pz1) / 2]) })
+
+  // ---- 左前方的圓頂方樓與小圓頂附屋 ----
+  const G = 0.02
+  nileBlock(L, [-1.2, -0.72, -1.46, -0.96], G, 0.52, { cornice: true, seed: 3 })
+  nileDome(L, [-0.95, G + 0.52, -1.2], 0.17)
+  const T1 = [-0.74, -0.04, -1.46, -0.78]
+  nileBlock(L, T1, G, 1.0, { cornice: true, seed: 7 })
+  nileDome(L, [-0.39, G + 1.0, -1.12], 0.265)
+  const annexS = placed(L, [-0.97, G, -0.96])
+  const annexW = placed(L, [-1.2, G, -1.21], -HALF)
+  nileArch(annexS, 0.06, 0.17, 0.066, 0.13)
+  for (const x of [-0.12, 0.1]) { annexW.fine(box(0.06, 0.066, 0.012), 'nileMudLight', [x, 0.33, 0]); annexW.fine(box(0.042, 0.05, 0.016), 'suiteLit', [x, 0.33, 0]) }
+  const t1s = placed(L, [-0.39, G, -0.78])
+  const t1w = placed(L, [-0.74, G, -1.12], -HALF)
+  nileArch(t1s, -0.02, 0.05, 0.13, 0.27, 'door')
+  withTag({ kind: 'steps' }, () => { for (let i = 0; i < 3; i += 1) t1s.fine(box(0.3 - i * 0.03, 0.017, 0.11 - i * 0.034), i % 2 ? 'nilePave' : 'nilePaveLight', [-0.02, 0.0085 + i * 0.016, 0.055 - i * 0.017]) })
+  nileLattice(t1s, 0.02, 0.56, 0.24, 0.25)
+  t1s.fine(box(0.1, 0.36, 0.006), 'nileMudWarm', [-0.24, 0.66, 0.0005]) // 牆上的蓮花浮雕
+  for (let i = 0; i < 3; i += 1) for (const s of [-1, 0, 1]) t1s.fine(cone(0.01, 0.06, 4), i % 2 ? 'nileMudDeep' : 'nileMudLight', [-0.24 + s * 0.016, 0.56 + i * 0.1, 0.004], [0, 0, -s * 0.45], [1, 1, 0.5])
+  nileLattice(t1w, 0.03, 0.62, 0.15, 0.19, 0.05)
+  for (const x of [-0.2, 0.22]) { t1w.fine(box(0.056, 0.07, 0.012), 'nileMudLight', [x, 0.72, 0]); t1w.fine(box(0.038, 0.052, 0.016), 'suiteLit', [x, 0.72, 0]) }
+  const lampOn = (F, x, y) => { // 牆上的提燈
+    F.strut([x, y + 0.03, 0], [x, y + 0.035, 0.028], 0.0026, 'dutchIron', false, 5)
+    F.fine(cyl(0.0105, 0.0085, 0.026, 6), 'lamp', [x, y, 0.028])
+    F.fine(cone(0.0135, 0.012, 6), 'dutchIron', [x, y + 0.019, 0.028])
+  }
+  lampOn(t1s, -0.2, 0.29)
+  lampOn(t1s, 0.19, 0.4)
+
+  // ---- 中間的蓮花柱廊，樓上是有木欄杆的蘆葦棚外廊 ----
+  const [wx0, wx1, wz] = [-0.06, 0.96, -1.0]
+  nileBlock(L, [wx0, wx1, -1.46, wz], G, 0.86, { seed: 11, open: ['s'] })
+  const hall = placed(L, [(wx0 + wx1) / 2, G, wz])
+  const FL = 0.42 // 二樓外廊高度
+  L.fine(box(wx1 - wx0, 0.03, 0.27), 'nileMudLight', [(wx0 + wx1) / 2, G + FL, wz + 0.135])
+  L.fine(box(wx1 - wx0, 0.05, 0.03), 'nileMud', [(wx0 + wx1) / 2, G + FL - 0.03, wz + 0.245])
+  for (let i = 0; i < 38; i += 1) L.fine(box(0.012, 0.024, 0.008), i % 2 ? 'nileMudWarm' : 'nileMudLight', [wx0 + 0.02 + i * 0.0262, G + FL - 0.03, wz + 0.262])
+  L.fine(box(wx1 - wx0 - 0.05, 0.022, 0.3), 'nilePaveLight', [(wx0 + wx1) / 2 + 0.02, G + 0.01, wz + 0.15])
+  for (const x of [0.1, 0.35, 0.6, 0.85]) lotusColumn(L, [x, wz + 0.235], G + 0.02, FL - 0.075, 0.028)
+  for (const x of [-0.27, 0.0, 0.27]) nileArch(hall, x, 0.02, 0.12, 0.27, x ? 'lit' : 'door')
+  for (const x of [-0.3, 0.0, 0.3]) nileArch(hall, x, FL + 0.015, 0.12, 0.24, 'open', false)
+  for (let i = 0; i < 6; i += 1) { // 外廊木柱與托架
+    const x = wx0 + 0.03 + i * ((wx1 - wx0 - 0.06) / 5)
+    L.fine(box(0.018, 0.29, 0.018), 'nileWood', [x, G + FL + 0.16, wz + 0.24])
+    for (const s of [-1, 1]) if (i + s >= 0 && i + s <= 5) L.strut([x, G + FL + 0.24, wz + 0.24], [x + s * 0.045, G + FL + 0.298, wz + 0.24], 0.005, 'nileWoodDeep', false, 5)
+    if (i === 5) continue
+    const bw = (wx1 - wx0 - 0.06) / 5
+    for (const y of [0.03, 0.1]) L.fine(box(bw - 0.018, 0.009, 0.01), 'nileWoodDeep', [x + bw / 2, G + FL + y, wz + 0.24])
+    for (let k = 1; k < 11; k += 1) L.fine(box(0.0036, 0.066, 0.005), 'nileWood', [x + (bw / 11) * k, G + FL + 0.064, wz + 0.24])
+    for (const s of [-1, 1]) L.fine(box(bw * 0.92, 0.0034, 0.004), 'nileWood', [x + bw / 2, G + FL + 0.065, wz + 0.244], [0, 0, s * Math.atan2(0.06, bw * 0.9)])
+  }
+  const deck = placed(L, [0, G + FL + 0.015, 0])
+  const seat = tagged('prop', (T, [x, z], turn, cloth = 'balloonRose') => { // 藤編矮椅
+    const S = placed(T, [x, 0, z], turn)
+    S.fine(rbox(0.066, 0.018, 0.06, 0.005), 'nileReedDeep', [0, 0.025, 0])
+    S.fine(rbox(0.056, 0.012, 0.05, 0.005), cloth, [0, 0.039, 0.003])
+    S.fine(rbox(0.066, 0.05, 0.012, 0.005), 'nileReedDeep', [0, 0.056, -0.027], [-0.18, 0, 0])
+    for (const s of [-1, 1]) S.fine(rbox(0.009, 0.026, 0.056, 0.003), 'nileReedDeep', [s * 0.032, 0.043, 0])
+    for (const s of [-1, 1]) for (const e of [-1, 1]) S.fine(box(0.006, 0.018, 0.006), 'nileWoodDeep', [s * 0.026, 0.009, e * 0.023])
+  })
+  seat(deck, [0.06, -0.9], 0.2)
+  seat(deck, [0.56, -0.9], -0.2, 'linen')
+  reedShade(L, [wx0 + 0.02, wx1 - 0.02, wz + 0.02, wz + 0.24], G + FL + 0.015, 0.29, 0.08, [])
+  const roof1 = placed(L, [0, G + 0.867, 0]) // 屋頂露台
+  for (const x of [0.12, 0.32]) lounger(retoken(roof1, { white: 'linen', roofDeep: 'nileWood' }), [x, -1.2], 2.0)
+  nileJar(roof1, [0.72, -1.36], 0, 0.9)
+  pottedPlant(roof1, [0.86, -1.36], 1.3, 'bougain')
+  nileJar(roof1, [0.6, -1.36], 0, 0.7, 'nileMudDeep')
+  traveler(roof1, [0.58, -1.2], 0, 0.4, ['linen', 'linen', 'linen'])
+
+  // ---- 後角最高的圓頂樓與右側一階階往下的露台 ----
+  nileBlock(L, [0.92, 1.5, -1.46, -0.98], G, 1.12, { seed: 17 })
+  nileDome(L, [1.21, G + 1.12, -1.22], 0.205)
+  for (const [x, z] of [[0.94, -1.44], [1.48, -1.44], [0.94, -1.0], [1.48, -1.0]]) L.fine(box(0.05, 0.05, 0.05), 'nileMudLight', [x, G + 1.2, z])
+  const t2w = placed(L, [0.92, G, -1.22], -HALF)
+  nileArch(t2w, 0, 0.88, 0.075, 0.17, 'door', false)
+  lampOn(t2w, 0.09, 1.0)
+  nileBlock(L, [0.94, 1.5, -1.0, -0.42], G, 0.84, { seed: 19, open: ['n'] })
+  const t3s = placed(L, [1.21, G, -0.98]) // 露台後牆
+  nileArch(t3s, -0.13, 0.85, 0.08, 0.17, 'door', false)
+  nileArch(t3s, 0.14, 0.92, 0.06, 0.1)
+  const t3w = placed(L, [0.94, G, -0.6], -HALF)
+  nileArch(t3w, -0.01, 0.02, 0.17, 0.3, 'open')
+  nileLattice(t3w, 0.0, 0.5, 0.16, 0.24)
+  const roof2 = placed(L, [0, G + 0.847, 0])
+  reedShade(roof2, [1.03, 1.42, -0.86, -0.54], 0, 0.21, 0.03)
+  kilim(roof2, [1.22, -0.68], 0.24, 0.16, 0)
+  divan(roof2, [1.22, -0.8], 0, 0, 0.2)
+  divan(roof2, [1.375, -0.68], -HALF, 0, 0.12)
+  roof2.fine(cyl(0.032, 0.026, 0.026, 14), 'nileWood', [1.21, 0.023, -0.68])
+  pottedPlant(roof2, [1.0, -0.92], 1.2)
+  pottedPlant(roof2, [1.44, -0.48], 1.3, 'bougain')
+  nileBlock(L, [1.0, 1.5, -0.44, 0.34], G, 0.5, { seed: 23, open: ['o'] })
+  const low = placed(L, [1.0, G, -0.05], -HALF)
+  low.fine(box(0.78, 0.016, 0.03), 'nileMudLight', [0, 0.508, -0.012]) // 花格矮牆
+  low.fine(box(0.78, 0.014, 0.03), 'nileMudLight', [0, 0.583, -0.012])
+  for (let i = 0; i < 20; i += 1) for (const s of [-1, 1]) low.fine(box(0.009, 0.078, 0.012), 'nileMudLight', [-0.37 + i * 0.039, 0.546, -0.012], [0, 0, s * 0.52])
+  nileArch(low, 0.22, 0.1, 0.075, 0.15)
+  nileArch(low, -0.2, 0.02, 0.11, 0.24, 'door', false)
+  const roof3 = placed(L, [0, G + 0.507, 0])
+  seat(roof3, [1.18, -0.2], 0.3)
+  seat(roof3, [1.18, 0.02], Math.PI - 0.3, 'linen')
+  seat(roof3, [1.34, -0.1], -1.4)
+  roof3.fine(cyl(0.028, 0.022, 0.03, 14), 'nileWood', [1.2, 0.018, -0.09])
+  pottedPlant(roof3, [1.42, 0.24], 1.2, 'bougain')
+  pottedPlant(roof3, [1.06, 0.26], 1.0)
+  traveler(roof3, [1.08, 0.12], 0, -0.6, ['nileTeal', 'linen', 'bark'])
+  const shade = placed(L, [1.2, G + 0.72, -0.42]) // 露台門口的布篷
+  for (let i = 0; i < 9; i += 1) shade.fine(box(0.027, 0.006, 0.18), i % 2 ? 'balloonRose' : 'linen', [-0.112 + i * 0.028, 0, 0.078], [0.45, 0, 0])
+  nileArch(placed(L, [1.2, G, -0.42]), 0, 0.51, 0.09, 0.16, 'door', false)
+
+  // ---- 右前方的圓頂小樓 ----
+  nileBlock(L, [0.98, 1.5, 0.34, 0.86], G, 0.78, { cornice: true, seed: 29 })
+  nileDome(L, [1.24, G + 0.78, 0.6], 0.175)
+  const t4w = placed(L, [0.98, G, 0.6], -HALF)
+  const t4s = placed(L, [1.24, G, 0.86])
+  nileArch(t4w, 0, 0.02, 0.15, 0.29, 'open')
+  for (const F of [t4w, t4s]) for (const x of [-0.12, 0, 0.12]) {
+    nileArch(F, x, 0.48, 0.05, 0.105)
+    F.fine(box(0.05, 0.03, 0.006), 'nileMudLight', [x, 0.63, 0.001])
+    for (const s of [-1, 0, 1]) F.fine(box(0.009, 0.009, 0.01), 'nileMudDeep', [x + s * 0.014, 0.63, 0.001], [0, 0, 0.785])
+  }
+  nileArch(t4s, 0, 0.12, 0.08, 0.15)
+  lampOn(t4w, -0.17, 0.32)
+  for (const [F, xs] of [[placed(L, [1.5, G, 0.6], HALF), [-0.12, 0.12]], [placed(L, [1.5, G, -0.05], HALF), [-0.2, 0.2]], [placed(L, [1.5, G, -0.7], HALF), [-0.12, 0.14]], [placed(L, [1.5, G, -1.22], HALF), [0]]]) for (const x of xs) { nileArch(F, x, 0.18, 0.08, 0.15); }
+  for (const [zz, y] of [[-0.7, 0.55], [-1.22, 0.55], [-1.22, 0.86]]) for (const x of [-0.12, 0.12]) nileArch(placed(L, [1.5, G, zz], HALF), x, y, 0.066, 0.13)
+  for (const [xx, y] of [[1.21, 0.2], [1.21, 0.55], [1.21, 0.86], [0.44, 0.2], [0.44, 0.52], [-0.39, 0.22], [-0.39, 0.62], [-0.96, 0.24]]) for (const x of xx === 0.44 ? [-0.32, 0, 0.32] : [-0.13, 0.13]) nileArch(placed(L, [xx, G, -1.46], Math.PI), x, y, 0.075, 0.15)
+  for (const [x, y, z, r] of [[0.92, 0.76, -0.9, -HALF], [0.94, 0.76, -0.5, -HALF]]) placed(L, [x, G + y, z], r).fine(cyl(0.009, 0.009, 0.07, 7).rotateX(HALF), 'nileWoodDeep', [0, 0, 0.03]) // 外露的木樑頭
+
+  // ---- 中庭右側的蘆葦涼棚與坐墊沙發 ----
+  reedShade(L, [0.7, 0.96, -0.34, 0.24], yy, 0.29)
+  kilim(L, [0.79, -0.05], 0.17, 0.42, yy)
+  divan(L, [0.92, -0.2], -HALF, yy, 0.2)
+  divan(L, [0.92, 0.05], -HALF, yy, 0.16)
+  divan(L, [0.8, -0.29], 0, yy, 0.12)
+  L.fine(rbox(0.06, 0.026, 0.13, 0.005), 'nileWood', [0.79, yy + 0.02, -0.06])
+  for (const z of [-0.09, -0.03]) L.fine(cyl(0.008, 0.006, 0.012, 9), 'gilt', [0.79, yy + 0.038, z])
+  // ---- 左側圍牆邊的棚架座位 ----
+  reedShade(L, [-1.12, -0.8, 0.14, 0.42], yy, 0.24)
+  kilim(L, [-0.95, 0.28], 0.24, 0.2, yy)
+  divan(L, [-1.08, 0.28], HALF, yy, 0.2)
+  L.fine(rbox(0.06, 0.022, 0.08, 0.005), 'nileWood', [-0.96, yy + 0.018, 0.28])
+
+  // ---- 水井、營火座位與盆栽 ----
+  const well = tagged('prop', ([x, z]) => {
+    const W = placed(L, [x, yy, z])
+    for (let r = 0; r < 3; r += 1) for (let i = 0; i < 14; i += 1) {
+      const a = ((i + (r % 2) / 2) / 14) * Math.PI * 2
+      W.fine(box(0.034, 0.02, 0.024), ['nileMudWarm', 'nileMudLight', 'nileMudDeep'][(i + r) % 3], [Math.sin(a) * 0.078, 0.011 + r * 0.021, Math.cos(a) * 0.078], [0, a, 0])
+    }
+    W.fine(new TorusGeometry(0.078, 0.013, 7, 24).rotateX(HALF), 'nilePaveLight', [0, 0.068, 0], [0, 0, 0], [1, 0.6, 1])
+    W.fine(cyl(0.066, 0.066, 0.05, 18), 'nileWoodDeep', [0, 0.026, 0])
+    W.fine(cyl(0.065, 0.065, 0.004, 18), 'jadePond', [0, 0.053, 0])
+    for (const s of [-1, 1]) W.fine(cyl(0.0065, 0.0075, 0.2, 7), 'nileWood', [s * 0.08, 0.1, 0])
+    W.strut([-0.1, 0.19, 0], [0.1, 0.19, 0], 0.0066, 'nileWoodDeep', false, 7)
+    W.strut([0, 0.19, 0], [0, 0.125, 0], 0.0018, 'nileReedLight', false, 4)
+    W.fine(cyl(0.017, 0.013, 0.026, 10), 'nileWood', [0, 0.112, 0])
+  })
+  well([0.05, 0.62])
+  kilim(L, [-0.62, 0.86], 0.3, 0.2, yy)
+  divan(L, [-0.62, 0.99], Math.PI, yy, 0.24)
+  L.fine(cyl(0.04, 0.03, 0.022, 16), 'dutchIron', [-0.62, yy + 0.02, 0.84])
+  L.fine(cone(0.02, 0.034, 6), 'lamp', [-0.62, yy + 0.044, 0.84])
+  seat(L, [-0.4, 0.84], -1.2)
+  seat(L, [-0.02, -0.62], -0.5, 'linen')
+  const pot = placed(L, [0, yy - 0.002, 0])
+  for (const [x, z, s, f] of [[-0.66, -0.68, 1.4, null], [-0.14, -0.66, 1.5, null], [0.74, -0.66, 1.9, null], [-0.5, 0.33, 1.1, null], [0.68, 0.34, 1.1, 'bougain'], [0.3, -0.45, 1.0, null], [-0.92, -0.86, 1.2, 'bougain'], [0.86, 0.9, 1.2, null]]) pottedPlant(pot, [x, z], s, f)
+  for (const [x, z, s] of [[-0.08, -0.55, 0.9], [0.63, -0.6, 1.1], [0.56, -0.64, 0.8], [0.86, 0.34, 1.0], [-1.1, 0.56, 1.1]]) nileJar(L, [x, z], yy, s)
+  bananaPlant(L, [0.36, 0.84], 0.72, yy, 0.6)
+  palmTree(L, [-1.02, 0.86], 0.34, yy, 0.03, 1)
+
+  // ---- 圍牆與兩座門樓 ----
+  nileWall(L, [[-1.2, -0.94], [-1.2, -0.35]], G)
+  pylonGate(L, [-1.2, -0.13], G, -HALF)
+  nileWall(L, [[-1.2, 0.09], [-1.2, 1.13], [0.1, 1.13]], G)
+  pylonGate(L, [0.31, 1.13], G, 0)
+  nileWall(L, [[0.52, 1.13], [1.38, 1.13], [1.38, 0.88]], G)
+
+  // ---- 九重葛 ----
+  const vine = ['bougainLight', 'britRose', 'moss', 'bougainLight', 'bougain', 'moss']
+  const drape = (list, s = 1) => list.forEach(([x, y, z], i) => foliage(L, [x, y, z], [0.05 * s, 0.035 * s, 0.05 * s], 15, 0.0165, vine, i * 3 + 1))
+  drape([[-0.86, 0.06, -0.92], [-0.84, 0.14, -0.92], [-0.8, 0.22, -0.92], [-0.8, 0.3, -0.92], [-0.88, 0.36, -0.92], [-0.98, 0.39, -0.92], [-0.76, 0.38, -0.92]])
+  drape([[0.96, 0.07, 0.3], [0.955, 0.16, 0.3], [0.96, 0.25, 0.29], [0.955, 0.34, 0.27], [0.96, 0.42, 0.22], [0.96, 0.46, 0.13], [0.96, 0.47, 0.04]])
+  drape([[0.72, 0.05, 1.2], [0.74, 0.12, 1.19], [0.7, 0.19, 1.19], [0.78, 0.23, 1.17], [0.64, 0.24, 1.16]], 1.15)
+  drape([[-1.26, 0.05, -0.62], [-1.25, 0.12, -0.6], [-1.24, 0.19, -0.64]], 1)
+
+  // ---- 牆外：椰棗樹、蘆薈、驢車、街燈與旅客 ----
+  const s0 = 0.014
+  palmTree(L, [-1.42, -1.12], 0.62, s0, 0.03, 2)
+  palmTree(L, [-1.46, -0.72], 0.36, s0, 0.03, 0.5)
+  palmTree(L, [1.5, 1.08], 0.6, s0, 0.03, 2.6)
+  palmTree(L, [1.2, 1.4], 0.4, s0, 0.02, 1)
+  palmTree(L, [-1.38, -1.42], 0.5, s0, 0.02, 4)
+  for (const [x, z, s] of [[-1.5, -0.5, 1], [-1.32, 0.42, 1.1], [-1.36, 1.0, 1.1], [-0.7, 1.4, 1.2], [1.38, 1.3, 1.0], [-1.0, -1.54, 0.8], [0.2, -1.54, 0.8], [1.0, -1.54, 0.8]]) bigAgave(L, [x, z], s0, s)
+  oliveTree(L, [-1.34, 0.72], s0, 1.7, false)
+  oliveTree(L, [-1.36, -0.92], s0, 0.9, false)
+  const dune = placed(L, [0, s0, 0])
+  for (const [x, z, s, f] of [[-1.4, -0.42, 0.7, 'tulipYellow'], [-1.3, 1.18, 0.75, 'bougain'], [-1.1, 1.3, 0.7, null], [-0.36, 1.32, 0.75, 'britRose'], [1.0, 1.24, 0.6, null], [-1.52, 0.22, 0.55, null], [-0.6, -1.54, 0.5, 'bougain'], [0.62, -1.54, 0.5, null]]) azalea(dune, [x, z], s, f)
+  nileJar(L, [-1.32, 0.18], s0, 1.25)
+  nileJar(L, [0.03, 1.26], s0, 1.35)
+  nileJar(L, [0.58, 1.26], s0, 1.2)
+  donkeyCart(L, [0.92, 1.42], s0, Math.PI)
+  lamps([[-1.36, 0.2 - 0.62], [-0.56, 1.3]].map(([x, z], i) => (i ? [x, z] : [-1.42, 0.3])), 0.3)
+  traveler(L, [-0.2, 1.42], s0, 0.6, ['nileTeal', 'truckBlue', 'bark'], 'cedar')
+  stroll(-0.03, 1.46, [1, 0], 0.05, HALF, ['tulipRose', 'gerWood', 'straw'], 'cedarDeep')
+}
+
 // ---------- 秘魯式特色住宿 ----------
 // 馬丘比丘：雲霧中的山峰、層層梯田、無頂的石造遺跡、茅草石屋與羊駝
 const INCA_STONES = ['incaStone', 'incaStoneLight', 'incaStone', 'incaStoneDeep', 'incaStoneLight']
@@ -23294,6 +23730,7 @@ export const DIORAMAS = {
   hotel_hungarian: hungarianHotel,
   hotel_belgian: belgianCanal,
   hotel_polish: polishTownhouses,
+  hotel_nile: nileHouse,
   hotel_inca: incaTerraces,
   hotel_russian: snowTerem,
   hotel_himalaya: himalayaLodge,
