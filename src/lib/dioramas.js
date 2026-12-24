@@ -5,7 +5,7 @@
 // - 底座為正方形，一般 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Path, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, loft, PLINTH_TOP, puck, rbox, ring, vault } from './modelParts.js'
-import { swimPose } from './motions.js'
+import { flightMs, PLANE_GAP, PLANE_HOLD, swimPose } from './motions.js'
 import { STATION_PORTS } from './stationPorts.js'
 import { roofGeometry, taperTube } from './sweptRoof.js'
 import { CARS, CAR_GAP, EXPRESS_GAP, expressCar, localCar, noseOf } from './trains.js'
@@ -326,6 +326,12 @@ const GATE = [0.1, 0.52]
 const TAXI_Z = 1.04 // 平行滑行道中線（翼尖與機尾之間留約 0.09 的空隙）
 const RUNWAY_Z = 1.47
 const QUARTER = Math.PI / 2
+// 起飛各階段的時間點：後推 → 停一下（拖車脫鉤）→ 滑行（依路線配速，轉彎放慢）→ 跑道頭對正停頓 → 加速滑跑起飛
+function departTimes(taxiing) {
+  const marks = [8000, 1200, flightMs(taxiing), 2000, 5600].reduce((list, ms) => [...list, list.at(-1) + ms], [0])
+  const departMs = marks.at(-1)
+  return { departMs, at: marks.map((ms) => ms / departMs) }
+}
 const PLANE_TRIP = (() => {
   const dz = RUNWAY_Z - GATE[1]
   const TW_DZ = TAXI_Z - GATE[1] // 平行滑行道
@@ -335,30 +341,45 @@ const PLANE_TRIP = (() => {
   const PUSH_R = 0.18 // 後推轉彎的半徑：退到平行滑行道時，機尾往右（+x）甩過去
   const PUSH_X = PUSH_R + 0.05 // 轉完再直直退一小段，機身擺正後才停
   const LINE_UP = END + 0.24 // 跑道頭對正等待起飛的位置（跑道頭橫線之後、09 跑道編號上）
+  const taxiing = {
+    corners: [[PUSH_X, TW_DZ], [END, TW_DZ], [END, dz], [LINE_UP, dz]],
+    radius: [BEND, 0.12],
+    pace: { taxi: 0.15 },
+    lift: [{ d: 0, y: 0, pitch: 0, alpha: 1 }, { d: 1e6, y: 0, pitch: 0, alpha: 1 }],
+  }
+  // 降落：從左上方等速進場 → 在跑道頭附近拉平著陸 → 在跑道上減速到轉彎速度 → 從斜向快速出口「/」離開跑道
+  // → 沿平行滑行道慢慢滑 → 轉彎前再放慢 → 轉向航廈滑進停機位慢慢停好
+  const arrive = {
+    corners: [[-2.0, dz], [EXIT[1], dz], [EXIT[0], TW_DZ], [0, TW_DZ], [0, 0]],
+    radius: [0.12, 0.1, 0.12],
+    pace: { taxi: 0.15, land: { speed: 0.42, touch: 0.78 } },
+    lift: [
+      { d: 0, y: 0.5, pitch: -0.08, alpha: 0 },
+      { d: 0.25, y: 0.34, pitch: -0.08, alpha: 1, ease: 'linear' },
+      { d: 0.5, y: 0.18, pitch: -0.05, alpha: 1, ease: 'linear' },
+      { d: 0.78, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' }, // 拉平著陸
+      { d: 1.0, y: 0, pitch: 0, alpha: 1 },
+    ],
+  }
+  const times = departTimes(taxiing)
   const key = (t, x, y, z, yaw, extra = {}) => ({ t, at: [x, y, z], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   return {
     type: 'plane',
     nose: -1, // 機頭朝 −z
-    ms: 11000, // 降落（滑行放慢，使用者嫌滑行太快）
-    departMs: 27000, // 起飛：後推約 5.5 秒 → 慢慢滑行約 13 秒 → 在跑道頭停 2 秒 → 加速滑跑起飛約 5 秒（使用者嫌滑行太快）
+    ms: flightMs(arrive),
+    departMs: times.departMs,
     // 起飛：後推（使用者指定像真實機場：機尾在前慢慢倒退，先直直退出停機位，再沿圓弧把機尾甩向右、機頭轉向左，停在平行滑行道上）
     // → 沿平行滑行道慢慢滑到左端 → 順著大弧度彎道與連絡道轉上跑道、在跑道頭對正停下（使用者指定先停頓一下）
     // → 從靜止漸漸加速滑跑、抬頭拉起、爬升遠去
     depart: [
       key(0, 0, 0, 0, 0),
-      key(0.204, PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
-      key(0.25, PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
-      key(0.73, LINE_UP, 0, dz, -QUARTER, {
+      key(times.at[1], PUSH_X, 0, TW_DZ, QUARTER, { via: [[0, TW_DZ]], radius: PUSH_R, reverse: true }),
+      key(times.at[2], PUSH_X, 0, TW_DZ, QUARTER), // 拖車脫鉤，準備滑行
+      key(times.at[3], LINE_UP, 0, dz, -QUARTER, {
         ease: 'linear',
-        flight: {
-          corners: [[PUSH_X, TW_DZ], [END, TW_DZ], [END, dz], [LINE_UP, dz]],
-          radius: [BEND, 0.12],
-          // 慢慢起步 → 等速慢慢滑行 → 轉上跑道時再放慢 → 在跑道頭平順停下
-          speed: [[0, 0], [0.12, 1], [0.7, 1], [0.85, 0.6], [1, 0]],
-          lift: [{ d: 0, y: 0, pitch: 0, alpha: 1 }, { d: 1e6, y: 0, pitch: 0, alpha: 1 }],
-        },
+        flight: taxiing,
       }),
-      key(0.8, LINE_UP, 0, dz, -QUARTER), // 跑道頭對正停頓
+      key(times.at[4], LINE_UP, 0, dz, -QUARTER), // 跑道頭對正停頓
       key(1, 1.9, 0.85, dz, -QUARTER, {
         ease: 'linear',
         flight: {
@@ -376,19 +397,7 @@ const PLANE_TRIP = (() => {
         },
       }),
     ],
-    // 降落：從左上方等速進場 → 拉平著陸 → 邊減速邊從斜向快速出口「/」離開跑道 → 沿平行滑行道 → 轉向航廈滑進停機位慢慢停好
-    arrive: {
-      corners: [[-2.0, dz], [EXIT[1], dz], [EXIT[0], TW_DZ], [0, TW_DZ], [0, 0]],
-      radius: [0.12, 0.1, 0.12],
-      speed: [[0, 1], [0.22, 1], [0.4, 0.42], [0.85, 0.36], [1, 0]],
-      lift: [
-        { d: 0, y: 0.85, pitch: -0.08, alpha: 0 },
-        { d: 0.3, y: 0.628, pitch: -0.08, alpha: 1, ease: 'linear' },
-        { d: 0.85, y: 0.222, pitch: -0.05, alpha: 1, ease: 'linear' },
-        { d: 1.15, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' }, // 拉平著陸
-        { d: 1.4, y: 0, pitch: 0, alpha: 1 },
-      ],
-    },
+    arrive,
   }
 })()
 
@@ -24896,8 +24905,8 @@ const PVG_BEND = 0.098 // 滑行道轉角的半徑（平行滑行道到跑道的
 
 // 會動的那架飛機（兩側各一架）：機頭朝航廈停靠，機尾甩向北邊後推，往南滑到跑道頭對正，向北起飛；
 // 降落時從南邊進場、往北減速，由北邊的連絡道離開跑道，沿平行滑行道滑回停機位。
-// 座標為相對停機位的位移；rest 為停妥時的方向，lag 為整輪往前挪的毫秒數（兩側錯開，不會同時起降）
-function pvgTrip(side, z, lag = 0) {
+// 座標為相對停機位的位移；rest 為停妥時的方向
+function pvgTrip(side, z) {
   const taxi = side * (PVG.taxi - PVG.gate)
   const runway = side * (PVG.runway - PVG.gate)
   const at = (worldZ) => worldZ - z
@@ -24906,27 +24915,40 @@ function pvgTrip(side, z, lag = 0) {
   const rest = (side * Math.PI) / 2
   const key = (t, x, dz, yaw, extra = {}) => ({ t, at: [x, 0, dz], yaw, pitch: 0, alpha: 1, ease: 'inout', ...extra })
   const ground = { y: 0, pitch: 0, alpha: 1 }
+  const taxiing = {
+    corners: [[taxi, back[0]], [taxi, south], [runway, south], [runway, lineUp]],
+    radius: PVG_BEND,
+    pace: { taxi: 0.14 },
+    lift: [{ d: 0, ...ground }, { d: 1e6, ...ground }],
+  }
+  const arrive = {
+    corners: [[runway, at(2.5)], [runway, at(PVG.links[1])], [taxi, at(PVG.links[1])], [taxi, 0], [0, 0]],
+    radius: [PVG_BEND, PVG_BEND, 0.16],
+    pace: { taxi: 0.14, land: { speed: 0.5, touch: 1.3 } },
+    lift: [
+      { d: 0, y: 0.6, pitch: -0.06, alpha: 0 },
+      { d: 0.4, y: 0.42, pitch: -0.06, alpha: 1, ease: 'linear' },
+      { d: 0.95, y: 0.13, pitch: -0.04, alpha: 1, ease: 'linear' },
+      { d: 1.3, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' },
+      { d: 1.6, ...ground },
+    ],
+  }
+  const times = departTimes(taxiing)
   return {
     type: 'plane',
     nose: -1,
     rest,
-    lag,
-    ms: 17000,
-    departMs: 28000,
+    ms: flightMs(arrive),
+    departMs: times.departMs,
     depart: [
       key(0, 0, 0, rest),
-      key(0.204, taxi, back[0], Math.PI, { via: [[taxi, 0]], radius: back[1], reverse: true }),
-      key(0.25, taxi, back[0], Math.PI),
-      key(0.73, runway, lineUp, 0, {
+      key(times.at[1], taxi, back[0], Math.PI, { via: [[taxi, 0]], radius: back[1], reverse: true }),
+      key(times.at[2], taxi, back[0], Math.PI),
+      key(times.at[3], runway, lineUp, 0, {
         ease: 'linear',
-        flight: {
-          corners: [[taxi, back[0]], [taxi, south], [runway, south], [runway, lineUp]],
-          radius: PVG_BEND,
-          speed: [[0, 0], [0.12, 1], [0.7, 1], [0.85, 0.6], [1, 0]],
-          lift: [{ d: 0, ...ground }, { d: 1e6, ...ground }],
-        },
+        flight: taxiing,
       }),
-      key(0.8, runway, lineUp, 0),
+      key(times.at[4], runway, lineUp, 0),
       key(1, runway, at(-2.45), 0, {
         ease: 'linear',
         flight: {
@@ -24943,19 +24965,15 @@ function pvgTrip(side, z, lag = 0) {
         },
       }),
     ],
-    arrive: {
-      corners: [[runway, at(2.5)], [runway, at(PVG.links[1])], [taxi, at(PVG.links[1])], [taxi, 0], [0, 0]],
-      radius: [PVG_BEND, PVG_BEND, 0.16],
-      speed: [[0, 1], [0.24, 1], [0.44, 0.34], [0.88, 0.3], [1, 0]],
-      lift: [
-        { d: 0, y: 0.6, pitch: -0.06, alpha: 0 },
-        { d: 0.4, y: 0.42, pitch: -0.06, alpha: 1, ease: 'linear' },
-        { d: 0.95, y: 0.13, pitch: -0.04, alpha: 1, ease: 'linear' },
-        { d: 1.3, y: 0, pitch: 0.06, alpha: 1, ease: 'flare' },
-        { d: 1.6, ...ground },
-      ],
-    },
+    arrive,
   }
+}
+// 兩側各一架：一輪取比較長的那架，兩架錯開半輪，不會同時起降
+const PVG_ACTIVE = { 1: 0.5, [-1]: 0.08 } // 會動的那架停在哪個停機位（z）
+function pvgTrips() {
+  const trips = { 1: pvgTrip(1, PVG_ACTIVE[1]), [-1]: pvgTrip(-1, PVG_ACTIVE[-1]) }
+  const cycle = Math.max(...Object.values(trips).map(({ ms, departMs }) => ms + departMs)) + PLANE_HOLD + PLANE_GAP
+  return { 1: { ...trips[1], cycle, lag: 0 }, [-1]: { ...trips[-1], cycle, lag: cycle / 2 } }
 }
 
 // 貼地的帶子（標線、路面）：沿 points（[x, z]）鋪一條寬 half × 2 的薄片，只有朝上的一面
@@ -25385,6 +25403,7 @@ function runwayText(L, text, [cx, cz], dir, y, w = 0.026) {
 }
 
 function pudongAirport(b) {
+  const trips = pvgTrips()
   const base = plinth(b, 'PVG 浦東機場', 4.22, 1.8, { ornate: 0 })
   const E = PVG.half
   const GROUND = 0.026
@@ -25450,7 +25469,7 @@ function pudongAirport(b) {
     pvgTerminal(L, side, side > 0)
 
     // 停機位：F 的 +x 朝外；中間空著的停機位停放地勤車
-    const active = side > 0 ? 0.5 : 0.08
+    const active = PVG_ACTIVE[side]
     const empty = side > 0 ? [0.08] : [0.5]
     const stand = (F, index, flying = null) => {
       pvgBridge(F, !empty.includes(index))
@@ -25469,7 +25488,7 @@ function pudongAirport(b) {
         pvgBaggage(F, [0.3, -0.07], -0.5, 2)
         pvgTruck(F, [0.24, 0.1], 2.4)
       } else stand(F, z, z === active)
-      if (z === active) plane(L, [X(PVG.gate), z], HALF, PVG.plane, pvgTrip(side, z, side > 0 ? 0 : 23500), PVG_JET)
+      if (z === active) plane(L, [X(PVG.gate), z], HALF, PVG.plane, trips[side], PVG_JET)
       // 機身旁的地勤車
       else if (i % 2) pvgBaggage(F, [0.31, -0.1], HALF + 0.2, 1)
       else pvgTruck(F, [0.165, -0.085], 0.3, i % 4 === 0)

@@ -37,6 +37,7 @@ function routeOf(corners, radius) {
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1]]
   const len = (v) => Math.hypot(v[0], v[1])
   const points = [corners[0]]
+  const bends = [] // 每個轉角修圓的那一段：{ from, to }（points 的序號）與半徑，paceOf 用來在轉彎前放慢
   for (let i = 1; i < corners.length - 1; i += 1) {
     const [a, b, c] = [corners[i - 1], corners[i], corners[i + 1]]
     const ab = sub(b, a)
@@ -48,6 +49,7 @@ function routeOf(corners, radius) {
     const cut = Math.min(r * Math.tan(theta / 2), len(ab), len(bc)) // 轉角之間要留夠長度，由呼叫端保證
     const p0 = [b[0] - u[0] * cut, b[1] - u[1] * cut]
     const p2 = [b[0] + v[0] * cut, b[1] + v[1] * cut]
+    bends.push({ from: points.length, to: points.length + 16, r })
     for (let k = 0; k <= 16; k += 1) {
       const t = k / 16
       const w = [(1 - t) * (1 - t), 2 * t * (1 - t), t * t]
@@ -57,7 +59,7 @@ function routeOf(corners, radius) {
   points.push(corners[corners.length - 1])
   const dist = [0]
   for (let i = 1; i < points.length; i += 1) dist.push(dist[i - 1] + len(sub(points[i], points[i - 1])))
-  const route = { points, dist, length: dist[dist.length - 1] }
+  const route = { points, dist, length: dist[dist.length - 1], bends: bends.map(({ from, to, r }) => ({ from: dist[from], to: dist[to], r })) }
   routes.set(corners, route)
   return route
 }
@@ -96,6 +98,63 @@ function distanceShare(speed, p) {
   return total ? done / total : p
 }
 
+// 地面滑行的配速（使用者指定：落地先在跑道上減速，轉彎前再放慢、轉完才平順加速）：
+// pace: { taxi, land?: { speed, touch } }，速度單位為「場景長度／秒」
+// - 直線最快 taxi；轉彎最快 taxi 的 TURN_SHARE，彎越急越慢（每秒最多轉 TURN_RATE 弧度）；加減速不超過 TAXI_ACCEL
+// - land：以 speed 等速進場，走到 touch（觸地）之後等減速，到第一個彎剛好降到轉彎速度
+// - 沒有 land 時從靜止起步；終點一律平順停下
+// 回傳每個取樣點的距離、速度與時間（秒），需要的總時間由 flightMs 取得，寫進動作的 ms／departMs
+const TURN_RATE = 0.75
+const TURN_SHARE = 0.6
+const TAXI_ACCEL = 0.06
+const paces = new WeakMap()
+function paceOf(spec) {
+  const cached = paces.get(spec)
+  if (cached) return cached
+  const { taxi, land } = spec.pace
+  const { length, bends } = routeOf(spec.corners, spec.radius)
+  const turnSpeed = (r) => Math.min(taxi * TURN_SHARE, TURN_RATE * r)
+  const count = Math.ceil(length / 0.005)
+  const step = length / count
+  const v2 = Array.from({ length: count + 1 }, (_, i) => {
+    const d = i * step
+    const bend = bends.find(({ from, to }) => d >= from && d <= to)
+    if (land && d < bends[0].from) {
+      const u = clamp((d - land.touch) / (bends[0].from - land.touch))
+      return land.speed ** 2 + (turnSpeed(bends[0].r) ** 2 - land.speed ** 2) * u
+    }
+    return (bend ? turnSpeed(bend.r) : taxi) ** 2
+  })
+  v2[count] = 0
+  if (!land) v2[0] = 0
+  const gain = 2 * TAXI_ACCEL * step
+  const first = land ? Math.ceil(bends[0].from / step) : 0 // 跑道上的減速另外算好了，不套用滑行的加減速上限
+  for (let i = first + 1; i <= count; i += 1) v2[i] = Math.min(v2[i], v2[i - 1] + gain)
+  for (let i = count - 1; i >= first; i -= 1) v2[i] = Math.min(v2[i], v2[i + 1] + gain)
+  const v = v2.map(Math.sqrt)
+  const time = [0]
+  for (let i = 1; i <= count; i += 1) time.push(time[i - 1] + (2 * step) / (v[i - 1] + v[i]))
+  const pace = { step, v, time, total: time[count] }
+  paces.set(spec, pace)
+  return pace
+}
+// 照 pace 走完整段航線需要的毫秒數
+export const flightMs = (spec) => paceOf(spec).total * 1000
+// 第 p（0～1）段時間走到的距離：每一小段等加速
+function pacedDistance(spec, p) {
+  const { step, v, time, total } = paceOf(spec)
+  const t = clamp(p) * total
+  let low = 0
+  let high = time.length - 1
+  while (high - low > 1) {
+    const mid = (low + high) >> 1
+    if (time[mid] <= t) low = mid
+    else high = mid
+  }
+  const [dt, span] = [t - time[low], time[high] - time[low]]
+  return low * step + v[low] * dt + ((v[high] - v[low]) / span / 2) * dt * dt
+}
+
 // 依 key 的位置（t 或 d）分段內插 y、pitch、alpha，ease 決定「前一格到這一格」的曲線
 function between(keys, field, value) {
   let index = 1
@@ -106,11 +165,11 @@ function between(keys, field, value) {
   return { a, b, u }
 }
 
-// 整段航線（降落）：{ corners, radius, speed, lift: [{ d, y, pitch, alpha, ease }] }
-// 位置沿平滑路線走、速度依 speed 連續變化，高度、俯仰與透明度依走過的距離（d）內插，一氣呵成
+// 整段航線（降落、滑行）：{ corners, radius, pace 或 speed, lift: [{ d, y, pitch, alpha, ease }] }
+// 位置沿平滑路線走、速度依 pace（地面滑行）或 speed（起飛滑跑）連續變化，高度、俯仰與透明度依走過的距離（d）內插，一氣呵成
 function flight(spec, p) {
   const route = routeOf(spec.corners, spec.radius)
-  const d = distanceShare(spec.speed, p) * route.length
+  const d = spec.pace ? pacedDistance(spec, p) : distanceShare(spec.speed, p) * route.length
   const { x, z, yaw } = travel(route, d)
   // lift 的 d 為負數時從路線終點往回算（起飛：最後一段爬升的距離）
   const lift = (spec.resolved ??= spec.lift.map((key) => ({ ...key, d: key.d < 0 ? route.length + key.d : key.d })))
@@ -311,8 +370,8 @@ export function applyMotion(node, motion, p, loop = false) {
 }
 
 // ---------- 一直循環播放（微縮導覽與收藏櫃的 3D 預覽共用） ----------
-const PLANE_HOLD = 2500 // 飛機降落後在停機位停多久再起飛
-const PLANE_GAP = 2000 // 起飛後隔多久下一架降落
+export const PLANE_HOLD = 2500 // 飛機降落後在停機位停多久再起飛
+export const PLANE_GAP = 2000 // 起飛後隔多久下一架降落
 
 // 機場的飛機從哪裡開始（lag 為整輪往前挪的毫秒數，同一座機場兩架飛機錯開起降）：'arrive' 從降落開始（停機位一開始是空的）、'depart' 從停在停機位開始
 export function startPlane(node, motion, leg) {
@@ -325,7 +384,7 @@ export function startPlane(node, motion, leg) {
 function planeCycle(node, motion, now) {
   const ms = motionMs(motion)
   const departMs = motion.departMs ?? ms
-  const t = (now + node.userData.cycleAt) % (ms + departMs + PLANE_HOLD + PLANE_GAP)
+  const t = (now + node.userData.cycleAt) % (motion.cycle ?? ms + departMs + PLANE_HOLD + PLANE_GAP) // cycle：同一座機場兩架飛機的一輪要一樣長，才會一直錯開
   const landing = t < ms + PLANE_HOLD
   node.userData.leg = landing ? 'arrive' : 'depart'
   applyMotion(node, motion, Math.min(landing ? t / ms : (t - ms - PLANE_HOLD) / departMs, 1))
