@@ -11,7 +11,11 @@ import { openStage } from './stage.js'
 export const DAY = 10.5 * 60
 export const NIGHT = 20.5 * 60
 const VIEW = { azimuth: 0.55, elevation: 0.46 }
-const FOV = 24
+const FOV = 24 // 畫面短邊的視角：直式與橫式都一樣，同一個模型在畫面正中央的正方形裡永遠長得一樣
+const HALF = (FOV * Math.PI) / 360
+const POSTER_VIEW = 1.2 // 等待圖比畫面正中央的正方形大多少（CollectionPreview 用同一個比例擺放），高樓與會動的零件才不會被切掉
+const SETTLE_MS = 350 // 擺好後先停在等待圖的樣子，等圖淡出才開始動
+const EASE_MS = 900 // 轉盤慢慢加速到定速的時間
 const FRAME_MS = 33 // 約 30fps，轉盤與小動畫都夠順
 const SPIN = 0.00022 // 轉盤每毫秒轉的弧度（約 28 秒一圈）
 const REST_MS = 2500 // 放開後停多久繼續轉
@@ -80,14 +84,21 @@ async function createScene(environment, key, gate = async () => true) {
     camera.lookAt(center)
     aim(camera, azimuth)
   }
-  // 整個模型剛好放進畫面的距離
-  const fit = (camera) => reach / Math.sin((Math.min(camera.fov, 2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) * (180 / Math.PI)) * Math.PI) / 360)
+  // 小動畫走到第幾毫秒的樣子；0 為剛擺好的樣子，等待圖也是這一刻
+  for (const { node, motion } of model.userData.motions ?? []) if (motion.type === 'plane') startPlane(node, motion, 'depart')
+  function play(clock) {
+    RIPPLE_TIME.value = (clock / 1000) % 10000
+    for (const { node, motion } of model.userData.motions ?? []) loopMotion(node, motion, clock)
+    model.userData.fireworks?.update(clock)
+  }
   return {
     scene,
     model,
     light,
     look,
-    fit,
+    play,
+    distance: reach / Math.sin(HALF), // 整個模型剛好放進畫面的距離
+    fit: (camera) => reach / Math.sin((camera.fov * Math.PI) / 360),
     dispose() {
       sunLight.dispose()
       scene.traverse((node) => node.userData.owned?.forEach((resource) => resource.dispose()))
@@ -119,7 +130,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   let task = null // 縮放、重設視角、日夜切換的過渡
   let disposed = false
   let heldAt = 0 // 滑動說明卡期間從什麼時候開始暫停（0 為沒有暫停）
-  let lost = 0 // 累計暫停的時間：小動畫接著原本的位置繼續，不會跳一段
+  let clockAt = 0 // 小動畫的起點；滑動時暫停多久就往後延多久，會接著原本的位置繼續，不會跳一段
   let waiting = [] // 等滑動停下來才繼續的載入步驟
 
   // 載入時會佔用畫面的步驟都先過這一關：滑動中先等著，停下來才做；已經換到別款就不做
@@ -156,14 +167,9 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
       if (velocity) {
         azimuth += velocity
         velocity = Math.abs(velocity) < 0.0005 ? 0 : velocity * 0.93
-      } else if (!reduced && idle && now > restUntil) azimuth += SPIN * elapsed
-      if (!reduced) {
-        const clock = now - lost
-        RIPPLE_TIME.value = (clock / 1000) % 10000
-        for (const { node, motion } of current.model.userData.motions ?? []) loopMotion(node, motion, clock)
-        current.model.userData.fireworks?.update(clock)
-      }
-      current.look(camera, { azimuth, elevation, distance: current.fit(camera) * zoom })
+      } else if (!reduced && idle && now > restUntil) azimuth += SPIN * elapsed * Math.min((now - restUntil) / EASE_MS, 1)
+      if (!reduced) current.play(Math.max(now - clockAt, 0))
+      current.look(camera, { azimuth, elevation, distance: current.distance * zoom })
       renderer.render(current.scene, camera)
       dirty = false
     }
@@ -242,6 +248,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
     if (!w || !h) return
     renderer.setSize(w, h, false)
     camera.aspect = w / h
+    camera.fov = Math.atan(Math.tan(HALF) / Math.min(camera.aspect, 1)) * (360 / Math.PI) // three 的 fov 是上下視角，直式畫面要換算
     camera.updateProjectionMatrix()
     dirty = true
     kick()
@@ -265,7 +272,9 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
       current?.dispose()
       current = next
       shown = key
-      for (const { node, motion } of current.model.userData.motions ?? []) if (motion.type === 'plane') startPlane(node, motion, 'depart')
+      current.play(0)
+      restUntil = performance.now() + SETTLE_MS
+      clockAt = restUntil
       azimuth = VIEW.azimuth
       elevation = VIEW.elevation
       zoom = 1
@@ -287,7 +296,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
         frameId = 0
         return
       }
-      lost += performance.now() - heldAt
+      clockAt += performance.now() - heldAt
       heldAt = 0
       waiting.splice(0).forEach((resume) => resume())
       kick()
@@ -334,25 +343,42 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   }
 }
 
-// 展示圖（night：夜景版）：透明背景、同一個角度，裁掉四周空白後靠下置中（scripts/render-thumbnails.mjs 在瀏覽器裡呼叫）
-export async function renderThumbnails(host, keys, { width, height, quality, night }) {
+// 展示圖：透明背景、同一個角度（night：夜景版）。
+// 擺在櫃子上的裁掉四周空白後靠下置中；poster 為預覽的等待圖，和 3D 剛擺好的第一格完全相同，不裁切（scripts/render-thumbnails.mjs 在瀏覽器裡呼叫）
+export async function renderThumbnails(host, keys, { width, height, quality, night, poster }) {
   const stage = openStage(host, () => {})
   const { renderer, canvas, environment } = stage
   const big = 1400
   renderer.setPixelRatio(1)
   renderer.setSize(big, big, false)
-  const camera = new PerspectiveCamera(14, 1, 0.1, 200) // 長焦，擺在一起時透視一致
+  // 櫃子上的用長焦，擺在一起時透視一致
+  const camera = new PerspectiveCamera(poster ? Math.atan(Math.tan(HALF) * POSTER_VIEW) * (360 / Math.PI) : 14, 1, 0.1, 200)
   const flat = document.createElement('canvas')
   flat.width = flat.height = big
   const context = flat.getContext('2d', { willReadFrequently: true })
   const images = {}
   for (const key of keys) {
-    const { scene, model, light, look, fit, dispose } = await createScene(environment, key)
-    light(night ? NIGHT : DAY)
-    look(camera, { ...VIEW, distance: fit(camera) * 1.05 })
+    const { scene, model, light, look, play, fit, distance, dispose } = await createScene(environment, key)
+    const sun = light(night ? NIGHT : DAY)
+    if (poster) {
+      play(0)
+      model.userData.fireworks?.setStrength(fireworksAt(sun.glow))
+    }
+    look(camera, { ...VIEW, distance: poster ? distance : fit(camera) * 1.05 })
     renderer.render(scene, camera)
     context.clearRect(0, 0, big, big)
     context.drawImage(canvas, 0, 0)
+    const out = document.createElement('canvas')
+    out.width = width
+    out.height = height
+    const paint = out.getContext('2d')
+    paint.imageSmoothingQuality = 'high'
+    if (poster) {
+      paint.drawImage(flat, 0, 0, width, height)
+      images[key] = out.toDataURL('image/webp', quality)
+      dispose()
+      continue
+    }
     const { data } = context.getImageData(0, 0, big, big)
     let [left, right, top, bottom] = [big, 0, big, 0]
     for (let y = 0; y < big; y += 1)
@@ -367,11 +393,6 @@ export async function renderThumbnails(host, keys, { width, height, quality, nig
     const h = bottom - top + 1
     // 沒有自帶底座的小物件縮小一點，和一整座場景擺在一起才不會太大
     const scale = Math.min(width / w, height / h) * (model.userData.ownBase ? 1 : 0.7)
-    const out = document.createElement('canvas')
-    out.width = width
-    out.height = height
-    const paint = out.getContext('2d')
-    paint.imageSmoothingQuality = 'high'
     paint.drawImage(flat, left, top, w, h, (width - w * scale) / 2, height - h * scale, w * scale, h * scale)
     images[key] = out.toDataURL('image/webp', quality)
     dispose()

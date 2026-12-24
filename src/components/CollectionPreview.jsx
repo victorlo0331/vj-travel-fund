@@ -1,13 +1,18 @@
 // 收藏櫃點開的 3D 預覽：模型放在慢慢轉的轉盤上，可旋轉、縮放、切換白天夜晚；3D 程式點開才載入
-import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { daylightAt } from '../lib/daylight.js'
 import { MODEL_INTROS } from '../lib/modelIntros.js'
 import { NEARBY, useSwipeCard } from '../lib/useSwipeCard.js'
 import { CountryTag } from './CountryFlagBadge.jsx'
 import ZoomControls from './ZoomControls.jsx'
 
-// 夜景的底色，時間與方向和 showcase.js 的夜空一致
-const NIGHT_SKY = (({ skyTop, skyBottom }) => `linear-gradient(165deg, ${skyTop}, ${skyBottom})`)(daylightAt(20.5 * 60))
+// 白天與夜景的底色，時間與方向和 showcase.js 的天空一致
+const skyAt = (hour) => {
+  const { skyTop, skyBottom } = daylightAt(hour * 60)
+  return `linear-gradient(165deg, ${skyTop}, ${skyBottom})`
+}
+const DAY_SKY = skyAt(10.5)
+const NIGHT_SKY = skyAt(20.5)
 
 const formatDate = (date) => date.replaceAll('-', '/')
 
@@ -67,8 +72,8 @@ const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded,
   )
 })
 
-// models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款去過的紀錄；imageOf(key)、nightImageOf(key)：白天與夜景的展示圖
-export default function CollectionPreview({ models, openKey, visits, imageOf, nightImageOf, onClose }) {
+// models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款去過的紀錄；posterOf(key, 是否夜景)：等模型擺好時的圖
+export default function CollectionPreview({ models, openKey, visits, posterOf, onClose }) {
   const dialogRef = useRef(null)
   const hostRef = useRef(null)
   const [viewer, setViewer] = useState(null)
@@ -126,6 +131,11 @@ export default function CollectionPreview({ models, openKey, visits, imageOf, ni
   useEffect(() => viewer?.setNight(night), [viewer, night])
 
   const loading = ready !== model.key || failed
+  // 等待圖原本就看得到時才互相淡入淡出；從 3D 切過來時圖直接就位，只有整層淡入一次，不會中途變淡
+  const covered = useRef(true)
+  useEffect(() => {
+    covered.current = loading
+  }, [loading])
   const arrow = 'flex size-11 items-center justify-center rounded-full text-xl transition active:scale-90'
 
   return (
@@ -142,23 +152,23 @@ export default function CollectionPreview({ models, openKey, visits, imageOf, ni
     >
       <div className="relative isolate h-[min(56dvh,30rem)] overflow-hidden bg-linear-to-br from-[#FFF5F7] to-[#FCE4EC]">
         <div ref={hostRef} className={`absolute inset-0 touch-none select-none ${failed ? 'hidden' : ''}`} />
-        <div aria-hidden="true" className={`pointer-events-none absolute inset-0 flex items-center justify-center bg-linear-to-br from-[#FFF5F7] to-[#FCE4EC] transition-opacity duration-300 ${loading ? '' : 'opacity-0'}`}>
+        <div aria-hidden="true" className={`pointer-events-none @container-[size] absolute inset-0 transition-opacity duration-300 ${loading ? '' : 'opacity-0'}`} style={{ background: DAY_SKY }}>
           {/* 夜景的底色疊在白天上面，和 3D 的夜空同色：開著夜景切換時，等模型擺好的這段也維持夜晚 */}
           <div className={`absolute inset-0 transition-opacity duration-500 ${night ? '' : 'opacity-0'}`} style={{ background: NIGHT_SKY }} />
           {/* 前後款的展示圖（白天與夜景）先畫好（看不見），切換時才能馬上淡入 */}
           {NEARBY.map((by) => slot + by).map((at) => {
             const { key, icon } = modelAt(at)
-            const image = imageOf(key)
-            const shownIf = (yes) => `absolute transition-opacity duration-200 ${yes ? '' : 'opacity-0'}`
-            if (!image) return <span key={at} className={`text-7xl ${shownIf(at === slot)}`}>{icon}</span>
-            const nightImage = nightImageOf(key)
-            const picture = 'max-h-[70%] max-w-[78%] object-contain'
-            return (
-              <Fragment key={at}>
-                <img src={image} alt="" draggable="false" className={`${picture} ${shownIf(at === slot && !(night && nightImage))}`} />
-                {nightImage && <img src={nightImage} alt="" draggable="false" className={`${picture} ${shownIf(at === slot && night)}`} />}
-              </Fragment>
-            )
+            const shownIf = (yes) => `absolute top-1/2 left-1/2 -translate-1/2 ${covered.current ? 'transition-opacity duration-200' : ''} ${yes ? '' : 'opacity-0'}`
+            return [false, true].map((dark) => {
+              const poster = posterOf(key, dark)
+              const shown = shownIf(at === slot && dark === night)
+              // 大小和 showcase.js 的 POSTER_VIEW 一致：畫面短邊的 1.2 倍，才會和 3D 完全重疊
+              return poster ? (
+                <img key={`${at}${dark}`} src={poster} alt="" draggable="false" className={`size-[120cqmin] max-w-none ${shown}`} />
+              ) : (
+                <span key={`${at}${dark}`} className={`text-7xl ${shown}`}>{icon}</span>
+              )
+            })
           })}
         </div>
 
