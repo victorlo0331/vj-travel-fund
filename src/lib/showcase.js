@@ -1,6 +1,7 @@
 // 收藏櫃的單一模型展示：3D 預覽（可旋轉、縮放、切換白天夜晚）與展示圖（scripts/render-thumbnails.mjs）共用同一套打光
 import { AmbientLight, Box3, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { applyGlow, daylightAt, fireworksAt } from './daylight.js'
+import { loadModel } from './modelLoader.js'
 import { RIPPLE_TIME, createKit } from './modelParts.js'
 import { loopMotion, startPlane } from './motions.js'
 import { easeOut } from './miniature.js'
@@ -19,9 +20,14 @@ const MAX_ZOOM = 1.5
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
 
 // 一個模型的場景：打光跟著模型大小調整，陰影範圍剛好包住模型
-async function createScene(environment, key) {
+// gate：背景組裝好之後、開始佔用畫面之前的關卡，回傳 false 代表不用做了（回傳 null）
+async function createScene(environment, key, gate = async () => true) {
   const kit = createKit()
   await prepareModel(kit, key, true) // 背景組裝，畫面不會卡住
+  if (!(await gate())) {
+    kit.dispose()
+    return null
+  }
   const scene = new Scene()
   scene.environment = environment
   const model = buildPlaceholder(kit, key)
@@ -90,7 +96,7 @@ async function createScene(environment, key) {
   }
 }
 
-// 互動預覽。回傳 { show(key), setNight, zoomIn, zoomOut, resetView, dispose }；WebGL 無法使用時回傳 null
+// 互動預覽。回傳 { show(key), hold(是否暫停), setNight, zoomIn, zoomOut, resetView, dispose }；WebGL 無法使用時回傳 null
 export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   const stage = openStage(host, onFail)
   if (!stage) return null
@@ -98,6 +104,8 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   const camera = new PerspectiveCamera(FOV, 1, 0.1, 200)
   let current = null
   let asked = null // 最後要看的模型
+  let turns = 0 // 第幾次要求，只有最後一次會擺上去
+  let shown = null // 已經擺上去的模型
   let azimuth = VIEW.azimuth
   let elevation = VIEW.elevation
   let zoom = 1
@@ -109,9 +117,17 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   let dirty = true
   let task = null // 縮放、重設視角、日夜切換的過渡
   let disposed = false
+  let heldAt = 0 // 滑動說明卡期間從什麼時候開始暫停（0 為沒有暫停）
+  let lost = 0 // 累計暫停的時間：小動畫接著原本的位置繼續，不會跳一段
+  let waiting = [] // 等滑動停下來才繼續的載入步驟
 
+  // 載入時會佔用畫面的步驟都先過這一關：滑動中先等著，停下來才做；已經換到別款就不做
+  const gateOf = (turn) => async () => {
+    while (heldAt && !disposed) await new Promise((resolve) => waiting.push(resolve))
+    return !disposed && turn === turns
+  }
   const kick = () => {
-    if (!frameId && !disposed && current && !document.hidden) frameId = requestAnimationFrame(frame)
+    if (!frameId && !disposed && !heldAt && current && !document.hidden) frameId = requestAnimationFrame(frame)
   }
   function animate(duration, step) {
     const start = performance.now()
@@ -141,9 +157,10 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
         velocity = Math.abs(velocity) < 0.0005 ? 0 : velocity * 0.93
       } else if (!reduced && idle && now > restUntil) azimuth += SPIN * elapsed
       if (!reduced) {
-        RIPPLE_TIME.value = (now / 1000) % 10000
-        for (const { node, motion } of current.model.userData.motions ?? []) loopMotion(node, motion, now)
-        current.model.userData.fireworks?.update(now)
+        const clock = now - lost
+        RIPPLE_TIME.value = (clock / 1000) % 10000
+        for (const { node, motion } of current.model.userData.motions ?? []) loopMotion(node, motion, clock)
+        current.model.userData.fireworks?.update(clock)
       }
       current.look(camera, { azimuth, elevation, distance: current.fit(camera) * zoom })
       renderer.render(current.scene, camera)
@@ -231,15 +248,22 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   resize.observe(host)
 
   return {
-    async show(key) {
+    // ahead：擺好之後先在背景組裝的下一款
+    async show(key, ahead) {
+      if (asked === key) return // 已經擺好或正在組裝
       asked = key
-      const next = await createScene(environment, key)
+      turns += 1
+      if (shown === key) return onReady(key)
+      const gate = gateOf(turns)
+      const next = await createScene(environment, key, gate)
+      if (!next) return
       next.light(minutes)
-      if (!disposed && asked === key) await renderer.compileAsync(next.scene, camera)
+      await renderer.compileAsync(next.scene, camera)
       // 等待時關掉了，或已經換到別款
-      if (disposed || asked !== key) return next.dispose()
+      if (!(await gate())) return next.dispose()
       current?.dispose()
       current = next
+      shown = key
       for (const { node, motion } of current.model.userData.motions ?? []) if (motion.type === 'plane') startPlane(node, motion, 'depart')
       azimuth = VIEW.azimuth
       elevation = VIEW.elevation
@@ -250,6 +274,21 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
       applyLight()
       kick()
       onReady(key)
+      if (ahead) loadModel(ahead).catch(() => {}) // 失敗時等真的看到那一款再重試
+    },
+    // 滑動說明卡時暫停繪製與載入，停下後接著動
+    hold(held) {
+      if (held === Boolean(heldAt)) return
+      if (held) {
+        heldAt = performance.now()
+        cancelAnimationFrame(frameId)
+        frameId = 0
+        return
+      }
+      lost += performance.now() - heldAt
+      heldAt = 0
+      waiting.splice(0).forEach((resume) => resume())
+      kick()
     },
     setNight(night) {
       const from = minutes
@@ -275,6 +314,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
     },
     dispose() {
       disposed = true
+      waiting.splice(0).forEach((resume) => resume())
       cancelAnimationFrame(frameId)
       resize.disconnect()
       document.removeEventListener('visibilitychange', kick)
