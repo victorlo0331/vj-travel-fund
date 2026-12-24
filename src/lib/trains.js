@@ -1,4 +1,4 @@
-// 主線列車的車廂：車站微縮場景（dioramas.js）與兩站之間行駛的小火車（railway.js）共用同一組造型，列車開走、到站時外觀才會一致
+// 主線列車的車廂：車站微縮場景（dioramas.js）與兩站之間行駛的列車（mainTrains.js）共用同一組造型，列車開走、到站時外觀才會一致
 // 每節寬 0.15、車頂離軌面約 0.145，原點在軌面、車廂中心；T 只需要有 fine()。車廂以長 0.5 設計，畫的時候沿車長乘上 STRETCH
 // 使用者指定列車要和月台一樣長：每列四節，主線列車全長約 2.25（小火車站月台 2.29），高速列車約 2.42（現代火車站月台 2.5）
 import { BoxGeometry } from 'three'
@@ -64,8 +64,8 @@ export function localCar(T, nose = 0) {
 }
 
 // 高速列車：流線長車鼻、珍珠白車身、玫瑰色車頂與腰線；end 為 1／−1 時那一端是車頭
-export function expressCar(T, end = 0) {
-  const S = stretched(T, EXPRESS_STRETCH)
+export function expressCar(T, end = 0, stretch = EXPRESS_STRETCH) {
+  const S = stretched(T, stretch)
   const flip = end < 0 ? Math.PI : 0
   const c = end < 0 ? -1 : 1
   const add = (geometry, token, [a, b, d]) => S.fine(geometry, token, [a * c, b, d * c], [0, flip, 0])

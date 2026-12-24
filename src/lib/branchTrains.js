@@ -18,7 +18,8 @@ const SWAP = [5000, 6200, 7400] // 停站幾毫秒時：單車頭列車的兩端
 const SMOKE_COLOR = '#B7A6B0' // 灰紫色的煙，奶油色底板上才看得清楚
 const PUFFS = 30 // 蒸汽火車的煙最多幾團
 const PUFF_EVERY = 80 // 每隔幾毫秒冒一團
-const CHIMNEY = [0.245, 0.163] // 煙囪離車頭中心的距離與離軌面的高度
+export const CHIMNEY = [0.245, 0.163] // 煙囪離車頭中心的距離與離軌面的高度
+export const PUFF = { color: SMOKE_COLOR, count: PUFFS, every: PUFF_EVERY } // 主線的蒸汽火車共用（mainTrains.js）
 const EDGE_FADE = 0.55 // 離底板後緣這個距離內逐節淡入淡出
 // 車頭與車廂離軌面不可高過 0.165：支線從主線高架底下穿過，淨高只有約 0.17
 
@@ -56,7 +57,7 @@ function coach(b, body, stripe, roof) {
 }
 
 // 四款車頭，外形與配色都不同，也和主線的白色圓頭列車不同；每款都是長 0.44 左右，各部位依真實車輛的比例
-const DESIGNS = [
+export const DESIGNS = [
   {
     key: 'steam',
     single: true,
@@ -171,7 +172,7 @@ const DESIGNS = [
 ]
 
 // 每一種車廂只烘焙一次，放在共用 kit，換天時沿用
-function vehicle(kit, name, make) {
+export function vehicle(kit, name, make) {
   const scale = new Matrix4().makeScale(...SIZE)
   const { meshes } = kit.keep(`branch-train|${name}`, (shared) => {
     const b = builder()
@@ -188,7 +189,7 @@ function vehicle(kit, name, make) {
   return group
 }
 
-const isMiddle = (slot) => Math.abs(slot) < 1 // 中間的客車
+export const isMiddle = (slot) => Math.abs(slot) < 1 // 中間的客車
 const clamp = (t) => Math.min(Math.max(t, 0), 1)
 const edgeAlpha = (length, d) => clamp((length - d - CAR_HALF) / EDGE_FADE) // 接近底板後緣時的不透明度
 
@@ -215,21 +216,11 @@ function buildTrain(kit, { key, single, smoke, head, coach: middle }) {
   // at：列車中心離路線起點（車站內側）的弧長；路線終點為底板後緣
   function place(path, at, state) {
     const length = path.getLength()
-    const point = (d) => path.getPointAt(Math.min(Math.max(d / length, 0), 1))
     for (const car of cars) {
       const { node, slot } = car
       const d = at + slot * CAR_GAP
-      const front = point(d + BOGIE)
-      const back = point(d - BOGIE)
       const alpha = edgeAlpha(length, d) * endAlpha(car, state)
-      node.position.copy(front).add(back).multiplyScalar(0.5)
-      const [dx, dy, dz] = [front.x - back.x, front.y - back.y, front.z - back.z]
-      const flat = Math.hypot(dx, dz)
-      if (flat > 1e-6) {
-        // 靠車站那端的車頭轉 180 度，朝外
-        const turn = slot < 0 ? Math.PI : 0
-        node.rotation.set(0, Math.atan2(-dz, dx) + turn, Math.atan2(dy, flat) * (slot < 0 ? -1 : 1), 'YZX')
-      }
+      poseCar(node, path, d, slot < 0) // 靠車站那端的車頭轉 180 度，朝外
       node.visible = alpha > 0
       if (node.visible) fade(node, alpha)
     }
@@ -239,6 +230,18 @@ function buildTrain(kit, { key, single, smoke, head, coach: middle }) {
 
 // 離站 ms 毫秒後走了多遠：先等加速、再等速；進站為同一條曲線倒著走
 const departed = (ms) => (SPEED / 1000) * (ms < BRAKE_MS ? (ms * ms) / (2 * BRAKE_MS) : ms - BRAKE_MS / 2)
+
+// 把一節車廂放到路線上弧長 d 的位置：前後轉向架都貼著鐵軌；backward 為真時轉 180 度，車頭朝路線後方
+export function poseCar(node, path, d, backward) {
+  const length = path.getLength()
+  const point = (at) => path.getPointAt(clamp(at / length))
+  const front = point(d + BOGIE)
+  const back = point(d - BOGIE)
+  node.position.copy(front).add(back).multiplyScalar(0.5)
+  const [dx, dy, dz] = [front.x - back.x, front.y - back.y, front.z - back.z]
+  const flat = Math.hypot(dx, dz)
+  if (flat > 1e-6) node.rotation.set(0, Math.atan2(-dz, dx) + (backward ? Math.PI : 0), Math.atan2(dy, flat) * (backward ? -1 : 1), 'YZX')
+}
 
 // 班表（純計算）：t 為場景開始後的毫秒數，從第 0 班停在月台開始；trips 為每條支線從月台到完全離開底板的距離
 // 回傳這時是第幾班（visit）、走哪條支線（route）與離月台多遠（away）、階段（phase：in 進站、dwell 停靠、out 離站與空檔）與這個階段過了幾毫秒（ms）
@@ -307,9 +310,10 @@ function buildSmoke(kit, services, timetable) {
 }
 
 // services：[{ path, stop, decks }]（decks 為上方的高架路線），同一座車站的所有連外支線（共用第二股道，輪流發車）
-export function buildBranchTrains(kit, services) {
+// except：主線列車選的款式，支線不再出現同一款
+export function buildBranchTrains(kit, services, except) {
   const group = new Group()
-  const trains = DESIGNS.map((design) => buildTrain(kit, design))
+  const trains = DESIGNS.filter(({ key }) => key !== except).map((design) => buildTrain(kit, design))
   group.add(...trains.map((train) => train.group))
   // 最後一節也淡出後才算離開底板
   const trips = services.map(({ path, stop }) => path.getLength() - stop - CARS[0] * CAR_GAP - CAR_HALF)

@@ -12,7 +12,7 @@ export const transitionMs = (distance) => Math.round(Math.min(TRANSITION_MAX_MS,
 export function stationsOf(origin, places, hotelStyleOf = () => undefined, end = null, stayIdOf = () => undefined, stationStyleOf = () => undefined) {
   const list = []
   if (origin) list.push({ id: origin.id, name: origin.name, kind: origin.air ? 'airport' : 'stay', origin: true, time: origin.time, hotelStyle: hotelStyleOf(origin), stayId: stayIdOf(origin) })
-  for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time, hotelStyle: hotelStyleOf(place), stayId: stayIdOf(place), stationStyle: stationStyleOf(place) })
+  for (const place of places) list.push({ id: place.id, name: place.name, kind: place.kind, time: place.time, hotelStyle: hotelStyleOf(place), stayId: stayIdOf(place), stationStyle: stationStyleOf(place), trainStyle: place.trainStyle })
   // 續住時起點與終點是同一家：終點另給 id，站點膠囊與選中狀態才分得開
   if (end && places.length) {
     const id = list.some((station) => station.id === end.id) ? `${end.id}#end` : end.id
@@ -22,7 +22,7 @@ export function stationsOf(origin, places, hotelStyleOf = () => undefined, end =
 }
 
 // 站點內容的指紋：名稱、分類、時間或順序改了才重建場景
-export const stationsKey = (stations) => stations.map(({ id, name, kind, time, hotelStyle, stationStyle }) => `${id}|${name}|${kind}|${time ?? ''}|${hotelStyle ?? ''}|${stationStyle ?? ''}`).join('\n')
+export const stationsKey = (stations) => stations.map(({ id, name, kind, time, hotelStyle, stationStyle, trainStyle }) => `${id}|${name}|${kind}|${time ?? ''}|${hotelStyle ?? ''}|${stationStyle ?? ''}|${trainStyle ?? ''}`).join('\n')
 
 // 微縮底板上的位置：等距 S 形小路（像玩具棋盤），整體置中；回傳 [{ x, z }]
 export const SPACING = 2.9

@@ -1,14 +1,13 @@
 // 微縮導覽的車站連線：相鄰兩站都是火車站（cat_transit 微縮場景）時，兩座車站之間拉開約兩個微縮場景的距離（RAIL_GAP），
 // 主線（第一股道）全程高架、彎彎地接到抵達站，靠近抵達站時分出一條高架支線接進抵達站的第二股道；
 // 出發站的第二股道是另一條支線：出站後緩坡下到地面、從主線高架底下穿過去，往底板後方開走（彎道依兩站的 id 產生，同一個行程的同一天每次打開都一樣）；
-// 鏡頭從一站移到相鄰的車站時，一列小火車從出發站月台開出、沿高架主線開到下一站月台停好
-import { BoxGeometry, CatmullRomCurve3, CurvePath, Group, LineCurve3, Mesh, Object3D, Quaternion, TubeGeometry, Vector3 } from 'three'
+// 鏡頭從一站移到相鄰的車站時，主線列車（mainTrains.js，款式可在車站卡片切換）從出發站月台開出、沿高架主線開到下一站月台停好
+import { BoxGeometry, CatmullRomCurve3, CurvePath, Group, LineCurve3, Mesh, Quaternion, TubeGeometry, Vector3 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { bake, ball, builder, cone, cyl, rbox } from './modelParts.js'
+import { ball, cone, cyl, rbox } from './modelParts.js'
 import { boardBounds } from './miniature.js'
 import { randomOf, seedOf } from './scenery.js'
 import { portOf } from './stationPorts.js'
-import { CARS, CAR_GAP, localCar, noseOf } from './trains.js'
 
 // 兩座車站的股道位置、鐵軌盡頭與軌面高度都來自 stationPorts.js（小火車站在地面、現代火車站在路堤上），任意兩款都接得起來
 const LOW_Y = 0.034 // 平地段的軌面高度（道床貼著底板）
@@ -291,40 +290,4 @@ export function buildRailway(kit, plans) {
     buildMeadow(kit, group, plan)
   }
   return { group, routes }
-}
-
-// 行駛中的列車（四節、和月台一樣長，和車站裡停著的區間列車同一款，trains.js 的 localCar）：每節車廂沿路線各自轉向，過彎時像真的火車
-export function buildRideTrain(kit) {
-  const group = new Group()
-  group.visible = false
-  const cars = CARS.map((slot) => {
-    const car = new Object3D()
-    const T = builder()
-    localCar({ fine: (geometry, token, position, rotation) => T.add(geometry, token, position, rotation, 1, false) }, noseOf(slot))
-    for (const { geometry, material } of bake(kit, T.parts).meshes) {
-      const mesh = new Mesh(geometry, material)
-      mesh.castShadow = true
-      car.add(mesh)
-    }
-    group.add(car)
-    return { car, slot }
-  })
-
-  // u：列車中心在路線上的位置 0～1；reverse 為從後面那站開回前面那站
-  function place(path, u, reverse) {
-    const length = path.getLength()
-    // 列車中心從出發站月台中間開到抵達站月台中間（以弧長計），每節依車距排在前後，過彎也貼著鐵軌
-    const [from, to] = path.stops
-    const middle = from + (to - from) * (reverse ? 1 - u : u)
-    for (const { car, slot } of cars) {
-      const along = middle + slot * CAR_GAP
-      const t = Math.min(Math.max(along / length, 0), 1)
-      const point = path.getPointAt(t)
-      const tangent = path.getTangentAt(t)
-      car.position.set(point.x, point.y, point.z)
-      // 先轉向、再依坡度抬頭或低頭（上下坡時車廂貼著鐵軌）
-      car.rotation.set(0, Math.atan2(-tangent.z, tangent.x), Math.atan2(tangent.y, Math.hypot(tangent.x, tangent.z)), 'YZX')
-    }
-  }
-  return { group, place }
 }

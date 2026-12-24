@@ -30,9 +30,11 @@ import { RIPPLE_TIME } from '../lib/modelParts.js'
 import { isPageMoving, onPageMotion } from '../lib/pageMotion.js'
 import { loopMotion, startPlane } from '../lib/motions.js'
 import { buildScenery, sceneryLayout, seedOf } from '../lib/scenery.js'
-import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, buildRideTrain, railPlans } from '../lib/railway.js'
+import { RAIL_GAP, RAIL_SHIFT, RIDE_MS, buildRailway, railPlans } from '../lib/railway.js'
 import { portOf } from '../lib/stationPorts.js'
 import { buildBranchTrains } from '../lib/branchTrains.js'
+import { buildMainTrain, buildStationTrain } from '../lib/mainTrains.js'
+import { trainStyleOf } from '../lib/trainStyles.js'
 import { applyGlow, daylightAt, fireworksAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
@@ -335,18 +337,17 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 有鐵軌相連的車站不播自己的列車進出站動畫（會開出底座、看起來像出軌），只在切到相鄰車站時由小火車開過去
   const linked = new Set(pairs.flatMap((index) => [index, index + 1]))
   const railway = buildRailway(kit, plans)
-  const rideTrain = buildRideTrain(kit)
-  scene.add(railway.group, rideTrain.group)
-  // 車站場景裡停在第一股道的那列火車（行駛中先藏起來，到站後再出現）
+  scene.add(railway.group)
+  // 車站場景裡停在某一股道的列車
   const showTrain = (index, track, shown) =>
     slots[index].model.userData.motions?.forEach(({ motion, node }) => {
       if (motion.type === 'train' && motion.track === track) node.visible = shown
     })
-  // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道的列車一開始停在這段的第一站、之後跟著小火車移動，
+  // 一段相連的鐵路（連續相連的車站）每條股道最多只有一列火車：第一股道是主線列車（mainTrains.js，款式依車站卡片的 trainStyle）：一開始停在目前看的那一站（不在這段時為第一站）、切換車站時沿鐵軌開過去，
   // 第二股道的列車只留在沒有連外支線的那一端車站，其他車站的同股道列車都藏起來，到站時不會憑空多出第二列
   const lineOf = new Map()
   pairs.forEach((index) => {
-    const line = lineOf.get(index) ?? { first: index, last: index + 1, at: index }
+    const line = lineOf.get(index) ?? { first: index, last: index + 1, at: index, head: 1 }
     line.last = index + 1
     lineOf.set(index, line)
     lineOf.set(index + 1, line)
@@ -354,12 +355,40 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   // 連外支線：每班換一款車頭，一直有列車進站、停靠、再開走（branchTrains.js）；同一座車站有兩條支線時共用第二股道、輪流發車
   const servicesAt = new Map()
   for (const { service } of plans) servicesAt.set(service.station, [...(servicesAt.get(service.station) ?? []), service])
-  const branchTrains = [...servicesAt.values()].map((services) => buildBranchTrains(kit, services))
+  const styleOf = (line) => stations.slice(line.first, line.last + 1).map(trainStyleOf).find(Boolean)
+  const branchTrains = [...servicesAt].map(([index, services]) => buildBranchTrains(kit, services, styleOf(lineOf.get(index))))
   for (const trains of branchTrains) scene.add(trains.group)
   lineOf.forEach((line, index) => {
-    showTrain(index, 0, index === line.at)
+    showTrain(index, 0, false)
     // 最後一站有連外支線（回程）時，改停在第一站
     showTrain(index, 1, !servicesAt.has(index) && index === (servicesAt.has(line.last) ? line.first : line.last))
+  })
+
+  // 停在 line.at 的月台正中間；head 為車頭在哪一端（1 為往後面的站）
+  const park = (line) => {
+    const last = line.at === line.last
+    const route = railway.routes.get(last ? line.at - 1 : line.at)
+    line.train.place(route, route.stops[last ? 1 : 0], line.head)
+  }
+  const lines = [...new Set(lineOf.values())]
+  for (const line of lines) {
+    // 打開時（或換了款式後）停在目前看的那一站，才看得到列車
+    if (start > line.first && start <= line.last) line.at = start
+    line.train = buildMainTrain(kit, styleOf(line))
+    scene.add(line.train.group)
+    park(line)
+  }
+  // 單獨一座車站指定了列車款式：收起場景原本的列車，換成選的那一款（小火車站在第一股道，現代火車站在靠廣場的第二股道）
+  const stationTrains = stations.flatMap((station, index) => {
+    const style = trainStyleOf(station)
+    if (!style || linked.has(index) || entries[index].key !== 'cat_transit' || !slots[index].model.userData.ownBase) return []
+    const port = portOf(placeholders[index])
+    const modern = placeholders[index] === 'cat_transit_modern'
+    showTrain(index, 0, false)
+    showTrain(index, 1, false)
+    const train = buildStationTrain(kit, style, { z: port.z + (modern ? port.gap : 0), y: port.height, dir: modern ? -1 : 1, edge: slots[index].model.userData.size / 2 - 0.038 })
+    slots[index].holder.add(train.group)
+    return [train]
   })
 
   // 目前站點的玫瑰金光圈
@@ -452,7 +481,8 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
   let lastRender = 0
   function ambient(now) {
     RIPPLE_TIME.value = (now / 1000) % 10000
-    for (const trains of branchTrains) trains.update(now)
+    for (const trains of [...branchTrains, ...stationTrains]) trains.update(now)
+    for (const { train } of lines) train.update(now)
     slots.forEach(({ model }, index) => {
       model.userData.fireworks?.update(now)
       for (const { node, motion } of model.userData.motions ?? []) {
@@ -496,7 +526,15 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
 
   function bounce(index) {
     const { holder } = slots[index]
-    animate(280, (p) => holder.scale.setScalar(1 + Math.sin(Math.PI * p) * 0.08))
+    // 停在這一站的主線列車跟著車站一起彈
+    const line = lineOf.get(index)
+    const train = line?.at === index ? line.train.body : null
+    animate(280, (p) => {
+      const scale = 1 + Math.sin(Math.PI * p) * 0.08
+      holder.scale.setScalar(scale)
+      train?.scale.setScalar(scale)
+      train?.position.copy(holder.position).multiplyScalar(1 - scale)
+    })
   }
 
   // 小火車行駛結束（到站或被下一次點擊打斷）：收起行駛中的列車，兩站的列車回到月台
@@ -564,16 +602,20 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     onArrive(target)
     onLabel(target)
     const reverse = target < origin
-    // 這段鐵路唯一的一列火車從出發站開出：先收起停在月台上的那列（不論停在哪一站），到站（或被打斷）時停到抵達站
+    // 這段鐵路唯一的一列火車從出發站開出，到站（或被打斷）時停到抵達站；單車頭的列車換方向時，起步前車頭先換到前面
     const line = lineOf.get(origin)
-    if (line) showTrain(line.at, 0, false)
-    rideTrain.group.visible = true
-    rideTrain.place(route, 0, reverse)
+    const { train } = line
+    const headFrom = line.head
+    const headTo = reverse ? 0 : 1
+    const [stopA, stopB] = reverse ? [...route.stops].reverse() : route.stops
+    train.body.scale.setScalar(1)
+    train.body.position.set(0, 0, 0)
+    train.place(route, stopA, headFrom)
     endRide = () => {
       endRide = null
-      rideTrain.group.visible = false
-      if (line) line.at = target
-      showTrain(target, 0, true)
+      line.at = target
+      line.head = headTo
+      park(line)
     }
     const from = focus.clone()
     const to = anchor(target)
@@ -589,7 +631,10 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
       (p) => {
         // 慢慢起步、中途加速、進站前減速停好；鏡頭與光圈跟著列車走
         const e = (1 - Math.cos(Math.PI * p)) / 2
-        rideTrain.place(route, e, reverse)
+        const middle = stopA + (stopB - stopA) * e
+        train.place(route, middle, headFrom + (headTo - headFrom) * Math.min(p / 0.14, 1))
+        // 離開月台後才冒煙，煙不會穿過車站的天橋與屋頂
+        if (Math.min(Math.abs(middle - stopA), Math.abs(middle - stopB)) > 1.3) train.puff(performance.now(), route, middle, reverse ? -1 : 1)
         focus.lerpVectors(from, to, e)
         ring.position.lerpVectors(ringFrom, ringTo, e)
         ring.scale.setScalar(scaleFrom + (scaleTo - scaleFrom) * e)
