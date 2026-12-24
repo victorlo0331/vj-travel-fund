@@ -11,7 +11,7 @@ import { MeshBVH } from 'three-mesh-bvh'
 import { PLACEHOLDERS } from '../src/lib/modelShapes.js'
 import { FOOTPRINTS } from '../src/lib/footprints.js'
 import { builder } from '../src/lib/modelParts.js'
-import { swimPose } from '../src/lib/motions.js'
+import { restYaw, swimPose } from '../src/lib/motions.js'
 
 const SHRINK = 0.006 // 粗篩：每個包圍盒四周先內縮，容許貼齊、相切與些微的圓角誤差
 const LIFT = 0.012 // 細篩：小人車船、小物件先抬高這麼多再比對（腳底陷進薄薄的路面不算）
@@ -79,7 +79,7 @@ function positionsOf(motion) {
     return list.concat(motion.amp)
   }
   if (motion.type === 'drive') {
-    const list = []
+    const list = [0]
     for (let t = motion.min; t <= motion.max + 1e-9; t += STEP) list.push(t)
     return list.concat(motion.max)
   }
@@ -113,6 +113,7 @@ function check(key) {
       actors.push({ parts: rig.parts, motion: rig.motion, pivot: rig.pivot, label: `${rig.tag?.kind ?? rig.motion.type}#rig${index}`, tag: rig.tag })
       return
     }
+    if (rig.motion) toWorld.multiply(new Matrix4().makeRotationY(restYaw(rig.motion)))
     for (const part of rig.parts) {
       const shape = obbOf(part.geometry, toWorld.clone().multiply(part.matrix))
       obstacles.push({ ...shape, top: shape.aabb.max.y, bottom: shape.aabb.min.y, tag: rig.tag, label: `${rig.motion?.type ?? 'rig'}#rig${index}` })

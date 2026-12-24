@@ -7,6 +7,7 @@ import { createFireworks } from './fireworks.js'
 import { FOOTPRINTS } from './footprints.js'
 import { loadModel } from './modelLoader.js'
 import { geometryOf } from './modelParts.js'
+import { restYaw } from './motions.js'
 export { createKit, puck } from './modelParts.js'
 
 // 微縮場景的名牌：把文字畫成貼圖貼在底座前方的名牌上（同一個名稱只畫一次）
@@ -80,7 +81,7 @@ export async function prepareModel(kit, key, urgent = false) {
 }
 
 // 建立一個模型（要先 prepareModel；同一種共用幾何）
-const FLAT_GROUND = new Set(['tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet', 'reefWater', 'canLake', 'aurora'])
+const FLAT_GROUND = new Set(['pvgLawn', 'pvgApron', 'pvgRunway', 'pvgRoad', 'pvgLine', 'pvgLineSoft', 'pvgDash', 'tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet', 'reefWater', 'canLake', 'aurora'])
 export function buildPlaceholder(kit, key) {
   const { meshes, outline, rigs, plate, ownBase, fit, soft, fireworks } = kit.baked.get(key)
   const group = new Group()
@@ -104,6 +105,7 @@ export function buildPlaceholder(kit, key) {
     const node = new Group()
     node.position.set(...pivot)
     node.userData.pivot = pivot
+    node.rotation.y = restYaw(motion)
     if (motion.hidden) node.visible = false // 平常不出現的列車：有鐵軌相連時才由微縮導覽打開（車站場景）
     fill(node, parts, line)
     group.add(node)
