@@ -562,6 +562,15 @@ export const SWATCHES = {
   zsCream: ['#F1DFBE', 'glaze'],
   zsGold: ['#DDAE62', 'glaze'],
   zsRust: ['#A95A4E', 'glaze'],
+  // 比利時特色住宿：布魯日的紅磚與運河駁岸
+  brugBrick: ['#C5846F', 'matte'],
+  brugBrickLight: ['#D59F8A', 'matte'],
+  brugBrickDeep: ['#AC6C5B', 'matte'],
+  brugMortar: ['#E3CDBC', 'matte'],
+  brugQuay: ['#C6B0A0', 'matte'],
+  brugQuayLight: ['#D8C6B6', 'matte'],
+  brugQuayDeep: ['#A8958A', 'matte'],
+  brugQuayWarm: ['#D0AFA0', 'matte'],
   // 歐洲老城（捷克、匈牙利、波蘭）：粉色灰泥牆與奶油色石飾
   townPink: ['#E9BDB6', 'matte'],
   townPinkLight: ['#F1CFC8', 'matte'],
