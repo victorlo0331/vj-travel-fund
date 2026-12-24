@@ -355,6 +355,19 @@ export const SWATCHES = {
   agaveBlue: ['#8FAE9E', 'matte'],
   agaveLight: ['#AFC7B4', 'matte'],
   // 火車站：現代站房的玻璃與鋼構、月台與道床、列車塗裝；小火車站的紅陶瓦、木作與石牆
+  // 武康大樓：紅磚、暖灰石材、紅瓦與深褐鋼窗
+  wkBrick: ['#C07D6F', 'matte'],
+  wkBrickLight: ['#D0968A', 'matte'],
+  wkBrickDeep: ['#A8655A', 'matte'],
+  wkStone: ['#E3CFC1', 'matte'],
+  wkStoneLight: ['#F0E1D5', 'matte'],
+  wkStoneDeep: ['#CDB6A8', 'matte'],
+  wkRoof: ['#A0676A', 'matte'],
+  wkRoofDeep: ['#85535A', 'matte'],
+  wkFrame: ['#7A6262', 'satin'],
+  wkIron: ['#80676A', 'satin'],
+  wkPane: ['#8F8086', 'glaze'],
+  wkLit: ['#A3908F', 'glaze'], // 開著燈的窗，入夜發光
   stationGlass: ['#A9CBCB', 'pane'], // 站房帷幕與波浪屋頂的玻璃（半透明，看得見大廳）
   stationRoof: ['#BAD3D1', 'awning'],
   stationFrame: ['#EFE3DC', 'matte'],

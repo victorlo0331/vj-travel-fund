@@ -2,7 +2,7 @@
 // 造型參考使用者提供的微縮插畫：飯店、豫園、陸家嘴、浦東機場、東方明珠、遊樂園、迪士尼樂園、火車站、咖啡餐廳、七里山塘、西園寺、寒山寺
 // - 只用 three 內建幾何組成，依材質合併（bake）後每個模型只有十幾個網格
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
-// - 底座為正方形，武康大樓 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
+// - 底座為正方形，一般 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Path, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, PLINTH_TOP, puck, rbox, ring, vault } from './modelParts.js'
 import { swimPose } from './motions.js'
@@ -78,9 +78,9 @@ function shifted(L, dx, dz) {
 }
 
 // 圓角厚底座＋名牌（名牌的字由 buildPlaceholder 以貼圖畫上），底座一律是正方形（使用者指定）
-// 比例一致（使用者指定）：所有場景以武康大樓的建物大小為一比一，場景內的建築依 scale 等比放大（b.fit），
+// 比例一致（使用者指定）：所有場景以原本的武康大樓（底座 2.3、比例 1）的建物大小為一比一，場景內的建築依 scale 等比放大（b.fit），
 // 放大後需要的空間直接把底座拓寬：畫面上的底座邊長 = size × scale。底座厚度、名牌與頂面高度一律除以 scale，
-// 放大後在畫面上和武康大樓的底座一樣厚
+// 放大後在畫面上每個底座一樣厚
 // ornate：名牌為粉底金字、四角內凹的匾額造型，數值為名牌中心的 x（西園寺，對齊山門）
 function plinth(b, label, size = SIZE, scale = 1, { ornate = null } = {}) {
   const k = 1 / scale
@@ -778,111 +778,437 @@ function amusementPark(b) {
 }
 
 // ---------- 武康大樓 ----------
-// 楔形（熨斗形）平面：圓弧船頭朝左前方，長立面朝前、短立面在右、斜立面在後
-// 整棟轉 WUKANG_TURN，讓船頭在鏡頭左前方、長立面面向鏡頭（和參考圖同一個角度）
-const WUKANG_NOSE = { x: -0.66, z: 0.03, r: 0.14 }
-const WUKANG_TURN = 0.7
-// 平面縮小到 WUKANG_SCALE 並往前挪 WUKANG_SHIFT，整棟落在前後兩條馬路之間的人行道街廓裡（不壓到車道）
-const WUKANG_SCALE = 0.82
-const WUKANG_SHIFT = 0.05
-const turn = ([x, z]) => [
-  (x * Math.cos(WUKANG_TURN) + z * Math.sin(WUKANG_TURN)) * WUKANG_SCALE,
-  (-x * Math.sin(WUKANG_TURN) + z * Math.cos(WUKANG_TURN)) * WUKANG_SCALE + WUKANG_SHIFT,
-]
-function wukangOutline(inset = 0) {
-  const { x, z, r } = WUKANG_NOSE
-  const points = [[x, z + r - inset], [0.74 - inset, 0.2 - inset], [0.74 - inset, -0.46 + inset], [x, z - r + inset]]
-  for (let i = 1; i < 12; i += 1) {
-    const angle = Math.PI / 2 + (i / 12) * Math.PI // 從後方繞過左邊到前方
-    points.push([x + Math.cos(angle) * (r - inset), z - Math.sin(angle) * (r - inset)])
-  }
-  return points.map(turn)
+// 依使用者提供的等角插畫（從 az −0.785 看）；使用者形容「像一塊切片蛋糕」：平面是楔形，圓弧船頭在左、越往右越寬。
+// 長立面沿 x 朝前（+z），另一面斜斜往右後方退；八層樓：石砌拱廊與二樓、五層紅磚、最上層石材與環繞陽台、紅瓦屋頂
+const WK_T = (27 * Math.PI) / 180 // 蛋糕的夾角
+const WK_C = [-0.64, 0.2] // 船頭圓弧的圓心
+const WK_R = 0.22
+const WK_X1 = 0.92 // 蛋糕寬的那一端
+const WK_N = [-Math.sin(WK_T), -Math.cos(WK_T)] // 斜立面的外側法線
+const WK_NOTCH = { z: -0.21, half: 0.17, depth: 0.2 } // 寬端中間的採光凹口
+const wkNormal = (a) => [-Math.sin(a), Math.cos(a)] // 船頭圓弧：a 由正面（0）繞過左端到斜立面（π − WK_T）
+const wkArc = (r, count = 26) => Array.from({ length: count + 1 }, (_, i) => wkNormal(((Math.PI - WK_T) * i) / count)).map(([nx, nz]) => [WK_C[0] + nx * r, WK_C[1] + nz * r])
+// 斜立面外推 r 的那條線在某個 x 的 z
+const wkSlant = (r, x) => WK_C[1] + WK_N[1] * r - (x - WK_C[0] - WK_N[0] * r) * Math.tan(WK_T)
+// 樓身輪廓往外 d（負為往內）：後 → 右 → 前 → 船頭
+function wkOutline(d = 0, { notch = true, segments = 26 } = {}) {
+  const [x, { z, half, depth }] = [WK_X1 + d, WK_NOTCH]
+  const cut = notch ? [[x, z - half + d], [x - depth, z - half + d], [x - depth, z + half - d], [x, z + half - d]] : []
+  return [[x, wkSlant(WK_R + d, x)], ...cut, [x, WK_C[1] + WK_R + d], ...wkArc(WK_R + d, segments)]
 }
+// 中空的輪廓環（女兒牆）
+function wkRing(outer, inner, h) {
+  const shape = shapeOf(wkOutline(outer))
+  shape.holes.push(new Path(wkOutline(inner).map(([x, z]) => new Vector2(x, -z))))
+  return new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }).rotateX(-HALF)
+}
+// 把平面零件沿船頭的圓弧彎起來（牆面在 z = 0、往外為 +z）
+function wkBend(geometry, r = WK_R) {
+  const p = geometry.attributes.position
+  for (let i = 0; i < p.count; i += 1) {
+    const [a, out] = [p.getX(i) / r, r + p.getZ(i)]
+    p.setXYZ(i, Math.sin(a) * out, p.getY(i), Math.cos(a) * out - r)
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+// 拱廊的一格：兩側石柱、上方圓拱
+function wkArch(w, h, open, spring) {
+  const s = new Shape().moveTo(-w / 2, 0)
+  for (let i = 1; i <= 4; i += 1) s.lineTo(-w / 2, (h * i) / 4)
+  for (let i = 1; i <= 6; i += 1) s.lineTo(-w / 2 + (w * i) / 6, h)
+  s.lineTo(w / 2, 0).lineTo(open / 2, 0).lineTo(open / 2, spring)
+  s.absarc(0, spring, open / 2, 0, Math.PI, false)
+  s.lineTo(-open / 2, 0).closePath()
+  return new ExtrudeGeometry(s, { depth: 0.036, bevelEnabled: false, curveSegments: 9 }).translate(0, 0, -0.036)
+}
+// 鋼窗：深色窗框、三欄窗格；stone 為真時是石牆上的窗（只有窗台），否則有石楣與石窗台
+function wkWindow(F, x, y, w, h, seed, { stone = false, pediment = false } = {}) {
+  F.fine(box(w + 0.01, h + 0.008, 0.007), 'wkFrame', [x, y + h / 2, 0])
+  F.fine(box(w, h, 0.009), ljNoise(seed, x * 9, y) > 0.55 ? 'wkLit' : 'wkPane', [x, y + h / 2, 0])
+  for (const k of [-1, 1]) F.fine(box(0.0032, h, 0.0115), 'wkFrame', [x + (k * w) / 6, y + h / 2, 0])
+  F.fine(box(w, 0.0032, 0.0115), 'wkFrame', [x, y + h * 0.68, 0])
+  F.fine(box(w + 0.022, 0.0085, 0.018), 'wkStoneLight', [x, y - 0.0055, 0.004])
+  if (!stone) F.fine(box(w + 0.018, 0.013, 0.01), 'wkStone', [x, y + h + 0.0095, 0.001])
+  if (pediment) {
+    F.fine(box(w + 0.034, 0.006, 0.022), 'wkStoneLight', [x, y + h + 0.018, 0.006])
+    F.fine(pedimentPlate(w + 0.034, 0.02, 0.016), 'wkStoneLight', [x, y + h + 0.02, 0])
+  }
+}
+// 鑄鐵小陽台：石板、托座與細欄杆
+function wkBalcony(F, x, y, w = 0.104, out = 0.04) {
+  F.fine(box(w, 0.008, out), 'wkStoneLight', [x, y, out / 2])
+  for (const s of [-1, 1]) {
+    F.fine(box(0.01, 0.018, out * 0.7), 'wkStone', [x + s * w * 0.34, y - 0.012, out * 0.35])
+    F.fine(box(0.0028, 0.0028, out), 'wkIron', [x + (s * w) / 2, y + 0.043, out / 2])
+    for (const k of [0.35, 0.7]) F.fine(box(0.0022, 0.038, 0.0022), 'wkIron', [x + (s * w) / 2, y + 0.023, out * k])
+  }
+  for (const dy of [0.01, 0.043]) F.fine(box(w, 0.0032, 0.0032), 'wkIron', [x, y + dy, out - 0.001])
+  for (let i = 0; i <= 8; i += 1) F.fine(box(0.0022, 0.038, 0.0022), 'wkIron', [x - w / 2 + (w / 8) * i, y + 0.023, out - 0.001])
+}
+const WK_Y = { arcade: 0.215, belt: 0.35, brick: 0.372, floor: 0.162, crown: 1.182, top: 1.2, cornice: 1.352 }
+// 一段立面：bays 為格數，由下往上畫二樓、五層紅磚與頂樓；balcony 為有小陽台的格子，pier 為深色磚柱所在的分界
+function wkFacade(F, w, bays, seed, { balcony = [], pier = [], curve = false, plain = false } = {}) {
+  const pitch = w / bays
+  const width = Math.min(0.066, pitch * 0.56)
+  // 圓弧船頭：每一格各自轉向自己的法線
+  const at = (i) => (curve ? [placed(F, wkSpot(-w / 2 + pitch * (i + 0.5)), (-w / 2 + pitch * (i + 0.5)) / WK_R), 0] : [F, -w / 2 + pitch * (i + 0.5)])
+  for (let i = 0; i < bays; i += 1) {
+    const [B, x] = at(i)
+    wkWindow(B, x, WK_Y.arcade + 0.034, width, 0.07, seed + i, { stone: true })
+    for (let f = 0; f < 5; f += 1) {
+      const y = WK_Y.brick + f * WK_Y.floor
+      const door = balcony.includes(i) && f > 0
+      wkWindow(B, x, y + (door ? 0.016 : 0.034), width, door ? 0.113 : 0.092, seed + i * 7 + f, { pediment: !plain && f === 0 && i % 2 === 1 })
+      if (door) wkBalcony(B, x, y + 0.008, Math.min(0.104, pitch * 0.9))
+    }
+    wkWindow(B, x, WK_Y.top + (i % 2 ? 0.012 : 0.034), width, i % 2 ? 0.112 : 0.09, seed + i * 3, { stone: true })
+    // 二樓挑台與頂樓陽台的托座
+    for (const k of [-0.25, 0.25]) {
+      B.fine(box(0.012, 0.018, 0.028), 'wkStoneLight', [x + pitch * k, WK_Y.belt - 0.009, 0.014])
+      B.fine(box(0.012, 0.02, 0.036), 'wkStoneLight', [x + pitch * k, WK_Y.crown - 0.01, 0.018])
+    }
+    for (let k = 0; k < 4; k += 1) B.fine(box(pitch * 0.12, 0.009, 0.014), 'wkStoneLight', [x + pitch * (k / 4 - 0.375), WK_Y.cornice - 0.006, 0.006])
+  }
+  if (curve) return
+  const h = WK_Y.crown - WK_Y.brick
+  for (let i = 1; i < bays; i += 1) {
+    const x = -w / 2 + pitch * i
+    if (pier.includes(i)) F.fine(box(0.03, h, 0.02), 'wkBrickDeep', [x, WK_Y.brick + h / 2, 0.006])
+    // 窗間凸出的小磚墩
+    else if (i % 2) for (let f = 1; f < 5; f += 1) F.fine(box(0.021, 0.021, 0.024), 'wkBrickDeep', [x, WK_Y.brick + f * WK_Y.floor + 0.012, 0.01])
+  }
+}
+const wkSpot = (s) => [Math.sin(s / WK_R) * WK_R, 0, Math.cos(s / WK_R) * WK_R - WK_R]
+// 磚牆上深淺不一的磚塊
+function wkBricks(place, w, seed) {
+  const h = WK_Y.crown - WK_Y.brick
+  const rows = Math.round(h / 0.0135)
+  const cols = Math.round(w / 0.034)
+  for (let r = 0; r < rows; r += 1) for (let i = 0; i < cols; i += 1) {
+    const n = ljNoise(i, r, seed)
+    if (n > 0.2) continue
+    const x = -w / 2 + (w / cols) * (i + (r % 2 ? 0.25 : 0.75))
+    if (Math.abs(x) > w / 2 - 0.016) continue
+    const [F, fx] = place(x)
+    F.fine(box(0.03, 0.0105, 0.003), n > 0.1 ? 'wkBrickLight' : 'wkBrickDeep', [fx, WK_Y.brick + 0.0135 * (r + 0.5), 0.0005])
+  }
+}
+function wukangTower(L) {
+  const { arcade, belt, brick, crown, top, cornice } = WK_Y
+  // ---- 量體 ----
+  // 一樓：正面與船頭是往內退的騎樓，斜立面與寬端是實牆
+  const back = [WK_X1, wkSlant(WK_R, WK_X1)]
+  const { z: nz, half, depth } = WK_NOTCH
+  const inner = [back, [WK_X1, nz - half], [WK_X1 - depth, nz - half], [WK_X1 - depth, nz + half], [WK_X1, nz + half], [WK_X1, 0.31], ...wkArc(0.11, 16), [WK_C[0] + WK_N[0] * WK_R, WK_C[1] + WK_N[1] * WK_R]]
+  L.fine(flatSlab(inner, arcade), 'wkStoneDeep')
+  L.fine(flatSlab(wkOutline(0.012, { notch: false }), 0.006), 'wkStoneLight')
+  L.fine(flatSlab(wkOutline(0), belt - arcade), 'wkStone', [0, arcade, 0])
+  L.fine(flatSlab(wkOutline(0.008), 0.012), 'wkStoneLight', [0, arcade - 0.002, 0])
+  L.fine(flatSlab(wkOutline(0.036), 0.016), 'wkStoneLight', [0, belt, 0])
+  L.fine(flatSlab(wkOutline(0.01), 0.012), 'wkStone', [0, belt + 0.014, 0])
+  L.fine(flatSlab(wkOutline(0), crown - brick), 'wkBrick', [0, brick, 0])
+  L.fine(flatSlab(wkOutline(0.048), 0.016), 'wkStoneLight', [0, crown, 0])
+  L.fine(flatSlab(wkOutline(0.002), cornice - top + 0.004), 'wkStoneLight', [0, top - 0.004, 0])
+  L.fine(flatSlab(wkOutline(0.014), 0.012), 'wkStone', [0, top - 0.004, 0])
+  for (const [d, y, h] of [[0.018, 0, 0.01], [0.034, 0.01, 0.01], [0.048, 0.02, 0.014]]) L.fine(flatSlab(wkOutline(d), h), 'wkStoneLight', [0, cornice + y, 0])
+  L.fine(wkRing(0.022, -0.012, 0.05), 'wkStoneLight', [0, cornice + 0.034, 0])
+  L.fine(wkRing(0.029, -0.019, 0.009), 'wkStone', [0, cornice + 0.084, 0])
+
+  // ---- 立面 ----
+  const outline = wkOutline(0)
+  const front = placed(L, [(WK_C[0] + WK_X1) / 2, 0, WK_C[1] + WK_R], 0)
+  const frontW = WK_X1 - WK_C[0]
+  const slantFrom = [WK_C[0] + WK_N[0] * WK_R, WK_C[1] + WK_N[1] * WK_R]
+  const slantW = Math.hypot(back[0] - slantFrom[0], back[1] - slantFrom[1])
+  const slant = placed(L, [(back[0] + slantFrom[0]) / 2, 0, (back[1] + slantFrom[1]) / 2], Math.PI + WK_T)
+  const mid = (Math.PI - WK_T) / 2
+  const noseN = wkNormal(mid)
+  const nose = placed(L, [WK_C[0] + noseN[0] * WK_R, 0, WK_C[1] + noseN[1] * WK_R], Math.atan2(noseN[0], noseN[1]))
+  const noseW = (Math.PI - WK_T) * WK_R
+  wkFacade(front, frontW, 13, 3, { balcony: [2, 10], pier: [4, 7, 9] })
+  wkFacade(slant, slantW, 14, 40, { balcony: [3, 7, 11], pier: [5, 9] })
+  wkFacade(nose, noseW, 5, 80, { balcony: [0, 2, 4], curve: true })
+  wkBricks((x) => [front, x], frontW, 1)
+  wkBricks((x) => [slant, x], slantW, 2)
+  wkBricks((x) => [placed(nose, wkSpot(x), x / WK_R), 0], noseW, 3)
+  for (const [i, bays] of [[0, 3], [1, 1], [2, 2], [3, 1], [4, 3]]) {
+    const [F, w] = wallOf(L, outline, i)
+    wkFacade(F, w, bays, 100 + i * 9, { plain: true, balcony: i === 0 || i === 4 ? [1] : [] })
+    wkBricks((x) => [F, x], w, 10 + i)
+  }
+  // 轉角的石砌隅石：一長一短
+  for (const [x, z] of [[WK_X1, WK_C[1] + WK_R], [WK_X1, nz + half], [WK_X1, nz - half]]) {
+    const s = z === nz - half ? 1 : -1
+    for (let i = 0; i < 30; i += 1) {
+      const [a, c] = i % 2 ? [0.036, 0.022] : [0.022, 0.036]
+      L.fine(box(a, 0.024, c), 'wkStone', [x - a / 2 + 0.004, brick + 0.0135 + i * 0.027, z + (s * z === nz - half ? -1 : z === nz - half ? -1 : z === nz + half ? 1 : -1) * (c / 2 - 0.004)])
+    }
+  }
+  // ---- 騎樓 ----
+  const archOf = (F, w, bays, curve) => {
+    const pitch = w / bays
+    for (let i = 0; i < bays; i += 1) {
+      const s = -w / 2 + pitch * (i + 0.5)
+      const [B, x] = curve ? [placed(F, wkSpot(s), s / WK_R), 0] : [F, s]
+      const geometry = wkArch(pitch + 0.0005, arcade, pitch * 0.66, 0.108)
+      B.fine(curve ? wkBend(geometry) : geometry, 'wkStone', [x, 0, 0])
+      B.fine(box(0.013, 0.026, 0.012), 'wkStoneLight', [x, 0.158, 0.001])
+    }
+    for (let i = 0; i <= bays; i += 1) {
+      const s = -w / 2 + pitch * i
+      const [B, x] = curve ? [placed(F, wkSpot(s), s / WK_R), 0] : [F, s]
+      const pier = pitch * 0.34
+      B.fine(box(pier + 0.008, 0.02, 0.044), 'wkStoneLight', [x, 0.012, -0.016])
+      B.fine(box(pier + 0.008, 0.009, 0.044), 'wkStoneLight', [x, 0.106, -0.016])
+      for (const y of [0.04, 0.062, 0.084, 0.135, 0.165, 0.19]) B.fine(box(y > 0.12 ? pier * 0.7 : pier + 0.001, 0.0022, 0.002), 'wkStoneDeep', [x, y, 0])
+    }
+  }
+  archOf(front, frontW, 13, false)
+  archOf(nose, noseW, 5, true)
+  const [side, sideW] = [placed(L, [WK_X1, 0, 0.365], HALF), 0.11]
+  side.fine(wkArch(sideW, arcade, 0.07, 0.108), 'wkStone')
+  // 騎樓裡的店面：木框櫥窗、門與吊燈
+  const shop = (F, x, w, lit) => {
+    F.fine(box(w, 0.14, 0.008), 'wkFrame', [x, 0.078, 0.001])
+    F.fine(box(w - 0.012, 0.1, 0.01), lit ? 'wkLit' : 'wkPane', [x, 0.088, 0.001])
+    F.fine(box(0.004, 0.1, 0.012), 'wkFrame', [x, 0.088, 0.001])
+    F.fine(box(w - 0.012, 0.004, 0.012), 'wkFrame', [x, 0.112, 0.001])
+  }
+  const walk = placed(L, [(WK_C[0] + WK_X1) / 2, 0, 0.31])
+  for (let i = 0; i < 13; i += 1) {
+    const x = -frontW / 2 + (frontW / 13) * (i + 0.5)
+    shop(walk, x, 0.092, i % 3 !== 1)
+    walk.fine(ball(0.008, 8, 6), 'lamp', [x, 0.188, 0.05])
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const [nx, nzz] = wkNormal((Math.PI - WK_T) * ((i + 0.5) / 3))
+    shop(placed(L, [WK_C[0] + nx * 0.11, 0, WK_C[1] + nzz * 0.11], Math.atan2(nx, nzz)), 0, 0.07, i !== 1)
+  }
+  // 斜立面與寬端的一樓：石牆、窗與大門
+  const lower = (F, w, bays, doors) => {
+    F.fine(box(w, 0.03, 0.012), 'wkStoneLight', [0, 0.015, 0.002])
+    for (const y of [0.06, 0.09, 0.12, 0.15, 0.18]) F.fine(box(w, 0.0022, 0.002), 'wkStone', [0, y, 0])
+    for (let i = 0; i < bays; i += 1) {
+      const x = -w / 2 + (w / bays) * (i + 0.5)
+      if (doors.includes(i)) {
+        F.fine(box(0.088, 0.16, 0.012), 'wkStoneLight', [x, 0.08, 0.002])
+        F.fine(box(0.064, 0.142, 0.015), 'expoFrame', [x, 0.071, 0.002])
+        for (const s of [-1, 1]) F.fine(box(0.024, 0.08, 0.017), 'wkLit', [x + s * 0.0145, 0.092, 0.002])
+        F.fine(box(0.1, 0.01, 0.05), 'wkStoneLight', [x, 0.17, 0.024])
+        F.fine(ball(0.007, 8, 6), 'lamp', [x, 0.16, 0.032])
+      } else wkWindow(F, x, 0.07, 0.066, 0.092, i + 60, { stone: true })
+    }
+  }
+  lower(slant, slantW, 14, [4, 10])
+  for (const [i, bays, doors] of [[0, 3, [1]], [2, 2, [0]], [4, 2, []]]) {
+    const [F, w] = wallOf(L, outline, i)
+    if (i === 4) {
+      const G = placed(F, [w / 2 - (w - 0.11) / 2, 0, 0])
+      lower(G, w - 0.11, bays, doors)
+    } else lower(F, w, bays, doors)
+  }
+  // ---- 兩圈陽台欄杆 ----
+  const loop = (d, segments, draw) => {
+    const points = wkOutline(d, { segments })
+    points.forEach((p, i) => draw(p, points[(i + 1) % points.length]))
+  }
+  loop(0.024, 8, (p, q) => stoneBalusters(L, p, q, belt + 0.016, 0.044))
+  loop(0.04, 10, (p, q) => {
+    const w = Math.hypot(q[0] - p[0], q[1] - p[1])
+    const F = placed(L, [(p[0] + q[0]) / 2, crown + 0.016, (p[1] + q[1]) / 2], -Math.atan2(q[1] - p[1], q[0] - p[0]))
+    for (const y of [0.008, 0.045]) F.fine(box(w + 0.002, 0.0036, 0.0036), 'wkIron', [0, y, 0])
+    const n = Math.max(1, Math.round(w / 0.0135))
+    for (let i = 0; i < n; i += 1) F.fine(box(i % 8 ? 0.0024 : 0.0045, 0.045, i % 8 ? 0.0024 : 0.0045), 'wkIron', [-w / 2 + (w / n) * i, 0.0225, 0])
+  })
+  // 陽台上的盆栽
+  const pot = (F, x, y, z, s = 1) => {
+    F.fine(cyl(0.011 * s, 0.008 * s, 0.018 * s, 8), 'terraDeep', [x, y + 0.009 * s, z])
+    for (let i = 0; i < 6; i += 1) F.fine(ball(0.0105 * s, 6, 4), i % 3 ? 'moss' : 'parkLeaf', [x + Math.cos(i * 2.4) * 0.008 * s, y + (0.026 + (i % 3) * 0.006) * s, z + Math.sin(i * 2.4) * 0.008 * s])
+  }
+  for (const x of [-0.42, -0.3, -0.06, 0.06, 0.3, 0.42]) pot(front, x, crown + 0.016, 0.022, 1.15)
+  for (const x of [-0.66, -0.54, 0.0, 0.54, 0.66]) pot(front, x, belt + 0.026, 0.011, 0.85)
+  for (const x of [-0.5, -0.1, 0.4]) pot(slant, x, crown + 0.016, 0.022, 1.15)
+
+  // ---- 屋頂：沿著外牆一層層往上的紅瓦，中間是平緩的瓦面 ----
+  const roofY = cornice + 0.034
+  const layers = 9
+  for (let i = 0; i < layers; i += 1) L.fine(flatSlab(wkOutline(-0.02 - i * 0.0175), 0.007), i % 2 ? 'wkRoofDeep' : 'wkRoof', [0, roofY + i * 0.0052, 0])
+  const plateau = roofY + (layers - 1) * 0.0052 + 0.007
+  const field = insideOf(wkOutline(-0.022 - layers * 0.0175))
+  for (let z = 0.21; z > -0.72; z -= 0.02) {
+    // 一排排瓦：只鋪在輪廓裡
+    let from = null
+    for (let x = -0.9; x <= WK_X1 + 0.01; x += 0.01) {
+      const hit = field(x, z)
+      if (hit && from === null) from = x
+      if (!hit && from !== null) {
+        if (x - from > 0.03) L.fine(box(x - from - 0.01, 0.005, 0.0105), 'wkRoof', [(x + from) / 2 - 0.005, plateau + 0.001, z])
+        from = null
+      }
+    }
+  }
+  // 屋脊：船頭的扇形脊線與沿長邊的主脊
+  for (const a of [0.45, 1.05, 1.65, 2.25]) {
+    const [nx, nzz] = wkNormal(a)
+    L.strut([WK_C[0] + nx * 0.19, roofY + 0.016, WK_C[1] + nzz * 0.19], [WK_C[0] + nx * 0.03, plateau + 0.004, WK_C[1] + nzz * 0.03], 0.0045, 'wkRoofDeep', false, 5)
+  }
+  // 屋頂小屋：石牆、小窗、瓦頂
+  const hut = (x, z, w, d, h, turn = 0) => {
+    const H = placed(L, [x, plateau - 0.004, z], turn)
+    H.fine(box(w, h, d), 'wkStone', [0, h / 2, 0])
+    H.fine(box(w + 0.024, 0.012, d + 0.024), 'wkStoneLight', [0, h, 0])
+    for (let i = 0; i < 6; i += 1) H.fine(box(w + 0.008 - i * 0.022, 0.0065, d + 0.008 - i * 0.022), i % 2 ? 'wkRoofDeep' : 'wkRoof', [0, h + 0.009 + i * 0.0055, 0])
+    for (const [span, off, r] of [[w, d / 2, 0], [w, d / 2, Math.PI], [d, w / 2, HALF], [d, w / 2, -HALF]]) {
+      const F = placed(H, [Math.sin(r) * off, 0, Math.cos(r) * off], r)
+      const n = Math.max(1, Math.round(span / 0.13))
+      for (let i = 0; i < n; i += 1) wkWindow(F, -span / 2 + (span / n) * (i + 0.5), h * 0.36, 0.042, h * 0.4, i + r, { stone: true })
+    }
+  }
+  hut(0.24, -0.13, 0.42, 0.24, 0.115)
+  hut(0.7, -0.555, 0.26, 0.16, 0.085, WK_T)
+  // 煙囪：石砌方柱、壓頂與一排陶管
+  const stack = (x, z, turn, n = 4) => {
+    const S = placed(L, [x, plateau - 0.006, z], turn)
+    S.fine(box(0.088, 0.085, 0.058), 'wkStone', [0, 0.0425, 0])
+    S.fine(box(0.102, 0.013, 0.072), 'wkStoneLight', [0, 0.088, 0])
+    S.fine(box(0.1, 0.012, 0.07), 'wkStoneLight', [0, 0.008, 0])
+    for (let i = 0; i < n; i += 1) S.fine(cyl(0.0078, 0.0098, 0.03, 8), 'wkBrickDeep', [-0.032 + (0.064 / (n - 1)) * i, 0.108, 0])
+  }
+  for (const x of [-0.42, -0.09, 0.3, 0.64]) stack(x, 0.2, 0)
+  stack(0.04, -0.33, WK_T, 3)
+}
+function wukang(b) {
+  const L = unlined(plinth(b, '武康大樓', 2.4, 1.25, { ornate: 0.16 }))
+  b.outline = 'soft'
+  const E = 1.17
+  const S = 0.02 // 人行道面
+  const RY = 0.0125 // 路面
+  const KERB = 0.56 // 正面人行道邊
+  const FAR = 0.965 // 對面人行道邊
+  // ---- 路面與三塊人行道 ----
+  L.fine(flatSlab(roundRect(-E, E, -E, E, 0.1), RY), 'hkRoad')
+  const block = (d) => [[E - 0.012, wkSlant(0.36 + d, E - 0.012)], [E - 0.003, wkSlant(0.36 + d, E - 0.012) + 0.03], [E - 0.003, KERB + d], ...wkArc(0.36 + d, 24)]
+  const strip = (d) => roundRect(-0.76 - d, E - 0.003, FAR - d, E - 0.003, 0.09, [1, 0, 1, 1])
+  const outer = 0.7 // 斜街對面的人行道邊離圓心的距離
+  const [px, pz] = [-E + (E + WK_C[1] + WK_N[1] * outer) / Math.tan(WK_T) + (WK_C[0] + WK_N[0] * outer + E), wkSlant(outer, -E)]
+  const plaza = (d) => [[-E + 0.003, pz + 0.004 + d], [-E + 0.003, -E + 0.1], ...Array.from({ length: 5 }, (_, i) => [-E + 0.103 - Math.cos((i * HALF) / 4) * 0.1, -E + 0.103 - Math.sin((i * HALF) / 4) * 0.1]), [px + d * 2, -E + 0.003], [px - 0.03 + d * 2, -E + 0.012], [-E + 0.12, wkSlant(outer - d, -E + 0.12)], [-E + 0.05, wkSlant(outer - d, -E + 0.05) - 0.006]].filter(([x]) => x < E)
+  for (const shape of [block, strip, plaza]) {
+    L.fine(flatSlab(shape(0), S - 0.003), 'hkKerb')
+    L.fine(flatSlab(shape(-0.012), S), 'pearlPave')
+  }
+  // 石磚縫
+  withTag({ kind: 'flat' }, () => {
+    const areas = [insideOf(block(-0.02)), insideOf(strip(-0.02)), insideOf(plaza(-0.02))]
+    const house = insideOf(wkOutline(0.012, { notch: false }))
+    for (let r = 0; r < 50; r += 1) for (let i = 0; i < 50; i += 1) {
+      const [x, z] = [-1.15 + i * 0.047 + (r % 2) * 0.0235, -1.15 + r * 0.047]
+      if (ljNoise(i, r) > 0.62 || house(x, z)) continue
+      if (!areas.some((inside) => [[-0.024, -0.024], [0.024, -0.024], [0.024, 0.024], [-0.024, 0.024]].every(([dx, dz]) => inside(x + dx, z + dz)))) continue
+      L.fine(box(0.0435, 0.0022, 0.0435), ['pearlPaveDeep', 'concrete', 'platformTop'][(i * 5 + r * 3) % 3], [x, S - 0.0003, z])
+    }
+  })
+  wukangTower(placed(L, [0, S, 0]))
+
+  // ---- 標線：黃色中線、白色邊線、停止線、直行箭頭與斑馬線 ----
+  const RZ = (KERB + FAR) / 2
+  const D = placed(L, [WK_C[0] + WK_N[0] * 0.53, 0, WK_C[1] + WK_N[1] * 0.53], WK_T) // 斜街的座標：x 沿街往右後方、+z 朝大樓
+  const centre = (T, fixed, from, to) => withTag({ kind: 'lane', alongX: true, fixed, from, to }, () => {
+    for (let x = from; x <= to + 1e-6; x += 0.13) T.fine(box(0.075, 0.003, 0.011), 'taxi', [x, 0.0135, fixed])
+  })
+  const paint = (T, x, z, w, d, from = x - w / 2, to = x + w / 2) => withTag({ kind: 'lane', alongX: true, fixed: z, from, to }, () => T.fine(box(w, 0.003, d), 'linen', [x, 0.0135, z]))
+  centre(L, RZ, -0.36, 0.81)
+  zebra(L, [-0.6, RZ], true, FAR - KERB, 0.14)
+  zebra(L, [1.03, RZ], true, FAR - KERB, 0.13)
+  for (const z of [KERB + 0.02, FAR - 0.02]) paint(L, 0.235, z, 1.33, 0.006)
+  paint(L, -0.475, RZ - 0.095, 0.018, 0.16)
+  paint(L, 0.925, RZ + 0.095, 0.018, 0.16)
+  const arrow = (T, x, z, s) => withTag({ kind: 'lane', alongX: true, fixed: z, from: x, to: x }, () => {
+    T.fine(box(0.07, 0.003, 0.009), 'linen', [x, 0.0135, z])
+    const tip = flatSlab([[0.036, 0], [-0.004, 0.02], [-0.004, -0.02]].map(([a, c]) => [a * s, c * s]), 0.003)
+    T.fine(tip, 'linen', [x + s * 0.034, 0.012, z])
+  })
+  arrow(L, -0.37, RZ - 0.095, -1)
+  arrow(L, 0.8, RZ + 0.095, 1)
+  zebra(D, [0.02, 0], true, 0.34, 0.14)
+  centre(D, 0, 0.27, 1.75)
+  paint(D, 0.145, -0.08, 0.018, 0.13)
+  arrow(D, 0.26, -0.08, -1)
+
+  // ---- 車輛：老爺車，靠右行駛 ----
+  fifties(L, [-0.1, RZ - 0.098], Math.PI, 'sedan', 'cream', RY, [-0.8, 0.27])
+  fifties(L, [0.45, RZ + 0.098], 0, 'sedan', 'pearl', RY, [-0.75, 0.33])
+  fifties(D, [0.62, 0.082], 0, 'sedan', 'sageCar', RY)
+  fifties(D, [1.12, -0.082], Math.PI, 'sedan', 'trainRose', RY)
+
+  // ---- 對面人行道：方形樹穴與四棵行道樹 ----
+  const tree = (x, z, kind, size) => {
+    L.fine(box(0.1, 0.008, 0.1), 'wkStoneDeep', [x, S, z])
+    L.fine(box(0.084, 0.01, 0.084), 'moss', [x, S, z])
+    streetTree(L, [x, z], size, kind, S)
+  }
+  for (const [x, kind, size] of [[-0.24, 'green', 2.5], [0.13, 'rose', 2.4], [0.5, 'green', 2.5], [0.87, 'rose', 2.5]]) tree(x, 1.068, kind, size)
+  // ---- 街角花園：樹籬圍成的花圃、長椅與四棵樹 ----
+  tree(-1.0, -0.62, 'rose', 2.5)
+  tree(-0.98, -1.0, 'rose', 2.6)
+  tree(-0.42, -0.84, 'green', 2.6)
+  tree(-0.06, -1.03, 'green', 2.6)
+  const bed = (g) => new CatmullRomCurve3([[-0.86, -0.77], [-0.74, -0.7], [-0.58, -0.79], [-0.55, -0.93], [-0.66, -1.03], [-0.8, -0.95]].map(([x, z]) => v3(-0.7 + (x + 0.7) * g, 0, -0.865 + (z + 0.865) * g)), true).getPoints(40).slice(0, -1).map((p) => [p.x, p.z])
+  L.fine(flatSlab(bed(1), 0.016), 'wkStoneDeep', [0, S, 0])
+  L.fine(flatSlab(bed(0.9), 0.019), 'moss', [0, S, 0])
+  bed(0.8).forEach(([x, z], i) => {
+    L.fine(ball(0.024, 7, 5), ['moss', 'parkLeaf', 'parkLeafDeep'][i % 3], [x, S + 0.034 + (i % 2) * 0.006, z], [i, i * 2, 0])
+  })
+  for (let i = 0; i < 46; i += 1) {
+    const r = Math.sqrt(i / 46) * 0.098
+    L.fine(ball(0.0125, 6, 4), ['berrySoft', 'blossom', 'petal', 'sage', 'parkLeaf'][i % 5], [-0.71 + Math.cos(i * 2.4) * r, S + 0.034 + (i % 3) * 0.005, -0.865 + Math.sin(i * 2.4) * r])
+  }
+  const seat = (x, z, turn) => stationSeat(L, [x, z], S, turn, 0.11)
+  seat(-0.92, -0.83, HALF)
+  seat(-0.66, -0.63, WK_T)
+  seat(0.2, 1.1, Math.PI)
+  // ---- 街燈、號誌、垃圾桶與路牌 ----
+  for (const [x, z] of [[0.18, 0.525], [1.08, 0.5], [-0.5, 1.0], [0.68, 1.005]]) stationLamp(L, [x, z], S, 0.27, 1)
+  for (const [x, z] of [[-0.86, -0.5], [-0.24, -0.83]]) stationLamp(L, [x, z], S, 0.27, 1)
+  // 伸臂號誌燈：arm 為伸向路口的方向
+  const signal = (x, z, turn, reach = 0.09) => tagged('prop', () => {
+    const P = placed(L, [x, S, z], turn)
+    P.fine(cyl(0.0045, 0.0065, 0.25, 8), 'stationSteel', [0, 0.125, 0])
+    P.fine(cyl(0.01, 0.012, 0.016, 8), 'stationSteel', [0, 0.008, 0])
+    P.strut([0, 0.236, 0], [reach, 0.246, 0], 0.0032, 'stationSteel', false, 6)
+    P.fine(rbox(0.02, 0.048, 0.018, 0.004), 'stationSteel', [reach, 0.226, 0])
+    P.fine(rbox(0.018, 0.034, 0.016, 0.004), 'stationSteel', [0.012, 0.13, 0])
+    for (const [dy, token] of [[0.014, 'lanternRed'], [0, 'gold'], [-0.014, 'jade']]) for (const s of [-1, 1]) P.fine(cyl(0.005, 0.005, 0.003, 10).rotateX(HALF), token, [reach, 0.226 + dy, s * 0.0095])
+  })()
+  signal(-0.48, 0.52, -HALF)
+  signal(-0.95, 0.06, Math.PI)
+  signal(-0.7, 1.03, HALF)
+  signal(-1.06, -0.42, -HALF)
+  litterBin(L, [0.95, 0.525], S, 'wkBrickDeep')
+  litterBin(L, [-0.56, -0.68], S, 'wkBrickDeep')
+  litterBin(L, [0.32, 1.02], S, 'wkBrickDeep')
+  // 寬端人行道的腳踏車與花箱
+  for (let i = 0; i < 3; i += 1) dutchBike(L, [1.05, -0.32 + i * 0.075], S, 0, ['trainRose', 'sage', 'stationWood'][i])
+  for (const z of [0.15, 0.3]) lowShrub(L, [1.1, z], 1.5, 'petal', S)
+  // ---- 行人 ----
+  const K = 1.22
+  const crowd = sized(L, K)
+  const person = (x, z, turn, n, walk = null, y = S) => passer(crowd, [x / K, z / K], y / K, turn, LOOKS[n % 6], walk && [walk[0], walk[1] / K])
+  person(-0.6, 0.72, 0, 1, [[0, 1], 0.07], RY + 0.004)
+  person(-0.58, 0.88, Math.PI, 0, null, RY + 0.004)
+  const cross = (s, z, turn, n) => person(WK_C[0] + WK_N[0] * 0.53 + s * Math.cos(WK_T) + z * Math.sin(WK_T), WK_C[1] + WK_N[1] * 0.53 - s * Math.sin(WK_T) + z * Math.cos(WK_T), turn, n, null, RY + 0.004)
+  cross(0.0, 0.09, WK_T, 4)
+  cross(0.04, -0.07, Math.PI + WK_T, 5)
+  ;[[-0.3, 0.5, 1.2, 2], [0.42, 0.505, -1.4, 0], [0.75, 0.49, 1.6, 4], [-0.93, 0.34, 0.6, 1], [-0.42, 1.09, 0.4, 5], [-0.6, 1.07, 2.4, 0], [0.33, 1.1, 2.0, 3], [0.68, 1.1, 1.2, 1], [-1.08, -0.79, 0.8, 0], [-0.77, -0.59, 2.2, 3], [1.09, 0.02, 0.2, 2]].forEach(([x, z, turn, n]) => person(x, z, turn, n))
+  person(0.0, 0.5, HALF, 3, [[1, 0], 0.1])
+}
+
 // 平面多邊形（x, z）往上擠出高度 h
 function prism(points, h) {
   const shape = new Shape()
   points.forEach(([x, z], index) => (index ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
   shape.closePath()
   return new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 4 }).rotateX(-Math.PI / 2)
-}
-// 沿著平面外框每一段放窗戶（法線朝外，outward 為往外推的距離）
-function alongOutline(points, step, place) {
-  points.forEach(([x1, z1], index) => {
-    const [x2, z2] = points[(index + 1) % points.length]
-    const length = Math.hypot(x2 - x1, z2 - z1)
-    const count = Math.max(1, Math.floor(length / step))
-    if (length < step * 0.6) return
-    const angle = -Math.atan2(z2 - z1, x2 - x1)
-    const [nx, nz] = [-(z2 - z1) / length, (x2 - x1) / length] // 外框的外側法線
-    for (let i = 0; i < count; i += 1) {
-      const t = (i + 0.5) / count
-      place([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t], angle, [nx, nz])
-    }
-  })
-}
-function wukang(b) {
-  const L = plinth(b, '武康大樓')
-  L.fine(box(2.16, 0.012, 2.16), 'road', [0, 0.006, 0])
-  // 街廓：大樓所在的人行道（前方、後方各一條雙向馬路，左側一條直向馬路），大樓與行人、路燈、樹都在人行道上
-  L.add(rbox(1.78, 0.04, 1.29, 0.04), 'stone', [0.15, 0.02, -0.035])
-  dashes(L, 0.78, -0.3, 1.0) // 前方馬路（z 0.61～0.95）
-  dashes(L, -0.85, -0.7, 1.0) // 後方馬路（z -1.0～-0.68）
-  dashes(L, -0.92, -0.5, 0.25, false) // 左側馬路（x -1.08～-0.76）
-  zebra(L, [-0.5, 0.78], true, 0.32) // 前方馬路的斑馬線
-  zebra(L, [-0.92, 0.42], false, 0.3) // 左側馬路的斑馬線
-  const outline = wukangOutline()
-  const base = 0.04
-  const GROUND = 0.26
-  const FLOOR = 0.19
-  const FLOORS = 6
-  // 一樓騎樓：奶油色石材＋拱門
-  L.add(prism(outline, GROUND), 'wall', [0, base, 0])
-  alongOutline(outline, 0.17, ([x, z], angle, [nx, nz]) => {
-    L.fine(vault(0.055, 0.02), 'window', [x + nx * 0.004, base + 0.13, z + nz * 0.004], [0, angle, 0], [1, 1.5, 1])
-    L.fine(box(0.11, 0.12, 0.02), 'window', [x + nx * 0.004, base + 0.07, z + nz * 0.004], [0, angle, 0])
-  })
-  // 二樓陽台帶
-  L.add(prism(wukangOutline(-0.035), 0.035), 'white', [0, base + GROUND, 0])
-  // 磚牆主體
-  const top = base + GROUND + 0.035 + FLOOR * FLOORS
-  L.add(prism(outline, FLOOR * FLOORS), 'brick', [0, base + GROUND + 0.035, 0])
-  for (let floor = 0; floor < FLOORS; floor += 1) {
-    const y = base + GROUND + 0.035 + floor * FLOOR + FLOOR * 0.5
-    alongOutline(outline, 0.115, ([x, z], angle, [nx, nz]) => {
-      L.fine(box(0.05, 0.085, 0.012), 'wall', [x + nx * 0.006, y, z + nz * 0.006], [0, angle, 0])
-      L.fine(box(0.034, 0.068, 0.014), 'window', [x + nx * 0.008, y, z + nz * 0.008], [0, angle, 0])
-      if (floor % 2 === 1) L.fine(box(0.07, 0.012, 0.035), 'white', [x + nx * 0.02, y - 0.055, z + nz * 0.02], [0, angle, 0])
-    })
-  }
-  // 中段與頂部的奶油色腰帶、頂樓陽台
-  L.fine(prism(wukangOutline(-0.012), 0.02), 'white', [0, base + GROUND + 0.035 + FLOOR * 3, 0])
-  L.add(prism(wukangOutline(-0.03), 0.04), 'white', [0, top, 0])
-  for (let i = 0; i < 3; i += 1) L.fine(prism(wukangOutline(-0.03 + 0.002 * i), 0.006), 'roofDeep', [0, top + 0.07 + i * 0.002, 0])
-  // 斜屋頂（磚紅）＋老虎窗＋煙囪＋屋頂小屋
-  const roofOutline = wukangOutline(0.03)
-  L.add(prism(roofOutline, 0.08), 'roof', [0, top + 0.04, 0])
-  L.add(prism(wukangOutline(0.08), 0.06), 'roof', [0, top + 0.12, 0])
-  L.add(prism(wukangOutline(0.14), 0.02), 'stone', [0, top + 0.18, 0])
-  alongOutline(roofOutline, 0.2, ([x, z], angle, [nx, nz]) => {
-    L.add(box(0.06, 0.06, 0.05), 'wall', [x - nx * 0.01, top + 0.12, z - nz * 0.01], [0, angle, 0])
-    L.fine(box(0.032, 0.038, 0.012), 'window', [x + nx * 0.016, top + 0.115, z + nz * 0.016], [0, angle, 0])
-    L.fine(cone(0.05, 0.04, 4).rotateY(Math.PI / 4), 'roof', [x - nx * 0.01, top + 0.17, z - nz * 0.01], [0, angle, 0], [1, 1, 0.7])
-  })
-  for (const point of [[0.6, 0.0], [0.2, 0.02], [-0.2, -0.04], [0.62, -0.3]]) {
-    const [cx, cz] = turn(point)
-    L.add(rbox(0.06, 0.12, 0.05, 0.01), 'brick', [cx, top + 0.24, cz], [0, WUKANG_TURN, 0])
-  }
-  const [hx, hz] = turn([0.35, -0.12])
-  L.add(rbox(0.22, 0.12, 0.16, 0.02), 'wall', [hx, top + 0.26, hz], [0, WUKANG_TURN, 0])
-  // 行道樹、車、公車、路燈與行人（樹、路燈、行人都在人行道上，車只在車道上）
-  for (const [tx, tz] of [[0.62, 0.5], [0.92, 0.5], [-0.62, -0.58], [0.95, -0.2], [0.95, 0.15]]) bloom(L, [tx, tz], 0.85)
-  for (const [lx, lz] of [[-0.66, 0.54], [0.3, 0.55], [0.95, -0.6], [0.0, -0.62]]) lamp(L, lx, lz, 0.32)
-  car(L, [0.3, 0.7], 0, 'pinkSoft', [-1.2, 0.65])
-  car(L, [-0.15, 0.86], Math.PI, 'white', [-1.1, 0.75])
-  car(L, [-0.92, -0.45], Math.PI / 2, 'cream')
-  bus(L, [-0.92, 0.0], Math.PI / 2)
-  car(L, [0.55, -0.77], 0, 'pinkSoft', [-1.45, 0.4])
-  people(L, [[0.08, 0.56, 0.04], [-0.66, 0.36, 0.04], [0.48, 0.52, 0.04], [0.8, 0.3, 0.04], [-0.6, 0.1, 0.04], [0.85, -0.45, 0.04], [-0.4, -0.58, 0.04]])
 }
 
 // ---------- 火車站（現代火車站 cat_transit_modern、小火車站 cat_transit） ----------
@@ -19693,6 +20019,7 @@ const LJ_LEAVES = {
   gold: ['jiufenLeaf', 'sage', 'jiufenLeafLight', 'ginkgoDeep'],
   blush: ['blushLeaf', 'blushDeep', 'blushLight', 'blushLeaf'],
   pink: ['berrySoft', 'blossom', 'rosePale', 'berrySoft'],
+  rose: ['rosePale', 'blushLight', 'petal', 'blossom'],
 }
 const streetTree = tagged('prop', function streetTree(L, [x, z], size = 1, kind = 'green', y = 0) {
   const s = size * 0.86
