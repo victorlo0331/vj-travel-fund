@@ -2,7 +2,7 @@
 // 屋頂由幾片坡面（slope）組成，每片坡面以「離簷口的水平距離 s」與「沿簷口的比例 u（−1～1）」表示：
 // - angle：坡面朝外的方向（0 為朝 +z）；dist：簷口離屋頂中心的距離；a：簷口的一半寬
 // - k：每往上 1、兩側往內收多少（矩形屋頂的戧脊 1、正 n 邊形 tan(π/n)、懸山 0）；sg 以上不再往內收（歇山的山花）
-// - courses（選填）：每一片筒瓦的長度，坡面上會出現一片疊一片的橫向瓦紋
+// - courses（選填）：每一片筒瓦的長度，坡面上會出現一片疊一片的橫向瓦紋；lap（選填）為每片下緣與上緣的高度，差距越大瓦紋越明顯，並在下緣加上深色瓦口
 // - smax：坡面到哪裡為止（正脊、寶頂，或重簷下層屋簷接到牆身的位置）
 // 相鄰兩片坡面在戧脊上的 s 與翹角量都相同，接縫自然對齊
 import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three'
@@ -111,7 +111,7 @@ export function roofGeometry(spec) {
           return { p, m, top: p.clone().addScaledVector(m, step * rise) }
         }
         line.length = 0
-        for (let j = 0; j < pieces; j += 1) line.push(at((j / pieces) * end, 0.42), at(((j + 1) / pieces) * end, 0.25))
+        for (let j = 0; j < pieces; j += 1) line.push(at((j / pieces) * end, spec.lap?.[0] ?? 0.42), at(((j + 1) / pieces) * end, spec.lap?.[1] ?? 0.25))
       }
       const edgeOf = ({ p }, sign) => p.clone().addScaledVector(side, sign * half)
       const lean = ({ m }, sign) => m.clone().multiplyScalar(0.35).addScaledVector(side, sign).normalize()
@@ -119,6 +119,7 @@ export function roofGeometry(spec) {
         const [a, b] = [line[j], line[j + 1]]
         tiles.quad(edgeOf(a, sign), edgeOf(b, sign), b.top, a.top, lean(a, sign), lean(b, sign), b.m, a.m)
       }
+      if (spec.lap) for (let j = 2; j < line.length; j += 2) eaves.tri(edgeOf(line[j], -1), edgeOf(line[j], 1), line[j].top, outward, outward, outward)
       tiles.tri(edgeOf(line[0], -1), edgeOf(line[0], 1), line[0].top, outward, outward, outward) // 瓦當
       if (spec.rafters === false) continue
       const stop = Math.min(inner, end)

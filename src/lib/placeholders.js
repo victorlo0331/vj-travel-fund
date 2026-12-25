@@ -81,7 +81,7 @@ export async function prepareModel(kit, key, urgent = false) {
 }
 
 // 建立一個模型（要先 prepareModel；同一種共用幾何）
-const FLAT_GROUND = new Set(['pvgLawn', 'pvgApron', 'pvgRunway', 'pvgRoad', 'pvgLine', 'pvgLineSoft', 'pvgDash', 'tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet', 'reefWater', 'canLake', 'aurora'])
+const FLAT_GROUND = new Set(['pvgLawn', 'pvgApron', 'pvgRunway', 'pvgRoad', 'pvgLine', 'pvgLineSoft', 'pvgDash', 'tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet', 'reefWater', 'canLake', 'viewWater', 'aurora'])
 export function buildPlaceholder(kit, key) {
   const { meshes, outline, rigs, plate, ownBase, fit, soft, fireworks } = kit.baked.get(key)
   const group = new Group()
