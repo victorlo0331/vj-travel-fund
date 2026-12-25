@@ -179,6 +179,57 @@ export const SWATCHES = {
   stationBrick: ['#C98F84', 'matte'],
   slateRoof: ['#7F8799', 'matte'],
   slateRoofDeep: ['#656C7E', 'matte'],
+  // 環球影城：霧玫瑰與奶油色的片廠大門、玫瑰金地球儀、鐵皮攝影棚、鏽鐵水上舞台、灰石城堡與恐龍
+  uniCream: ['#EFDCCB', 'matte'],
+  uniCreamLight: ['#F6E9DC', 'matte'],
+  uniTrim: ['#F8EEE4', 'matte'],
+  uniPink: ['#E6BDB3', 'matte'],
+  uniRose: ['#C98783', 'matte'],
+  uniRoseDeep: ['#A9686A', 'matte'],
+  uniLetter: ['#FBEBDC', 'satin'],
+  uniTeal: ['#7FAFAA', 'satin'],
+  uniGlobe: ['#CF938E', 'satin'],
+  uniLand: ['#F1D9CA', 'satin'],
+  uniGlobeLine: ['#E3B5AC', 'satin'],
+  uniMist: ['#F2FBFB', 'mist'],
+  uniPave: ['#E9D9CE', 'matte'],
+  uniPaveRose: ['#DDB8AF', 'matte'],
+  uniPaveDeep: ['#C9A59D', 'matte'],
+  uniStreet: ['#BDB1AE', 'matte'],
+  uniDirt: ['#CDB08F', 'matte'],
+  uniLagoonBed: ['#8FB9B4', 'matte'],
+  uniLake: ['#5F9FA3', 'lagoon'], // 中央潟湖：半透明，順流的細長水波
+  uniBrickLine: ['#D9A99C', 'matte'],
+  lagoonDeep: ['#79B3B6', 'glass'], // 小水池與激流水道（不透明的湖水綠）
+  uniStage: ['#DDD0BF', 'matte'],
+  uniStageLight: ['#EADFD0', 'matte'],
+  uniRoof: ['#B9AFAB', 'matte'],
+  uniRoofLight: ['#C8BFBA', 'matte'],
+  uniRoofDeep: ['#9C918E', 'matte'],
+  uniSteel: ['#CFC9C7', 'satin'],
+  uniIron: ['#80676A', 'satin'], // 消防梯、車輪等深色金屬（暖灰，不用黑色）
+  uniRail: ['#CC7F80', 'satin'],
+  uniRailLight: ['#EBC3BC', 'satin'],
+  uniRailDeep: ['#B56A6D', 'satin'],
+  uniRust: ['#A8694E', 'matte'],
+  uniRustLight: ['#C58B68', 'matte'],
+  uniRustDeep: ['#80503F', 'matte'],
+  uniCastle: ['#B5A79B', 'matte'],
+  uniCastleLight: ['#CFC3B7', 'matte'],
+  uniCastleDeep: ['#998B81', 'matte'],
+  uniSlate: ['#6F7587', 'matte'],
+  uniSlateLight: ['#868C9C', 'matte'],
+  uniSlateDeep: ['#5C6173', 'matte'],
+  uniRock: ['#B09C8D', 'matte'],
+  uniRockLight: ['#C7B5A6', 'matte'],
+  uniRockDeep: ['#958274', 'matte'],
+  uniTimber: ['#9A6B50', 'matte'],
+  uniTimberDeep: ['#7B5442', 'matte'],
+  uniLoco: ['#B04A4A', 'glaze'],
+  uniDino: ['#8F8B62', 'matte'],
+  uniDinoLight: ['#CDBF92', 'matte'],
+  uniDinoDeep: ['#696545', 'matte'],
+  uniDinoBlue: ['#8E9E95', 'matte'],
   // 歐式都市酒店：奶油色石灰岩、藍灰石板瓦、鋅皮屋頂與銅綠雨棚
   lutetia: ['#DDCBB0', 'matte'],
   lutetiaLight: ['#EFE5D3', 'matte'],
@@ -986,7 +1037,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'uniLake', 'lagoonDeep'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -1081,7 +1132,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'viewWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }

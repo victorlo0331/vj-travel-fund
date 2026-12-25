@@ -28,6 +28,7 @@ export const modelRegistry = {
     { key: 'xiyuan', label: '西園寺', place: '蘇州', match: ['西園寺', '西园寺', '戒幢律寺', 'Xiyuan'], placeholder: 'xiyuan' },
     { key: 'hanshan', label: '寒山寺', place: '蘇州', match: ['寒山寺', 'Hanshan'], placeholder: 'hanshan' },
     { key: 'disneyland', label: '迪士尼樂園', icon: '🏰', match: ['迪士尼', '迪斯尼', '迪士尼樂園', 'Disney', 'Disneyland'], placeholder: 'disneyland' },
+    { key: 'universal', label: '環球影城', icon: '🎬', match: ['環球影城', '環球影視城', '環球度假區', 'Universal Studios', 'Universal Beijing Resort'], pattern: /\bUSJ\b/, placeholder: 'universal' },
     { key: 'airport_pvg', label: '浦東機場', place: '上海', icon: '✈️', match: ['浦東機場', '浦東國際機場', 'PVG', 'Pudong'], kinds: ['airport', 'transport'], placeholder: 'airport_pvg' },
     { key: 'airport', label: '機場', icon: '✈️', match: ['機場', '航站', '航廈', 'airport'], kinds: ['airport', 'transport'], placeholder: 'airport' },
   ],
@@ -123,6 +124,8 @@ function landmarkOf(station) {
         length = key.length
       }
     }
+    // 英文縮寫用 pattern 比對完整單字，避免誤中其他名稱的一部分
+    if (!best && landmark.pattern?.test(station.name ?? '')) best = landmark
   }
   return best
 }
