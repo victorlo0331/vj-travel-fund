@@ -30788,7 +30788,394 @@ function universalStudios(b) {
   CROWD.forEach(([x, z], i) => passer(T, [x, z], 0.005, i * 2.1, look(i + 2)))
 }
 
+// ---------- 溫泉 ----------
+// 木桶：一片片桶板、兩道竹箍；water 為真時裝滿熱水
+function yuBucket(T, [x, y, z], r, h, water = true) {
+  const B = placed(T, [x, y, z])
+  const n = Math.max(12, Math.round((r * 6.283) / 0.016))
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2
+    B.fine(box((r * 6.283) / n - 0.0012, h, 0.008), ['onsenPlank', 'onsenPlankLight', 'onsenPlank'][i % 3], [Math.sin(a) * r, h / 2, Math.cos(a) * r], [0, a, 0])
+  }
+  B.fine(cyl(r, r, 0.006, 24), 'onsenWood', [0, 0.006, 0])
+  for (const t of [0.24, 0.78]) B.fine(new TorusGeometry(r + 0.0045, 0.0032, 6, 32).rotateX(HALF), 'onsenBamboo', [0, h * t, 0])
+  if (water) {
+    B.fine(cyl(r - 0.004, r - 0.004, 0.004, 24), 'onsenBed', [0, h * 0.72, 0])
+    B.fine(cyl(r - 0.004, r - 0.004, 0.003, 24), 'onsenWater', [0, h * 0.84, 0])
+  }
+}
+// 穿浴衣的客人：長袍、寬袖、腰帶與髮髻；sit 為坐著（膝蓋朝 +z）
+function yukataGuest(T, robe, sash, h, { sit = false, hair = 'guestShoe', bun = false } = {}) {
+  const S = sized(T, h / 0.26)
+  const body = (points, y = 0) => S.fine(new LatheGeometry(points.map(([r, t]) => new Vector2(r, t)), 20), robe, [0, y, 0], [0, 0, 0], [1, 1, 0.78])
+  const lift = sit ? -0.072 : 0
+  if (sit) {
+    S.fine(rbox(0.066, 0.034, 0.085, 0.013), robe, [0, 0.022, 0.026])
+    S.fine(rbox(0.05, 0.03, 0.026, 0.01), robe, [0, 0.017, 0.066])
+    body([[0.032, 0.016], [0.03, 0.05], [0.027, 0.07], [0.033, 0.1], [0.022, 0.118], [0.0001, 0.122]])
+  } else {
+    body([[0.0001, 0.01], [0.031, 0.01], [0.034, 0.04], [0.032, 0.09], [0.027, 0.128], [0.0335, 0.17], [0.022, 0.19], [0.0001, 0.194]])
+    for (const s of [-1, 1]) {
+      S.fine(rbox(0.02, 0.008, 0.036, 0.003), 'onsenPlankLight', [s * 0.0135, 0.004, 0.006])
+      S.fine(ball(0.01, 8, 6), 'guestSkin', [s * 0.0135, 0.012, 0.006], [0, 0, 0], [0.8, 0.7, 1.4])
+    }
+  }
+  S.fine(cyl(0.0288, 0.0292, 0.02, 20), sash, [0, 0.136 + lift, 0], [0, 0, 0], [1, 1, 0.8])
+  S.fine(rbox(0.026, 0.022, 0.012, 0.004), sash, [0, 0.139 + lift, -0.026])
+  for (const s of [-1, 1]) { // 交領與寬袖
+    S.fine(rbox(0.007, 0.052, 0.005, 0.002), 'linen', [s * 0.0085, 0.172 + lift, 0.0205], [-0.14, 0, s * 0.42])
+    S.fine(taperTube([v3(s * 0.028, 0.176 + lift, 0), v3(s * 0.045, 0.148 + lift, 0.008), v3(s * 0.034, 0.126 + lift, 0.03)], (t) => 0.0115 + t * 0.004, { sides: 9 }), robe)
+    S.fine(rbox(0.012, 0.03, 0.022, 0.005), robe, [s * 0.038, 0.114 + lift, 0.026])
+    S.fine(ball(0.0075, 8, 6), 'guestSkin', [s * 0.028, 0.124 + lift, 0.038])
+  }
+  S.fine(cyl(0.0095, 0.0105, 0.018, 10), 'guestSkin', [0, 0.198 + lift, 0])
+  S.fine(ball(0.0235, 18, 14), 'guestSkin', [0, 0.226 + lift, 0.001], [0, 0, 0], [0.94, 1.05, 0.96])
+  S.fine(ball(0.0252, 18, 14), hair, [0, 0.231 + lift, -0.0045], [0, 0, 0], [0.98, 1, 0.94])
+  if (bun) S.fine(ball(0.0125, 10, 8), hair, [0, 0.257 + lift, -0.012])
+  for (const s of [-1, 1]) S.fine(ball(0.0021, 6, 5), 'guestShoe', [s * 0.0078, 0.226 + lift, 0.0232])
+}
+// 拱形木橋：從 a 到 c（[x, y, z]），橋面、兩側弧形橋梁、立柱與扶手
+function yuBridge(L, a, c, width, rise) {
+  const w = Math.hypot(c[0] - a[0], c[2] - a[2])
+  const B = placed(L, [a[0], 0, a[2]], -Math.atan2(c[2] - a[2], c[0] - a[0]))
+  const y = (t) => a[1] + (c[1] - a[1]) * t + Math.sin(t * Math.PI) * rise
+  const n = Math.round(w / 0.03)
+  for (let i = 0; i < n; i += 1) {
+    const [t0, t1] = [i / n, (i + 1) / n]
+    B.fine(rbox(w / n - 0.003, 0.012, width + (hash2(i, 4) - 0.5) * 0.006, 0.002), ['onsenPlank', 'onsenPlankLight', 'onsenPlank', 'onsenPlankDeep'][Math.floor(hash2(i, 9) * 4)], [w * (t0 + t1) / 2, (y(t0) + y(t1)) / 2 - 0.006, 0], [0, 0, Math.atan2(y(t1) - y(t0), w / n)])
+  }
+  for (const s of [-1, 1]) {
+    const line = (h, r, token, from = 0, to = 1) => B.fine(taperTube(Array.from({ length: 19 }, (_, i) => { const t = from + ((to - from) * i) / 18; return v3(w * t, y(t) + h, s * (width / 2 - 0.006)) }), () => r, { sides: 7 }), token)
+    line(-0.02, 0.0105, 'onsenWood')
+    line(0.052, 0.0055, 'onsenPlank')
+    line(0.098, 0.0078, 'onsenPlankLight')
+    const m = Math.max(3, Math.round(w / 0.11))
+    for (let i = 0; i <= m; i += 1) {
+      const t = 0.015 + (i / m) * 0.97
+      const end = i === 0 || i === m
+      B.fine(cyl(end ? 0.011 : 0.0075, end ? 0.011 : 0.0075, end ? 0.15 : 0.12, 10), 'onsenWood', [w * t, y(t) + (end ? 0.055 : 0.042), s * (width / 2 - 0.006)])
+      if (end) { B.fine(cyl(0.0135, 0.0135, 0.007, 10), 'onsenPlankLight', [w * t, y(t) + 0.128, s * (width / 2 - 0.006)]); B.fine(ball(0.0115, 10, 8), 'onsenWood', [w * t, y(t) + 0.14, s * (width / 2 - 0.006)], [0, 0, 0], [1, 1.15, 1]) }
+    }
+  }
+}
+// 瀑布：一條條水絲從 a 落到 c，底下一圈水花；dir 為往外拋的方向
+function yuFall(L, [x, y0, z], [dx, dz], y1, width) {
+  const [px, pz] = [-dz, dx]
+  const n = Math.round(width / 0.0062)
+  for (let i = 0; i < n; i += 1) {
+    const u = (i / (n - 1) - 0.5) * width
+    const k = hash2(i, 7)
+    const out = 0.055 + k * 0.022
+    const path = Array.from({ length: 9 }, (_, j) => {
+      const t = j / 8
+      return v3(x + px * u * (1 + t * 0.12) + dx * out * Math.sqrt(t) * 1.1 - dx * 0.03 * (1 - t), y0 - (y0 - y1) * t ** 1.7, z + pz * u * (1 + t * 0.12) + dz * out * Math.sqrt(t) * 1.1 - dz * 0.03 * (1 - t))
+    })
+    L.fine(new TubeGeometry(new CatmullRomCurve3(path), 14, 0.0038 + k * 0.0024, 6), k > 0.45 ? 'parkFoam' : 'onsenFall')
+  }
+  const [cx, cz] = [x + dx * 0.085, z + dz * 0.085]
+  for (let i = 0; i < 22; i += 1) {
+    const [a, r] = [i * 2.4, Math.sqrt(i / 22)]
+    L.fine(ball(0.008 + hash2(i, 3) * 0.009, 8, 6), 'parkFoam', [cx + (px * Math.cos(a) * width * 0.62 + dx * Math.sin(a) * 0.035) * r, y1 + 0.002, cz + (pz * Math.cos(a) * width * 0.62 + dz * Math.sin(a) * 0.035) * r], [0, 0, 0], [1, 0.6, 1])
+  }
+  for (const [q, arc] of [[0.1, 2.5], [0.145, 2.1], [0.19, 1.6]]) L.fine(taperTube(Array.from({ length: 21 }, (_, i) => {
+    const a = Math.atan2(dz, dx) + (i / 20 - 0.5) * arc
+    return v3(cx + Math.cos(a) * q, y1 + 0.001, cz + Math.sin(a) * q)
+  }), (t) => 0.0032 * Math.sin((t * 0.94 + 0.03) * Math.PI) ** 0.6, { sides: 5, tall: 0.3 }), 'parkFoam')
+}
+// 湯屋：架高木地板、榻榻米、木柱、紙門與瓦頂；屋脊沿 x、敞開面朝 +z；walls 為各面的牆板（見 ryokanWall），null 為敞開
+function yuHut(L, at, turn, { w, d, back, left = null, right = null, hip = false, bath = false, porch = 0.1 }, inside) {
+  withTag({ kind: 'building' }, () => {
+    const H = retoken(placed(L, at, turn), { ryokanWood: 'onsenPlank', ryokanDark: 'onsenWood' })
+    const [F, h] = [0.075, 0.37] // 地板高、牆高
+    for (const a of [-1, 0, 1]) for (const c of [-1, 1]) {
+      H.fine(cyl(0.012, 0.012, F, 9), 'onsenWood', [a * (w / 2 - 0.03), F / 2, c > 0 ? d / 2 + porch - 0.03 : -d / 2 + 0.03])
+      H.fine(cyl(0.022, 0.025, 0.014, 10), 'viewStoneDeep', [a * (w / 2 - 0.03), 0.005, c > 0 ? d / 2 + porch - 0.03 : -d / 2 + 0.03])
+    }
+    H.fine(rbox(w + 0.05, 0.022, d + porch + 0.03, 0.003), 'onsenWood', [0, F - 0.018, porch / 2])
+    const n = Math.round((w + 0.05) / 0.032)
+    for (let i = 0; i < n; i += 1) H.fine(rbox((w + 0.05) / n - 0.0025, 0.01, porch + 0.05, 0.002), ['onsenPlank', 'onsenPlankLight', 'onsenPlankDeep'][Math.floor(hash2(i, at[0] * 9) * 3)], [-(w + 0.05) / 2 + ((w + 0.05) / n) * (i + 0.5), F - 0.003, d / 2 + porch / 2 - 0.01])
+    const R = placed(H, [0, F, 0])
+    if (bath) { // 室內木浴池：四周木板、中間一池熱水
+      for (let i = 0; i < n; i += 1) H.fine(rbox(w / n - 0.0025, 0.01, d, 0.002), i % 3 ? 'onsenPlank' : 'onsenPlankLight', [-w / 2 + (w / n) * (i + 0.5), F - 0.003, 0])
+      const [bw, bd] = [w * 0.7, d * 0.62]
+      for (const [px, pz, a, c] of [[0, bd / 2, bw + 0.03, 0.03], [0, -bd / 2, bw + 0.03, 0.03], [bw / 2, 0, 0.03, bd], [-bw / 2, 0, 0.03, bd]]) R.fine(rbox(a, 0.05, c, 0.004), 'onsenPlankLight', [px + 0.03, 0.025, pz - 0.02])
+      R.fine(box(bw, 0.016, bd), 'onsenBed', [0.03, 0.012, -0.02])
+      R.fine(box(bw, 0.004, bd), 'onsenWater', [0.03, 0.036, -0.02])
+    } else {
+      R.fine(box(w - 0.02, 0.008, d - 0.02), 'onsenTatami', [0, 0.001, 0])
+      for (let i = 0; i <= 3; i += 1) R.fine(box(0.007, 0.003, d - 0.02), 'onsenMoss', [-(w - 0.03) / 2 + ((w - 0.03) / 3) * i, 0.005, 0])
+      R.fine(box(w - 0.02, 0.003, 0.007), 'onsenMoss', [0, 0.005, 0])
+    }
+    for (const a of [-1, 1]) for (const c of [-1, 1]) R.fine(rbox(0.026, h, 0.026, 0.003), 'onsenWood', [a * (w / 2 - 0.004), h / 2, c * (d / 2 - 0.004)])
+    for (const s of [-1, 1]) R.fine(rbox(0.024, h + 0.0, 0.024, 0.003), 'onsenWood', [s * (w / 2 - 0.004), h / 2, d / 2 + porch - 0.03])
+    ryokanWall(placed(R, [0, 0, -d / 2], Math.PI), w - 0.02, h, back)
+    if (left) ryokanWall(placed(R, [-w / 2, 0, 0], -HALF), d - 0.02, h, left)
+    if (right) ryokanWall(placed(R, [w / 2, 0, 0], HALF), d - 0.02, h, right)
+    // 梁與椽
+    for (const z of [-d / 2 + 0.004, d / 2 - 0.004, d / 2 + porch - 0.03]) R.fine(rbox(w + 0.1, 0.026, 0.024, 0.003), 'onsenWood', [0, h + 0.004, z])
+    for (const s of [-1, 1]) {
+      R.fine(rbox(0.024, 0.026, d + porch + 0.02, 0.003), 'onsenWood', [s * (w / 2 - 0.004), h - 0.012, porch / 2 - 0.01])
+      R.fine(rbox(0.014, 0.05, 0.014, 0.002), 'onsenPlank', [s * (w / 2 - 0.004), h - 0.04, d / 2 - 0.02])
+    }
+    const [rw, rd, rz] = [w + 0.22, d + porch + 0.2, porch / 2 - 0.01]
+    withTiles('viewTile', 'viewRidge', () => (hip ? irimoya(R, [0, h + 0.02, rz], rw, rd, 0.21) : tiledGable(R, [0, h + 0.02, rz], rw, rd, 0.19, 0.036, false)))
+    if (!hip) for (const s of [-1, 1]) { // 山牆：灰泥、木桁架與破風板
+      const G = placed(R, [s * (w / 2 - 0.004), h + 0.02, rz], s * HALF)
+      const half = rd / 2 - 0.1
+      G.fine(new ExtrudeGeometry(new Shape().moveTo(-half, 0).lineTo(half, 0).lineTo(0, 0.19 * (half / (rd / 2)) + 0.006).closePath(), { depth: 0.01, bevelEnabled: false }), 'viewStoneLight', [0, 0, -0.005])
+      for (const u of [-0.5, 0, 0.5]) G.fine(rbox(0.012, 0.16 * (1 - Math.abs(u)) + 0.01, 0.014, 0.002), 'onsenWood', [u * half, 0.08 * (1 - Math.abs(u)) + 0.004, 0.006])
+      for (const e of [-1, 1]) G.strut([e * rd / 2, -0.008, 0.112], [0, 0.19 - 0.008, 0.112], 0.0085, 'onsenPlankLight', false, 6)
+    }
+    // 屋簷下的燈籠
+    for (const s of [-1, 1]) marketLantern(R, [s * (w / 2 - 0.06), h - 0.01, d / 2 + porch - 0.03], 0.62)
+    inside?.(R)
+  })
+}
+
+// 溫泉：粉岩台地上層層相連的露天池，瀑布、木橋、三座湯屋與四季花木
+function hotSpring(b) {
+  const L = unlined(plinth(b, '溫泉', 3.2, 1.3, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.55, 0.36]
+  const [P, LOW] = [0.42, 0.075] // 台地高、前方低處
+  const inset = insetOf(M, R)
+  // 池子：[x, z, 半徑, 水面高, 亂數]：左上大池、後方瀑布池、前方低池、右側小池、瀑布頂的小水潭
+  const POOLS = [[-0.8, -0.16, 0.42, P - 0.02, 1], [0.42, -0.78, 0.33, P + 0.02, 2.4], [-0.74, 0.97, 0.49, 0.19, 3.1], [0.56, 0.3, 0.2, P - 0.07, 4.2], [0.36, -1.24, 0.12, 0.74, 5]]
+  const inPool = ([cx, cz, r, , s], x, z) => {
+    const [dx, dz] = [x - cx, z - cz]
+    const a = Math.atan2(dz, dx)
+    return r * (1 + 0.075 * Math.sin(a * 3 + s) + 0.045 * Math.sin(a * 5 + s * 2)) - Math.hypot(dx, dz)
+  }
+  const brook = [[0.28, -0.46], [0.0, -0.24], [-0.1, 0.06], [-0.04, 0.36], [0.04, 0.6], [-0.14, 0.72], [-0.3, 0.76]]
+  const spill = [[0.5, 0.4], [0.3, 0.54], [0.04, 0.6]]
+  const wet = nearestOf([brook, spill].flatMap((q) => smoothLine(q.map(([x, z]) => [x, 0, z]), 60).map((p) => [p.x, p.z])))
+  const inBrook = (x, z) => 0.085 + Math.sin(x * 17 + z * 11) * 0.008 - wet(x, z)
+  const edgeLine = smoothLine([[-1.7, 0, 0.42], [-1.3, 0, 0.4], [-0.9, 0, 0.36], [-0.55, 0, 0.37], [-0.28, 0, 0.6], [-0.1, 0, 0.84], [0.1, 0, 1.0], [0.24, 0, 1.24], [0.3, 0, 1.7]], 90)
+  const cliff = remember((x, z) => { // 正值在台地上
+    let best = 9
+    let sign = 1
+    for (let i = 1; i < edgeLine.length; i += 1) {
+      const [p, q] = [edgeLine[i - 1], edgeLine[i]]
+      const [ux, uz] = [q.x - p.x, q.z - p.z]
+      const t = Math.min(1, Math.max(0, ((x - p.x) * ux + (z - p.z) * uz) / (ux * ux + uz * uz)))
+      const [dx, dz] = [x - p.x - ux * t, z - p.z - uz * t]
+      const d = Math.hypot(dx, dz)
+      if (d < best) { best = d; sign = ux * dz - uz * dx > 0 ? -1 : 1 }
+    }
+    return best * sign
+  })
+  const height = remember((x, z) => {
+    let y = LOW + (P - LOW) * ramp(-0.045, 0.03, cliff(x, z)) + Math.sin(x * 7 + z * 4) * 0.004 + Math.sin(x * 15 - z * 12) * 0.002
+    y += 0.31 * ramp(0.34 - 0.1 * ramp(-1.22, -1.08, z), 0.13, Math.hypot(x - 0.36, z + 1.27)) // 瀑布後面的岩丘
+    const low = inPool(POOLS[2], x, z)
+    y = Math.max(y, LOW + 0.105 * ramp(-0.14, -0.03, low))
+    y += 0.03 * ramp(-0.13, -0.03, inPool(POOLS[1], x, z)) * ramp(0.36, 0.42, y)
+    POOLS.forEach((p) => { const k = ramp(-0.012, 0.045, inPool(p, x, z)); if (k > 0) y += (p[3] - 0.085 - y) * k })
+    const k = ramp(-0.012, 0.035, inBrook(x, z)) * ramp(-0.03, 0.02, cliff(x, z)) * ramp(0, -0.05, inPool(POOLS[2], x, z)) * ramp(0.02, -0.04, inPool(POOLS[1], x, z))
+    return y + (P - 0.13 - y) * k
+  })
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.011 + Math.sin(z * 57 - x * 23) * 0.01
+  const anyWater = (x, z) => Math.max(...POOLS.map((p) => inPool(p, x, z)), inBrook(x, z))
+  terrain(L, { M, R, N: 122, height, base: 'onsenGrass', zones: [
+    ['onsenBed', (x, z) => anyWater(x, z) - 0.012],
+    ['viewSoilLight', (x, z) => 0.06 - Math.abs(cliff(x, z) + 0.01)],
+    ['onsenMoss', (x, z) => Math.min(-cliff(x, z) - 0.08, 0.075 - inset(x, z) + Math.sin(x * 9 + z * 5) * 0.045 + speck(x, z))],
+    ['onsenEarth', (x, z) => -cliff(x, z)],
+    ['onsenGravel', (x, z) => Math.min(inset(x, z) - 0.17, 0.9 - Math.hypot(x - 0.9, (z - 0.25) * 0.8)) + speck(x, z) * 1.2],
+    ['onsenGravel', (x, z) => 0.62 - Math.hypot((x + 0.42) * 1.1, z + 0.62) + speck(x, z) * 1.2 + Math.min(0, inset(x, z) - 0.2)],
+    ['onsenMoss', (x, z) => Math.sin(x * 5.3 + 0.6) * Math.cos(z * 4.6 + x) - 0.15 + speck(x, z) * 7],
+  ] })
+  terrainSides(L, { M, R, height, strata: [
+    ['viewSoilDeep', (x, z, y, u) => y * 0.3 + Math.sin(u * 5) * 0.012],
+    ['viewSoil', (x, z, y, u) => y * 0.68 + Math.sin(u * 4 + 1) * 0.012],
+    ['viewSoilLight', (x, z, y, u) => (y > 0.2 ? y - 0.018 + Math.sin(u * 16) * 0.004 : 9)],
+    ['viewGrassDeep', () => 9],
+  ] })
+  roundedShape((M - 0.006) * 2, R).getSpacedPoints(80).forEach((p, i) => { // 剖面上露出來的岩石
+    const y = height(p.x, p.y)
+    if (y < 0.3 || hash2(i, 71) < 0.3) return
+    const size = 0.08 + hash2(i, 72) * 0.1
+    L.fine(facetRock(size * 1.6, size, size, i + 340, 9, 0.75), viewRock(i + 5), [p.x * 0.995, 0.07 + size * 0.5 + hash2(i, 73) * Math.max(0, y - 0.15 - size), p.y * 0.995], [0, hash2(i, 74) * 6, (hash2(i, 75) - 0.5) * 0.4], [0.62, 1, 0.62])
+  })
+  // ---- 水面 ----
+  for (const p of POOLS) {
+    const line = Array.from({ length: 64 }, (_, i) => {
+      const a = (i / 64) * Math.PI * 2
+      const r = p[2] * (1 + 0.075 * Math.sin(a * 3 + p[4]) + 0.045 * Math.sin(a * 5 + p[4] * 2)) + 0.012
+      return new Vector2(p[0] + Math.cos(a) * r, -(p[1] + Math.sin(a) * r))
+    })
+    L.fine(new ExtrudeGeometry(new Shape(line), { depth: 0.003, bevelEnabled: false }).rotateX(-HALF), 'onsenWater', [0, p[3] - 0.003, 0])
+  }
+  terrain(L, { M: M - 0.01, R, N: 90, height: () => P - 0.07, base: 'onsenWater', clip: (x, z) => Math.min(inBrook(x, z) + 0.004, cliff(x, z) - 0.005, -inPool(POOLS[1], x, z) - 0.02, -inPool(POOLS[3], x, z) - 0.012) })
+  // ---- 岩石：池緣一圈、斷崖兩層 ----
+  const stone = (x, z, y, r, s, tall = 1.7) => L.fine(facetRock(r * 2.35, r * tall, r * 2, s, 12, 0.42), viewRock(s), [x, y + r * tall * 0.3, z], [0, s * 1.3, 0.1 * Math.sin(s)])
+  const openings = [[-0.6, 0.36, 0.13], [0.36, -1.1, 0.17], [-0.34, 0.77, 0.12], [0.24, -0.45, 0.1], [0.42, 0.45, 0.1], [-0.5, -0.54, 0.07], [-0.36, -0.3, 0.05], [-1.3, 0.32, 0.17], [0.2, -0.12, 0.12]]
+  const open = (x, z, pad = 0) => openings.some(([ox, oz, r]) => Math.hypot(x - ox, z - oz) < r + pad)
+  POOLS.forEach((p, k) => {
+    const n = Math.round((p[2] * 6.6) / (k === 2 ? 0.145 : k > 2 ? 0.095 : 0.118))
+    for (let i = 0; i < n; i += 1) {
+      const a = ((i + hash2(i, k + 3) * 0.35) / n) * Math.PI * 2
+      const r = (k === 2 ? 0.062 : k > 2 ? 0.038 : 0.048) + hash2(i, k + 20) * 0.022
+      const q = p[2] * (1 + 0.075 * Math.sin(a * 3 + p[4]) + 0.045 * Math.sin(a * 5 + p[4] * 2)) + 0.032
+      const [x, z] = [p[0] + Math.cos(a) * q, p[1] + Math.sin(a) * q]
+      if (open(x, z) || POOLS.some((o, j) => j !== k && inPool(o, x, z) > -0.02) || (k !== 2 && cliff(x, z) < -0.02)) continue
+      stone(x, z, k === 2 ? LOW + 0.05 : p[3] - 0.035, r, i + k * 40 + 400)
+    }
+  })
+  for (const path of [brook, spill]) smoothLine(path.map(([x, z]) => [x, 0, z]), 17).forEach((p, i, all) => { // 溪邊的小石
+    const q = all[Math.min(i + 1, all.length - 1)]
+    const o = all[Math.max(i - 1, 0)]
+    const len = Math.hypot(q.x - o.x, q.z - o.z)
+    for (const s of [-1, 1]) {
+      const [x, z] = [p.x - (s * (q.z - o.z) * 0.112) / len, p.z + (s * (q.x - o.x) * 0.112) / len]
+      if (open(x, z) || anyWater(x, z) > 0.004 || hash2(i, s + 60) < 0.2) continue
+      stone(x, z, P - 0.03, 0.026 + hash2(i, s + 61) * 0.02, i + s * 20 + 640)
+    }
+  })
+  edgeLine.forEach((p, i) => {
+    if (i % 3 || inset(p.x, p.z) < 0.05 || open(p.x, p.z) || Math.abs(p.x - 0.19) < 0.14 && p.z > 1.0 && p.z < 1.33) return
+    const big = 0.066 + hash2(i, 81) * 0.03
+    stone(p.x + 0.01, p.z + 0.035, LOW + 0.02, big, i + 700, 2.4)
+    stone(p.x, p.z + 0.0, LOW + 0.19, big * 0.92, i + 760, 2.3)
+  })
+  for (let i = 0; i < 24; i += 1) { // 瀑布兩側與岩丘
+    const a = (i / 24) * Math.PI * 2
+    for (const [q, y, r] of [[0.2, 0.62, 0.062], [0.29, 0.47, 0.066]]) {
+      const [x, z] = [0.36 + Math.cos(a + q * 3) * q, -1.27 + Math.sin(a + q * 3) * q]
+      if ((i + (q > 0.25 ? 1 : 0)) % 2 || open(x, z, 0.0) || inset(x, z) < 0.05 || inPool(POOLS[1], x, z) > 0) continue
+      stone(x, z, y, r + hash2(i, 90) * 0.018, i + Math.round(q * 100) + 800, 2)
+    }
+  }
+  for (const [x, z, r] of [[-1.0, 1.43, 0.034], [-1.12, 1.36, 0.026], [-0.34, 1.41, 0.032], [-0.26, 1.33, 0.022], [-1.33, 1.02, 0.03], [1.2, 1.38, 0.05], [0.42, 1.44, 0.04]]) stone(x, z, height(x, z) - 0.008, r, x * 50 + 950)
+  // ---- 瀑布與熱氣 ----
+  yuFall(L, [0.365, 0.742, -1.075], [0.1, 0.99], P + 0.022, 0.13)
+  yuFall(L, [-0.6, P - 0.018, 0.33], [-0.04, 1], 0.192, 0.12)
+  yuFall(L, [-0.27, P - 0.068, 0.75], [-0.98, 0.2], 0.192, 0.09)
+  for (const [i, [x, z, y]] of [[-0.95, -0.28, P], [-0.68, -0.05, P], [-0.86, 0.1, P], [-1.05, -0.02, P], [0.32, -0.68, P + 0.03], [0.56, -0.86, P + 0.03], [0.5, -0.62, P + 0.03], [-0.9, 0.82, 0.2], [-0.55, 1.12, 0.2], [-0.82, 1.16, 0.2], [-0.62, 0.72, 0.2], [0.56, 0.3, P - 0.05], [0.36, -1.24, 0.76], [-0.78, -0.98, P + 0.13]].entries()) for (const [dx, laps] of [[0, 2], [0.022, 3]]) {
+    L.rig([x + dx, y + 0.02, z - dx * 0.7], { type: 'drift', height: 0.24 + (i % 3) * 0.05, laps, grow: 2 }).fine(ball(0.015, 9, 7), 'steam', [0, 0, 0], [0, 0, 0], [1, 1.5, 1])
+  }
+
+  // ---- 三座湯屋 ----
+  yuHut(L, [-0.84, P, -0.98], 0, { w: 0.68, d: 0.42, back: ['shoji', 'plaster', 'lattice'], left: ['shoji', 'board'], hip: true, bath: true })
+  yuHut(L, [1.16, P, -0.32], -HALF, { w: 0.62, d: 0.38, back: ['lattice', 'plaster', 'shoji'], right: ['board', 'shoji'] }, (R) => {
+    R.fine(rbox(0.14, 0.012, 0.09, 0.004), 'onsenWood', [0.03, 0.05, -0.06])
+    for (const a of [-1, 1]) for (const c of [-1, 1]) R.fine(box(0.01, 0.045, 0.01), 'onsenWood', [0.03 + a * 0.058, 0.024, -0.06 + c * 0.034])
+    R.fine(ball(0.017, 12, 9), 'viewBloomPale', [0.03, 0.068, -0.06], [0, 0, 0], [1.1, 0.85, 1.1])
+    R.fine(cyl(0.009, 0.007, 0.014, 10), 'linen', [0.07, 0.063, -0.045])
+    R.fine(rbox(0.07, 0.014, 0.07, 0.006), 'viewRoseLight', [-0.1, 0.012, -0.06])
+    yukataGuest(placed(R, [-0.1, 0.016, -0.06], 1.2), 'onsenIndigo', 'viewBloomPale', 0.24, { sit: true })
+    yukataGuest(placed(R, [-0.16, 0.004, 0.13]), 'viewRoseLight', 'viewCreamLight', 0.24, { sit: true, hair: 'guestBrown', bun: true })
+  })
+  yuHut(L, [1.02, P, 0.82], -HALF, { w: 0.56, d: 0.38, back: ['shoji', 'lattice', 'shoji'], left: ['shoji', 'plaster'] }, (R) => {
+    R.fine(rbox(0.15, 0.012, 0.1, 0.004), 'onsenWood', [0.02, 0.052, -0.05])
+    for (const a of [-1, 1]) for (const c of [-1, 1]) R.fine(box(0.01, 0.046, 0.01), 'onsenWood', [0.02 + a * 0.06, 0.025, -0.05 + c * 0.038])
+    for (const [px, pz] of [[-0.02, -0.06], [0.05, -0.04]]) R.fine(cyl(0.01, 0.008, 0.015, 10), 'linen', [px, 0.066, pz])
+    R.fine(rbox(0.07, 0.014, 0.07, 0.006), 'viewRoseLight', [0.15, 0.012, -0.05])
+    R.fine(rbox(0.07, 0.014, 0.07, 0.006), 'viewRoseLight', [-0.11, 0.012, -0.05])
+    yukataGuest(placed(R, [-0.12, 0.004, 0.14], -0.2), 'onsenIndigo', 'viewCreamLight', 0.24, { sit: true })
+  })
+  // 湯屋流到大池的木水槽
+  withTag({ kind: 'prop' }, () => {
+    const C = placed(L, [-0.62, 0, -0.585])
+    for (const [px, w2, h2, t] of [[0, 0.07, 0.01, 'onsenPlank'], [-0.036, 0.01, 0.034, 'onsenPlankLight'], [0.036, 0.01, 0.034, 'onsenPlankLight']]) C.fine(rbox(w2, h2, 0.2, 0.003), t, [px, P + 0.052 + (px ? 0.012 : 0), 0.045], [0.14, 0, 0])
+    C.fine(box(0.06, 0.006, 0.2), 'onsenWater', [0, P + 0.064, 0.045], [0.14, 0, 0])
+  })
+  yuFall(L, [-0.62, P + 0.052, -0.44], [0, 1], P - 0.018, 0.05)
+
+  // ---- 木平台、拱橋與石階 ----
+  const deckY = P + 0.06
+  withTag({ kind: 'bridge' }, () => {
+    const D = placed(L, [0.452, deckY, -0.2])
+    for (let i = 0; i < 19; i += 1) D.fine(rbox(0.0285, 0.014, 0.3 + (hash2(i, 5) - 0.5) * 0.01, 0.002), ['onsenPlank', 'onsenPlankLight', 'onsenPlankDeep'][Math.floor(hash2(i, 6) * 3)], [-0.27 + i * 0.03, -0.007, 0])
+    for (const s of [-1, 1]) D.fine(rbox(0.56, 0.026, 0.02, 0.003), 'onsenWood', [0, -0.026, s * 0.13])
+    for (const a of [-0.25, 0.25]) for (const s of [-1, 1]) D.fine(cyl(0.012, 0.012, 0.07, 9), 'onsenWood', [a, -0.045, s * 0.13])
+  })
+  withTag({ kind: 'bridge' }, () => yuBridge(L, [-0.33, P + 0.012, -0.33], [0.15, deckY, -0.2], 0.19, 0.06))
+  withTag({ kind: 'steps' }, () => {
+    for (let i = 0; i < 3; i += 1) L.fine(rbox(0.17, 0.014, 0.05, 0.003), i % 2 ? 'onsenPlank' : 'onsenPlankLight', [0.26, deckY - 0.02 - i * 0.017, -0.022 + i * 0.044])
+  })
+  withTag({ kind: 'bridge' }, () => yuBridge(L, [0.21, P + 0.012, 0.29], [0.3, P + 0.012, 0.9], 0.19, 0.075))
+  const flight = (x0, z0, dx, dz, w, n, y0, y1, run) => withTag({ kind: 'steps' }, () => {
+    for (let i = 0; i < n; i += 1) {
+      const y = y0 - ((y0 - y1) * (i + 0.6)) / n
+      const S = placed(L, [x0 + dx * run * (i + 0.5), 0, z0 + dz * run * (i + 0.5)], Math.atan2(dx, dz))
+      const cut = (hash2(i, 41) - 0.5) * 0.3
+      for (const [a, c] of [[-0.5, cut], [cut, 0.5]]) { // 每一階兩塊條石，表面與接縫略有高低
+        const dy = hash2(i, a + 44) * 0.004
+        S.fine(rbox(w * (c - a) - 0.004, 0.036, run * 1.32, 0.006), ['viewStone', 'viewRockLight', 'viewStoneDeep'][Math.floor(hash2(i, c + 45) * 3)], [w * (a + c) / 2, y - 0.018 - dy, 0], [0, (hash2(i, a + 46) - 0.5) * 0.05, 0])
+      }
+      S.fine(box(w * 0.94, y - y1 + 0.004, run * 1.05), 'viewStoneDeep', [0, (y - 0.03 + y1) / 2 - 0.004, -run * 0.1])
+    }
+  })
+  flight(-1.31, 0.3, 0, 1, 0.25, 7, P, LOW, 0.062)
+  flight(0.4, 1.17, -1, 0.12, 0.24, 7, P, LOW, 0.062)
+
+  // ---- 花木、竹籬與石燈籠 ----
+  puffTree(L, [-1.45, -1.21], height(-1.45, -1.21) - 0.001, 0.7, ['viewBloom', 'viewBloomLight', 'viewBloomPale', 'viewRoseLight'], 'viewBloomDeep', 0.5)
+  puffTree(L, [1.06, -1.18], height(1.06, -1.18) + 0.003, 1.0, ['viewBloom', 'viewBloomLight', 'viewBloomPale', 'viewBloom'], 'viewBloomDeep', 1.2)
+  puffTree(L, [1.42, -0.84], height(1.42, -0.84) - 0.001, 0.62, ['viewCream', 'viewCreamLight', 'viewCream', 'viewBloomPale'], 'viewCreamDeep', 2)
+  puffTree(L, [1.41, 0.3], height(1.41, 0.3) - 0.001, 0.72, ['viewRose', 'viewRoseLight', 'viewBloom', 'viewRose'], 'viewRoseDeep', 0.2)
+  puffTree(L, [1.38, 1.28], height(1.38, 1.28) - 0.001, 0.6, ['viewCream', 'viewCreamLight', 'viewCreamLight', 'viewBloomPale'], 'viewCreamDeep', 3)
+  cloudPine(placed(L, [0, P - 0.006, 0]), [-0.19, -1.32], 1.05, 0.4)
+  cloudPine(placed(L, [0, P - 0.006, 0]), [0.08, 0.2], 0.5, 2.2)
+  const greens = ['viewMoss', 'viewMapSage', 'viewMapGreen', 'viewMoss']
+  const rosy = ['viewRose', 'viewBloom', 'viewRoseLight', 'viewMoss']
+  const cream = ['viewCreamLight', 'viewBloomPale', 'viewCream', 'viewMoss']
+  withTag({ kind: 'prop' }, () => {
+    for (const [i, [x, z, r, t]] of [[-1.44, -0.98, 0.07, greens], [-1.42, -0.8, 0.055, rosy], [-1.4, 0.12, 0.06, cream], [-0.42, -1.4, 0.065, greens], [-0.4, -1.08, 0.04, rosy], [0.82, -1.38, 0.06, greens], [0.78, -1.13, 0.05, rosy], [1.42, -1.1, 0.055, greens], [0.74, 0.06, 0.055, cream], [0.8, 0.47, 0.05, rosy], [1.43, 0.62, 0.05, cream], [1.44, 0.98, 0.055, greens], [-1.38, 1.2, 0.055, cream], [-1.29, 1.33, 0.05, rosy], [-1.4, 1.09, 0.045, greens], [0.62, 1.42, 0.05, cream], [0.72, 1.45, 0.045, rosy], [-0.32, 0.12, 0.05, greens], [-0.3, 0.32, 0.055, rosy]].entries()) if (r) puffBush(L, [x, z], height(x, z) - 0.003, r, t, i + 3)
+  })
+  bambooFence(placed(retoken(L, { bamboo: 'onsenBamboo', bambooDeep: 'onsenBambooDeep' }), [0, P - 0.002, 0]), [[-1.5, -0.62], [-1.5, 0.0]], 0.2)
+  bambooFence(placed(retoken(L, { bamboo: 'onsenBamboo', bambooDeep: 'onsenBambooDeep' }), [0, P - 0.002, 0]), [[0.68, -1.5], [1.18, -1.5]], 0.24)
+  bambooFence(placed(retoken(L, { bamboo: 'onsenBamboo', bambooDeep: 'onsenBambooDeep' }), [0, P - 0.002, 0]), [[0.8, 1.5], [1.17, 1.5]], 0.2)
+  bambooFence(placed(retoken(L, { bamboo: 'onsenBamboo', bambooDeep: 'onsenBambooDeep' }), [0, P - 0.002, 0]), [[1.5, -0.64], [1.5, 0.08]], 0.24)
+  seokdeung(L, [-0.36, -0.62], 1.05, P - 0.004)
+  seokdeung(L, [-0.17, 0.46], 0.85, P - 0.004)
+  seokdeung(L, [0.0, 1.41], 1.05, height(0, 1.41))
+  // ---- 踏石、木桶、桌椅 ----
+  const slabs = [[-0.5, -0.66], [-0.4, -0.5], [-0.2, -0.52], [-0.08, -0.66], [-0.02, -0.82], [0.1, -0.94], [0.72, 0.62], [0.56, 0.72], [0.46, 0.98], [0.6, 0.94], [0.84, 0.3], [0.88, 0.14]].map(([x, z]) => [x, z, P])
+  for (const [i, [x, z, y]] of [...slabs, [-0.11, 1.3, LOW], [0.13, 1.42, LOW], [-0.12, 1.17, LOW], [0.2, 1.36, LOW], [-1.24, 0.82, LOW], [-1.33, 0.92, LOW]].entries()) L.fine(facetRock(0.105 + hash2(i, 2) * 0.03, 0.03, 0.085 + hash2(i, 3) * 0.02, i + 160, 8, 0.3), i % 3 ? 'viewStoneDeep' : 'viewRockLight', [x, height(x, z) + 0.003, z], [0, i * 1.1, 0])
+  const bucket = (x, z, r, h) => withTag({ kind: 'prop' }, () => yuBucket(L, [x, height(x, z) + 0.005, z], r, h))
+  withTag({ kind: 'prop' }, () => yuBucket(L, [0.9, P + 0.012, -0.92], 0.095, 0.12))
+  bucket(-0.21, 1.42, 0.06, 0.085)
+  bucket(-1.0, 1.485, 0.035, 0.05)
+  bucket(-1.09, 1.46, 0.035, 0.05)
+  bucket(-1.34, -0.44, 0.036, 0.06)
+  withTag({ kind: 'prop' }, () => {
+    const stool = (x, z, w, d, h, turn) => {
+      const S = placed(L, [x, height(x, z), z], turn)
+      S.fine(rbox(w, 0.012, d, 0.003), 'onsenPlankLight', [0, h, 0])
+      for (const s of [-1, 1]) S.fine(rbox(0.012, h, d * 0.86, 0.002), 'onsenPlank', [s * (w / 2 - 0.018), h / 2, 0])
+    }
+    stool(-0.33, 1.49, 0.08, 0.05, 0.05, 0.1)
+    const T = [0.6, 1.22]
+    stool(T[0], T[1], 0.2, 0.11, 0.085, 0)
+    stool(T[0], T[1] - 0.12, 0.2, 0.06, 0.05, 0)
+    stool(T[0], T[1] + 0.115, 0.2, 0.06, 0.05, 0)
+    L.fine(ball(0.019, 12, 9), 'viewBloomPale', [T[0], P + 0.108, T[1]], [0, 0, 0], [1.1, 0.85, 1.1])
+    for (const dx of [-0.055, 0.055]) L.fine(cyl(0.01, 0.008, 0.015, 10), 'linen', [T[0] + dx, P + 0.1, T[1] + 0.01])
+    L.fine(rbox(0.1, 0.09, 0.03, 0.006), 'viewStone', [-1.36, P + 0.045, -0.56]) // 洗手的石水缽
+    L.fine(rbox(0.04, 0.012, 0.02, 0.003), 'viewScope', [-1.36, P + 0.07, -0.54])
+  })
+  // ---- 客人：池裡泡湯、橋上散步 ----
+  const soak = (x, z, y, turn, hair) => { // 泡在水裡，不標記成小人（身體本來就在水面下）
+    const S = placed(L, [x, y, z], turn)
+    S.fine(ball(0.031, 14, 10), 'guestSkin', [0, 0.0, 0], [0, 0, 0], [1.5, 0.75, 0.85])
+    S.fine(cyl(0.01, 0.011, 0.02, 9), 'guestSkin', [0, 0.026, 0])
+    S.fine(ball(0.0225, 16, 12), 'guestSkin', [0, 0.05, 0])
+    S.fine(ball(0.024, 16, 12), hair, [0, 0.055, -0.004], [0, 0, 0], [1, 0.96, 0.95])
+    S.fine(rbox(0.032, 0.01, 0.024, 0.004), 'linen', [0, 0.08, 0], [0, 0.3, 0]) // 頭上的小毛巾
+  }
+  soak(-0.98, -0.3, P - 0.018, 0.7, 'guestShoe')
+  soak(0.58, -0.64, P + 0.022, -0.6, 'guestSilver')
+  soak(-0.5, 1.02, 0.192, -1.3, 'guestBrown')
+  soak(-0.92, 1.1, 0.192, 0.5, 'guestShoe')
+  const stroll = (x, z, y, dir, amp, robe, sash, more) => withTag({ kind: 'person' }, () => yukataGuest(L.rig([x, y, z], { type: 'walk', dir, amp, laps: 1, steps: 14 }), robe, sash, 0.25, more))
+  stroll(0.44, -0.2, deckY, [1, 0], 0.12, 'onsenIndigo', 'viewBloomPale', {})
+  stroll(0.62, 0.74, P + 0.022, [1, 0], 0.05, 'viewBloom', 'viewRoseDeep', { hair: 'guestBrown', bun: true })
+}
+
 export const DIORAMAS = {
+  cat_onsen: hotSpring,
   cat_beach: sunnyBeach,
   cat_museum: grandMuseum,
   cat_market: nightMarket,

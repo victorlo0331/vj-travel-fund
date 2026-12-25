@@ -1041,6 +1041,22 @@ export const SWATCHES = {
   seaTealMid: ['#84B2AE', 'glass'],
   seaTeal: ['#6FA2A2', 'glass'],
   seaTealDeep: ['#5E9497', 'glass'],
+  // 溫泉：粉岩、乳白泉水、木橋湯屋與浴衣
+  onsenWood: ['#8E6455', 'matte'],
+  onsenPlank: ['#B98B73', 'matte'],
+  onsenPlankLight: ['#CDA38A', 'matte'],
+  onsenPlankDeep: ['#A67A64', 'matte'],
+  onsenBamboo: ['#CDB98A', 'matte'],
+  onsenTatami: ['#CFC79B', 'matte'],
+  onsenMoss: ['#8E9468', 'matte'],
+  onsenGravel: ['#DDD0C6', 'matte'],
+  onsenEarth: ['#DDB3AC', 'matte'],
+  onsenBed: ['#A3B8AA', 'matte'],
+  onsenGrass: ['#A8AD80', 'matte'],
+  onsenBambooDeep: ['#B49C72', 'matte'],
+  onsenWater: ['#93B8AC', 'lagoon'],
+  onsenFall: ['#D5E8E2', 'satin'],
+  onsenIndigo: ['#6D7893', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -1068,7 +1084,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'seaTealLight', 'seaTealMid', 'seaTeal', 'seaTealDeep', 'uniLake', 'lagoonDeep'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'seaTealLight', 'seaTealMid', 'seaTeal', 'seaTealDeep', 'onsenWater', 'uniLake', 'lagoonDeep'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -1163,7 +1179,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'onsenWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
