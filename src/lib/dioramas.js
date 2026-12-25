@@ -26700,7 +26700,7 @@ function barrelSlope(F, x0, x1, [y0, z0], [y1, z1], columns, rows, seed = 0, [t0
   }
 }
 // 條紋雨棚：弧度微微往下垂的布面、前緣一片片圓弧垂邊、兩側三角布與鐵支架（掛在牆面，面向 +z）
-function shopfrontAwning(F, x0, x1, y1, y0, reach, stripes) {
+function shopfrontAwning(F, x0, x1, y1, y0, reach, stripes, flap_ = 1) {
   const w = (x1 - x0) / stripes
   const n = 8
   const point = (t, down = 0) => [y1 + (y0 - y1) * t + Math.sin(t * Math.PI) * 0.012 - down, 0.012 + (reach - 0.012) * t]
@@ -26716,7 +26716,7 @@ function shopfrontAwning(F, x0, x1, y1, y0, reach, stripes) {
     g.computeVertexNormals()
     return g
   }
-  const flap = new Shape().moveTo(-w / 2, 0).lineTo(-w / 2, -0.04).absarc(0, -0.04, w / 2, Math.PI, Math.PI * 2, false).lineTo(w / 2, 0).closePath()
+  const flap = new Shape().moveTo(-w / 2, 0).lineTo(-w / 2, -0.04 * flap_).absarc(0, -0.04 * flap_, w / 2, Math.PI, Math.PI * 2, false).lineTo(w / 2, 0).closePath()
   const drop = new ExtrudeGeometry(flap, { depth: 0.007, bevelEnabled: false, curveSegments: 10 })
   for (let i = 0; i < stripes; i += 1) {
     const token = i % 2 ? 'shopCanvas' : 'shopStripe'
@@ -26728,7 +26728,7 @@ function shopfrontAwning(F, x0, x1, y1, y0, reach, stripes) {
     for (let i = 0; i <= n; i += 1) side.lineTo(point(i / n)[1], point(i / n)[0] - 0.002)
     side.lineTo(reach, y0 - 0.045).lineTo(0.012, y0 - 0.03).closePath()
     F.fine(new ExtrudeGeometry(side, { depth: 0.006, bevelEnabled: false }).rotateY(-HALF), 'shopStripe', [x + (s > 0 ? 0.006 : 0), 0, 0])
-    F.strut([x - s * 0.02, y0 - 0.02, reach - 0.012], [x - s * 0.02, y0 - 0.12, 0.01], 0.005, 'shopRoseDeep', false, 6)
+    F.strut([x - s * 0.02, y0 - 0.02, reach - 0.012], [x - s * 0.02, y0 - 0.12 * flap_, 0.01], 0.005 * flap_, 'shopRoseDeep', false, 6)
   }
   F.fine(cyl(0.0075, 0.0075, x1 - x0, 8).rotateZ(HALF), 'shopRoseDeep', [(x0 + x1) / 2, y0 - 0.004, reach - 0.014])
   F.fine(rbox(x1 - x0 + 0.01, 0.024, 0.026, 0.006), 'shopRose', [(x0 + x1) / 2, y1 + 0.006, 0.013])
@@ -27787,7 +27787,525 @@ function pastryCafe(b) {
   flutter(L, [[0.1, Y + 0.24, 1.08], [0.22, Y + 0.2, 1.16], [0.36, Y + 0.26, 1.1], [0.24, Y + 0.22, 1.02]], 'viewCreamLight', 0)
 }
 
+// ---------- 夜市 ----------
+// 石板鋪面：路緣石一圈、錯縫石板；row 為每排寬、[min, extra] 為石板長度，skip(x, z) 為真的地方不鋪，near 為真的地方改鋪小方石
+function plazaPaving(L, M, R, Y, { row = 0.12, size = [0.13, 0.12], skip = () => false, near = () => false, tones = ['shopPave', 'shopPaveLight', 'shopPaveWarm', 'shopPave', 'shopPaveDeep'], seed = 0, curbs = 72 } = {}) {
+  const inset = insetOf(M, R)
+  L.fine(roundedSlab(M * 2, R, Y - 0.008), 'shopJoint')
+  const rim = roundedShape(M * 2 - 0.066, R - 0.033).getSpacedPoints(curbs)
+  for (let i = 0; i < curbs; i += 1) {
+    const [p, q] = [rim[i], rim[i + 1]]
+    L.fine(bevelSlab(Math.hypot(q.x - p.x, q.y - p.y) - 0.003, 0.02, 0.066, 0.006), ['shopPaveLight', 'shopPave', 'shopPaveWarm'][i % 3], [(p.x + q.x) / 2, Y - 0.018, (p.y + q.y) / 2], [0, -Math.atan2(q.y - p.y, q.x - p.x), 0])
+  }
+  const rows = Math.floor((M * 2 - 0.146) / row)
+  const start = -(rows * row) / 2
+  for (let r = 0; r < rows; r += 1) {
+    const z = start + row * (r + 0.5)
+    for (let x = -M - hash2(r, 3 + seed) * size[0], i = 0; x < M; i += 1) {
+      const w = size[0] + hash2(i, r * 2.3 + seed) * size[1]
+      let [a, c] = [x, x + w]
+      x += w
+      const out = (v) => Math.min(inset(v, z - row / 2), inset(v, z + row / 2)) < 0.07
+      while (a < c && out(a)) a += 0.005
+      while (c > a && out(c)) c -= 0.005
+      const m = (a + c) / 2
+      if (c - a < 0.03 || skip(m, z, c - a)) continue
+      const tone = (k) => tones[Math.floor(hash2(i * 1.7 + k, r + 0.4 + seed) * tones.length)]
+      if (near(m, z)) {
+        const n = Math.max(1, Math.round((c - a) / 0.062))
+        for (let k = 0; k < 2; k += 1) for (let j = 0; j < n; j += 1) L.fine(bevelSlab((c - a) / n - 0.006, 0.015 + hash2(i * 3 + j, r * 2 + k) * 0.004, row / 2 - 0.006, 0.007), tone(j + k * 7), [a + ((c - a) / n) * (j + 0.5), Y - 0.015, z + (k - 0.5) * (row / 2)])
+      } else L.fine(bevelSlab(c - a - 0.006, 0.016 + hash2(r, i) * 0.0025, row - 0.006, 0.006), tone(0), [m, Y - 0.015, z])
+    }
+  }
+}
+// 圓燈籠：一條條燈骨、金色上下蓋與流蘇
+function marketLantern(L, [x, y, z], s = 1) {
+  const T = sized(placed(L, [x, y, z]), s)
+  T.fine(cyl(0.0015, 0.0015, 0.024, 4), 'shopWoodDeep', [0, -0.012, 0])
+  T.fine(ball(0.04, 18, 12), 'mkLantern', [0, -0.066, 0], [0, 0, 0], [1, 1.06, 1])
+  for (let i = 0; i < 6; i += 1) T.fine(new TorusGeometry(0.0402, 0.0011, 5, 26), 'mkLanternRib', [0, -0.066, 0], [0, (i / 6) * Math.PI, 0], [1, 1.06, 1])
+  for (const dy of [-0.0245, -0.1075]) T.fine(cyl(0.0185, 0.0185, 0.008, 14), 'gilt', [0, dy, 0])
+  T.fine(cyl(0.0022, 0.0046, 0.032, 7), 'mkLanternRib', [0, -0.128, 0])
+  T.fine(ball(0.0045, 7, 5), 'gilt', [0, -0.113, 0])
+}
+// 兩點之間垂下來的電線：bulbs 為燈泡數、lanterns 為燈籠數
+function festoon(L, a, c, sag, { bulbs = 0, lanterns = 0, size = 1 } = {}) {
+  const at = (t) => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (c[2] - a[2]) * t]
+  L.fine(taperTube(Array.from({ length: 25 }, (_, i) => v3(...at(i / 24))), () => 0.0021, { sides: 5 }), 'shopTire')
+  for (let i = 0; i < bulbs; i += 1) {
+    const [x, y, z] = at((i + 0.5) / bulbs)
+    L.fine(cyl(0.0034, 0.0034, 0.008, 7), 'shopTire', [x, y - 0.005, z])
+    L.fine(ball(0.0085, 9, 7), 'lamp', [x, y - 0.0155, z], [0, 0, 0], [0.9, 1.15, 0.9])
+  }
+  for (let i = 0; i < lanterns; i += 1) marketLantern(L, at((i + 0.5) / lanterns), size)
+}
+// 攤車上的食物：kind 決定擺什麼；檯面寬 w、深 d，y 為檯面高度（本地座標，面向 +z）
+function streetFood(T, kind, w, d, y, seed) {
+  const tray = (x, z, tw, td, fill) => {
+    T.fine(rbox(tw, 0.012, td, 0.003), 'shopSteelLight', [x, y + 0.006, z])
+    fill(x, z, tw - 0.014, td - 0.014)
+  }
+  if (kind === 'skewer') {
+    T.fine(rbox(w - 0.03, 0.03, d - 0.05, 0.004), 'shopSteel', [0, y + 0.015, 0])
+    T.fine(box(w - 0.05, 0.004, d - 0.075), 'mkEmber', [0, y + 0.03, 0])
+    const n = Math.floor((w - 0.05) / 0.021)
+    for (let i = 0; i < n; i += 1) {
+      const x = -(n - 1) * 0.0105 + i * 0.021
+      T.strut([x, y + 0.038, -d / 2 + 0.03], [x, y + 0.038, d / 2 - 0.004], 0.0015, 'shopWoodLight', false, 5)
+      for (let k = 0; k < 4; k += 1) T.fine(ball(0.0092, 8, 6), ['mkGrill', 'mkGrillDeep', 'mkGrill', 'mkGrillLight'][Math.floor(hash2(i + seed, k) * 4)], [x, y + 0.039, -d / 2 + 0.046 + k * 0.022], [0, k, 0], [0.95, 0.8, 1.15])
+    }
+  } else if (kind === 'steamer') {
+    for (const [x, z, tall, r] of [[-w * 0.3, -0.01, 3, 0.05], [0.005, 0.012, 1, 0.056], [w * 0.31, -0.005, 2, 0.052]]) {
+      for (let k = 0; k < tall; k += 1) {
+        T.fine(cyl(r, r, 0.026, 24), k % 2 ? 'shopWoodLight' : 'shopKraft', [x, y + 0.013 + k * 0.028, z])
+        T.fine(new TorusGeometry(r, 0.0026, 5, 26).rotateX(HALF), 'shopWood', [x, y + 0.025 + k * 0.028, z])
+      }
+      const top = y + tall * 0.028
+      T.fine(cyl(r * 0.9, r * 0.9, 0.003, 20), 'shopCanvas', [x, top - 0.001, z])
+      for (let i = 0; i < 7; i += 1) {
+        const [a, q] = [i * 1.047, i < 6 ? r * 0.56 : 0]
+        T.fine(ball(0.0145, 11, 8), 'mkBun', [x + Math.cos(a) * q, top + 0.008, z + Math.sin(a) * q], [0, 0, 0], [1, 0.78, 1])
+        T.fine(ball(0.0035, 6, 5), 'viewBloomPale', [x + Math.cos(a) * q, top + 0.0185, z + Math.sin(a) * q])
+      }
+    }
+  } else if (kind === 'fried') {
+    const n = 3
+    for (let k = 0; k < n; k += 1) tray(-w / 2 + (w / n) * (k + 0.5), 0, w / n - 0.012, d - 0.03, (cx, cz, tw, td) => {
+      const tones = [['shopBreadLight', 'shopHoney'], ['shopBread', 'mkGrillLight'], ['shopHoney', 'shopBread']][k]
+      for (let i = 0; i < 26; i += 1) T.fine(ball(0.0125, 9, 7), tones[i % 2], [cx + (hash2(i, k + seed) - 0.5) * (tw - 0.02), y + 0.018 + (i > 15 ? 0.014 : 0), cz + (hash2(i * 1.7, k + seed + 3) - 0.5) * (td - 0.024) * (i > 15 ? 0.6 : 1)], [0, i, 0], [1.05, 0.9, 1])
+    })
+  } else if (kind === 'bowls') {
+    let i = 0
+    for (const z of [-d * 0.2, d * 0.22]) for (let k = 0; k < 4; k += 1, i += 1) {
+      const x = -w / 2 + (w / 4) * (k + 0.5)
+      const r = 0.042
+      T.fine(new LatheGeometry([[0.0001, 0], [r * 0.5, 0], [r * 0.85, 0.014], [r, 0.03], [r * 0.93, 0.03], [r * 0.8, 0.018], [0.0001, 0.014]].map(([q, h]) => new Vector2(q, h)), 20), 'shopCanvas', [x, y, z])
+      T.fine(cyl(r * 0.88, r * 0.8, 0.004, 18), ['mkBroth', 'shopHoney', 'mkGrill', 'shopLeafLight'][(i + seed) % 4], [x, y + 0.023, z])
+      for (let j = 0; j < 9; j += 1) {
+        const [a, q] = [j * 2.4, Math.sqrt(j / 9) * r * 0.68]
+        T.fine(ball(0.0085, 8, 6), [['shopHoney', 'shopLeafLight'], ['mkGrill', 'shopCream'], ['mkGrillLight', 'viewRose'], ['shopLeaf', 'shopCream']][(i + seed) % 4][j % 2], [x + Math.cos(a) * q, y + 0.029, z + Math.sin(a) * q], [0, a, 0], [1.2, 0.7, 0.9])
+      }
+    }
+  } else if (kind === 'fruit') {
+    const tones = ['viewRose', 'shopHoney', 'shopLeafLight', 'viewRoseLight', 'shopBreadLight', 'viewBloom']
+    for (let k = 0; k < 3; k += 1) tray(-w / 2 + (w / 3) * (k + 0.5), 0.004, w / 3 - 0.012, d - 0.03, (cx, cz, tw, td) => {
+      for (let i = 0; i < 20; i += 1) T.fine(ball(0.0145, 10, 7), tones[(k * 2 + (i % 5 === 0 ? 1 : 0) + seed) % 6], [cx - tw / 2 + 0.014 + (i % 4) * ((tw - 0.028) / 3), y + 0.02 + (i > 15 ? 0.016 : 0), cz - td / 2 + 0.016 + (i > 15 ? td * 0.36 : Math.floor(i / 4) * ((td - 0.032) / 3))])
+    })
+  } else {
+    // 一大鍋湯、一大鍋滷味
+    for (const [x, r, body, fill] of [[-w * 0.27, 0.062, 'shopSteel', 'mkBroth'], [w * 0.24, 0.07, 'shopSteelLight', 'mkGrill']]) {
+      T.fine(new LatheGeometry([[0.0001, 0], [r, 0], [r, 0.055], [r * 1.05, 0.057], [r * 1.05, 0.062], [r * 0.95, 0.062], [r * 0.95, 0.046], [0.0001, 0.046]].map(([q, h]) => new Vector2(q, h)), 26), body, [x, y, 0])
+      T.fine(cyl(r * 0.95, r * 0.95, 0.002, 22), fill, [x, y + 0.05, 0])
+      for (let j = 0; j < 14; j += 1) T.fine(ball(0.011, 8, 6), ['shopHoney', 'mkGrillLight', 'shopCream', 'shopLeafLight'][j % 4], [x + Math.cos(j * 2.4) * Math.sqrt(j / 14) * r * 0.78, y + 0.053, Math.sin(j * 2.4) * Math.sqrt(j / 14) * r * 0.78], [0, 0, 0], [1, 0.6, 1])
+      for (const s of [-1, 1]) T.fine(new TorusGeometry(0.012, 0.003, 6, 12, Math.PI), 'shopTire', [x + s * (r + 0.003), y + 0.036, 0], [0, 0, s > 0 ? -HALF : HALF])
+    }
+  }
+}
+// 攤位的帆布棚：雙坡、前後垂邊一片片圓弧；stripes 為真時粉白相間
+function stallRoof(T, w, d, eave, ridge, stripes, token = 'shopStripe') {
+  const n = 12
+  const p = { a: [], b: [] }
+  for (let i = 0; i < n; i += 1) {
+    const list = stripes && i % 2 ? p.b : p.a
+    const quad = (a, c, e, f) => list.push(...a, ...c, ...e, ...a, ...e, ...f)
+    const [xa, xb] = [-w / 2 + (w / n) * i, -w / 2 + (w / n) * (i + 1)]
+    const droop = (x) => 0.012 * Math.sin(((x + w / 2) / w) * Math.PI) // 中間微微下垂
+    for (const s of [1, -1]) {
+      const rows = 5
+      const at = (x, t, dy = 0) => [x, ridge - droop(x) - (ridge - eave) * t - Math.sin(t * Math.PI) * 0.008 - dy, s * (d / 2) * t]
+      for (let k = 0; k < rows; k += 1) {
+        const face = [at(xa, k / rows), at(xb, k / rows), at(xb, (k + 1) / rows), at(xa, (k + 1) / rows)]
+        const under = [at(xa, k / rows, 0.006), at(xb, k / rows, 0.006), at(xb, (k + 1) / rows, 0.006), at(xa, (k + 1) / rows, 0.006)]
+        if (s > 0) { quad(face[3], face[2], face[1], face[0]); quad(...under) } else { quad(...face); quad(under[3], under[2], under[1], under[0]) }
+      }
+      // 垂邊
+      for (let j = 0; j < 6; j += 1) {
+        const [ua, ub] = [xa + ((xb - xa) * j) / 6, xa + ((xb - xa) * (j + 1)) / 6]
+        const low = (m) => 0.024 + 0.018 * Math.sin((m / 6) * Math.PI)
+        const q = [at(ua, 1), at(ub, 1), at(ub, 1, low(j + 1)), at(ua, 1, low(j))]
+        quad(q[3], q[2], q[1], q[0])
+        quad(...q)
+      }
+    }
+  }
+  // 兩端的三角布
+  for (const s of [-1, 1]) {
+    const x = (s * w) / 2
+    const tri = [[x, ridge, 0], [x, eave, d / 2], [x, eave, -d / 2]]
+    p.a.push(...tri.flat(), ...[...tri].reverse().flat())
+    const q = [[x, eave, -d / 2], [x, eave, d / 2], [x, eave - 0.026, d / 2], [x, eave - 0.026, -d / 2]]
+    for (const [a, c, e, f] of [q, [...q].reverse()]) p.a.push(...a, ...c, ...e, ...a, ...e, ...f)
+  }
+  for (const [list, color] of [[p.a, token], [p.b, 'shopCanvas']]) {
+    if (!list.length) continue
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+    g.computeVertexNormals()
+    T.fine(g, color)
+  }
+}
+// 一座攤位（面向 +z）：木板攤車、不鏽鋼檯面、四根柱子、帆布棚、燈泡與攤主
+const marketStall = (H, [x, z], turn, { food, roof = 'stripe', w = 0.46, d = 0.25, seller, seed = 1, wheels = false, lantern = false }) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, 0, z], turn)
+  const top = 0.2
+  T.fine(box(w - 0.012, top - 0.03, d - 0.012), 'shopWoodRose', [0, top / 2 + 0.008, 0])
+  const n = Math.round(w / 0.033)
+  for (let i = 0; i < n; i += 1) for (const s of [-1, 1]) T.fine(rbox(w / n - 0.003, top - 0.04, 0.008, 0.002), ['cafeRose', 'cafeRoseDeep', 'cafeRose'][(i + seed) % 3], [-w / 2 + (w / n) * (i + 0.5), top / 2 + 0.008, s * (d / 2)])
+  for (let i = 0; i < 7; i += 1) for (const s of [-1, 1]) T.fine(rbox(0.008, top - 0.04, d / 7 - 0.003, 0.002), i % 2 ? 'cafeRoseDeep' : 'cafeRose', [s * (w / 2), top / 2 + 0.008, -d / 2 + (d / 7) * (i + 0.5)])
+  T.fine(rbox(w * 0.36, 0.075, 0.006, 0.003), 'shopCanvas', [w * 0.12, top / 2 + 0.01, d / 2 + 0.006]) // 空白招牌
+  T.fine(rbox(w + 0.03, 0.014, d + 0.03, 0.004), 'shopSteelLight', [0, top - 0.004, 0])
+  if (wheels) for (const s of [-1, 1]) {
+    T.fine(new TorusGeometry(0.066, 0.0075, 8, 28), 'shopTire', [w * 0.3, 0.074, s * (d / 2 + 0.018)])
+    T.fine(cyl(0.011, 0.011, 0.02, 10).rotateX(HALF), 'shopSteel', [w * 0.3, 0.074, s * (d / 2 + 0.018)])
+    for (let i = 0; i < 10; i += 1) T.strut([w * 0.3, 0.074, s * (d / 2 + 0.018)], [w * 0.3 + Math.cos(i * 0.628) * 0.062, 0.074 + Math.sin(i * 0.628) * 0.062, s * (d / 2 + 0.018)], 0.0022, 'shopWood', false, 5)
+  }
+  else for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.fine(cyl(0.012, 0.012, 0.02, 10), 'shopTire', [sx * (w / 2 - 0.03), 0.01, sz * (d / 2 - 0.03)])
+  const [eave, ridge] = [0.47, 0.57]
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.fine(cyl(0.0068, 0.0068, eave + 0.004 - top + 0.02, 8), 'shopSteel', [sx * (w / 2 - 0.008), (eave + top) / 2, sz * (d / 2 - 0.008)])
+  for (const sz of [-1, 1]) T.fine(cyl(0.005, 0.005, w, 7).rotateZ(HALF), 'shopSteel', [0, eave - 0.006, sz * (d / 2 - 0.008)])
+  stallRoof(T, w + 0.09, d + 0.15, eave, ridge, roof === 'stripe', roof === 'cream' ? 'shopCream' : 'shopStripe')
+  for (let i = 0; i < 4; i += 1) { // 棚下的燈泡
+    const bx = -w / 2 + (w / 4) * (i + 0.5)
+    T.strut([bx, eave - 0.006, d / 2 - 0.008], [bx, eave - 0.03, d / 2 - 0.008], 0.0013, 'shopTire', false, 4)
+    T.fine(ball(0.0105, 10, 8), 'lamp', [bx, eave - 0.041, d / 2 - 0.008])
+  }
+  if (lantern) marketLantern(T, [-w / 2 - 0.03, eave - 0.02, d / 2 + 0.06], 0.72)
+  streetFood(T, food, w - 0.03, d - 0.01, top + 0.003, seed)
+  if (seller) {
+    const S = placed(T, [seller.at ?? 0, 0, -d / 2 - 0.045])
+    cafeGuest(S, seller, 0.31, { reach: true })
+    S.fine(rbox(0.05, 0.075, 0.006, 0.003), 'shopCanvas', [0, 0.17, 0.026]) // 圍裙
+  }
+})
+// 折疊桌與小木凳：stools 為 [方向, 客人（可省略）]
+const marketTable = (H, [x, z], turn, stools, seed = 1) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, 0, z], turn)
+  T.fine(rbox(0.2, 0.012, 0.15, 0.004), 'shopCanvas', [0, 0.136, 0])
+  T.fine(rbox(0.206, 0.007, 0.156, 0.003), 'shopSteel', [0, 0.1285, 0])
+  for (const s of [-1, 1]) {
+    T.strut([-0.075, 0, s * 0.055], [0.075, 0.126, s * 0.055], 0.0045, 'shopSteel', false, 7)
+    T.strut([0.075, 0, s * 0.055], [-0.075, 0.126, s * 0.055], 0.0045, 'shopSteel', false, 7)
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const [bx, bz] = [[-0.05, 0.02], [0.05, -0.025], [0.02, 0.045]][i]
+    if (i < 2) {
+      T.fine(new LatheGeometry([[0.0001, 0], [0.012, 0], [0.022, 0.015], [0.02, 0.015], [0.0001, 0.007]].map(([q, h]) => new Vector2(q, h)), 16), 'shopStripe', [bx, 0.142, bz])
+      T.fine(ball(0.0145, 9, 7), i === seed % 2 ? 'mkBroth' : 'shopHoney', [bx, 0.152, bz], [0, 0, 0], [1, 0.55, 1])
+    } else T.fine(cyl(0.0095, 0.0075, 0.026, 12), 'viewBloom', [bx, 0.155, bz])
+  }
+  T.strut([-0.03, 0.143, 0.05], [0.0, 0.143, 0.056], 0.0012, 'shopWood', false, 4)
+  T.strut([-0.03, 0.143, 0.045], [0.0, 0.143, 0.052], 0.0012, 'shopWood', false, 4)
+  stools.forEach(([a, guest]) => {
+    const S = placed(T, [Math.sin(a) * 0.17, 0, Math.cos(a) * 0.145], a + Math.PI)
+    woodStool(S)
+    if (guest) cafeGuest(S, guest, 0.31, { sit: 0.084, reach: true })
+  })
+})
+function woodStool(S) {
+  S.fine(rbox(0.074, 0.012, 0.074, 0.004), 'shopWoodRose', [0, 0.079, 0])
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) S.strut([sx * 0.033, 0, sz * 0.033], [sx * 0.025, 0.074, sz * 0.025], 0.0055, 'shopWood', false, 6)
+  for (const s of [-1, 1]) {
+    S.fine(rbox(0.052, 0.007, 0.006, 0.002), 'shopWoodDeep', [0, 0.034, s * 0.029])
+    S.fine(rbox(0.006, 0.007, 0.052, 0.002), 'shopWoodDeep', [s * 0.029, 0.034, 0])
+  }
+}
+// 冷氣室外機（面向 +z，掛在牆面）
+function wallCooler(F, x, y) {
+  F.fine(rbox(0.13, 0.092, 0.06, 0.006), 'shopTrimLight', [x, y, 0.045])
+  F.fine(cyl(0.035, 0.035, 0.006, 20).rotateX(HALF), 'shopSteel', [x - 0.018, y, 0.077])
+  for (let i = 0; i < 5; i += 1) F.fine(box(0.066, 0.002, 0.003), 'shopTire', [x - 0.018, y, 0.081], [0, 0, (i / 5) * Math.PI])
+  for (let i = 0; i < 6; i += 1) F.fine(box(0.026, 0.003, 0.003), 'shopSteel', [x + 0.042, y - 0.03 + i * 0.012, 0.076])
+  for (const s of [-1, 1]) F.strut([x + s * 0.045, y - 0.05, 0.07], [x + s * 0.045, y - 0.085, 0.004], 0.004, 'shopSteel', false, 5)
+}
+// 燈箱招牌（面向 +z）：粉色鐵框、透光的空白面板；side 為真時垂直牆面往外掛
+function glowSign(F, x, y, w, h, side = false) {
+  const S = side ? placed(F, [x, y, w / 2 + 0.03], HALF) : placed(F, [x, y, 0.022])
+  S.fine(rbox(w, h, 0.03, 0.007), 'cafeRoseDeep')
+  for (const s of [-1, 1]) S.fine(rbox(w - 0.022, h - 0.022, 0.006, 0.003), 'mkSign', [0, 0, s * 0.0145])
+  if (side) for (const dy of [-0.32, 0.32]) F.strut([x, y + h * dy, 0], [x, y + h * dy, 0.036], 0.004, 'shopTire', false, 5)
+}
+// 兩層或三層的街屋：正面在 z=0、往 −z 蓋；一樓是敞開的小吃店
+function marketHouse(H, at, turn, { w, d, floors = 2, wall = 'mkWall', roof = 'flat', pediment = false, balcony = false, side = [1, 1], seed = 1, shops = 1, sign = true, board = false }) {
+  const F = placed(H, at, turn)
+  const [G, U] = [0.5, 0.38] // 一樓、樓上每層的高度
+  const top = G + U * (floors - 1) + 0.05
+  const T = 0.03
+  const bay = (w - 0.1) / shops
+  const doors = Array.from({ length: shops }, (_, i) => -w / 2 + 0.05 + bay * (i + 0.5))
+  const n = Math.max(2, Math.round(w / 0.24))
+  const windows = Array.from({ length: n }, (_, i) => -w / 2 + (w / n) * (i + 0.5))
+  const holes = doors.map((x) => rectPath(x - bay / 2 + 0.025, x + bay / 2 - 0.025, 0.001, G - 0.08))
+  for (let f = 1; f < floors; f += 1) holes.push(...windows.map((x) => rectPath(x - 0.052, x + 0.052, G + U * (f - 1) + 0.12, G + U * (f - 1) + 0.3)))
+  const slab = (h) => new Shape().moveTo(-h, 0).lineTo(h, 0).lineTo(h, top).lineTo(-h, top).closePath()
+  shopWall(F, slab(w / 2), holes, T, wall)
+  const [L1, R1, B1] = [placed(F, [-w / 2, 0, -d / 2], -HALF), placed(F, [w / 2, 0, -d / 2], HALF), placed(F, [0, 0, -d], Math.PI)]
+  const pane = (Q, x, f, lit, hood) => {
+    const y = G + U * (f - 1) + 0.12
+    Q.fine(box(0.12, 0.2, 0.004), lit ? 'shopGlow' : 'shopInside', [x, y + 0.09, -0.028])
+    paneSquare(Q, [x - 0.052, x + 0.052], y, y + 0.18, 2, 3, -0.012, 'cafeRoseDeep', 'cafeRose')
+    Q.fine(rbox(0.13, 0.014, 0.03, 0.004), 'shopTrimLight', [x, y - 0.006, 0.01])
+    if (hood) {
+      for (let k = 0; k < 5; k += 1) for (let r = 0; r < 2; r += 1) Q.fine(cyl(0.0135, 0.015, 0.04, 9), ['cafeTile', 'cafeTileWarm', 'cafeTileLight'][(k + r + f) % 3], [x - 0.054 + k * 0.027, y + 0.226 - r * 0.016, 0.018 + r * 0.03], [1.12, 0, 0])
+    }
+  }
+  // 側面與背面：有露出來的那幾面開窗
+  for (const [Q, span, open] of [[L1, d, side[0]], [R1, d, side[1]], [B1, w - T * 2, true]]) {
+    const m = Math.max(1, Math.round(span / 0.28))
+    const xs = open ? Array.from({ length: m }, (_, i) => -span / 2 + (span / m) * (i + 0.5)) : []
+    const cut = []
+    const low = Q === R1 && board ? [] : xs.slice(Q === B1 ? 1 : 0) // 一樓的窗；背面第一格是後門
+    cut.push(...low.map((x) => rectPath(x - 0.052, x + 0.052, 0.24, 0.42)))
+    low.forEach((x) => pane(Q, x, 0, true, false))
+    for (let f = 1; f < floors; f += 1) cut.push(...xs.map((x) => rectPath(x - 0.052, x + 0.052, G + U * (f - 1) + 0.12, G + U * (f - 1) + 0.3)))
+    shopWall(Q, slab(span / 2), cut, T, wall)
+    for (let f = 1; f < floors; f += 1) xs.forEach((x, i) => pane(Q, x, f, hash2(i + f, seed) > 0.3, f === floors - 1 && Q !== B1))
+    if (Q === B1) { // 後門、門燈與雨遮
+      const x = xs[0]
+      Q.fine(rbox(0.16, 0.37, 0.014, 0.004), 'shopTrimLight', [x, 0.185, 0.004])
+      Q.fine(rbox(0.128, 0.345, 0.014, 0.004), 'cafeRoseDeep', [x, 0.176, 0.009])
+      for (const y of [0.1, 0.25]) Q.fine(rbox(0.094, 0.12, 0.008, 0.003), 'cafeRose', [x, y, 0.015])
+      Q.fine(ball(0.007, 8, 6), 'gilt', [x + 0.048, 0.18, 0.021])
+      Q.fine(rbox(0.19, 0.014, 0.075, 0.003), 'cafeRoseDeep', [x, 0.4, 0.034], [0.25, 0, 0])
+      Q.fine(ball(0.012, 10, 8), 'lamp', [x, 0.383, 0.03])
+    }
+    if (open) {
+      Q.fine(rbox(span + 0.01, 0.07, 0.018, 0.004), 'mkWallDeep', [0, 0.035, 0.004])
+      for (let f = 1; f < floors; f += 1) Q.fine(rbox(span + 0.012, 0.018, 0.022, 0.004), 'shopTrim', [0, G + U * (f - 1) + 0.015, 0.006])
+    }
+  }
+  for (let f = 1; f < floors; f += 1) windows.forEach((x, i) => pane(F, x, f, hash2(i * 3 + f, seed + 5) > 0.15, true))
+  F.fine(rbox(w + 0.014, 0.02, 0.026, 0.004), 'shopTrim', [0, G + 0.015, 0.008])
+  // 一樓：敞開的店面，裡面有暖光、層板、小桌與鍋子
+  F.fine(box(w - T * 2, 0.012, d - T * 2), 'shopWood', [0, 0.01, -d / 2])
+  F.fine(box(w - T * 2, 0.01, d - T * 2), 'shopGlow', [0, G - 0.03, -d / 2])
+  F.fine(box(w - T * 2, G - 0.04, 0.008), 'shopInside', [0, G / 2, -Math.min(d - T - 0.01, 0.3)])
+  doors.forEach((x, i) => {
+    const Q = placed(F, [x, 0.016, 0])
+    for (const s of [-1, 1]) {
+      Q.fine(rbox(0.022, G - 0.09, 0.036, 0.004), 'cafeRoseDeep', [s * (bay / 2 - 0.02), (G - 0.1) / 2, -0.008])
+    }
+    Q.fine(box(bay * 0.62, 0.13, 0.08), 'cafeRose', [-bay * 0.1, 0.066, -0.14])
+    Q.fine(rbox(bay * 0.66, 0.012, 0.1, 0.003), 'shopSteelLight', [-bay * 0.1, 0.136, -0.14])
+    streetFood(placed(Q, [-bay * 0.1, 0, -0.14]), ['bowls', 'fried', 'pots'][(i + seed) % 3], bay * 0.58, 0.09, 0.144, seed + i)
+    for (const y of [0.27, 0.34]) {
+      Q.fine(box(bay * 0.7, 0.008, 0.04), 'shopWoodLight', [0, y, -Math.min(d - T - 0.01, 0.3) + 0.026])
+      shopGoods(Q, -bay * 0.34, bay * 0.34, y + 0.004, -Math.min(d - T - 0.01, 0.3) + 0.026, seed + y * 30 + i, ['jar', 'tin', 'jar', 'box'], 0.75)
+    }
+    marketLantern(F, [x + bay * 0.36, G - 0.075, 0.075], 0.78)
+    const m = Math.max(4, Math.round(bay / 0.055))
+    sizedAwning(F, x - bay / 2 - 0.012, x + bay / 2 + 0.012, G - 0.035, G - 0.13, 0.2, m + (m % 2 ? 0 : 1))
+  })
+  if (sign) glowSign(F, 0, G + 0.066, w * 0.62, 0.075)
+  // 屋頂
+  if (roof === 'tile') {
+    const [e, r] = [top + 0.02, top + 0.02 + (d / 2 + 0.05) * 0.62]
+    const M2 = placed(F, [0, 0, -d / 2])
+    for (const Q of [M2, placed(M2, [0, 0, 0], Math.PI)]) barrelSlope(Q, -w / 2 - 0.035, w / 2 + 0.035, [e, d / 2 + 0.05], [r, 0], Math.round((w + 0.07) / 0.05), 6, seed, undefined, ['cafeTile', 'cafeTileLight', 'cafeTileWarm', 'cafeTileRose', 'cafeTileDeep'])
+    for (let i = 0; i < 8; i += 1) M2.fine(cyl(0.021, 0.0235, (w + 0.07) / 8 + 0.01, 11).rotateZ(HALF), i % 2 ? 'cafeTile' : 'cafeTileWarm', [-w / 2 - 0.035 + ((w + 0.07) / 8) * (i + 0.5), r + 0.018, 0])
+    for (const s of [-1, 1]) {
+      const g = new Shape().moveTo(-d / 2, top - 0.002).lineTo(d / 2, top - 0.002).lineTo(0, top + d * 0.31).closePath()
+      M2.fine(new ExtrudeGeometry(g, { depth: 0.024, bevelEnabled: false }).rotateY(HALF), wall, [s > 0 ? w / 2 - 0.024 : -w / 2, 0, 0])
+    }
+    return
+  }
+  const lip = 0.075
+  F.fine(box(w - 0.02, 0.02, d - 0.02), 'mkRoof', [0, top - 0.006, -d / 2])
+  for (const [x, z, a, c] of [[0, -0.018, w, 0.036], [0, -d + 0.018, w, 0.036], [-w / 2 + 0.018, -d / 2, 0.036, d], [w / 2 - 0.018, -d / 2, 0.036, d]]) {
+    F.fine(box(a, lip, c), wall, [x, top + lip / 2 - 0.002, z])
+    F.fine(rbox(a + 0.018, 0.016, c + 0.018, 0.004), 'shopTrimLight', [x, top + lip + 0.004, z])
+  }
+  F.fine(rbox(w + 0.024, 0.022, 0.03, 0.005), 'shopTrim', [0, top - 0.012, 0.008])
+  for (let i = 0; i < Math.round(w / 0.045); i += 1) F.fine(rbox(0.018, 0.02, 0.022, 0.003), 'shopTrimLight', [-w / 2 + 0.03 + i * 0.045, top - 0.032, 0.008])
+  if (pediment) { // 圓弧山牆
+    const g = new Shape().moveTo(-w * 0.26, 0).lineTo(-w * 0.26, 0.035)
+    for (let i = 0; i <= 14; i += 1) g.lineTo(-Math.cos((i / 14) * Math.PI) * w * 0.2, 0.035 + Math.sin((i / 14) * Math.PI) * 0.075)
+    g.lineTo(w * 0.26, 0.035).lineTo(w * 0.26, 0).closePath()
+    F.fine(new ExtrudeGeometry(g, { depth: 0.036, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1 }), 'mkWallDeep', [0, top + lip, -0.036])
+    F.fine(new TorusGeometry(w * 0.13, 0.005, 6, 20, Math.PI), 'shopTrimLight', [0, top + lip + 0.03, 0.006], [0, 0, 0], [1, 0.45, 1])
+  }
+  if (balcony) { // 鐵欄杆長陽台
+    F.fine(rbox(w - 0.06, 0.022, 0.11, 0.004), 'shopTrimLight', [0, G + 0.055, 0.055])
+    for (const dy of [0.075, 0.165]) F.fine(rbox(w - 0.06, 0.008, 0.008, 0.002), 'cafeRoseDeep', [0, G + dy, 0.105])
+    const m = Math.round((w - 0.06) / 0.024)
+    for (let i = 0; i <= m; i += 1) F.fine(cyl(0.0028, 0.0028, 0.095, 5), 'cafeRoseDeep', [-(w - 0.07) / 2 + ((w - 0.07) / m) * i, G + 0.12, 0.105])
+    for (const s of [-1, 1]) for (const dz of [0.025, 0.05, 0.075]) F.fine(cyl(0.0028, 0.0028, 0.095, 5), 'cafeRoseDeep', [s * (w - 0.07) / 2, G + 0.12, dz])
+    for (const s of [-1, 1]) F.fine(rbox(0.008, 0.008, 0.11, 0.002), 'cafeRoseDeep', [s * (w - 0.07) / 2, G + 0.165, 0.055])
+  }
+  const Q = placed(F, [w * 0.12 * (seed % 2 ? 1 : -1), top + 0.004, -d * 0.55], seed)
+  Q.fine(rbox(0.15, 0.07, 0.09, 0.006), 'shopSteelLight', [0, 0.04, 0])
+  Q.fine(cyl(0.03, 0.03, 0.008, 18), 'shopTire', [-0.025, 0.077, 0])
+  for (let i = 0; i < 6; i += 1) Q.fine(box(0.034, 0.004, 0.003), 'shopSteel', [0.045, 0.02 + i * 0.009, 0.046])
+}
+const sizedAwning = (F, x0, x1, y1, y0, reach, n) => shopfrontAwning(F, x0, x1, y1, y0, reach, n, 0.62)
+// 電線桿：水泥桿、橫擔、礙子與變壓器
+const powerPole = (H, [x, z], h, turn = 0, transformer = false) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, 0, z], turn)
+  T.fine(cyl(0.0115, 0.0165, h, 14), 'mkPole', [0, h / 2, 0])
+  T.fine(cyl(0.021, 0.023, 0.05, 14), 'shopSteel', [0, 0.025, 0])
+  for (const y of [h - 0.05, h - 0.12]) {
+    T.fine(rbox(0.17, 0.013, 0.013, 0.003), 'shopWoodDeep', [0, y, 0.012])
+    for (const dx of [-0.07, -0.03, 0.03, 0.07]) T.fine(cyl(0.005, 0.0062, 0.016, 8), 'shopCanvas', [dx, y + 0.014, 0.012])
+  }
+  if (transformer) {
+    T.fine(cyl(0.032, 0.032, 0.085, 16), 'shopSteel', [0.045, h - 0.22, 0.0])
+    T.fine(cyl(0.034, 0.034, 0.008, 16), 'shopSteelLight', [0.045, h - 0.176, 0])
+  }
+})
+// 有蓋垃圾桶
+const wheelieBin = (H, [x, z], turn, token = 'cafeRose') => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, 0, z], turn)
+  T.fine(new CylinderGeometry(0.066, 0.052, 0.16, 4).rotateY(HALF / 2), token, [0, 0.094, 0])
+  T.fine(rbox(0.105, 0.016, 0.112, 0.005), 'cafeRoseDeep', [0, 0.18, 0.002])
+  T.fine(rbox(0.05, 0.05, 0.004, 0.002), 'shopCanvas', [0, 0.1, 0.044], [-0.1, 0, 0])
+  T.fine(cyl(0.005, 0.005, 0.09, 7).rotateZ(HALF), 'shopTire', [0, 0.168, -0.058])
+  for (const s of [-1, 1]) T.fine(cyl(0.017, 0.017, 0.012, 14).rotateZ(HALF), 'shopTire', [s * 0.045, 0.017, -0.034])
+})
+// 鐵水桶
+const tinPail = (H, [x, z], r = 0.034) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, 0, z], x * 9)
+  T.fine(new LatheGeometry([[0.0001, 0], [r * 0.78, 0], [r, r * 1.7], [r * 1.05, r * 1.72], [r * 0.95, r * 1.72], [r * 0.9, r * 1.5], [0.0001, r * 1.5]].map(([q, h]) => new Vector2(q, h)), 20), 'shopSteel')
+  T.fine(new TorusGeometry(r * 0.98, 0.0018, 5, 18, Math.PI), 'shopSteelLight', [0, r * 1.7, 0], [0.5, 0, 0])
+})
+// 散步或站著的客人（標記為人）：walk 為 [方向, 幅度]
+const marketGoer = (H, Y, [x, z], turn, look, { walk = null, reach = false, h = 0.3, bag = null } = {}) => withTag({ kind: 'person' }, () => {
+  const T = walk ? placed(H.rig([x, Y, z], { type: 'walk', dir: walk[0], amp: walk[1], laps: 1, steps: 12 }), [0, 0, 0], turn) : placed(H, [x, Y, z], turn)
+  cafeGuest(T, look, h, { reach, stride: walk ? 0.055 : 0.015 })
+  if (bag) {
+    T.fine(rbox(0.036, 0.034, 0.016, 0.004), bag, [h * 0.128, h * 0.5 - 0.034, 0.008])
+    T.fine(new TorusGeometry(0.01, 0.0018, 5, 12, Math.PI), 'shopWoodDeep', [h * 0.128, h * 0.5 - 0.018, 0.008])
+  }
+})
+
+// 夜市：兩側街屋夾著一排排攤位，串燈與燈籠掛滿街
+function nightMarket(b) {
+  const L = unlined(plinth(b, '夜市', 3.0, 1.35, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.44, 0.3]
+  const Y = 0.04
+  const H = placed(L, [0, Y, 0])
+  plazaPaving(L, M, R, Y, { row: 0.082, size: [0.085, 0.06], seed: 4, curbs: 84, skip: (x, z) => (x > 0.94 && x < 1.34 && z > -1.28 && z < 1.2) || (x > -1.3 && x < -0.76 && z > -1.28 && z < -0.98) })
+  // 街屋：左後角一棟、右側一整排
+  marketHouse(H, [-1.03, 0, -0.93], 0, { w: 0.6, d: 0.41, floors: 2, seed: 1, side: [1, 1], shops: 1 })
+  marketHouse(H, [0.86, 0, -1.03], -HALF, { w: 0.62, d: 0.48, floors: 3, seed: 2, pediment: true, side: [1, 1], shops: 1 })
+  marketHouse(H, [0.94, 0, -0.47], -HALF, { w: 0.48, d: 0.4, floors: 2, seed: 3, wall: 'mkWallLight', roof: 'tile', side: [0, 1], shops: 1, sign: false })
+  marketHouse(H, [0.94, 0, 0.27], -HALF, { w: 0.44, d: 0.4, floors: 2, seed: 4, wall: 'mkWall', roof: 'tile', side: [1, 0], shops: 1, sign: false })
+  marketHouse(H, [0.9, 0, 0.82], -HALF, { w: 0.64, d: 0.46, floors: 2, seed: 5, balcony: true, sign: false, board: true, side: [1, 1], shops: 2 })
+  const wall = (at, turn) => placed(H, at, turn)
+  glowSign(wall([-0.78, 0, -0.93], 0), 0, 0.78, 0.085, 0.22, true)
+  glowSign(wall([0.86, 0, -1.31], -HALF), 0, 0.93, 0.08, 0.26, true)
+  glowSign(wall([0.94, 0, 0.06], -HALF), 0, 0.66, 0.075, 0.18, true)
+  glowSign(wall([1.12, 0, 1.14], 0), 0.02, 0.72, 0.07, 0.17, true)
+  wallCooler(wall([-1.33, 0, -1.1], -HALF), 0, 0.56)
+  wallCooler(wall([0.94, 0, -0.36], -HALF), 0.02, 0.56)
+  wallCooler(wall([1.36, 0, 0.9], HALF), 0.1, 0.6)
+  wallCooler(wall([0.8, 0, -1.34], Math.PI), -0.42, 0.53)
+  // 右側街屋的側牆：公告欄、窗台花與落水管
+  const S = wall([1.13, 0, 1.14], 0)
+  S.fine(rbox(0.17, 0.15, 0.012, 0.004), 'shopWood', [0.05, 0.3, 0.005])
+  S.fine(rbox(0.15, 0.13, 0.014, 0.003), 'shopKraft', [0.05, 0.3, 0.006])
+  for (const [x, y, w, h, t] of [[0.012, 0.32, 0.05, 0.066, 'shopCanvas'], [0.072, 0.325, 0.045, 0.055, 'viewBloomPale'], [0.02, 0.262, 0.044, 0.03, 'shopStripe'], [0.08, 0.27, 0.05, 0.036, 'shopCream']]) S.fine(box(w, h, 0.003), t, [x, y, 0.014], [0, 0, (x - 0.05) * 0.6])
+  for (const [F, x, h] of [[S, -0.2, 0.9], [wall([-1.33, 0, -1.13], -HALF), 0.185, 0.9], [wall([1.34, 0, -0.75], HALF), 0.0, 1.28], [wall([1.1, 0, -1.34], Math.PI), 0.0, 1.28]]) {
+    F.fine(cyl(0.0085, 0.0085, h, 9), 'cafeRoseDeep', [x, h / 2, 0.012])
+    for (const y of [0.1, 0.45, 0.8]) F.fine(cyl(0.012, 0.012, 0.01, 9), 'cafeRose', [x, y, 0.012])
+  }
+
+  // ---- 攤位 ----
+  const cook = (top, hair, at = 0, more = {}) => ({ top, pants: 'guestNavy', hair, at, ...more })
+  const W = -HALF // 面向 −x
+  marketStall(H, [0.44, -0.98], W, { food: 'fried', roof: 'cream', seller: cook('guestTeal', 'guestBrown', 0.1), seed: 2 })
+  marketStall(H, [0.44, -0.42], W, { food: 'bowls', roof: 'rose', seller: cook('shopCanvas', 'guestShoe', 0.02), seed: 3 })
+  marketStall(H, [0.44, 0.14], W, { food: 'skewer', roof: 'stripe', seller: cook('guestRose', 'guestBrown', -0.08), seed: 4, lantern: true })
+  marketStall(H, [0.44, 0.7], W, { food: 'fried', roof: 'cream', seller: cook('guestTeal', 'guestSilver', 0.05, { long: false }), seed: 5 })
+  marketStall(H, [0.44, 1.2], W, { food: 'fruit', roof: 'stripe', w: 0.4, seller: cook('viewRoseLight', 'guestBrown', 0, { long: true }), seed: 6 })
+  marketStall(H, [-0.17, -1.12], 0, { food: 'skewer', roof: 'stripe', seller: cook('guestSand', 'guestShoe', -0.08), seed: 7 })
+  marketStall(H, [-1.08, -0.42], 0, { food: 'skewer', roof: 'stripe', w: 0.42, seller: cook('guestTeal', 'guestBrown', -0.1), seed: 8 })
+  marketStall(H, [-0.52, -0.5], 0, { food: 'steamer', roof: 'cream', seller: cook('shopCanvas', 'guestSilver', 0.12), seed: 9, lantern: true })
+  marketStall(H, [-0.72, 1.08], 0.12, { food: 'steamer', roof: 'rose', w: 0.44, wheels: true, seller: cook('guestTeal', 'guestBrown', -0.12, { long: true }), seed: 10 })
+  // 中間的快炒台：炭烤、湯鍋與冒火的炒鍋
+  withTag({ kind: 'prop' }, () => {
+    const K = placed(H, [-0.5, 0, 0.13], 0.08)
+    K.fine(rbox(0.5, 0.15, 0.17, 0.006), 'shopSteel', [0, 0.085, 0])
+    for (const x of [-0.165, 0, 0.165]) {
+      K.fine(rbox(0.145, 0.1, 0.006, 0.003), 'shopSteelLight', [x, 0.09, 0.086])
+      K.fine(rbox(0.05, 0.007, 0.01, 0.003), 'shopTire', [x, 0.125, 0.092])
+    }
+    K.fine(rbox(0.52, 0.012, 0.19, 0.004), 'shopSteelLight', [0, 0.166, 0])
+    streetFood(placed(K, [-0.15, 0, 0]), 'skewer', 0.19, 0.16, 0.172, 3)
+    K.fine(new LatheGeometry([[0.0001, 0], [0.05, 0], [0.05, 0.06], [0.054, 0.062], [0.046, 0.062], [0.046, 0.05], [0.0001, 0.05]].map(([q, h]) => new Vector2(q, h)), 24), 'shopSteelLight', [0.02, 0.172, 0])
+    K.fine(cyl(0.046, 0.046, 0.003, 20), 'mkBroth', [0.02, 0.224, 0])
+    K.fine(new LatheGeometry([[0.0001, 0.01], [0.03, 0.014], [0.058, 0.032], [0.068, 0.05], [0.064, 0.05], [0.053, 0.036], [0.0001, 0.018]].map(([q, h]) => new Vector2(q, h)), 26), 'shopTire', [0.165, 0.168, 0])
+    K.strut([0.23, 0.212, 0.012], [0.29, 0.23, 0.03], 0.0055, 'shopWood', false, 7)
+    for (let i = 0; i < 20; i += 1) K.fine(ball(0.0105, 8, 6), ['shopHoney', 'mkGrillLight', 'shopLeafLight', 'viewRose'][i % 4], [0.165 + Math.cos(i * 2.4) * Math.sqrt(i / 20) * 0.045, 0.203, Math.sin(i * 2.4) * Math.sqrt(i / 20) * 0.045], [0, i, 0], [1.2, 0.7, 0.9])
+    const chef = placed(K, [0.17, 0, -0.17])
+    cafeGuest(chef, cook('shopCanvas', 'guestSilver'), 0.32, { reach: true })
+    chef.fine(rbox(0.055, 0.08, 0.006, 0.003), 'cafeRose', [0, 0.18, 0.027])
+  })
+
+  // ---- 桌椅與客人 ----
+  const teal = { top: 'guestTeal', pants: 'guestNavy', hair: 'guestBrown' }
+  const honey = { top: 'shopHoney', pants: 'guestNavy', hair: 'guestShoe', long: true }
+  const rose = { top: 'viewRoseLight', pants: 'guestNavy', hair: 'guestBrown', long: true }
+  const pale = { top: 'viewBloomPale', pants: 'guestRose', hair: 'guestShoe', skirt: true, long: true }
+  const sand = { top: 'guestSand', pants: 'guestShoe', hair: 'guestShoe' }
+  marketTable(H, [-1.1, 0.17], 0.15, [[-HALF], [HALF, honey], [Math.PI, teal]], 1)
+  marketTable(H, [-1.12, 0.62], -0.2, [[-HALF], [HALF], [0]], 2)
+  marketTable(H, [-0.6, 0.55], 0.3, [[HALF, sand], [-HALF]], 3)
+  marketTable(H, [-0.1, 1.12], -0.1, [[-HALF], [HALF], [Math.PI, rose]], 4)
+  marketGoer(H, 0, [-0.6, -0.24], Math.PI, pale, { reach: true })
+  marketGoer(H, 0, [-0.46, -0.24], Math.PI + 0.3, teal, { h: 0.32 })
+  marketGoer(L, Y, [-0.12, -0.6], 0, rose, { walk: [[0, 1], 0.09], bag: 'shopKraft' })
+  marketGoer(L, Y, [0.02, -0.04], Math.PI, sand, { walk: [[0, -1], 0.08], h: 0.32 })
+  marketGoer(L, Y, [0.13, 0.42], 0.1, pale, { walk: [[0, 1], 0.07], bag: 'viewBloom' })
+  marketGoer(H, 0, [0.2, 0.78], HALF, honey, { reach: true })
+  marketGoer(H, 0, [0.2, 0.62], HALF + 0.3, { ...pale, top: 'viewRose' }, { h: 0.28 })
+  marketGoer(H, 0, [0.21, 1.19], HALF, { ...teal, pants: 'guestShoe' }, { reach: true, h: 0.32 })
+  marketGoer(H, 0, [0.2, -0.4], HALF, sand, { reach: true })
+  marketGoer(H, 0, [-0.17, -0.86], Math.PI, { ...honey, top: 'guestTeal' }, { reach: true, h: 0.29 })
+
+  // ---- 電線桿、串燈與燈籠 ----
+  powerPole(H, [-0.6, -1.3], 1.3, 0.2, true)
+  powerPole(H, [-0.2, -0.14], 0.98, 0.7)
+  festoon(H, [-0.59, 1.309, -1.31], [0.84, 1.3, -1.08], 0.13, { bulbs: 24 })
+  festoon(H, [-0.59, 1.307, -1.29], [0.84, 1.17, -0.8], 0.17, { lanterns: 7, size: 1.18 })
+  festoon(H, [-0.6, 1.307, -1.288], [-0.205, 0.989, -0.15], 0.1, { lanterns: 5, size: 1.05 })
+  festoon(H, [-0.75, 0.96, -1.2], [-0.7, 1.25, -1.3], 0)
+  festoon(H, [0.84, 1.2, -0.72], [0.86, 0.96, 0.54], 0.05, { bulbs: 24 })
+  festoon(H, [-0.19, 0.988, -0.14], [0.88, 0.92, -0.18], 0.1, { bulbs: 18 })
+  festoon(H, [-0.192, 0.988, -0.148], [0.84, 1.1, -0.78], 0.12, { bulbs: 18 })
+  festoon(H, [-0.194, 0.988, -0.13], [0.88, 0.92, 1.1], 0.12, { lanterns: 5, size: 0.95 })
+
+  // ---- 街邊小物 ----
+  chalkEasel(H, [-1.24, -0.12], -0.6)
+  chalkEasel(H, [-0.38, 1.16], 0.35)
+  chalkEasel(H, [0.68, 1.33], 0.35)
+  wheelieBin(H, [-1.18, 1.0], 0.2)
+  wheelieBin(H, [1.3, 1.2], 0.1, 'shopSteel')
+  tinPail(H, [-0.72, 1.32])
+  tinPail(H, [-0.22, 0.24], 0.03)
+  tinPail(H, [0.7, 0.42], 0.03)
+  flowerCrate(H, [-1.2, -0.8], 0, 0.2, 0, 3, ['viewBloom', 'viewBloomPale'])
+  leafyPot(H, [-1.02, 1.22], 0.05, 1)
+  leafyPot(H, [-0.38, 0.98], 0.045, 2)
+  leafyPot(H, [-1.38, -0.74], 0.045, 3)
+  leafyPot(H, [0.66, -1.32], 0.05, 4)
+  leafyPot(H, [1.16, 1.24], 0.045, 5)
+  leafyPot(H, [0.12, -1.3], 0.045, 6)
+  shopBicycle(sized(H, 0.78), [1.24, 1.7], 0, 0.1)
+  for (const [x, z] of [[-1.0, -0.1], [0.06, 0.82]]) {
+    L.fine(rbox(0.15, 0.006, 0.07, 0.002), 'shopTire', [x, Y + 0.002, z])
+    for (let i = 0; i < 8; i += 1) L.fine(box(0.008, 0.004, 0.056), 'shopSteel', [x - 0.063 + i * 0.018, Y + 0.0055, z])
+  }
+  // 熱氣：蒸籠、湯鍋、炒鍋與烤台
+  for (const [x, z, y] of [[-0.64, -0.5, 0.36], [-0.5, 0.13, 0.27], [-0.34, 0.14, 0.27], [-0.85, 1.08, 0.36], [0.44, 0.2, 0.3], [-0.2, -1.12, 0.3]]) for (const [dx, laps] of [[0, 2], [0.016, 3]]) L.rig([x + dx, Y + y, z + dx * 0.6], { type: 'drift', height: 0.26, laps, grow: 1.8 }).fine(ball(0.014, 8, 6), 'steam', [0, 0, 0])
+}
+// 闊葉盆栽
+const leafyPot = (H, [x, z], r, seed) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, 0, z], seed)
+  clayPot(T, r, r * 1.35, seed % 2 ? 'shopClay' : 'shopClayDeep')
+  for (let i = 0; i < 22; i += 1) T.fine(leafBlade(r * (1.6 + hash2(i, seed) * 0.9), r * 0.62, { rise: 0.75 + (i % 4) * 0.35, droop: 0.8, segments: 6 }), ['shopLeaf', 'shopLeafLight', 'shopLeafDeep'][i % 3], [0, r * 1.18, 0], [0, i * 2.4, 0])
+})
+
 export const DIORAMAS = {
+  cat_market: nightMarket,
   cat_cafe: pastryCafe,
   cat_shop: cornerShop,
   cat_default: scenicLookout,

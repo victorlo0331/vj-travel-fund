@@ -37,6 +37,7 @@ export const modelRegistry = {
     cat_hotel: { label: '住宿', icon: '🏨', placeholder: 'cat_hotel' },
     cat_food: { label: '餐廳', icon: '🍜', placeholder: 'cat_food' },
     cat_cafe: { label: '咖啡甜點', icon: '☕', placeholder: 'cat_cafe' },
+    cat_market: { label: '夜市', icon: '🏮', placeholder: 'cat_market' },
     cat_park: { label: '娛樂', icon: '🎡', placeholder: 'cat_park' },
     cat_shop: { label: '商圈・購物', icon: '🛍️', placeholder: 'cat_shop' },
     cat_transit: { label: '交通站', icon: '🚆', placeholder: 'cat_transit' },
@@ -47,12 +48,13 @@ export const modelRegistry = {
   // 依名稱判斷的類型：kinds 裡的卡片，名稱含有任一個字就用這款（依順序，先命中的為準；字的比對忽略大小寫、空白與繁簡）
   // not 為例外（名稱含有這些字就不算）；英文短字用 pattern（完整單字，避免 Bar 誤中 Barcelona）
   nameRules: [
+    { category: 'cat_market', kinds: ['food', 'spot'], words: ['夜市', 'Night Market'] },
     { category: 'cat_cafe', kinds: ['food', 'spot'], words: ['咖啡', '星巴克', '甜點', '甜品', '蛋糕', '下午茶', '烘焙', '鬆餅', '冰淇淋', 'Cafe', 'Café', 'Coffee', 'Starbucks', 'Bakery', 'Patisserie', 'Dessert'] },
   ],
 
   // 景點（spot）細分：依順序比對，先命中的為準；一般公園不算遊樂園，沒命中為 cat_default
   spotRules: [
-    { category: 'cat_food', words: ['夜市', '美食街', '小吃街'] },
+    { category: 'cat_food', words: ['美食街', '小吃街'] },
     { category: 'cat_park', words: ['樂園', '迪士尼', 'Disney', '環球影城', 'Universal Studios', '動物園', '海洋公園', '水族館', '摩天輪'] },
     { category: 'cat_shop', words: ['商圈', '步行街', '老街', '商場', '百貨', '購物', 'Outlet', 'Mall', '新天地', '市集'] },
   ],
