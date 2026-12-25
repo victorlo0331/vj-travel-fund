@@ -3,7 +3,7 @@
 // - 只用 three 內建幾何組成，依材質合併（bake）後每個模型只有十幾個網格
 // - 細小零件（窗格、車道線、小人）不加描邊，避免手機上變成一團線
 // - 底座為正方形，一般 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
-import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Path, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Path, PlaneGeometry, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, loft, PLINTH_TOP, puck, rbox, ring, vault } from './modelParts.js'
 import { GLOBE_LAND } from './globeLand.js'
 import { flightMs, PLANE_GAP, PLANE_HOLD, swimPose } from './motions.js'
@@ -28268,7 +28268,6 @@ function nightMarket(b) {
   festoon(H, [-0.59, 1.309, -1.31], [0.84, 1.3, -1.08], 0.13, { bulbs: 24 })
   festoon(H, [-0.59, 1.307, -1.29], [0.84, 1.17, -0.8], 0.17, { lanterns: 7, size: 1.18 })
   festoon(H, [-0.6, 1.307, -1.288], [-0.205, 0.989, -0.15], 0.1, { lanterns: 5, size: 1.05 })
-  festoon(H, [-0.75, 0.96, -1.2], [-0.7, 1.25, -1.3], 0)
   festoon(H, [0.84, 1.2, -0.72], [0.86, 0.96, 0.54], 0.05, { bulbs: 24 })
   festoon(H, [-0.19, 0.988, -0.14], [0.88, 0.92, -0.18], 0.1, { bulbs: 18 })
   festoon(H, [-0.192, 0.988, -0.148], [0.84, 1.1, -0.78], 0.12, { bulbs: 18 })
@@ -28304,6 +28303,570 @@ const leafyPot = (H, [x, z], r, seed) => withTag({ kind: 'prop' }, () => {
   clayPot(T, r, r * 1.35, seed % 2 ? 'shopClay' : 'shopClayDeep')
   for (let i = 0; i < 22; i += 1) T.fine(leafBlade(r * (1.6 + hash2(i, seed) * 0.9), r * 0.62, { rise: 0.75 + (i % 4) * 0.35, droop: 0.8, segments: 6 }), ['shopLeaf', 'shopLeafLight', 'shopLeafDeep'][i % 3], [0, r * 1.18, 0], [0, i * 2.4, 0])
 })
+
+// ---------- 美術館和博物館 ----------
+// 科林斯柱頭：兩圈毛茛葉、四角渦卷與方頂板；r 為柱身半徑，flat 為真時是貼牆的壁柱
+function museumCapital(T, y, r, h, flat = false) {
+  const n = flat ? 5 : 10
+  for (const [k, lift, reach] of [[0, 0, 1.12], [1, h * 0.34, 1.22]]) for (let i = 0; i < n; i += 1) {
+    const a = flat ? ((i + (k ? 0.5 : 0)) / n - 0.4) * 2 : ((i + k * 0.5) / n) * Math.PI * 2
+    const at = flat ? [a * r * 1.05, y + lift + h * 0.2, r * 0.42] : [Math.cos(a) * r * reach, y + lift + h * 0.2, Math.sin(a) * r * reach]
+    T.fine(ball(h * 0.24, 6, 5), 'muStoneLight', at, [0, flat ? 0 : -a, 0], [0.55, 1.1, 0.75])
+    T.fine(ball(h * 0.1, 5, 4), 'muStoneLight', [at[0] * (flat ? 1 : 1.12), y + lift + h * 0.42, at[2] * (flat ? 1.5 : 1.12)])
+  }
+  for (const sx of [-1, 1]) for (const sz of flat ? [1] : [-1, 1]) T.fine(new TorusGeometry(h * 0.13, h * 0.055, 6, 12), 'muStoneLight', [sx * r * 1.12, y + h * 0.78, sz * r * (flat ? 0.62 : 1.12)], [0, flat ? 0 : (sx * sz * Math.PI) / 4, 0])
+  T.fine(flat ? rbox(r * 2.75, h * 0.16, r * 1.3, 0.002) : rbox(r * 2.75, h * 0.16, r * 2.75, 0.002), 'muStoneLight', [0, y + h * 0.94, flat ? r * 0.2 : 0])
+}
+// 石柱：柱礎、帶凹槽的柱身與柱頭
+function museumColumn(T, [x, y, z], h, r) {
+  const C = placed(T, [x, y, z])
+  C.fine(rbox(r * 2.7, 0.014, r * 2.7, 0.002), 'muStoneLight', [0, 0.007, 0])
+  for (const [dy, k] of [[0.018, 1.16], [0.027, 1.06]]) C.fine(new TorusGeometry(r * k, 0.0055, 6, 24).rotateX(HALF), 'muStoneLight', [0, dy, 0])
+  const cap = r * 2.5
+  const n = 16
+  const flutes = new Shape()
+  for (let i = 0; i <= n * 4; i += 1) {
+    const a = (i / (n * 4)) * Math.PI * 2
+    const q = r * (i % 4 === 2 ? 0.9 : i % 4 ? 0.93 : 1)
+    if (i) flutes.lineTo(Math.cos(a) * q, Math.sin(a) * q)
+    else flutes.moveTo(q, 0)
+  }
+  const shaft = new ExtrudeGeometry(flutes, { depth: h - cap - 0.03, bevelEnabled: false, steps: 5 }).rotateX(-HALF)
+  const p = shaft.attributes.position
+  for (let i = 0; i < p.count; i += 1) {
+    const k = 1 - 0.14 * Math.max(0, p.getY(i) / (h - cap)) ** 1.6 // 往上微微收細
+    p.setXYZ(i, p.getX(i) * k, p.getY(i), p.getZ(i) * k)
+  }
+  shaft.computeVertexNormals()
+  C.fine(shaft, 'muStone', [0, 0.03, 0])
+  museumCapital(C, h - cap, r * 0.86, cap)
+}
+// 簷口：楣樑、飾帶、一排齒狀飾與往外挑的頂線；面向 +z、寬 w、底部 y、高 h
+function museumCornice(F, x, w, y, h, dentil = 0.03) {
+  F.fine(box(w, h * 0.34, 0.02), 'muStone', [x, y + h * 0.17, 0.004])
+  F.fine(box(w + 0.01, h * 0.05, 0.028), 'muStoneLight', [x, y + h * 0.36, 0.005])
+  F.fine(box(w, h * 0.26, 0.016), 'muStoneDeep', [x, y + h * 0.5, 0.003])
+  const n = Math.max(1, Math.round(w / dentil))
+  for (let i = 0; i < n; i += 1) F.fine(box((w / n) * 0.55, h * 0.13, 0.016), 'muStoneLight', [x - w / 2 + (w / n) * (i + 0.5), y + h * 0.69, 0.016])
+  F.fine(rbox(w + 0.05, h * 0.12, 0.062, 0.003), 'muStoneLight', [x, y + h * 0.81, 0.012])
+  F.fine(rbox(w + 0.07, h * 0.12, 0.078, 0.004), 'muRoofLight', [x, y + h * 0.94, 0.014])
+}
+// 石欄杆：分段方柱、上下石條與瓶形小柱（從 a 到 c，y 可不同 → 沿樓梯往下）
+function museumRail(L, a, c, h, { posts = true, gap = 0.021 } = {}) {
+  const [dx, dy, dz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+  const w = Math.hypot(dx, dz)
+  const F = placed(L, a, -Math.atan2(dz, dx))
+  const pitch = Math.atan2(dy, w)
+  const len = Math.hypot(w, dy)
+  for (const [k, t] of [[0.07, 0.024], [0.93, 0.03]]) F.fine(rbox(len, h * 0.14, t, 0.002), 'muStoneLight', [w / 2, dy / 2 + h * k, 0], [0, 0, pitch])
+  const n = Math.max(1, Math.round(w / gap))
+  const section = 9
+  const profile = new LatheGeometry([[0.004, 0], [0.0065, 0.08], [0.0045, 0.2], [0.0078, 0.4], [0.004, 0.75], [0.0062, 0.9], [0.0062, 1]].map(([r, t]) => new Vector2(r, t * h * 0.74)), 7)
+  for (let i = 0; i <= n; i += 1) {
+    const t = i / n
+    if (posts && i % section === 0) F.fine(rbox(0.028, h * 0.9, 0.028, 0.002), 'muStoneLight', [w * t, dy * t + h * 0.47, 0])
+    else F.fine(profile.clone(), 'muStoneLight', [w * t, dy * t + h * 0.13, 0])
+  }
+}
+// 立縫金屬屋面的一面：a、c 為屋簷兩端，e、f 為對應的屋脊兩端
+function museumSlope(T, a, c, e, f, seed = 0) {
+  const [A, C, E, G] = [a, c, e, f].map((p) => v3(...p))
+  const along = C.clone().sub(A)
+  const w = along.length()
+  along.normalize()
+  const start = E.clone().sub(A).dot(along)
+  const stop = G.clone().sub(A).dot(along)
+  const up = E.clone().sub(A).addScaledVector(along, -start)
+  const n = Math.max(2, Math.round(w / 0.042))
+  const reach = (s) => Math.min(1, start > 0.001 ? s / start : 1, stop < w - 0.001 ? (w - s) / (w - stop) : 1)
+  const at = (s, t) => A.clone().addScaledVector(along, s).addScaledVector(up, t)
+  const out = along.clone().cross(up).normalize()
+  const bins = { muRoof: [], muRoofLight: [], muRoofDeep: [] }
+  const marks = [...new Set([...Array.from({ length: n + 1 }, (_, i) => (w / n) * i), start, stop])].filter((s) => s >= -1e-6 && s <= w + 1e-6).sort((p, q) => p - q)
+  for (let i = 1; i < marks.length; i += 1) {
+    const [s0, s1] = [marks[i - 1], marks[i]]
+    if (s1 - s0 < 1e-5) continue
+    const list = bins[['muRoof', 'muRoofLight', 'muRoof', 'muRoofDeep'][Math.floor(hash2(i + seed, seed * 1.7) * 4)]]
+    const q = [at(s0, 0), at(s1, 0), at(s1, reach(s1)), at(s0, reach(s0))]
+    for (const k of [0, 1, 2, 0, 2, 3]) list.push(q[k].x, q[k].y, q[k].z)
+  }
+  for (const [token, list] of Object.entries(bins)) if (list.length) {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+    g.computeVertexNormals()
+    T.fine(g, token)
+  }
+  for (let i = 0; i <= n; i += 1) {
+    const s = (w / n) * i
+    const t = reach(s)
+    if (t < 0.03) continue
+    const [p, q] = [at(s, 0).addScaledVector(out, 0.002), at(s, t).addScaledVector(out, 0.002)]
+    T.strut([p.x, p.y, p.z], [q.x, q.y, q.z], 0.0032, 'muRoofDeep', false, 5)
+  }
+}
+// 四坡屋頂：屋脊沿 x
+function museumHip(T, [x, y, z], w, d, h) {
+  const [a, c, r] = [w / 2, d / 2, Math.max(0.01, w / 2 - d / 2)]
+  const P = placed(T, [x, y, z])
+  museumSlope(P, [-a, 0, c], [a, 0, c], [-r, h, 0], [r, h, 0], 1)
+  museumSlope(P, [a, 0, -c], [-a, 0, -c], [r, h, 0], [-r, h, 0], 2)
+  museumSlope(P, [a, 0, c], [a, 0, -c], [r, h, 0], [r, h, 0], 3)
+  museumSlope(P, [-a, 0, -c], [-a, 0, c], [-r, h, 0], [-r, h, 0], 4)
+  for (const s of [-1, 1]) for (const e of [-1, 1]) P.strut([s * a, 0, e * c], [s * r, h, 0], 0.0065, 'muRoofDeep', false, 7)
+  P.strut([-r, h, 0], [r, h, 0], 0.0075, 'muRoofDeep', false, 7)
+}
+// 牆面上的窗：玻璃、窗格與石框；arch 為真時是圓拱窗
+function museumWindow(F, x, y0, y1, w, { arch = false, hood = null, sill = true, lit = true }) {
+  const G = lit ? 'muLit' : 'muGlass'
+  F.fine(box(w + 0.02, y1 - y0 + 0.02, 0.004), G, [x, (y0 + y1) / 2, -0.026])
+  if (arch) {
+    archTrim(F, x, w - 0.012, y0, y1 - 0.006, w / 2 - 0.006, 0.006, 0.01, 'muStoneLight', -0.022)
+    F.fine(box(0.0045, y1 - y0, 0.008), 'muStoneLight', [x, (y0 + y1) / 2, -0.018])
+    for (const t of [0.26, 0.52]) F.fine(box(w, 0.0045, 0.008), 'muStoneLight', [x, y0 + (y1 - y0) * t, -0.018])
+    F.fine(box(w, 0.008, 0.01), 'muStoneLight', [x, y0 + 0.004, -0.018])
+    archTrim(F, x, w, y0, y1, w / 2, 0.011, 0.012, 'muStoneLight', 0)
+    F.fine(rbox(0.014, 0.024, 0.02, 0.002), 'muStoneLight', [x, y1 + 0.004, 0.006])
+  } else {
+    for (const dx of [-w / 2 + 0.003, 0, w / 2 - 0.003]) F.fine(box(0.0055, y1 - y0, 0.008), 'muStoneLight', [x + dx, (y0 + y1) / 2, -0.018])
+    for (const y of [y0 + 0.003, (y0 + y1) / 2, y1 - 0.003]) F.fine(box(w, 0.0055, 0.008), 'muStoneLight', [x, y, -0.018])
+    for (const s of [-1, 1]) F.fine(box(0.01, y1 - y0 + 0.02, 0.012), 'muStoneLight', [x + s * (w / 2 + 0.005), (y0 + y1) / 2, 0.004])
+    F.fine(box(w + 0.03, 0.011, 0.015), 'muStoneLight', [x, y1 + 0.005, 0.005])
+  }
+  if (sill) F.fine(rbox(w + 0.036, 0.01, 0.026, 0.002), 'muStoneLight', [x, y0 - 0.005, 0.008])
+  if (!hood) return
+  // 窗楣：三角或弧形，下面兩個托石
+  const [hw, hy] = [w / 2 + 0.027, y1 + 0.022]
+  for (const s of [-1, 1]) F.fine(rbox(0.011, 0.028, 0.018, 0.002), 'muStoneLight', [x + s * (hw - 0.008), hy - 0.01, 0.007])
+  F.fine(rbox(hw * 2 + 0.008, 0.009, 0.028, 0.002), 'muStoneLight', [x, hy + 0.007, 0.01])
+  const g = new Shape().moveTo(-hw, 0).lineTo(hw, 0)
+  if (hood === 'peak') g.lineTo(0, 0.034)
+  else for (let i = 1; i < 12; i += 1) g.lineTo(Math.cos((i / 12) * Math.PI) * hw, Math.sin((i / 12) * Math.PI) * 0.03)
+  F.fine(new ExtrudeGeometry(g.closePath(), { depth: 0.014, bevelEnabled: false }), 'muStone', [x, hy + 0.011, 0])
+  const edge = hood === 'peak' ? [[-hw - 0.003, 0], [0, 0.036], [hw + 0.003, 0]] : Array.from({ length: 13 }, (_, i) => [-Math.cos((i / 12) * Math.PI) * (hw + 0.002), Math.sin((i / 12) * Math.PI) * 0.032])
+  for (let i = 1; i < edge.length; i += 1) F.strut([x + edge[i - 1][0], hy + 0.012 + edge[i - 1][1], 0.013], [x + edge[i][0], hy + 0.012 + edge[i][1], 0.013], 0.0045, 'muStoneLight', false, 6)
+}
+const MU = { base: 0.28, order: 0.88, top: 1.01 } // 石砌基座頂、壁柱頂、簷口頂
+// 一整面外牆（面向 +z、寬 w、分成 bays 開間）：粗石基座、圓拱窗、方窗、壁柱、簷口
+function museumFace(F, w, bays, { door = false, seed = 0 } = {}) {
+  const xs = Array.from({ length: bays }, (_, i) => -w / 2 + 0.03 + ((w - 0.06) / bays) * (i + 0.5))
+  const holes = []
+  xs.forEach((x, i) => {
+    if (!(door && i === Math.floor(bays / 2))) holes.push(rectPath(x - 0.026, x + 0.026, 0.12, 0.19))
+    holes.push(archedPath(x, 0.066, 0.37, 0.545, 0.033), rectPath(x - 0.028, x + 0.028, 0.725, 0.805))
+  })
+  shopWall(F, new Shape().moveTo(-w / 2, 0).lineTo(w / 2, 0).lineTo(w / 2, MU.top).lineTo(-w / 2, MU.top).closePath(), holes, 0.03, 'muStone')
+  // 基座：一層層切縫粗石
+  F.fine(box(w + 0.024, 0.04, 0.02), 'muRoofLight', [0, 0.02, 0.006])
+  const rows = 5
+  for (let r = 0; r < rows; r += 1) {
+    const [y0, h] = [0.04 + r * 0.044, 0.044]
+    for (let a = -w / 2, i = 0; a < w / 2 - 0.004; i += 1) {
+      const b = Math.min(w / 2, a + (i === 0 && r % 2 ? 0.05 : 0.1))
+      const cuts = [[a, b]]
+      xs.forEach((x, k) => {
+        const isDoor = door && k === Math.floor(bays / 2)
+        const [half, lo, hi] = isDoor ? [0.05, 0, 0.215] : [0.037, 0.108, 0.202]
+        if (y0 + h * 0.5 < lo || y0 + h * 0.5 > hi) return
+        for (let q = cuts.length - 1; q >= 0; q -= 1) {
+          const [c, d] = cuts[q]
+          if (d <= x - half || c >= x + half) continue
+          cuts.splice(q, 1, ...[[c, x - half], [x + half, d]].filter(([m, n]) => n - m > 0.006))
+        }
+      })
+      for (const [c, d] of cuts) F.fine(bevelSlab(d - c - 0.003, 0.013, h - 0.003, 0.004).rotateX(HALF), ['muStone', 'muStoneLight', 'muStoneWarm', 'muStone'][Math.floor(hash2(i + seed, r * 3.1) * 4)], [(c + d) / 2, y0 + h / 2, 0])
+      a = b
+    }
+  }
+  F.fine(rbox(w + 0.03, 0.02, 0.034, 0.003), 'muStoneLight', [0, MU.base - 0.008, 0.008])
+  xs.forEach((x, i) => {
+    if (door && i === Math.floor(bays / 2)) {
+      F.fine(rbox(0.1, 0.215, 0.014, 0.003), 'muStoneLight', [x, 0.107, 0.004])
+      F.fine(rbox(0.072, 0.19, 0.012, 0.003), 'muDoor', [x, 0.095, 0.009])
+      for (const s of [-1, 1]) for (const y of [0.05, 0.135]) F.fine(rbox(0.026, 0.065, 0.006, 0.002), 'muDoorLight', [x + s * 0.017, y, 0.015])
+      F.fine(rbox(0.12, 0.016, 0.05, 0.003), 'muStoneLight', [x, 0.008, 0.028])
+    } else museumWindow(F, x, 0.12, 0.19, 0.052, { sill: false, lit: hash2(i, seed) > 0.5 })
+    museumWindow(F, x, 0.37, 0.545, 0.066, { arch: true, hood: i % 2 ? 'peak' : 'bow' })
+    F.fine(rbox(0.092, 0.05, 0.012, 0.002), 'muStoneLight', [x, 0.325, 0.003]) // 窗下的欄杆浮雕
+    for (let k = 0; k < 6; k += 1) F.fine(cyl(0.0032, 0.0032, 0.036, 6), 'muStoneDeep', [x - 0.034 + k * 0.0136, 0.325, 0.01])
+    museumWindow(F, x, 0.725, 0.805, 0.056, { lit: hash2(i + 3, seed) > 0.35 })
+    // 花綵浮雕
+    F.fine(taperTube(Array.from({ length: 9 }, (_, k) => v3(x - 0.03 + k * 0.0075, 0.682 - Math.sin((k / 8) * Math.PI) * 0.016, 0.003)), (t) => 0.0025 + Math.sin(t * Math.PI) * 0.004, { sides: 6 }), 'muStoneLight')
+  })
+  // 開間之間的壁柱
+  const step = (w - 0.06) / bays
+  for (let i = 0; i <= bays; i += 1) {
+    const x = -w / 2 + 0.03 + step * i
+    F.fine(rbox(0.044, 0.024, 0.024, 0.002), 'muStoneLight', [x, MU.base + 0.014, 0.008])
+    F.fine(rbox(0.034, MU.order - MU.base - 0.05, 0.016, 0.002), 'muStoneLight', [x, (MU.order + MU.base) / 2 - 0.012, 0.007])
+    for (const dx of [-0.009, 0, 0.009]) F.fine(box(0.0034, MU.order - MU.base - 0.1, 0.002), 'muStoneDeep', [x + dx, (MU.order + MU.base) / 2 - 0.012, 0.0152])
+    museumCapital(placed(F, [x, 0, 0.008]), MU.order - 0.05, 0.017, 0.05, true)
+  }
+  museumCornice(F, 0, w, MU.order, MU.top - MU.order)
+}
+// 石雕像：長袍、上身、手臂與頭；pose 決定手勢
+function museumStatue(T, h, pose = 0) {
+  const k = h / 0.2
+  const S = sized(T, k)
+  S.fine(cyl(0.03, 0.032, 0.012, 16), 'muStatue', [0, 0.006, 0])
+  const robe = new LatheGeometry([[0.0001, 0.012], [0.025, 0.012], [0.021, 0.05], [0.0185, 0.09], [0.0165, 0.108], [0.0001, 0.112]].map(([r, y]) => new Vector2(r, y)), 22)
+  const p = robe.attributes.position
+  for (let i = 0; i < p.count; i += 1) { // 衣褶
+    const a = Math.atan2(p.getZ(i), p.getX(i))
+    const f = 1 + Math.sin(a * 9 + p.getY(i) * 26) * 0.09 * (1 - p.getY(i) * 6)
+    p.setXYZ(i, p.getX(i) * f, p.getY(i), p.getZ(i) * f * 0.86)
+  }
+  robe.computeVertexNormals()
+  S.fine(robe, 'muStatue')
+  S.fine(capsule(0.0152, 0.03, 5, 12), 'muStatue', [0, 0.126, 0], [0, 0, 0], [1.12, 1, 0.8])
+  S.fine(cyl(0.0056, 0.0062, 0.014, 9), 'muStatue', [0, 0.16, 0])
+  S.fine(ball(0.0125, 14, 11), 'muStatue', [0, 0.175, 0.001], [0, 0, 0], [0.92, 1.12, 1])
+  S.fine(ball(0.013, 12, 9), 'muStatue', [0, 0.179, -0.003], [0, 0, 0], [0.98, 0.95, 1])
+  const arm = (points) => S.fine(taperTube(smoothLine(points, 9), (t) => 0.0062 - 0.002 * t, { sides: 8 }), 'muStatue')
+  arm([[-0.017, 0.146, 0], [-0.03, 0.122, 0.004], [-0.018, 0.106, 0.018]])
+  if (pose === 0) arm([[0.017, 0.146, 0], [0.03, 0.16, 0.008], [0.026, 0.19, 0.014]])
+  else if (pose === 1) arm([[0.017, 0.146, 0], [0.032, 0.12, 0], [0.03, 0.09, 0.008]])
+  else arm([[0.017, 0.146, 0], [0.03, 0.124, 0.008], [0.004, 0.112, 0.022]])
+  S.fine(taperTube(smoothLine([[-0.018, 0.146, 0.006], [0, 0.128, 0.015], [0.02, 0.1, 0.012], [0.024, 0.05, 0.008]], 12), (t) => 0.007 - 0.003 * t, { sides: 7 }), 'muStatue') // 斜披的衣帶
+}
+const statuePlinth = (T, h, w = 0.075) => {
+  T.fine(rbox(w + 0.022, 0.014, w + 0.022, 0.002), 'muStoneLight', [0, 0.007, 0])
+  T.fine(rbox(w, h - 0.02, w, 0.003), 'muStone', [0, h / 2, 0])
+  for (let i = 0; i < 4; i += 1) T.fine(rbox(w - 0.024, h * 0.5, 0.003, 0.001), 'muStoneDeep', [Math.sin(i * HALF) * (w / 2), h / 2, Math.cos(i * HALF) * (w / 2)], [0, i * HALF, 0])
+  T.fine(rbox(w + 0.018, 0.012, w + 0.018, 0.002), 'muStoneLight', [0, h - 0.004, 0])
+}
+const CLIPPED = ['muHedge', 'muHedgeLight', 'muHedge', 'muHedgeDeep']
+// 一片片葉子貼在表面：point(u, v) 回傳 [位置, 法線]
+function leafSkin(bins, count, size, seed, point) {
+  for (let i = 0; i < count; i += 1) {
+    const [o, n0] = point((i * 0.61803 + hash2(i, seed) * 0.12) % 1, (i + 0.5) / count, i)
+    const n = n0.clone().add(v3(hash2(i, seed + 1) - 0.5, hash2(i, seed + 2) - 0.5, hash2(i, seed + 3) - 0.5)).normalize()
+    const u = v3(n.y, -n.x, 0.03).cross(n).normalize()
+    const w = v3(0, 0, 0).crossVectors(n, u)
+    const spin = hash2(i, seed + 5) * 6
+    const token = CLIPPED[Math.floor(hash2(i, seed + 7) * 4)]
+    for (let k = 0; k < 3; k += 1) {
+      const a = spin + k * 2.1
+      const spot = (b, r, up) => o.clone().addScaledVector(u, Math.cos(b) * r * size).addScaledVector(w, Math.sin(b) * r * size).addScaledVector(n, up * size)
+      bins.tri(token, [spot(a, 0.1, 0), spot(a - 0.5, 0.75, 0.3), spot(a, 1.15, 0.45)], [n0, n, n])
+      bins.tri(token, [spot(a, 0.1, 0), spot(a, 1.15, 0.45), spot(a + 0.5, 0.75, 0.3)], [n0, n, n])
+    }
+  }
+}
+// 修剪整齊的樹籬：沿封閉折線一整圈
+function clippedHedge(L, points, w, h, seed = 1) {
+  const bins = petalBins()
+  points.forEach((a, i) => {
+    const c = points[(i + 1) % points.length]
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1])
+    if (len < 1e-4) return
+    const [ux, uz] = [(c[0] - a[0]) / len, (c[1] - a[1]) / len]
+    const H = placed(L, [(a[0] + c[0]) / 2, 0, (a[1] + c[1]) / 2], -Math.atan2(uz, ux))
+    H.fine(rbox(len + w * 0.42, h, w, 0.012), 'muHedgeDeep', [0, h / 2, 0])
+    const around = h * 2 + w
+    leafSkin(bins, Math.max(1, Math.round((len * around) / 0.00019)), 0.0095, seed + i * 3.7, (u, v) => {
+      const s = v * len
+      const q = u * around
+      const [side, y, n] = q < h ? [w / 2, q, v3(-uz, 0.15, ux)] : q < h + w ? [w / 2 - (q - h), h, v3(0, 1, 0)] : [-w / 2, h - (q - h - w), v3(uz, 0.15, -ux)]
+      return [v3(a[0] + ux * s - uz * side, y, a[1] + uz * s + ux * side), n.normalize()]
+    })
+  })
+  bins.done(L)
+}
+// 修剪成圓錐的小樹
+const clippedCone = (H, at, y, h, r) => withTag({ kind: 'prop' }, () => coneShrub(H, at, y, h, r))
+function coneShrub(H, [x, z], y, h, r) {
+  const T = placed(H, [x, y, z], x * 9)
+  const bins = petalBins()
+  T.fine(cyl(0.008, 0.01, 0.03, 7), 'muDoor', [0, 0.01, 0])
+  const prof = (t) => r * (t < 0.12 ? 0.72 + (t / 0.12) * 0.28 : Math.pow(1 - (t - 0.12) / 0.88, 0.72))
+  T.fine(new LatheGeometry(Array.from({ length: 15 }, (_, i) => new Vector2(Math.max(0.0002, prof(i / 14) * 0.94), 0.02 + (i / 14) * (h - 0.02))), 16), 'muHedgeDeep')
+  leafSkin(bins, Math.round((h * r * 5) / 0.00016), 0.0105, x * 5 + z, (u, v) => {
+    const t = 1 - Math.sqrt(1 - v * 0.995)
+    const a = u * Math.PI * 2
+    return [v3(Math.cos(a) * prof(t), 0.02 + t * (h - 0.02), Math.sin(a) * prof(t)), v3(Math.cos(a), 0.35, Math.sin(a)).normalize()]
+  })
+  bins.done(T)
+}
+// 花壇：樹籬圍一圈，裡面一圈花叢與草皮；rows 為花叢帶離樹籬的距離清單，trees 為 [x, z, 高, 半徑]，花叢會讓開樹與旗桿
+const parterre = (H, points, seed, { rows = [0.062, 0.104], hedge = [0.05, 0.062], trees = [], flag = null } = {}) => withTag({ kind: 'prop' }, () => {
+  const lawn = new Shape(points.map(([x, z]) => new Vector2(x, -z)))
+  H.fine(new ExtrudeGeometry(lawn, { depth: 0.012, bevelEnabled: false }).rotateX(-HALF), 'muLawn')
+  clippedHedge(H, points, hedge[0], hedge[1], seed)
+  const inside = (x, z) => {
+    let hit = false
+    for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+      const [[xi, zi], [xj, zj]] = [points[i], points[j]]
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit
+    }
+    return hit
+  }
+  const away = (x, z) => Math.min(...points.map(([ax, az], i) => {
+    const [bx, bz] = points[(i + 1) % points.length]
+    const l = (bx - ax) ** 2 + (bz - az) ** 2 || 1
+    const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l))
+    return Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az))
+  }))
+  const bins = petalBins()
+  trees.forEach(([x, z, h, q]) => coneShrub(H, [x, z], 0.01, h, q))
+  if (flag) flagMast(H, flag, 0.01, 0.62)
+  const spots = [...trees.map(([x, z, , q]) => [x, z, q]), ...(flag ? [[...flag, 0.022]] : [])]
+  const placedAt = []
+  const shades = [['viewBloomPale', 'muBloom', 'viewBloomPale'], ['viewBloom', 'viewRoseLight', 'viewBloomPale'], ['muBloom', 'viewBloomPale', 'muBloom'], ['viewRose', 'viewBloom', 'viewRoseLight']]
+  const curve = [...points, points[0]]
+  rows.forEach((d, row) => {
+    for (let i = 1; i < curve.length; i += 1) {
+      const [a, c] = [curve[i - 1], curve[i]]
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1])
+      const n = Math.max(1, Math.round(len / 0.03))
+      for (let k = 0; k < n; k += 1) for (const s of [-1, 1]) {
+        const t = (k + 0.5) / n
+        const [x, z] = [a[0] + (c[0] - a[0]) * t - (s * (c[1] - a[1]) * d) / len, a[1] + (c[1] - a[1]) * t + (s * (c[0] - a[0]) * d) / len]
+        if (!inside(x, z) || away(x, z) < d * 0.97 || spots.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + 0.024) || placedAt.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.031)) continue
+        placedAt.push([x, z])
+        const r = 0.017 + hash2(i + k, seed + row) * 0.007
+        florets(H, bins, [x, 0.012 + r * 0.7, z], [r, r * 0.95, r], 26, 0.0095, shades[Math.floor(hash2(i * 1.7 + k, seed + row * 5) * 4)], i * 3 + k, 'muHedge', -0.3)
+      }
+    }
+  })
+  bins.done(H)
+})
+// 四角各自圓角的長方形路線（[x, z] 折線）；r 依序為左後、右後、右前、左前
+function roundedBed(x0, x1, z0, z1, r) {
+  const points = []
+  const corner = (cx, cz, q, from) => { for (let i = 0; i <= 8; i += 1) points.push([cx + Math.cos(from + (i / 8) * HALF) * q, cz + Math.sin(from + (i / 8) * HALF) * q]) }
+  corner(x0 + r[0], z0 + r[0], r[0], Math.PI)
+  corner(x1 - r[1], z0 + r[1], r[1], Math.PI * 1.5)
+  corner(x1 - r[2], z1 - r[2], r[2], 0)
+  corner(x0 + r[3], z1 - r[3], r[3], HALF)
+  return points
+}
+// 旗桿與微微飄起的粉色旗幟
+function flagMast(H, [x, z], y, h) {
+  const T = placed(H, [x, y, z])
+  T.fine(cyl(0.017, 0.021, 0.022, 14), 'muStoneLight', [0, 0.011, 0])
+  T.fine(cyl(0.0038, 0.006, h, 9), 'shopTrimLight', [0, h / 2, 0])
+  T.fine(ball(0.009, 10, 8), 'gilt', [0, h + 0.006, 0])
+  const g = new PlaneGeometry(0.13, 0.085, 14, 5)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i += 1) {
+    const u = p.getX(i) + 0.065
+    p.setXYZ(i, u * 0.8, p.getY(i) - u * u * 2.6, Math.sin(u * 42) * 0.012 * (u / 0.13))
+  }
+  g.computeVertexNormals()
+  const back = g.clone()
+  back.setIndex([...g.index.array].reverse())
+  const flip = back.attributes.normal
+  for (let i = 0; i < flip.count; i += 1) flip.setXYZ(i, -flip.getX(i), -flip.getY(i), -flip.getZ(i))
+  for (const q of [g, back]) T.fine(q, 'muRoofLight', [0.004, h - 0.05, 0])
+}
+
+// 美術館和博物館：列柱門廊、大階梯與圓頂，前庭有噴水池與修剪整齊的花壇
+function grandMuseum(b) {
+  const L = unlined(plinth(b, '美術館和博物館', 3.2, 1.3, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.54, 0.34]
+  const Y = 0.04
+  const H = placed(L, [0, Y, 0])
+  const beds = []
+  for (const s of [-1, 1]) {
+    const flip = (points) => (s < 0 ? points : points.map(([x, z]) => [-x, z]).reverse())
+    const back = [[-1.4, 0.44], [-1.4, -0.5], [-0.66, -0.5], [-0.66, 0.02]]
+    for (let i = 0; i <= 16; i += 1) { // 繞著雕像的圓形小廣場
+      const a = -0.35 - (i / 16) * 3.35
+      back.push([-0.9 + Math.cos(a) * 0.235, 0.12 + Math.sin(a) * 0.235])
+    }
+    back.push([-1.16, 0.44])
+    beds.push(flip(back.reverse()), flip(roundedBed(-1.4, -0.46, 0.76, 1.38, [0.05, 0.12, 0.12, 0.3])))
+  }
+  plazaPaving(L, M, R, Y, { row: 0.1, size: [0.1, 0.05], seed: 9, curbs: 88, tones: ['muPave', 'muPaveLight', 'muPaveWarm', 'muPave', 'muPaveDeep'], skip: (x, z) => (Math.abs(x) < 1.24 && z < -0.74 && z > -1.36) || (Math.abs(x) < 0.42 && z < 0.1 && z > -0.8) })
+
+  // ---- 建築：兩翼、中央高起的主體 ----
+  const [x0, x1, zf, zb] = [0.44, 1.3, -0.68, -1.42] // 兩翼的左右、前後
+  const wing = x1 - x0
+  for (const s of [-1, 1]) {
+    const cx = (s * (x0 + x1)) / 2
+    museumFace(placed(H, [cx, 0, zf]), wing, 4, { seed: 1 + s })
+    museumFace(placed(H, [cx, 0, zb], Math.PI), wing, 4, { seed: 5 + s, door: true })
+    museumFace(placed(H, [s * x1, 0, (zf + zb) / 2], s * HALF), zf - zb, 3, { seed: 9 + s, door: true })
+    H.fine(box(wing - 0.05, 0.012, zf - zb - 0.05), 'muStoneDeep', [cx, MU.top - 0.012, (zf + zb) / 2])
+    museumHip(H, [cx, MU.top - 0.004, (zf + zb) / 2], wing - 0.13, zf - zb - 0.13, 0.1)
+    const [e, t] = [0.02, MU.top]
+    museumRail(H, [s * (x1 + e), t, zf + e], [s * (x1 + e), t, zb - e], 0.082)
+    museumRail(H, [s * (x1 + e), t, zf + e], [s * (x0 + 0.02), t, zf + e], 0.082)
+    museumRail(H, [s * (x1 + e), t, zb - e], [s * (x0 + 0.02), t, zb - e], 0.082)
+  }
+  const [cw, cf, cb, ct] = [0.98, -0.78, -1.47, 1.28] // 中央主體：寬、前後、頂
+  const mid = (cf + cb) / 2
+  H.fine(box(cw, ct, cf - cb - 0.02), 'muStone', [0, ct / 2, mid])
+  // 主體正面：雕花大門與兩座拱形壁龕（門廊裡）
+  const P = placed(H, [0, MU.base, cf])
+  P.fine(rbox(0.2, 0.36, 0.016, 0.003), 'muStoneLight', [0, 0.18, 0.004])
+  P.fine(box(0.15, 0.33, 0.012), 'muDoor', [0, 0.165, 0.009])
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k += 1) P.fine(rbox(0.056, 0.062, 0.007, 0.002), 'muDoorLight', [s * 0.036, 0.045 + k * 0.078, 0.016])
+    P.fine(ball(0.006, 8, 6), 'gilt', [s * 0.008, 0.16, 0.021])
+    P.fine(rbox(0.018, 0.045, 0.03, 0.003), 'muStoneLight', [s * 0.105, 0.372, 0.015])
+    P.fine(cyl(0.011, 0.008, 0.03, 10), 'lamp', [s * 0.15, 0.2, 0.026]) // 門邊壁燈
+    P.fine(cone(0.0135, 0.011, 10), 'shopWoodDeep', [s * 0.15, 0.22, 0.026])
+    P.strut([s * 0.15, 0.178, 0.001], [s * 0.15, 0.183, 0.026], 0.0035, 'shopWoodDeep', false, 6)
+    const N = placed(P, [s * 0.29, 0, 0])
+    N.fine(new ExtrudeGeometry(archedPath(0, 0.12, 0.05, 0.36, 0.06, Shape), { depth: 0.004, bevelEnabled: false }), 'muStoneDeep', [0, 0, 0.001])
+    archTrim(N, 0, 0.12, 0.05, 0.36, 0.06, 0.014, 0.014, 'muStoneLight', 0)
+    N.fine(rbox(0.15, 0.02, 0.04, 0.003), 'muStoneLight', [0, 0.044, 0.012])
+    museumStatue(placed(N, [0, 0.053, 0.026]), 0.2, s > 0 ? 1 : 2)
+  }
+  P.fine(rbox(0.26, 0.022, 0.05, 0.003), 'muStoneLight', [0, 0.4, 0.018])
+  // 主體側面高出兩翼的牆、背面與簷口
+  museumFace(placed(H, [0, 0, cb], Math.PI), cw, 5, { seed: 20 })
+  for (const [F, w] of [[placed(H, [0, 0, cf - 0.01]), cw], [placed(H, [0, 0, cb], Math.PI), cw], [placed(H, [cw / 2, 0, mid], HALF), cf - cb], [placed(H, [-cw / 2, 0, mid], -HALF), cf - cb]]) {
+    museumCornice(F, 0, w, ct - 0.075, 0.095)
+    const n = Math.round(w / 0.16)
+    for (let i = 0; i < n; i += 1) {
+      const x = -w / 2 + (w / n) * (i + 0.5)
+      F.fine(rbox(w / n - 0.045, 0.075, 0.008, 0.002), 'muStoneLight', [x, ct - 0.14, 0.002])
+      F.fine(rbox(w / n - 0.065, 0.055, 0.01, 0.002), 'muStoneDeep', [x, ct - 0.14, 0.003])
+    }
+  }
+  H.fine(box(cw - 0.02, 0.014, cf - cb - 0.02), 'muStoneLight', [0, ct + 0.016, mid])
+
+  // ---- 圓頂 ----
+  const D = placed(H, [0, ct + 0.02, mid])
+  D.fine(cyl(0.335, 0.335, 0.022, 56), 'muStoneLight', [0, 0.011, 0])
+  D.fine(cyl(0.3, 0.3, 0.12, 56), 'muStone', [0, 0.08, 0])
+  for (let i = 0; i < 16; i += 1) {
+    const F = placed(D, [0, 0, 0], (i / 16) * Math.PI * 2)
+    F.fine(rbox(0.026, 0.1, 0.014, 0.002), 'muStoneLight', [0, 0.078, 0.302])
+    const E = placed(D, [0, 0, 0], ((i + 0.5) / 16) * Math.PI * 2)
+    if (i % 2) {
+      E.fine(cyl(0.024, 0.024, 0.01, 18).rotateX(HALF), 'muLit', [0, 0.078, 0.297])
+      E.fine(new TorusGeometry(0.0245, 0.005, 6, 20), 'muStoneLight', [0, 0.078, 0.302])
+      for (const a of [0, HALF]) E.fine(box(0.046, 0.0035, 0.004), 'muStoneLight', [0, 0.078, 0.303], [0, 0, a])
+    } else E.fine(rbox(0.056, 0.062, 0.008, 0.002), 'muStoneDeep', [0, 0.078, 0.297])
+  }
+  for (const [r, y, h, t] of [[0.318, 0.142, 0.014, 'muStoneLight'], [0.333, 0.154, 0.012, 'muRoofLight'], [0.306, 0.167, 0.016, 'muRoofDeep']]) D.fine(cyl(r, r, h, 56), t, [0, y, 0])
+  const [dr, dh, dy] = [0.296, 0.265, 0.172]
+  const arc = (t) => [Math.cos(t * HALF * 0.93) * dr, Math.sin(t * HALF * 0.93) * dh]
+  for (let i = 0; i < 16; i += 1) for (let k = 0; k < 5; k += 1) {
+    const g = new LatheGeometry(Array.from({ length: 5 }, (_, j) => { const [r, y] = arc((k + j / 4) / 5); return new Vector2(r, y) }), 4, (i / 16) * Math.PI * 2, Math.PI / 8)
+    D.fine(g, ['muRoof', 'muRoofLight', 'muRoof', 'muRoof', 'muRoofWarm'][Math.floor(hash2(i, k + 2) * 5)], [0, dy, 0])
+  }
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2
+    D.fine(taperTube(Array.from({ length: 15 }, (_, j) => { const [r, y] = arc(j / 14); return v3(Math.sin(a) * r, dy + y, Math.cos(a) * r) }), (t) => 0.0058 - 0.0022 * t, { sides: 6 }), 'muRoofDeep')
+  }
+  for (let k = 1; k < 5; k += 1) { const [r, y] = arc(k / 5); D.fine(new TorusGeometry(r, 0.0026, 5, 64).rotateX(HALF), 'muRoofDeep', [0, dy + y, 0]) }
+  const T = placed(D, [0, dy + arc(1)[1], 0]) // 採光亭
+  T.fine(cyl(0.074, 0.08, 0.02, 24), 'muStoneLight', [0, 0.004, 0])
+  T.fine(cyl(0.04, 0.04, 0.08, 16), 'muLit', [0, 0.05, 0])
+  for (let i = 0; i < 8; i += 1) T.fine(cyl(0.0072, 0.0082, 0.08, 9), 'muStoneLight', [Math.cos(i * 0.785) * 0.058, 0.052, Math.sin(i * 0.785) * 0.058])
+  T.fine(cyl(0.077, 0.073, 0.016, 24), 'muStoneLight', [0, 0.098, 0])
+  T.fine(new LatheGeometry(Array.from({ length: 9 }, (_, i) => new Vector2(Math.max(0.0002, Math.cos((i / 8) * HALF) * 0.066), Math.sin((i / 8) * HALF) * 0.062)), 24), 'muRoof', [0, 0.106, 0])
+  for (let i = 0; i < 8; i += 1) T.fine(taperTube(Array.from({ length: 8 }, (_, j) => v3(Math.sin(i * 0.785) * Math.cos((j / 7) * HALF) * 0.067, 0.106 + Math.sin((j / 7) * HALF) * 0.063, Math.cos(i * 0.785) * Math.cos((j / 7) * HALF) * 0.067)), () => 0.0028, { sides: 5 }), 'muRoofDeep')
+  T.fine(ball(0.012, 12, 9), 'gilt', [0, 0.176, 0])
+  T.fine(cone(0.0055, 0.045, 9), 'gilt', [0, 0.205, 0])
+
+  // ---- 門廊：平台、六根大圓柱、山牆與坡屋頂 ----
+  const [pf, pw] = [-0.4, 0.86]
+  H.fine(box(pw + 0.02, MU.base - 0.012, pf - cf), 'muStoneDeep', [0, (MU.base - 0.012) / 2, (pf + cf) / 2])
+  H.fine(rbox(pw + 0.04, 0.016, pf - cf + 0.02, 0.003), 'muPaveLight', [0, MU.base - 0.008, (pf + cf) / 2])
+  const colH = 0.655
+  for (let i = 0; i < 6; i += 1) museumColumn(H, [-0.375 + i * 0.15, MU.base, pf - 0.045], colH, 0.027)
+  for (const s of [-1, 1]) for (const z of [-0.6, -0.75]) museumColumn(H, [s * 0.375, MU.base, z], colH, 0.026)
+  const ey = MU.base + colH
+  for (const [F, w] of [[placed(H, [0, 0, pf - 0.012]), pw], [placed(H, [pw / 2 - 0.022, 0, (pf + cf) / 2 - 0.006], HALF), pf - cf - 0.012], [placed(H, [-pw / 2 + 0.022, 0, (pf + cf) / 2 - 0.006], -HALF), pf - cf - 0.012]]) museumCornice(F, 0, w, ey, 0.1, 0.026)
+  H.fine(box(pw - 0.02, 0.09, pf - cf - 0.02), 'muStone', [0, ey + 0.046, (pf + cf) / 2 - 0.004])
+  H.fine(box(pw - 0.12, 0.006, pf - cf - 0.12), 'lamp', [0, ey - 0.001, (pf + cf) / 2]) // 門廊天花的燈光
+  const [py, ph, pr] = [ey + 0.1, 0.175, pw / 2 + 0.045]
+  H.fine(new ExtrudeGeometry(new Shape().moveTo(-pr + 0.03, 0).lineTo(pr - 0.03, 0).lineTo(0, ph - 0.014).closePath(), { depth: pf - cf - 0.03, bevelEnabled: false }), 'muStone', [0, py, cf])
+  const Q = placed(H, [0, py, pf - 0.03])
+  Q.fine(new ExtrudeGeometry(new Shape().moveTo(-pr + 0.13, 0.018).lineTo(pr - 0.13, 0.018).lineTo(0, ph - 0.045).closePath(), { depth: 0.003, bevelEnabled: false }), 'muStoneDeep')
+  for (let i = -4; i <= 4; i += 1) { // 山牆浮雕：一排人像，中間最高
+    const h = 0.095 - Math.abs(i) * 0.0165
+    Q.fine(capsule(0.0085, h * 0.45), 'muStatue', [i * 0.043, 0.02 + h * 0.36, 0.008], [0, 0, i * -0.05], [1, 1, 0.8])
+    Q.fine(ball(0.0072, 9, 7), 'muStatue', [i * 0.043 + i * 0.001, 0.02 + h * 0.84, 0.01])
+  }
+  for (const s of [-1, 1]) {
+    const len = Math.hypot(pr, ph)
+    const tilt = Math.atan2(ph, pr)
+    for (const [dz, dy2, d, h, t] of [[0.02, 0.0, 0.07, 0.016, 'muStoneLight'], [0.026, 0.014, 0.086, 0.012, 'muRoofLight']]) Q.fine(box(len, h, d), t, [s * (pr / 2), ph / 2 + dy2, dz - 0.012], [0, 0, -s * tilt])
+    const n = Math.round(len / 0.03)
+    for (let i = 1; i < n - 1; i += 1) Q.fine(box(0.014, 0.01, 0.014), 'muStoneLight', [s * pr * (1 - i / n), (ph * i) / n - 0.013, 0.03], [0, 0, -s * tilt])
+    const [zA, zB] = [pf + 0.04, cf - 0.008]
+    const eave = [s * (pr + 0.006), py + 0.014, 0]
+    if (s > 0) museumSlope(H, [eave[0], eave[1], zA], [eave[0], eave[1], zB], [0, py + ph + 0.017, zA], [0, py + ph + 0.017, zB], 7)
+    else museumSlope(H, [eave[0], eave[1], zB], [eave[0], eave[1], zA], [0, py + ph + 0.017, zB], [0, py + ph + 0.017, zA], 8)
+  }
+  H.strut([0, py + ph + 0.018, pf + 0.042], [0, py + ph + 0.018, cf], 0.0075, 'muRoofDeep', false, 8)
+
+  // ---- 大階梯、兩側石欄與雕像 ----
+  const steps = 14
+  const run = 0.037
+  const stepAt = (z) => (z <= pf + 0.012 ? MU.base : Math.max(0, MU.base - Math.ceil((z - pf - 0.012) / run) * (MU.base / (steps + 1))))
+  withTag({ kind: 'steps' }, () => {
+    for (let i = 0; i < steps; i += 1) {
+      const y = MU.base - ((i + 1) * MU.base) / (steps + 1)
+      const z = pf + 0.012 + run * i
+      H.fine(box(0.86, y - 0.006, run), 'muStoneDeep', [0, (y - 0.006) / 2, z + run / 2])
+      H.fine(rbox(0.86, 0.012, run + 0.006, 0.003), i % 2 ? 'muPaveLight' : 'muStoneLight', [0, y - 0.006, z + run / 2 + 0.003])
+    }
+  })
+  const zEnd = pf + 0.012 + run * steps
+  for (const s of [-1, 1]) {
+    const x = s * 0.475
+    const cheek = new Shape().moveTo(cf - 0.0, 0).lineTo(zEnd + 0.02, 0).lineTo(zEnd + 0.02, 0.05).lineTo(pf + 0.02, MU.base + 0.02).lineTo(cf, MU.base + 0.02).closePath()
+    H.fine(new ExtrudeGeometry(cheek, { depth: 0.07, bevelEnabled: false }).rotateY(-HALF), 'muStone', [x + 0.035, 0, 0])
+    const slope = Math.atan2(MU.base - 0.03, zEnd - pf)
+    H.fine(rbox(0.086, 0.014, Math.hypot(MU.base - 0.03, zEnd - pf) + 0.01, 0.003), 'muStoneLight', [x, (MU.base + 0.07) / 2 + 0.004, (zEnd + pf) / 2 + 0.02], [slope, 0, 0])
+    museumRail(H, [x, MU.base + 0.022, pf + 0.09], [x, 0.076, zEnd - 0.03], 0.078, { posts: false })
+    for (const [z, y, h] of [[pf + 0.035, MU.base + 0.018, 0.1], [zEnd + 0.03, 0, 0.16]]) {
+      const S = placed(H, [x, y, z])
+      statuePlinth(S, h, 0.078)
+      museumStatue(placed(S, [0, h, 0], z > 0 ? 0 : s * 0.3), 0.21, s > 0 ? 0 : z > 0 ? 2 : 1)
+    }
+  }
+  // ---- 前庭 ----
+  beds.forEach((points, i) => parterre(H, points, 3 + i * 5, { rows: i % 2 ? [0.064, 0.108, 0.15] : undefined, trees: (i % 2 ? [[0.62, 0.9, 0.17, 0.046], [0.6, 1.24, 0.17, 0.046], [1.28, 0.89, 0.17, 0.046]] : [[1.27, -0.38, 0.24, 0.062], [0.76, -0.37, 0.24, 0.06]]).map(([x, ...rest]) => [i < 2 ? -x : x, ...rest]), flag: i % 2 ? null : [i < 2 ? -1.26 : 1.26, 0.2] }))
+  withTag({ kind: 'prop' }, () => {
+    for (const s of [-1, 1]) {
+      const S = placed(H, [s * 0.9, 0, 0.12])
+      S.fine(cyl(0.18, 0.18, 0.008, 40), 'muPaveLight', [0, 0.001, 0])
+      S.fine(new TorusGeometry(0.16, 0.003, 5, 44).rotateX(HALF), 'muPaveDeep', [0, 0.005, 0])
+      statuePlinth(S, 0.15, 0.088)
+      museumStatue(placed(S, [0, 0.15, 0], s * -0.3), 0.23, s > 0 ? 0 : 1)
+    }
+  })
+  withTag({ kind: 'prop' }, () => {
+    H.fine(cyl(0.27, 0.27, 0.008, 48), 'muPaveDeep', [0, 0.001, 0.72])
+    H.fine(cyl(0.255, 0.255, 0.008, 48), 'muPaveLight', [0, 0.004, 0.72])
+    grandFountain(H, [0, 0.72], 0.2, false)
+  })
+  for (const s of [-1, 1]) {
+    clippedCone(H, [s * 1.41, -1.24], 0, 0.27, 0.06)
+    slattedBench(sized(H, 0.66), [(s * 1.27) / 0.66, 0.565 / 0.66], 0, 0)
+    slattedBench(sized(H, 0.66), [(s * 0.72) / 0.66, 0.62 / 0.66], 0, Math.PI)
+    slattedBench(sized(H, 0.66), [(s * 0.375) / 0.66, 1.1 / 0.66], 0, s * -HALF)
+    shopStreetLamp(sized(H, 0.6), [(s * 0.56) / 0.6, 0.5 / 0.6], 0, 0.6)
+    shopStreetLamp(sized(H, 0.6), [(s * 1.02) / 0.6, 0.65 / 0.6], 0, 0.6)
+    shopStreetLamp(sized(H, 0.6), [(s * 0.37) / 0.6, 1.36 / 0.6], 0, 0.6)
+    stoneUrn(sized(H, 1.9), [(s * 0.58) / 1.9, 0.3 / 1.9])
+    stoneUrn(sized(H, 1.9), [(s * 1.44) / 1.9, 0.6 / 1.9])
+  }
+  // ---- 參觀的人 ----
+  const look = (top, pants, hair, more = {}) => ({ top, pants, hair, ...more })
+  const A = look('guestTeal', 'guestNavy', 'guestBrown')
+  const B = look('shopHoney', 'guestShoe', 'guestShoe')
+  const C = look('viewRoseLight', 'guestRose', 'guestBrown', { skirt: true, long: true })
+  const G = look('guestSand', 'guestNavy', 'guestSilver')
+  const guest = (at, y, turn, who, opts = {}) => marketGoer(L, Y + y, at, turn, who, { h: 0.13, ...opts })
+  for (const [x, z, turn, who] of [[-0.19, -0.24, Math.PI, C], [0.12, -0.31, 0.2, A], [0.02, -0.09, 2.6, B], [0.22, -0.13, -2.8, C], [0.27, -0.12, 2.9, A], [-0.09, 0.03, 0.3, G]]) guest([x, z], stepAt(z), turn, who)
+  guest([-0.3, 0.42], 0, 0, B, { walk: [[1, 0], 0.09] })
+  guest([0.33, 0.36], 0, HALF, A, { walk: [[1, 0], 0.08] })
+  guest([0.12, 1.2], 0, 0, C, { walk: [[1, 0], 0.12] })
+  guest([-0.31, 0.72], 0, HALF, G)
+  guest([-0.33, 0.78], 0, HALF + 0.3, C, { h: 0.12 })
+  guest([0.9, 0.36], 0, Math.PI, B)
+  guest([-0.93, 0.37], 0, Math.PI, A)
+  guest([-1.05, 0.7], 0, 0, C, { walk: [[1, 0], 0.05] })
+}
 
 // ---------- 環球影城 ----------
 // 依使用者提供的等角插畫（地球儀噴泉、裝飾藝術大門、兩側商店、攝影棚、水塔與雲霄飛車），再補上各地園區查得到的特色：
@@ -29799,6 +30362,7 @@ function universalStudios(b) {
 }
 
 export const DIORAMAS = {
+  cat_museum: grandMuseum,
   cat_market: nightMarket,
   cat_cafe: pastryCafe,
   cat_shop: cornerShop,
