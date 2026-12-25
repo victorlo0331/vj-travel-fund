@@ -1,6 +1,6 @@
 import { sameCity } from './cities.js'
 import { countryOfAirport, flightOf, splitDateTime, tripDateOf } from './flights.js'
-import { cityOfDay, dayCountOf, hasPoint, isLuggagePickup, placesOfDay, stayChanges, stayOfDay } from './itinerary.js'
+import { cityOfDay, dayCountOf, hasPoint, isLuggagePickup, isSight, placesOfDay, stayChanges, stayOfDay } from './itinerary.js'
 import { isPlaceholderStop } from './requests.js'
 import { MAX_ADDRESS, MAX_ITEM_NAME, MAX_ITEM_NOTE, MAX_TASK_ITEMS } from './tripTasks.js'
 
@@ -139,7 +139,7 @@ export function suggestTaskCards(goal, items) {
   const dayNote = (place, extra) => [`Day ${place.day}`, extra].filter(Boolean).join(' · ')
   // 同一個地點排了好幾次時只列一次
   const unique = (list) => list.filter((place, index) => list.findIndex((other) => other.name === place.name) === index)
-  const spots = unique(places.filter((place) => place.kind === 'spot'))
+  const spots = unique(places.filter(isSight))
   const foods = unique(places.filter((place) => place.kind === 'food'))
   const cities = Array.from({ length: days }, (_, index) => cityOfDay(items, index + 1)).filter(Boolean)
   if (!cities.length) cities.push(...(goal.cities ?? []))
@@ -150,7 +150,7 @@ export function suggestTaskCards(goal, items) {
       key: 'tickets',
       title: '🎫 門票與預約',
       items: spots
-        .filter((place) => TICKETED.test(place.name))
+        .filter((place) => place.kind === 'fun' || TICKETED.test(place.name))
         .map((place) => item(`ticket_${place.id}`, `查門票與預約：${place.name}`, { note: dayNote(place, ticketNote(place, country)), address: place.address })),
     },
     { key: 'essentials', title: '📱 網路與支付', items: essentials(country) },

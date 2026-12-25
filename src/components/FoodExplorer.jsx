@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { exploreFood } from '../lib/aiPlanner.js'
 import { FOOD_CATEGORIES, FOOD_KEYS, overlapOf, suggestTime } from '../lib/food.js'
-import { MAP_ENGINES, MAX_STOP_NOTE, MAX_STOPS, cityOfDay, insertByTime, newStopId, placeUrl, placesOfDay, stayOfDay } from '../lib/itinerary.js'
+import { MAP_ENGINES, MAX_STOP_NOTE, MAX_STOPS, cityOfDay, insertByTime, isSight, newStopId, placeUrl, placesOfDay, stayOfDay } from '../lib/itinerary.js'
 import useAiStatus, { formatWait } from '../lib/useAiStatus.js'
 
 // AI 沒有給出推薦時的說明（不自己湊店家，改請使用者用地圖搜尋）
@@ -18,7 +18,7 @@ function failureText(result, wait) {
 // 當天的主要景點（推薦時優先找附近；也是快取的一部分，加入美食卡片不會改變它）
 const anchorsOf = (items, day) =>
   placesOfDay(items, day)
-    .filter((place) => place.kind === 'spot')
+    .filter(isSight)
     .slice(0, 3)
     .map((place) => place.name)
 

@@ -28,9 +28,8 @@ const DETAILS = {
   cat_transit: ['小火車站', '火車與地鐵'],
   cat_transit_modern: ['現代火車站', '火車與地鐵'],
   cat_food: ['轉角餐館', '餐廳與小吃'],
-  cat_park: ['遊樂園', '樂園與動物園'],
+  cat_park: ['遊樂園', '娛樂與樂園'],
   cat_shop: ['粉色商店', '商圈與購物'],
-  cat_luggage: ['旅行箱', '寄放行李'],
   cat_default: ['小塔', '其他景點'],
 }
 const detail = (key, label = '') => ({ title: DETAILS[key]?.[0] ?? label, place: DETAILS[key]?.[1] ?? EVERYWHERE })
@@ -46,7 +45,8 @@ function build() {
   }
   const daily = []
   for (const [key, { label, icon, placeholder }] of Object.entries(modelRegistry.categories)) {
-    if (key === 'cat_hotel') continue
+    // 住宿在自己的櫃子；寄放行李不收藏（使用者指定），行李箱模型只出現在微縮導覽
+    if (key === 'cat_hotel' || key === 'cat_luggage') continue
     const model = { key: placeholder, icon, shelf: '', ...detail(key, label) }
     if (key === 'cat_transit') transport.push(model, { ...model, key: 'cat_transit_modern', ...detail('cat_transit_modern') })
     else daily.push(model)

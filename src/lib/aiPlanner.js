@@ -103,7 +103,7 @@ const PLACE = {
   type: 'object',
   properties: {
     name: { type: 'string', description: '地點完整名稱；使用者寫的名稱（含括號分店名）原樣保留' },
-    kind: { type: 'string', enum: PLACE_KINDS, description: 'luggage 為寄放或領取行李的節點' },
+    kind: { type: 'string', enum: PLACE_KINDS, description: 'spot 為景點，food 為用餐，shop 為商店、商場或商圈，fun 為樂園、動物園、水族館等娛樂，luggage 為寄放或領取行李的節點' },
     time: TIME,
     duration: { type: 'integer', description: '建議停留分鐘數' },
     bestTimeTip: { type: 'string', description: '⏰ 最佳錯峰時段與避坑提示，30 字以內，例如「8:30 開門就進，避開 10 點後的團客」' },
@@ -621,7 +621,7 @@ function fallbackOf(cause) {
 const PER_DAY = 4
 const DAY_START = '09:30'
 const LATEST_START = '22:30'
-const DEFAULT_STAY = { spot: 90, food: 60, luggage: 30 }
+const DEFAULT_STAY = { spot: 90, food: 60, shop: 60, fun: 180, luggage: 30 }
 const isLuggage = (place) => place.kind === 'luggage'
 
 // 把一條順路的路線切成 count 段，每段站數盡量平均（相鄰的站留在同一天）
@@ -854,7 +854,9 @@ export function applySchedule(items, plan) {
     const found = sources.find((item) => !used.has(item.id) && item.name.toLowerCase() === key)
     if (found) used.add(found.id)
     const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, transit: _______, ...base } = found ?? {}
-    return { id: newStopId(), ...base, name, kind }
+    // 使用者自己標成購物或娛樂的，AI 改回一般景點時照使用者的
+    const chosen = kind === 'spot' && ['shop', 'fun'].includes(found?.kind)
+    return { id: newStopId(), ...base, name, kind: chosen ? found.kind : kind }
   }
   const next = []
   let lastStay = null
