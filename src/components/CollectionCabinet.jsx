@@ -1,9 +1,7 @@
-// 收藏：把所有微縮模型擺在收藏櫃上，依分類分櫃、住宿依各洲分成獨立的櫃位；去過的上色，還沒去過的反灰，都可以點開看 3D
+// 收藏：把所有微縮模型擺在收藏櫃上，依分類分櫃、住宿依各洲分成獨立的櫃位；行程有安排的上色，還沒安排的反灰，都可以點開看 3D
 import { useMemo, useState } from 'react'
 import { CABINETS, COLLECTION, visitedModels } from '../lib/collection.js'
-import { nowClock } from '../lib/daylight.js'
 import { readCopy, useCopyVersion } from '../lib/offline.js'
-import { useToday } from '../lib/useQuickSettings.js'
 import CollectionPreview from './CollectionPreview.jsx'
 import './collection.css'
 
@@ -113,11 +111,10 @@ function Cabinet({ cabinet, visits, onOpen }) {
 
 export default function CollectionCabinet({ goals }) {
   const version = useCopyVersion()
-  const today = useToday()
   const [filter, setFilter] = useState('all')
   const [open, setOpen] = useState(null)
-  // version 改變代表這台裝置存的行程有更新；today 讓跨過午夜時重新計算
-  const visits = useMemo(() => visitedModels(goals, itemsOf, nowClock().date), [goals, version, today])
+  // version 改變代表這台裝置存的行程有更新
+  const visits = useMemo(() => visitedModels(goals, itemsOf), [goals, version])
   const owned = COLLECTION.filter(({ key }) => visits[key]).length
   const percent = Math.round((owned / COLLECTION.length) * 100)
   const shown = CABINETS.filter(({ key }) => filter === 'all' || key === filter)
@@ -128,7 +125,7 @@ export default function CollectionCabinet({ goals }) {
     <div className="mx-auto max-w-4xl">
       <header className="px-2 pt-4 text-center">
         <h1 className="font-display text-3xl text-rose-deeper sm:text-4xl">旅行收藏櫃</h1>
-        <p className="mt-2 text-sm text-pretty text-ink-soft">去過的地方會點亮，還沒去過的也能先逛逛</p>
+        <p className="mt-2 text-sm text-pretty text-ink-soft">排進行程的地方會點亮，還沒安排的也能先逛逛</p>
         <div className="mx-auto mt-4 max-w-sm">
           <div className="flex items-baseline justify-between text-sm text-ink-soft">
             <span>已收藏</span>
