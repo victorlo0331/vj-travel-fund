@@ -63,16 +63,16 @@ const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded,
               </p>
             </li>
           ))}
-          {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個一起去過的地方</li>}
+          {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個行程裡的地方</li>}
         </ul>
       ) : (
-        <p className="mt-3 text-xs text-ink-soft">🔒 旅程出發後，走到這款的那天就會解鎖</p>
+        <p className="mt-3 text-xs text-ink-soft">🔒 行程裡安排到這款就會解鎖</p>
       )}
     </div>
   )
 })
 
-// models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款去過的紀錄；posterOf(key, 是否夜景)：等模型擺好時的圖
+// models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款在哪些行程裡；posterOf(key, 是否夜景)：等模型擺好時的圖
 export default function CollectionPreview({ models, openKey, visits, posterOf, onClose }) {
   const dialogRef = useRef(null)
   const hostRef = useRef(null)

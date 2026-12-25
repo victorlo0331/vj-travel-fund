@@ -13,7 +13,7 @@ import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
 import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
 import { isStandalone } from '../lib/useInstallPrompt.js'
 import { useTripSpans } from '../lib/useTripSpans.js'
-import { storeItineraries } from '../services/itinerary.js'
+import { followItineraries, storeItineraries } from '../services/itinerary.js'
 import { storeTaskCards } from '../services/tripTasks.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
@@ -116,6 +116,11 @@ export default function Dashboard({ user, role }) {
     document.addEventListener('visibilitychange', store)
     return () => document.removeEventListener('visibilitychange', store)
   }, [ready])
+  // 收藏櫃是兩人一起解鎖的：打開收藏分頁時即時跟上對方改的行程
+  const collecting = ready && tab === 'collection'
+  useEffect(() => {
+    if (collecting) return followItineraries((cause) => console.error('[收藏櫃]', cause.code, cause.message))
+  }, [collecting])
   const spans = useTripSpans(fund?.goals)
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
 

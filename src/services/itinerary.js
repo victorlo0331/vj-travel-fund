@@ -26,11 +26,17 @@ export function subscribeItinerary(goalId, onData, onError) {
 }
 
 // 先把每趟旅程的行程存在這台裝置，沒打開過的旅程也能離線看；已經不存在的一併清掉
-export async function storeItineraries() {
-  const { docs } = await getDocsFromServer(itinerariesRef)
+const storeAll = (docs) => {
   docs.forEach((item) => saveCopy(copyName(item.id), toPlan(item.data())))
   clearCopies('trip_', docs.map((item) => copyName(item.id)))
 }
+export async function storeItineraries() {
+  storeAll((await getDocsFromServer(itinerariesRef)).docs)
+}
+
+// 收藏櫃開著時即時跟上所有旅程的行程：對方剛排或刪掉的，兩人的收藏櫃馬上一樣。只採用伺服器的最新內容
+export const followItineraries = (onError) =>
+  onSnapshot(itinerariesRef, { includeMetadataChanges: true }, ({ docs, metadata }) => !metadata.fromCache && storeAll(docs), onError)
 
 const dayNumber = (day) => Number.isInteger(day) && day >= 1 && day <= 99
 

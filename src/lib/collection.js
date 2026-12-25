@@ -1,4 +1,4 @@
-// 收藏櫃：把所有微縮模型依分類整理成一座座櫃子，並從旅程行程算出哪些已經去過（解鎖）
+// 收藏櫃：把所有微縮模型依分類整理成一座座櫃子，並從旅程行程算出哪些已經解鎖
 // 清單由 hotelStyles.js、modelRegistry.js 與 placeholders.js 用到的模型自動產生：新增住宿款式、地標或類別後不必改這裡，
 // 只要執行 npm run thumbs 產生展示圖（src/assets/collection/{key}.webp）
 import { COUNTRIES, REGIONS } from './countries.js'
@@ -71,18 +71,16 @@ function build() {
 export const CABINETS = build()
 export const COLLECTION = CABINETS.flatMap(({ key, label, models }) => models.map((model) => ({ ...model, cabinet: key, cabinetLabel: label })))
 
-// 去過的模型 { [模型 key]: [{ goalId, trip, name, day, date }] }（新的在前）：
-// 旅程按過「完成出發」，而且那一天已經到了（算不出日期時視為已經去過），那天微縮導覽裡出現的模型就算去過。
-// 待確認的住宿還不知道住哪裡，不算。itemsOf(goalId) 回傳行程項目；today 為 YYYY-MM-DD
-export function visitedModels(goals, itemsOf, today) {
+// 已解鎖的模型 { [模型 key]: [{ goalId, trip, name, day, date }] }（日期新的在前）：
+// 任何旅程（不論出發了沒）的行程裡有安排，微縮導覽裡出現的模型就解鎖；旅程結束後仍維持，行程刪掉後才恢復上鎖。
+// 待確認的住宿還不知道住哪裡，不算。itemsOf(goalId) 回傳行程項目
+export function visitedModels(goals, itemsOf) {
   const visits = {}
   for (const goal of goals) {
-    if (goal.status !== 'completed') continue
     const items = itemsOf(goal.id)
     const pending = new Set(items.filter((item) => item.kind === 'stay' && item.pending).map(({ id }) => id))
     for (let day = 1; day <= dayCountOf(items); day += 1) {
       const date = tripDateOf(items, day, goal.departureDate)
-      if (date && date > today) break
       const stations = stationsOfTripDay(items, day, goal)
       const models = stationPlaceholders(stations)
       stations.forEach((station, index) => {
