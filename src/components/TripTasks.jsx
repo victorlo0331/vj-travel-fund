@@ -243,6 +243,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
   const [error, setError] = useState('')
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務
   useEffect(() => setView('plan'), [opens])
+  const [aiSlot, setAiSlot] = useState(null) // 分頁列最右邊「✨ AI 排程」按鈕的位置
   const [guideSlot, setGuideSlot] = useState(null) // 3D 導覽框的位置（行程規劃器以 portal 畫進來）
 
   useEffect(
@@ -276,7 +277,6 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
     <div className="w-full max-w-full min-w-0 space-y-6">
       <header className="pt-2 text-center">
         <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行</h1>
-        <p className="mt-2 text-sm text-ink-soft">排好行程、把行前任務一項一項完成，旅程就在眼前 ✈️</p>
       </header>
 
       {trips.length === 0 ? (
@@ -288,7 +288,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
         </div>
       ) : (
         <>
-          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 -my-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] sm:-mx-2 sm:px-2">
+          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 -mt-3 mb-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] sm:-mx-2 sm:px-2">
             <div className="flex w-max gap-2 sm:w-auto sm:flex-wrap">
               {trips.map((item) => {
                 const selected = item.id === goal.id
@@ -328,38 +328,45 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
           {/* 3D 微縮導覽框：旅程標題正下方、雙模式切換上方，兩個分頁都顯示 */}
           <div ref={setGuideSlot} className="min-w-0" />
 
-          {/* 雙模式切換：行程規劃／行前任務 */}
-          <div role="tablist" aria-label="旅行工作區" className="relative mx-2 grid grid-cols-2 rounded-full bg-white/70 p-1.5 shadow-card ring-1 ring-blush-100">
-            <span
-              aria-hidden="true"
-              className={`absolute inset-y-1.5 left-1.5 w-[calc(50%-0.375rem)] rounded-full bg-linear-to-r from-blush-200 to-blush-100 shadow-card transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                view === 'tasks' ? 'translate-x-full' : ''
-              }`}
-            />
-            {[
-              { key: 'plan', label: '🗺️ 行程規劃' },
-              { key: 'tasks', label: `✅ 行前任務（${overall.done}/${overall.total}）` },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                id={`trip-tab-${tab.key}`}
-                aria-selected={view === tab.key}
-                aria-controls={`trip-panel-${tab.key}`}
-                className={`relative min-h-10 truncate rounded-full px-2 text-sm font-bold whitespace-nowrap tabular-nums transition-colors ${
-                  view === tab.key ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
+          {/* 雙模式切換：行程規劃／行前任務，最右邊是「✨ AI 排程」（由行程規劃器以 portal 畫進 aiSlot） */}
+          <div className="mx-2 flex items-center gap-1 rounded-full bg-white p-1.5 shadow-card ring-1 ring-blush-200">
+            <div role="tablist" aria-label="旅行工作區" className="relative grid min-w-0 flex-1 grid-cols-2">
+              <span
+                aria-hidden="true"
+                className={`absolute inset-y-0 left-0 w-1/2 rounded-full bg-linear-to-r from-blush-200 to-blush-100 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  view === 'tasks' ? 'translate-x-full' : ''
                 }`}
-                onClick={() => setView(tab.key)}
-              >
-                {tab.label}
-              </button>
-            ))}
+              />
+              {[
+                { key: 'plan', icon: '🗺️', label: '行程規劃' },
+                { key: 'tasks', icon: '✅', label: '行前任務', count: `${overall.done}/${overall.total}` },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  id={`trip-tab-${tab.key}`}
+                  aria-selected={view === tab.key}
+                  aria-controls={`trip-panel-${tab.key}`}
+                  className={`relative min-h-10 truncate rounded-full px-1 text-[13px] font-bold whitespace-nowrap tabular-nums transition-colors sm:px-2 sm:text-sm ${
+                    view === tab.key ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
+                  }`}
+                  onClick={() => setView(tab.key)}
+                >
+                  <span aria-hidden="true" className="hidden sm:inline">
+                    {tab.icon}{' '}
+                  </span>
+                  {tab.label}
+                  {tab.count && <span className="ml-1 text-[11px] font-medium sm:text-xs">{tab.count}</span>}
+                </button>
+              ))}
+            </div>
+            <div ref={setAiSlot} className="shrink-0" />
           </div>
 
           {/* 行程規劃器切到行前任務時只隱藏不卸載：天數、選中的站與上方的導覽框都保留 */}
           <div id="trip-panel-plan" role="tabpanel" aria-labelledby="trip-tab-plan" hidden={view !== 'plan'} className="animate-tab-in">
-            <ItineraryPlanner goal={goal} guideSlot={guideSlot} />
+            <ItineraryPlanner goal={goal} guideSlot={guideSlot} aiSlot={aiSlot} visible={view === 'plan'} onShow={() => setView('plan')} />
           </div>
           {view === 'tasks' && (
             <div key="tasks" id="trip-panel-tasks" role="tabpanel" aria-labelledby="trip-tab-tasks" className="animate-tab-in space-y-6">
