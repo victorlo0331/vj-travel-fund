@@ -31174,7 +31174,489 @@ function hotSpring(b) {
   stroll(0.62, 0.74, P + 0.022, [1, 0], 0.05, 'viewBloom', 'viewRoseDeep', { hair: 'guestBrown', bun: true })
 }
 
+// ---------- 公園花園 ----------
+// 一片葉子：正反兩面都畫，法線一律朝上，才不會有一面全黑
+function twoSided(bins, token, a, c, d) {
+  const n = v3(0, 0, 0).crossVectors(c.clone().sub(a), d.clone().sub(a)).normalize()
+  if (n.y < 0) n.negate()
+  n.y += 0.6
+  n.normalize()
+  bins.tri(token, [a, c, d], [n])
+  bins.tri(token, [a, d, c], [n])
+}
+// 一朵五瓣小花：o 為花心、n 為朝向
+function smallBloom(bins, o, n, size, token, heart = 'gaHeart') {
+  const u = v3(n.y, -n.x, 0.03).cross(n).normalize()
+  const w = v3(0, 0, 0).crossVectors(n, u)
+  const spot = (a, r, up) => o.clone().addScaledVector(u, Math.cos(a) * r * size).addScaledVector(w, Math.sin(a) * r * size).addScaledVector(n, up * size)
+  const spin = hash2(o.x * 91, o.z * 77) * 6
+  for (let k = 0; k < 5; k += 1) {
+    const a = spin + k * 1.2566
+    bins.tri(token, [spot(a, 0.12, 0), spot(a - 0.52, 0.8, 0.22), spot(a, 1.05, 0.12)], [n])
+    bins.tri(token, [spot(a, 0.12, 0), spot(a, 1.05, 0.12), spot(a + 0.52, 0.8, 0.22)], [n])
+  }
+  for (let k = 0; k < 4; k += 1) bins.tri(heart, [spot(0, 0, 0.3), spot(k * HALF, 0.26, 0.1), spot((k + 1) * HALF, 0.26, 0.1)], [n])
+}
+// 花帶裡的一株：mound 矮叢小花、tulip 鬱金香、spike 飛燕草般的長花穗
+function bedPlant(bins, kind, x, y, z, s, token, seed) {
+  const h = (k) => hash2(seed + k * 1.7, x * 53 + z * 31)
+  const leaf = (a, len, up, wide) => {
+    const [dx, dz] = [Math.cos(a), Math.sin(a)]
+    const p = (t, side, q) => v3(x + dx * len * t - dz * side, y + q, z + dz * len * t + dx * side)
+    const g = ['gaLeaf', 'gaLeafLight', 'gaLeafDeep'][Math.floor(h(a) * 3)]
+    twoSided(bins, g, p(0, -wide * 0.5, -0.004), p(0, wide * 0.5, -0.004), p(0.55, wide, up * 0.8))
+    twoSided(bins, g, p(0, -wide * 0.5, -0.004), p(0.55, wide, up * 0.8), p(0.55, -wide, up * 0.8))
+    twoSided(bins, g, p(0.55, -wide, up * 0.8), p(0.55, wide, up * 0.8), p(1, 0, up))
+  }
+  const turn = h(9) * 6
+  if (kind === 'tulip') {
+    for (let k = 0; k < 3; k += 1) leaf(turn + k * 2.1, 0.026 * s, 0.045 * s, 0.0045 * s)
+    for (let k = 0; k < 2; k += 1) {
+      const top = v3(x + (h(k + 20) - 0.5) * 0.02, y + (0.052 + h(k + 21) * 0.018) * s, z + (h(k + 22) - 0.5) * 0.02)
+      twoSided(bins, 'gaLeaf', v3(x - 0.0014, y, z), v3(x + 0.0014, y, z), top)
+      for (let i = 0; i < 6; i += 1) { // 杯狀花朵
+        const [a, c] = [turn + i * 1.047, turn + (i + 1) * 1.047]
+        const at = (b, r, q) => v3(top.x + Math.cos(b) * r * s, top.y + q * s, top.z + Math.sin(b) * r * s)
+        const m = v3(Math.cos((a + c) / 2), 0.35, Math.sin((a + c) / 2)).normalize()
+        bins.tri(token, [at(a, 0.0015, -0.002), at(a, 0.0088, 0.0075), at(c, 0.0088, 0.0075)], [m])
+        bins.tri(token, [at(a, 0.0088, 0.0075), at((a + c) / 2, 0.0072, 0.021), at(c, 0.0088, 0.0075)], [m])
+      }
+    }
+  } else if (kind === 'spike') {
+    for (let k = 0; k < 4; k += 1) leaf(turn + k * 1.6, 0.024 * s, 0.03 * s, 0.004 * s)
+    const tall = (0.088 + h(3) * 0.03) * s
+    const [lx, lz] = [(h(4) - 0.5) * 0.02, (h(5) - 0.5) * 0.02]
+    twoSided(bins, 'gaLeafDeep', v3(x - 0.0016, y, z), v3(x + 0.0016, y, z), v3(x + lx, y + tall, z + lz))
+    for (let i = 0; i < 13; i += 1) {
+      const t = i / 12
+      const a = i * 2.4 + turn
+      const n = v3(Math.cos(a), 0.35, Math.sin(a)).normalize()
+      const r = 0.0085 * (1 - t * 0.7) * s
+      const o = v3(x + lx * t + Math.cos(a) * r, y + tall * (0.32 + t * 0.7), z + lz * t + Math.sin(a) * r)
+      const q = 0.0085 * (1 - t * 0.45) * s
+      const [u, w] = [v3(-Math.sin(a), 0, Math.cos(a)), v3(-Math.cos(a) * 0.35, 1, -Math.sin(a) * 0.35)]
+      const at = (e, f) => o.clone().addScaledVector(u, e * q).addScaledVector(w, f * q).addScaledVector(n, (Math.abs(e) + Math.abs(f)) * q * 0.3)
+      bins.tri(token, [at(-1, 0.1), at(0, -1), at(1, 0.1)], [n])
+      bins.tri(token, [at(-1, 0.1), at(1, 0.1), at(0, 1)], [n])
+    }
+  } else {
+    for (let k = 0; k < 5; k += 1) leaf(turn + k * 1.26, 0.03 * s, (0.016 + h(k) * 0.012) * s, 0.007 * s)
+    for (let k = 0; k < 6; k += 1) {
+      const a = turn + k * 1.13
+      const r = (k ? 0.0145 : 0.002) * s
+      const n = v3(Math.cos(a) * (k ? 0.55 : 0), 1, Math.sin(a) * (k ? 0.55 : 0)).normalize()
+      smallBloom(bins, v3(x + Math.cos(a) * r, y + (0.036 - (k ? 0.006 : 0) + h(k + 30) * 0.008) * s, z + Math.sin(a) * r), n, 0.0105 * s, token)
+    }
+  }
+}
+// 一條花帶：沿曲線一排排種，rows 由曲線往右手邊排，每排 [種類, 花色…]；ground(x, z) 為地面高度
+function flowerDrift(L, line, rows, ground, seed, { gap = 0.035, step = 0.031 } = {}) {
+  const bins = petalBins()
+  const curve = new CatmullRomCurve3(line.map(([x, z]) => v3(x, 0, z)), false, 'centripetal')
+  const len = curve.getLength()
+  rows.forEach(([kind, ...tokens], j) => {
+    const pitch = kind === 'tulip' ? step * 0.82 : kind === 'spike' ? step * 0.72 : step
+    const n = Math.floor(len / pitch)
+    for (let i = 0; i <= n; i += 1) {
+      const t = Math.min(1, Math.max(0, (i + (j % 2) * 0.5) / n))
+      const [p, d] = [curve.getPointAt(t), curve.getTangentAt(t)]
+      const off = (j - (rows.length - 1) / 2) * gap + (hash2(i, j + seed) - 0.5) * 0.011
+      const along = (hash2(i, j + seed + 5) - 0.5) * 0.011
+      const [x, z] = [p.x - d.z * off + d.x * along, p.z + d.x * off + d.z * along]
+      const end = Math.min(1, Math.min(i, n - i) * 0.12 + 0.76) // 兩端漸漸變矮
+      bedPlant(bins, kind, x, ground(x, z) - 0.001, z, end * (1.24 + hash2(i, seed + 8) * 0.26), tokens[Math.floor(hash2(i * 1.3, j + seed + 11) * tokens.length)], i + j * 57 + seed)
+    }
+  })
+  bins.done(L)
+}
+// 攀爬的玫瑰：沿任意方向的曲線長滿葉子與小花
+function climbRoses(L, points, seed, { r = 0.02, density = 1, tokens = ['gaCream', 'viewBloomPale', 'gaPink'] } = {}) {
+  const curve = new CatmullRomCurve3(points.map((p) => v3(...p)), false, 'centripetal')
+  const len = curve.getLength()
+  const bins = petalBins()
+  L.fine(new TubeGeometry(curve, Math.max(6, Math.round(len * 40)), 0.0032, 5), 'viewTrunk')
+  for (let i = 0, n = Math.round(len * 420 * density); i < n; i += 1) {
+    const p = curve.getPointAt((i + hash2(i, seed)) / (n + 1))
+    const m = v3(hash2(i, seed + 1) - 0.5, hash2(i, seed + 2) - 0.42, hash2(i, seed + 3) - 0.5).normalize()
+    const o = p.clone().addScaledVector(m, r * (0.55 + hash2(i, seed + 4) * 0.55))
+    if (i % 5 === 0) smallBloom(bins, o.addScaledVector(m, 0.004), m, 0.0115 + hash2(i, seed + 5) * 0.004, tokens[Math.floor(hash2(i, seed + 6) * tokens.length)])
+    else {
+      const u = v3(m.y, -m.x, 0.04).cross(m).normalize()
+      const w = v3(0, 0, 0).crossVectors(m, u)
+      const s = 0.011 + hash2(i, seed + 7) * 0.006
+      const g = ['gaLeaf', 'gaLeafLight', 'gaLeafDeep', 'gaLeaf'][i % 4]
+      const [a, c, d, e] = [o.clone().addScaledVector(u, -s), o.clone().addScaledVector(w, s * 0.5).addScaledVector(m, s * 0.25), o.clone().addScaledVector(u, s), o.clone().addScaledVector(w, -s * 0.5).addScaledVector(m, s * 0.25)]
+      bins.tri(g, [a, e, c], [m]); bins.tri(g, [e, d, c], [m]); bins.tri(g, [a, c, e], [m]); bins.tri(g, [e, c, d], [m])
+    }
+  }
+  bins.done(L)
+}
+// 垂柳：彎彎的樹幹與分枝，百來條柳枝拱起後垂下，每條都綴著一對對細葉
+const leafyWillow = (L, [x, z], y, s, turn = 0) => withTag({ kind: 'prop' }, () => {
+  const T = sized(placed(L, [x, y, z], turn), s)
+  T.fine(taperTube(smoothLine([[0, -0.015, 0], [0.02, 0.12, 0.005], [-0.012, 0.25, 0], [0.006, 0.38, 0.004]], 14), (t) => 0.026 - 0.012 * t + 0.009 * Math.max(0, 1 - t * 4), { sides: 10 }), 'viewTrunk')
+  const boughs = Array.from({ length: 9 }, (_, i) => {
+    const a = i * 2.4
+    const r = 0.075 + (i % 3) * 0.028
+    return [a, r, 0.5 + hash2(i, 5) * 0.06]
+  })
+  boughs.forEach(([a, r, h], i) => T.fine(taperTube(smoothLine([[0, 0.24 + (i % 4) * 0.03, 0], [Math.cos(a) * r * 0.45, 0.4, Math.sin(a) * r * 0.45], [Math.cos(a) * r, h, Math.sin(a) * r]], 8), (t) => 0.013 - 0.009 * t, { sides: 6 }), 'viewTrunk'))
+  const bins = petalBins()
+  for (let i = 0; i < 170; i += 1) {
+    const [ba, br, bh] = boughs[i % 9]
+    const a = i * 2.39996 + hash2(i, 1) * 0.5
+    const from = v3(Math.cos(ba) * br * (0.3 + hash2(i, 2) * 0.7), bh - 0.01 + hash2(i, 3) * 0.045, Math.sin(ba) * br * (0.3 + hash2(i, 2) * 0.7))
+    const reach = 0.045 + hash2(i, 4) * 0.075
+    const low = 0.12 + hash2(i, 6) * 0.17
+    const curve = new CatmullRomCurve3([from, from.clone().add(v3(Math.cos(a) * reach * 0.55, 0.026, Math.sin(a) * reach * 0.55)), from.clone().add(v3(Math.cos(a) * reach, -0.03, Math.sin(a) * reach)), v3(from.x + Math.cos(a) * reach * 1.14, (from.y + low) / 2, from.z + Math.sin(a) * reach * 1.14), v3(from.x + Math.cos(a) * reach * 1.1, low, from.z + Math.sin(a) * reach * 1.1)])
+    const n = 24
+    const out = v3(Math.cos(a), 0.8, Math.sin(a)).normalize()
+    const back = v3(-Math.cos(a), 0.8, -Math.sin(a)).normalize()
+    for (let k = 0; k < n; k += 1) {
+      const [p, q] = [curve.getPoint(k / n), curve.getPoint((k + 1) / n)]
+      const side = v3(-Math.sin(a), 0, Math.cos(a))
+      const g = ['gaWillow', 'gaLeafLight', 'gaWillow', 'gaWillowDeep'][Math.floor(hash2(i, k) * 4)]
+      for (const e of [-1, 1]) {
+        const tip = p.clone().addScaledVector(side, e * (0.0125 + hash2(k, i) * 0.004)).add(v3(0, -0.019, 0)).addScaledVector(out, 0.003)
+        const mid = p.clone().lerp(tip, 0.5)
+        const [m1, m2] = [mid.clone().add(v3(0, 0.0052, 0)), mid.clone().add(v3(0, -0.0052, 0))]
+        for (const tri of [[p, m1, tip], [p, tip, m2]]) { bins.tri(g, tri, [out]); bins.tri(g, [tri[0], tri[2], tri[1]], [back]) }
+      }
+      bins.tri('gaLeafDeep', [p, q, p.clone().addScaledVector(side, 0.0016)], [out])
+    }
+  }
+  bins.done(T)
+})
+// 修剪成圓球的黃楊
+function boxBall(L, bins, x, y, z, r, seed) {
+  L.fine(ball(r * 0.94, 14, 10), 'muHedgeDeep', [x, y + r * 0.66, z], [0, 0, 0], [1, 0.9, 1])
+  leafSkin(bins, Math.round(60 + r * r * 90000), 0.0115, seed, (u, v) => {
+    const q = 1 - v * 1.62
+    const [a, s] = [u * Math.PI * 2, Math.sqrt(Math.max(0, 1 - q * q))]
+    const n = v3(Math.cos(a) * s, q, Math.sin(a) * s)
+    return [v3(x + n.x * r, y + r * 0.66 + n.y * r * 0.9, z + n.z * r), n]
+  })
+}
+// 花園木橋：微拱的橋面、兩側交叉斜撐的欄杆
+function latticeBridge(L, a, c, width, rise) {
+  const w = Math.hypot(c[0] - a[0], c[2] - a[2])
+  const B = placed(L, [a[0], 0, a[2]], -Math.atan2(c[2] - a[2], c[0] - a[0]))
+  const y = (t) => a[1] + (c[1] - a[1]) * t + Math.sin(t * Math.PI) * rise
+  const n = Math.round(w / 0.032)
+  for (let i = 0; i < n; i += 1) {
+    const [t0, t1] = [i / n, (i + 1) / n]
+    B.fine(rbox(w / n - 0.003, 0.013, width, 0.002), ['gaPlank', 'gaPlankLight', 'gaPlank', 'gaPlankDeep'][Math.floor(hash2(i, 19) * 4)], [w * (t0 + t1) / 2, (y(t0) + y(t1)) / 2 - 0.0065, 0], [0, 0, Math.atan2(y(t1) - y(t0), w / n)])
+  }
+  for (const s of [-1, 1]) {
+    const z = s * (width / 2 - 0.004)
+    const line = (h, hw, hh, token) => { for (let i = 0; i < 16; i += 1) { const [t0, t1] = [i / 16, (i + 1) / 16]; B.fine(box(Math.hypot(w / 16, y(t1) - y(t0)) + 0.002, hh, hw), token, [w * (t0 + t1) / 2, (y(t0) + y(t1)) / 2 + h, z], [0, 0, Math.atan2(y(t1) - y(t0), w / 16)]) } }
+    line(-0.022, 0.016, 0.022, 'gaPlankDeep')
+    line(0.022, 0.01, 0.01, 'gaPlank')
+    line(0.112, 0.022, 0.013, 'gaPlankLight')
+    const m = Math.max(3, Math.round(w / 0.125))
+    for (let i = 0; i <= m; i += 1) {
+      const t = 0.02 + (i / m) * 0.96
+      const end = i === 0 || i === m
+      B.fine(rbox(end ? 0.024 : 0.015, end ? 0.145 : 0.125, end ? 0.024 : 0.015, 0.003), 'gaPlank', [w * t, y(t) + (end ? 0.063 : 0.048), z])
+      if (end) B.fine(rbox(0.031, 0.01, 0.031, 0.003), 'gaPlankLight', [w * t, y(t) + 0.139, z])
+      if (i === m) break
+      const q = 0.02 + ((i + 1) / m) * 0.96
+      for (const [h0, h1] of [[0.028, 0.104], [0.104, 0.028]]) B.strut([w * t, y(t) + h0, z], [w * q, y(q) + h1, z], 0.0042, 'gaPlankLight', false, 6)
+    }
+  }
+}
+// 圓頂花亭：階梯圓座、八根石柱與拱圈、石欄杆、帶肋圓頂與頂飾；入口朝 +z
+function domedGazebo(L, [x, y, z]) {
+  withTag({ kind: 'building' }, () => {
+    const G = placed(L, [x, y, z])
+    const R = 0.3
+    for (const [r, h, t] of [[0.42, 0.022, 'gaStoneDeep'], [0.385, 0.05, 'gaStone'], [0.35, 0.078, 'gaStoneLight']]) G.fine(cyl(r, r + 0.004, h + 0.03, 56), t, [0, (h - 0.03) / 2, 0])
+    const F = 0.078
+    for (let k = 1; k < 5; k += 1) G.fine(new TorusGeometry(0.066 * k, 0.0016, 4, 48).rotateX(HALF), 'gaStoneDeep', [0, F, 0])
+    for (let i = 0; i < 12; i += 1) G.fine(box(0.2, 0.0024, 0.0024), 'gaStoneDeep', [Math.cos(i * 0.5236) * 0.166, F, Math.sin(i * 0.5236) * 0.166], [0, -i * 0.5236, 0])
+    const H = 0.33
+    const chord = 2 * R * Math.sin(Math.PI / 8)
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i + 0.5) * (Math.PI / 4)
+      const C = placed(G, [Math.cos(a) * R, F, Math.sin(a) * R], -a)
+      C.fine(new LatheGeometry([[0.0001, 0], [0.031, 0], [0.031, 0.014], [0.026, 0.018], [0.026, 0.026], [0.0205, 0.032], [0.0185, 0.05], [0.0165, H - 0.05], [0.0185, H - 0.046], [0.017, H - 0.036], [0.027, H - 0.012], [0.03, H - 0.01], [0.03, H], [0.0001, H]].map(([r, q]) => new Vector2(r, q)), 22), 'gaStoneLight')
+      const b = i * (Math.PI / 4) + Math.PI / 4 // 兩柱之間（法線朝外）
+      const A = placed(G, [Math.cos(b) * R * Math.cos(Math.PI / 8), F, Math.sin(b) * R * Math.cos(Math.PI / 8)], HALF - b)
+      const arch = new Shape().moveTo(-chord / 2, H - 0.06).lineTo(-chord / 2, H + 0.06).lineTo(chord / 2, H + 0.06).lineTo(chord / 2, H - 0.06).lineTo(chord / 2 - 0.02, H - 0.06)
+      for (let k = 0; k <= 16; k += 1) { const q = (k / 16) * Math.PI; arch.lineTo(Math.cos(q) * (chord / 2 - 0.02), H - 0.06 + Math.sin(q) * 0.082) }
+      arch.closePath()
+      A.fine(new ExtrudeGeometry(arch, { depth: 0.026, bevelEnabled: false }).translate(0, 0, -0.013), 'gaStone')
+      A.fine(new TubeGeometry(new CatmullRomCurve3(Array.from({ length: 13 }, (_, k) => v3(Math.cos((k / 12) * Math.PI) * (chord / 2 - 0.02), H - 0.06 + Math.sin((k / 12) * Math.PI) * 0.082, 0.013))), 20, 0.0045, 6), 'gaStoneLight')
+      A.fine(rbox(0.016, 0.03, 0.034, 0.003), 'gaStoneLight', [0, H + 0.034, 0]) // 拱心石
+      if (Math.abs(b - HALF) < 0.1) continue // 入口
+      A.fine(rbox(chord - 0.03, 0.013, 0.028, 0.004), 'gaStoneLight', [0, 0.112, 0])
+      A.fine(rbox(chord - 0.03, 0.012, 0.026, 0.003), 'gaStone', [0, 0.012, 0])
+      for (let k = 0; k < 6; k += 1) A.fine(new LatheGeometry([[0.0055, 0.018], [0.0095, 0.036], [0.005, 0.066], [0.007, 0.08], [0.0055, 0.106]].map(([r, q]) => new Vector2(r, q)), 10), 'gaStoneLight', [(k - 2.5) * ((chord - 0.05) / 5.6), 0, 0])
+    }
+    const T = F + H + 0.06
+    for (const [r, h, dy, t] of [[0.325, 0.02, 0.01, 'gaStoneLight'], [0.345, 0.014, 0.027, 'gaStone'], [0.36, 0.012, 0.04, 'gaStoneLight'], [0.318, 0.03, 0.058, 'gaStone']]) G.fine(cyl(r, r, h, 56), t, [0, T + dy, 0])
+    const D = T + 0.07
+    const dome = Array.from({ length: 19 }, (_, k) => { const q = (k / 18) * HALF; return [Math.cos(q) * 0.312, Math.sin(q) * 0.285] })
+    G.fine(new LatheGeometry(dome.map(([r, q]) => new Vector2(Math.max(0.0001, r), q)), 64), 'gaDome', [0, D, 0])
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2
+      G.fine(new TubeGeometry(new CatmullRomCurve3(dome.slice(0, 18).map(([r, q]) => v3(Math.cos(a) * r, D + q, Math.sin(a) * r))), 22, 0.0062, 6), 'gaDomeLight')
+    }
+    G.fine(new TorusGeometry(0.313, 0.008, 7, 60).rotateX(HALF), 'gaDomeLight', [0, D + 0.003, 0])
+    G.fine(new LatheGeometry([[0.0001, 0], [0.052, 0], [0.052, 0.01], [0.034, 0.016], [0.03, 0.05], [0.042, 0.056], [0.04, 0.064], [0.026, 0.082], [0.008, 0.09], [0.008, 0.098], [0.015, 0.108], [0.013, 0.12], [0.0001, 0.136]].map(([r, q]) => new Vector2(r, q)), 24), 'gaDomeLight', [0, D + 0.278, 0])
+    // 亭內：花盆與一圈長凳
+    for (let i = 0; i < 8; i += 1) if (i !== 1) {
+      const b = i * (Math.PI / 4) + Math.PI / 4
+      G.fine(rbox(0.16, 0.012, 0.05, 0.004), 'gaPlankLight', [Math.cos(b) * 0.232, F + 0.046, Math.sin(b) * 0.232], [0, HALF - b, 0])
+      for (const s of [-1, 1]) G.fine(rbox(0.012, 0.04, 0.04, 0.003), 'gaStone', [Math.cos(b) * 0.232 - Math.sin(b) * s * 0.055, F + 0.02, Math.sin(b) * 0.232 + Math.cos(b) * s * 0.055], [0, HALF - b, 0])
+    }
+    G.fine(new LatheGeometry([[0.0001, 0], [0.026, 0], [0.018, 0.012], [0.03, 0.05], [0.034, 0.054], [0.0001, 0.054]].map(([r, q]) => new Vector2(r, q)), 18), 'gaStoneLight', [0, F, 0])
+    const posies = petalBins()
+    florets(G, posies, [0, F + 0.075, 0], [0.038, 0.034, 0.038], 70, 0.014, ['gaPink', 'gaCream', 'gaCoral'], 4, 'gaLeafDeep')
+    posies.done(G)
+    // 攀上柱子與簷口的玫瑰
+    const round = (from, to, r, q, wave) => Array.from({ length: 14 }, (_, k) => { const a = from + ((to - from) * k) / 13; return [Math.cos(a) * r, q + Math.sin(k * 1.9) * wave, Math.sin(a) * r] })
+    for (const [a, top] of [[3.53, 1], [2.75, 1], [0.39, 1], [5.89, 0.7]]) climbRoses(G, Array.from({ length: 9 }, (_, k) => [Math.cos(a + Math.sin(k * 1.4) * 0.07) * (R + 0.03), 0.06 + (k / 8) * (T - 0.02) * top, Math.sin(a + Math.sin(k * 1.4) * 0.07) * (R + 0.03)]), a * 7, { r: 0.028, density: 1.3 })
+    climbRoses(G, round(2.1, 3.9, 0.352, T + 0.05, 0.018), 31, { r: 0.028, density: 1.4 })
+    climbRoses(G, round(-0.45, 0.75, 0.352, T + 0.05, 0.018), 32, { r: 0.026, density: 1.3 })
+  })
+}
+// 玫瑰拱門：兩道圓拱、橫檔與滿滿的玫瑰；行人沿 z 穿過
+const roseArch = (L, [x, z], y, turn) => withTag({ kind: 'prop' }, () => {
+  const A = placed(L, [x, y, z], turn)
+  const [w, h] = [0.125, 0.27]
+  const hoop = Array.from({ length: 21 }, (_, i) => { const t = i / 20; return t < 0.3 ? [-w, (t / 0.3) * h] : t > 0.7 ? [w, ((1 - t) / 0.3) * h] : [-Math.cos(((t - 0.3) / 0.4) * Math.PI) * w, h + Math.sin(((t - 0.3) / 0.4) * Math.PI) * w * 1.02] })
+  for (const s of [-1, 1]) {
+    A.fine(new TubeGeometry(new CatmullRomCurve3(hoop.map(([px, py]) => v3(px, py, s * 0.052))), 40, 0.0055, 7), 'gaIron')
+    for (const e of [-1, 1]) A.fine(cyl(0.011, 0.013, 0.014, 10), 'gaStoneDeep', [e * w, 0.006, s * 0.052])
+  }
+  hoop.forEach(([px, py], i) => { if (i && i < 20) A.strut([px, py, -0.052], [px, py, 0.052], 0.0032, 'gaIron', false, 5) })
+  for (const [s, seed] of [[-0.05, 3], [0, 5], [0.05, 8]]) climbRoses(A, hoop.map(([px, py], i) => [px * 1.01, py + 0.015, s + Math.sin(i * 1.7 + seed) * 0.012]), seed, { r: 0.024, density: 0.9, tokens: ['gaPink', 'viewBloomPale', 'gaCream', 'gaCoral'] })
+})
+// 石造小鳥浴盆，盆裡有水
+const birdBath = (L, [x, z], y) => withTag({ kind: 'prop' }, () => {
+  const B = placed(L, [x, y, z])
+  B.fine(new LatheGeometry([[0.0001, -0.004], [0.06, -0.004], [0.06, 0.01], [0.045, 0.016], [0.026, 0.03], [0.018, 0.06], [0.025, 0.09], [0.016, 0.112], [0.03, 0.124], [0.078, 0.146], [0.082, 0.156], [0.074, 0.156], [0.05, 0.142], [0.0001, 0.138]].map(([r, q]) => new Vector2(r, q)), 32), 'gaStoneLight')
+  B.fine(cyl(0.069, 0.069, 0.002, 28), 'gaWater', [0, 0.151, 0])
+  const D = placed(B, [0.055, 0.157, 0.03], 2.4) // 停在盆邊的小鳥
+  D.fine(ball(0.0115, 10, 8), 'gaBird', [0, 0.01, 0], [0.35, 0, 0], [0.85, 0.85, 1.35])
+  D.fine(ball(0.0075, 10, 8), 'gaBird', [0, 0.02, 0.012])
+  D.fine(cone(0.0026, 0.007, 6), 'gaHeart', [0, 0.0195, 0.0215], [HALF, 0, 0])
+  D.fine(rbox(0.007, 0.0022, 0.02, 0.001), 'viewMapBlue', [0, 0.012, -0.021], [0.3, 0, 0])
+})
+// 野餐：格紋野餐巾、藤籃、抱枕、水果與翻開的書
+const picnicRug = (L, [x, z], y, turn) => withTag({ kind: 'prop' }, () => {
+  const P = placed(L, [x, y, z], turn)
+  const [cols, rows, s] = [14, 10, 0.036]
+  P.fine(box(cols * s + 0.014, 0.003, rows * s + 0.014), 'gaRug', [0, 0.0025, 0])
+  for (let i = 0; i < cols; i += 1) for (let j = 0; j < rows; j += 1) if ((i % 2) + (j % 2)) P.fine(box(s, 0.0014, s), i % 2 && j % 2 ? 'gaCheckDeep' : 'gaCheck', [(i - cols / 2 + 0.5) * s, 0.0044, (j - rows / 2 + 0.5) * s])
+  for (const e of [-1, 1]) for (let k = 0; k < 50; k += 1) P.fine(box(0.012, 0.0014, 0.0022), 'gaRug', [e * (cols * s * 0.5 + 0.012), 0.002, (k / 49 - 0.5) * rows * s]) // 流蘇
+  const Y = 0.005
+  const K = placed(P, [-0.15, Y, -0.075], 0.35) // 藤籃
+  for (let j = 0; j < 6; j += 1) for (let i = 0; i < 26; i += 1) {
+    const a = ((i + (j % 2) * 0.5) / 26) * Math.PI * 2
+    const [rx, rz] = [0.066 + j * 0.0018, 0.045 + j * 0.0014]
+    K.fine(rbox(0.0165, 0.0125, 0.007, 0.003), (i + j) % 2 ? 'gaWicker' : 'gaWickerLight', [Math.cos(a) * rx, 0.008 + j * 0.0112, Math.sin(a) * rz], [0, HALF - a, 0])
+  }
+  K.fine(cyl(1, 1, 0.006, 26), 'gaWickerDeep', [0, 0.006, 0], [0, 0, 0], [0.064, 1, 0.043])
+  K.fine(new TorusGeometry(1, 0.075, 6, 30).rotateX(HALF), 'gaWickerDeep', [0, 0.073, 0], [0, 0, 0], [0.075, 0.075, 0.052])
+  for (const s2 of [-1, 1]) K.fine(rbox(0.066, 0.006, 0.082, 0.003), 'gaWickerLight', [s2 * 0.035, 0.08, 0], [0, 0, s2 * -0.12])
+  K.fine(new TorusGeometry(0.06, 0.0048, 7, 22, Math.PI), 'gaWickerDeep', [0, 0.076, 0], [0, 0, 0], [1.05, 1.05, 1])
+  const pillow = (px, pz, turn2, lean, token, s2 = 1) => P.fine(ball(1, 18, 14), token, [px, Y + (lean ? 0.036 : 0.02) * s2, pz], [lean, turn2, 0], [0.047 * s2, 0.019 * s2, 0.045 * s2])
+  const cushion = (px, pz, turn2, lean, token) => { pillow(px, pz, turn2, lean, token); const Q = placed(P, [px, Y + (lean ? 0.036 : 0.018), pz], turn2); for (const a of [-1, 1]) for (const c of [-1, 1]) Q.fine(ball(0.011, 8, 6), token, [a * 0.036, lean ? Math.sin(-lean) * c * 0.034 : 0, c * 0.034 * Math.cos(lean)]) }
+  cushion(-0.02, -0.13, 0.15, 0.95, 'gaPillow')
+  cushion(0.085, -0.13, -0.1, 0.95, 'gaPillowPale')
+  cushion(-0.19, 0.09, 0.5, 0, 'gaPillow')
+  const dish = (px, pz, r) => P.fine(new LatheGeometry([[0.0001, 0], [r * 0.6, 0], [r, 0.007], [r * 0.97, 0.009], [r * 0.6, 0.004], [0.0001, 0.004]].map(([a, q]) => new Vector2(a, q)), 24), 'linen', [px, Y, pz])
+  dish(0.02, 0.0, 0.043)
+  ;[[0, 0, 'viewRose'], [0.018, 0.006, 'gaCoral'], [-0.017, 0.007, 'gaYellow'], [0.004, -0.019, 'gaLeafLight'], [0.003, 0.021, 'gaPeach']].forEach(([a, c, t], i) => { P.fine(ball(0.0125, 12, 9), t, [0.02 + a, Y + (i ? 0.014 : 0.026), c]); P.fine(cyl(0.001, 0.001, 0.006, 4), 'viewTrunk', [0.02 + a, Y + (i ? 0.0275 : 0.0395), c]) })
+  dish(0.18, -0.03, 0.04)
+  for (let i = 0; i < 9; i += 1) P.fine(ball(0.0085, 10, 8), ['viewRose', 'gaViolet', 'viewRoseLight'][i % 3], [0.18 + Math.cos(i * 2.4) * 0.004 * i * 0.7, Y + 0.012 + (i < 3 ? 0.009 : 0), -0.03 + Math.sin(i * 2.4) * 0.004 * i * 0.7])
+  for (const [px, pz] of [[0.1, 0.035], [0.13, 0.1]]) { // 茶杯
+    P.fine(cyl(0.02, 0.013, 0.0035, 18), 'linen', [px, Y + 0.002, pz])
+    P.fine(new LatheGeometry([[0.0001, 0], [0.007, 0], [0.0125, 0.008], [0.0135, 0.018], [0.0118, 0.018], [0.0105, 0.009], [0.0001, 0.008]].map(([a, q]) => new Vector2(a, q)), 18), 'gaCup', [px, Y + 0.003, pz])
+    P.fine(cyl(0.0108, 0.0108, 0.001, 14), 'cafeCoffee', [px, Y + 0.017, pz])
+  }
+  const B = placed(P, [-0.03, Y, 0.115], -0.3) // 翻開的書
+  for (const s2 of [-1, 1]) { B.fine(rbox(0.045, 0.006, 0.06, 0.002), 'linen', [s2 * 0.0215, 0.006, 0], [0, 0, s2 * 0.1]); B.fine(box(0.047, 0.0016, 0.064), 'viewRose', [s2 * 0.0225, 0.0022, 0], [0, 0, s2 * 0.1]); for (let k = 0; k < 6; k += 1) B.fine(box(0.032, 0.0006, 0.002), 'viewStoneDeep', [s2 * 0.0215, 0.0098, -0.021 + k * 0.0082], [0, 0, s2 * 0.1]) }
+})
+
+// 公園花園：緩坡上的圓頂花亭、野餐草坪、睡蓮小溪與兩座木橋，四周是一層層的花帶
+function flowerGarden(b) {
+  const L = unlined(plinth(b, '公園花園', 3.2, 1.3, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R, P] = [1.55, 0.36, 0.3]
+  const W = P - 0.045 // 水面
+  const inset = insetOf(M, R)
+  const C = [0.92, -0.9] // 花亭
+  const streamPts = [[-1.75, 0.22], [-1.2, 0.22], [-0.82, 0.34], [-0.45, 0.56], [-0.12, 0.6], [0.25, 0.53], [0.6, 0.5], [0.95, 0.58], [1.3, 0.76], [1.8, 0.9]]
+  const stream = smoothLine(streamPts.map(([x, z]) => [x, 0, z]), 90).map((p) => [p.x, p.z])
+  const toStream = nearestOf(stream)
+  const water = (x, z) => 0.135 + 0.055 * Math.exp(-(((x + 0.62) / 0.3) ** 2)) + 0.05 * Math.exp(-(((x - 0.62) / 0.35) ** 2)) + Math.sin(x * 13) * 0.008 - toStream(x, z)
+  const trail = (pts) => nearestOf(smoothLine(pts.map(([x, z]) => [x, 0, z]), 70).map((p) => [p.x, p.z]))
+  const gravel = trail([[0.1, -1.0], [-0.2, -1.08], [-0.62, -1.1], [-0.98, -0.88], [-1.16, -0.5], [-1.2, -0.05]])
+  const cobble = [trail([[0.92, -0.08], [0.72, 0.0], [0.35, 0.03], [0.04, 0.12], [-0.12, 0.33]]), trail([[0.0, 0.12], [-0.4, 0.08], [-0.85, 0.04], [-1.12, -0.12]]), trail([[-0.1, 0.9], [0.0, 1.12], [0.08, 1.34], [0.1, 1.7]]), trail([[-1.2, 0.5], [-1.28, 0.62], [-1.42, 0.69], [-1.75, 0.7]])]
+  const onGravel = (x, z) => 0.072 + Math.sin(x * 11 + z * 7) * 0.005 - gravel(x, z)
+  const onCobble = (x, z) => 0.082 + Math.sin(x * 9 - z * 13) * 0.005 - Math.min(...cobble.map((t) => t(x, z)))
+  const height = remember((x, z) => {
+    const g = Math.hypot(x - C[0], z - C[1])
+    let y = P + 0.17 * ramp(0.86, 0.46, g) + (Math.sin(x * 4.3 + z * 2) * 0.006 + Math.sin(z * 5.1 - x) * 0.005) * ramp(0.04, 0.12, Math.min(-onGravel(x, z), -onCobble(x, z))) * ramp(0.3, 0.46, Math.hypot(x + 0.3, z + 0.55))
+    y += 0.05 * ramp(0.3, 0.0, inset(x, z)) * ramp(0.2, -0.6, z + x * 0.2) * ramp(0.46, 0.8, g) // 後方與左側微微隆起
+    const k = ramp(-0.035, 0.05, water(x, z))
+    return y + (P - 0.115 - y) * k
+  })
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.009 + Math.sin(z * 57 - x * 23) * 0.008
+  terrain(L, { M, R, N: 124, height, base: 'gaGrass', zones: [
+    ['gaBed', (x, z) => water(x, z) + 0.004],
+    ['gaBank', (x, z) => water(x, z) + 0.026 + speck(x, z) * 0.4],
+    ['gaMortar', (x, z) => onCobble(x, z)],
+    ['gaGravel', (x, z) => onGravel(x, z) + speck(x, z) * 0.3],
+    ['gaGrassLight', (x, z) => Math.sin(x * 5.3 + 0.6) * Math.cos(z * 4.6 + x) - 0.25 + speck(x, z) * 7],
+    ['gaGrassDeep', (x, z) => Math.sin(x * 3.9 - 1.2) * Math.sin(z * 5.2 + 0.8) - 0.42 + speck(x, z) * 7],
+  ] })
+  terrainSides(L, { M, R, height, strata: [
+    ['viewSoilDeep', (x, z, y, u) => y * 0.26 + Math.sin(u * 5) * 0.01],
+    ['viewSoil', (x, z, y, u) => y * 0.52 + Math.sin(u * 4 + 1) * 0.01],
+    ['gaBank', (x, z, y, u) => y - 0.07 + Math.sin(u * 13) * 0.006],
+    ['gaGrassDeep', () => 9],
+  ] })
+  terrain(L, { M: M - 0.004, R, N: 90, height: () => W, base: 'gaWater', clip: (x, z) => water(x, z) + 0.004 })
+  // ---- 鋪面：卵石步道、碎石、草葉 ----
+  const free = (x, z, pad) => inset(x, z) > pad
+  let laid = 0
+  for (let i = 0; i < 74; i += 1) for (let j = 0; j < 74; j += 1) {
+    const [x, z] = [-1.54 + i * 0.042 + (hash2(i, j) - 0.5) * 0.013 + (j % 2) * 0.021, -1.54 + j * 0.042 + (hash2(j, i) - 0.5) * 0.013]
+    if (onCobble(x, z) < 0.014 || water(x, z) > -0.03 || !free(x, z, 0.02)) continue
+    laid += 1
+    const s = 0.0215 + hash2(i, j + 3) * 0.004
+    L.fine(cyl(s * 0.86, s, 0.012, 8), ['gaCobble', 'gaCobbleLight', 'gaCobbleDeep', 'gaCobbleRose'][Math.floor(hash2(i * 3, j) * 4)], [x, height(x, z) + 0.002, z], [0, laid, 0], [1, 1, 0.8 + hash2(i, j + 6) * 0.25])
+  }
+  const lawns = new Map() // 草葉依小方格分開合併，高低起伏的地方才不會被當成同一大塊
+  for (let i = 0; i < 15000; i += 1) {
+    const [x, z] = [(hash2(i, 1) - 0.5) * 3.08, (hash2(i, 2) - 0.5) * 3.08]
+    if (!free(x, z, 0.012) || onCobble(x, z) > -0.006 || onGravel(x, z) > -0.004 || water(x, z) > -0.028 || Math.hypot(x - C[0], z - C[1]) < 0.43) continue
+    const [y, a, s] = [height(x, z), hash2(i, 3) * 6.28, 0.011 + hash2(i, 4) * 0.011]
+    const n = v3(Math.cos(a) * 0.2, 1, Math.sin(a) * 0.2).normalize()
+    const cell = `${Math.floor(x / 0.2)},${Math.floor(z / 0.2)}`
+    if (!lawns.has(cell)) lawns.set(cell, petalBins())
+    const lawn = lawns.get(cell)
+    for (const d of [0, 2.2]) {
+      const [u, w] = [v3(Math.cos(a + d) * 0.0042, 0, Math.sin(a + d) * 0.0042), v3(-Math.sin(a + d) * 0.005, s, Math.cos(a + d) * 0.005)]
+      const o = v3(x, y - 0.002, z)
+      const [p, q, t] = [o.clone().sub(u), o.clone().add(u), o.clone().add(w)]
+      const token = ['gaBlade', 'gaBladeLight', 'gaBlade', 'gaBladeDeep'][i % 4]
+      lawn.tri(token, [p, q, t], [n])
+      lawn.tri(token, [q, p, t], [n])
+    }
+  }
+  lawns.forEach((lawn) => lawn.done(L))
+  for (let i = 0; i < 260; i += 1) { // 碎石步道上的小石粒
+    const [x, z] = [-1.3 + hash2(i, 31) * 1.5, -1.25 + hash2(i, 32) * 1.3]
+    if (onGravel(x, z) > 0.012) L.fine(ball(0.0052, 6, 4), i % 2 ? 'gaCobbleLight' : 'gaCobbleDeep', [x, height(x, z) + 0.0006, z], [0, i, 0], [1.2, 0.55, 1])
+  }
+
+  // ---- 花亭與上坡的石階 ----
+  domedGazebo(L, [C[0], P + 0.166, C[1]])
+  withTag({ kind: 'steps' }, () => {
+    for (const [dx, dz] of [[0, 1], [-1, 0]]) for (let i = 0; i < 6; i += 1) {
+      const d = 0.49 + i * 0.058
+      const S = placed(L, [C[0] + dx * d, 0, C[1] + dz * d], Math.atan2(dx, dz))
+      const y = P + 0.168 - i * 0.027
+      for (const [u, k] of [[-0.28, 0.42], [0.22, 0.54]]) S.fine(rbox(0.2 * k - 0.003, 0.034, 0.066, 0.005), ['gaCobbleLight', 'gaCobble', 'gaCobbleRose'][(i + (u > 0 ? 1 : 0)) % 3], [u * 0.2, y - 0.016, 0])
+      S.fine(box(0.19, 0.06, 0.06), 'gaCobbleDeep', [0, y - 0.055, -0.002])
+    }
+  })
+  withTag({ kind: 'prop' }, () => { // 石階兩側的鐵扶手
+    for (const s of [-1, 1]) {
+      const line = Array.from({ length: 9 }, (_, i) => { const t = i / 8; return v3(C[0] + s * (0.118 + t * 0.015), P + 0.168 + 0.105 - t * 0.15 - (t === 1 ? 0.02 : 0), C[1] + 0.47 + t * 0.35) })
+      L.fine(new TubeGeometry(new CatmullRomCurve3(line), 24, 0.0062, 7), 'gaIron')
+      line.forEach((p, i) => { const y = height(p.x, p.z); L.fine(cyl(i % 4 ? 0.0032 : 0.006, i % 4 ? 0.0032 : 0.006, p.y - y + 0.004, 7), 'gaIron', [p.x, (p.y + y) / 2, p.z]) })
+    }
+  })
+  // ---- 橋 ----
+  withTag({ kind: 'bridge' }, () => latticeBridge(L, [-0.12, P + 0.024, 0.33], [-0.1, P + 0.024, 0.88], 0.2, 0.06))
+  withTag({ kind: 'bridge' }, () => latticeBridge(L, [-1.2, P + 0.024, -0.06], [-1.2, P + 0.024, 0.5], 0.2, 0.06))
+
+  // ---- 花帶 ----
+  const arc = (r, from, to, n = 7) => Array.from({ length: n }, (_, i) => { const a = ((from + ((to - from) * i) / (n - 1)) * Math.PI) / 180; return [C[0] + Math.cos(a) * r, C[1] + Math.sin(a) * r] })
+  flowerDrift(L, arc(0.6, 108, 163), [['mound', 'gaCoral', 'gaPink'], ['mound', 'gaCoral', 'gaPink'], ['mound', 'gaCream', 'linen'], ['mound', 'gaCream', 'linen'], ['mound', 'gaCream', 'viewBloomPale']], height, 1)
+  flowerDrift(L, arc(0.76, 104, 128, 4), [['spike', 'gaLilac', 'gaViolet'], ['spike', 'gaViolet', 'gaBlue'], ['spike', 'gaLilac', 'gaBlue']], height, 2)
+  flowerDrift(L, arc(0.6, 73, 46, 5), [['mound', 'gaPeach', 'gaCoral'], ['mound', 'gaPeach', 'gaYellow'], ['mound', 'gaPink'], ['spike', 'gaViolet', 'gaBlue'], ['spike', 'gaLilac']], height, 3)
+  flowerDrift(L, [[0.98, 0.14], [1.15, 0.1], [1.36, 0.14]], [['mound', 'gaCream', 'linen'], ['spike', 'gaViolet', 'gaBlue'], ['mound', 'gaPink', 'gaCoral'], ['mound', 'gaRed', 'gaPink'], ['mound', 'gaPink']], height, 4)
+  flowerDrift(L, [[-1.41, -0.98], [-1.43, -0.6], [-1.39, -0.2]], [['tulip', 'gaPink', 'gaPeach'], ['tulip', 'gaCoral', 'gaPink'], ['spike', 'gaLilac', 'gaBlue'], ['tulip', 'gaPeach', 'gaCream']], height, 5)
+  flowerDrift(L, [[-0.52, -1.42], [-0.3, -1.43]], [['mound', 'gaCream', 'linen'], ['mound', 'gaLilac', 'viewBloomPale'], ['mound', 'gaCream']], height, 6)
+  flowerDrift(L, [[-0.95, -0.72], [-1.0, -0.48], [-0.9, -0.27], [-0.72, -0.16]], [['mound', 'gaYellow', 'gaCream'], ['mound', 'gaLilac', 'gaViolet'], ['mound', 'gaCoral', 'gaPink']], height, 7)
+  flowerDrift(L, [[-1.02, 0.8], [-0.7, 0.96], [-0.36, 1.12]], [['spike', 'gaLilac', 'gaViolet'], ['tulip', 'gaPeach', 'gaCoral'], ['tulip', 'gaPink', 'gaPeach'], ['mound', 'gaPink', 'gaCoral'], ['mound', 'gaCoral', 'gaRed']], height, 8)
+  flowerDrift(L, [[-1.24, 1.06], [-0.92, 1.28], [-0.5, 1.4], [-0.2, 1.42]], [['mound', 'gaCream', 'gaYellow'], ['mound', 'gaPink', 'gaCoral'], ['mound', 'gaLilac', 'gaViolet'], ['mound', 'gaLilac', 'viewBloomPale']], height, 9)
+  flowerDrift(L, [[-1.36, 1.24], [-1.2, 1.38], [-0.98, 1.45]], [['tulip', 'gaPeach', 'gaCream'], ['mound', 'gaCoral', 'gaPink']], height, 13)
+  flowerDrift(L, [[1.18, 1.1], [1.2, 1.28], [1.02, 1.39], [0.7, 1.41], [0.4, 1.42]], [['mound', 'gaCream', 'gaYellow'], ['mound', 'gaCoral', 'gaPeach'], ['mound', 'gaRed', 'gaPink'], ['mound', 'gaLilac'], ['spike', 'gaLilac', 'gaBlue']], height, 10)
+  flowerDrift(L, [[0.2, 0.2], [0.42, 0.16], [0.68, 0.17]], [['mound', 'gaCoral', 'gaPeach'], ['mound', 'gaPink', 'gaYellow'], ['spike', 'gaLilac', 'gaViolet']], height, 11)
+  flowerDrift(L, [[-0.9, 0.12], [-0.66, 0.21], [-0.42, 0.24]], [['tulip', 'gaPink', 'gaCoral'], ['spike', 'gaLilac', 'gaViolet']], height, 12)
+
+  // ---- 黃楊球、花叢與樹 ----
+  const topiary = (x, z, r, i) => {
+    const leaves = petalBins()
+    boxBall(L, leaves, x, height(x, z) + 0.002, z, r, i + x * 9)
+    leaves.done(L)
+  }
+  withTag({ kind: 'prop' }, () => arc(0.9, 122, 168, 10).forEach(([x, z], i) => topiary(x, z, 0.05, i)))
+  ;[[-1.44, -1.13, 0.07], [-1.31, -1.12, 0.05], [-1.08, -1.41, 0.07], [-0.93, -1.43, 0.055], [0.1, -1.44, 0.07], [0.24, -1.45, 0.05], [-1.36, 0.0, 0.05], [-1.17, 0.88, 0.065], [-0.2, 1.24, 0.06], [0.27, 1.42, 0.06], [1.42, 0.98, 0.055], [0.82, -1.45, 0.05], [0.93, -1.46, 0.05], [1.07, -1.44, 0.065], [1.42, -0.01, 0.055], [1.36, -1.3, 0.06], [-1.38, 1.0, 0.055], [1.28, -1.46, 0.0]].forEach(([x, z, r], i) => r && withTag({ kind: 'prop' }, () => topiary(x, z, r, i + 20)))
+  for (const [i, [x, z, r, t]] of [[0.52, -1.42, 0.075, ['gaPink', 'viewBloomPale', 'gaCoral', 'gaLeafDeep']], [0.685, -1.44, 0.052, ['gaCream', 'linen', 'gaCream', 'gaLeafDeep']], [1.24, -1.4, 0.07, ['gaCoral', 'gaPink', 'viewBloomPale', 'gaLeafDeep']], [1.44, -1.14, 0.06, ['gaPink', 'gaCream', 'gaPink', 'gaLeafDeep']], [-1.44, -1.26, 0.0, []], [-1.06, 0.66, 0.05, ['gaCream', 'linen', 'gaCream', 'gaLeafDeep']], [0.14, 0.78, 0.055, ['gaPink', 'viewBloomPale', 'gaCoral', 'gaLeafDeep']], [-0.3, 0.86, 0.045, ['gaYellow', 'gaCream', 'gaYellow', 'gaLeafDeep']], [0.98, 0.86, 0.05, ['gaPink', 'gaCream', 'viewBloomPale', 'gaLeafDeep']], [-0.28, 0.27, 0.04, ['gaCream', 'viewBloomPale', 'gaPink', 'gaLeafDeep']]].entries()) if (r) withTag({ kind: 'prop' }, () => puffBush(L, [x, z], height(x, z) - 0.002, r, t, i + 3))
+  const tree = (x, z, s, tokens, core, turn) => puffTree(L, [x, z], height(x, z) + 0.016, s, tokens, core, turn)
+  tree(-1.27, -1.3, 0.92, ['viewBloomPale', 'gaBlush', 'viewBloomPale', 'viewBloomLight'], 'viewBloom', 0.4)
+  tree(-0.74, -1.4, 0.95, ['viewRoseLight', 'gaCoral', 'viewBloom', 'viewRoseLight'], 'viewRose', 1.3)
+  tree(0.32, -1.35, 0.7, ['gaPink', 'viewBloomPale', 'viewBloomLight', 'gaPink'], 'viewBloomDeep', 2.2)
+  tree(1.45, -0.58, 0.78, ['gaPink', 'viewBloom', 'viewBloomLight', 'gaPink'], 'viewBloomDeep', 0.9)
+  tree(1.42, -0.2, 0.9, ['gaPeach', 'viewBloomLight', 'gaPeach', 'viewBloomPale'], 'viewBloom', 2.8)
+  tree(1.42, 1.16, 0.78, ['gaPink', 'viewBloomPale', 'viewBloomLight', 'gaPink'], 'viewBloomDeep', 1.7)
+  leafyWillow(L, [-0.12, -1.38], height(-0.12, -1.38) + 0.006, 1.05, 0.5)
+  leafyWillow(L, [1.38, 0.36], height(1.38, 0.36) + 0.006, 1.15, 2)
+
+  // ---- 溪裡：睡蓮、踏石、岸石、水草、天鵝與水鴨 ----
+  lotusPads(L, W, [[-1.32, 0.24, 0.036], [-1.42, 0.17, 0.028], [-1.02, 0.25, 0.034], [-0.94, 0.33, 0.026], [-0.86, 0.42, 0.03], [-0.44, 0.66, 0.03], [0.82, 0.42, 0.04], [0.9, 0.5, 0.032], [0.74, 0.48, 0.03], [0.98, 0.52, 0.034], [0.86, 0.6, 0.028], [1.16, 0.64, 0.036], [1.24, 0.72, 0.028], [1.38, 0.76, 0.03]], [[-1.36, 0.22, 1.7], [-0.97, 0.3, 1.7], [0.86, 0.45, 1.9], [1.2, 0.68, 1.7]])
+  for (const [i, [x, z]] of [[0.42, 0.66], [0.38, 0.56], [0.5, 0.6], [0.45, 0.48], [0.55, 0.5], [0.52, 0.41], [0.36, 0.46]].entries()) L.fine(facetRock(0.082, 0.05, 0.066, i + 40, 9, 0.35), i % 3 ? 'viewRockLight' : 'viewStone', [x, W - 0.008, z], [0, i * 1.3, 0])
+  stream.forEach(([x, z], i) => {
+    if (i % 3 || Math.abs(x) > 1.5) return
+    const [ax, az] = stream[Math.min(i + 1, stream.length - 1)]
+    const l = Math.hypot(ax - x, az - z) || 1
+    for (const s of [-1, 1]) {
+      if (hash2(i, s + 71) < 0.36) continue
+      const reach = water(x, z) + toStream(x, z) + 0.006
+      const [px, pz] = [x - (s * (az - z) * reach) / l, z + (s * (ax - x) * reach) / l]
+      if (!free(px, pz, 0.05) || Math.abs(px + 0.11) < 0.17 || Math.abs(px + 1.2) < 0.17) continue
+      const r = 0.026 + hash2(i, s + 72) * 0.026
+      if (hash2(i, s + 73) < 0.62) L.fine(facetRock(r * 2.3, r * 1.5, r * 1.9, i + 300 + s, 10, 0.4), viewRock(i + s), [px, W + 0.012, pz], [0, i, 0])
+      else for (let k = 0; k < 12; k += 1) { // 水草
+        const a = k * 2.4
+        L.fine(leafBlade(0.07 + hash2(k, i) * 0.045, 0.0046, { droop: 0.5, rise: 1.7, segments: 5 }), ['gaLeaf', 'gaLeafLight', 'gaLeafDeep'][k % 3], [px + Math.cos(a) * 0.012, W - 0.004, pz + Math.sin(a) * 0.012], [0, a, 0])
+      }
+    }
+  })
+  for (const [cx, cz, rx, rz, phase, white] of [[-0.62, 0.47, 0.1, 0.045, 0.4, true], [-0.62, 0.47, 0.1, 0.045, 3.3, true]]) {
+    const swim = { type: 'swim', cx, cz, rx, rz, phase, dir: 1, ms: 26000 }
+    const { x, z } = swimPose(swim, 0)
+    withTag({ kind: 'person' }, () => mallardBody(sized(L.rig([x, W, z], swim), 2), white))
+  }
+
+  // ---- 野餐、長椅、玫瑰拱門與小物 ----
+  picnicRug(L, [-0.3, -0.52], P + 0.002, 0.0)
+  slattedBench(L, [-0.45, -1.25], height(-0.45, -1.25) + 0.001, 0)
+  slattedBench(L, [1.4, -0.9], height(1.4, -0.9) + 0.002, -HALF)
+  roseArch(L, [0.05, 1.2], P + 0.002, -0.25)
+  birdBath(L, [0.72, 1.06], height(0.72, 1.06))
+  shopStreetLamp(sized(placed(L, [-0.42, height(-0.42, -0.06), -0.06]), 0.62), [0, 0], 0, 0.62)
+  for (const [i, [x, z, r]] of [[-0.56, -0.08, 0.042], [0.3, 1.22, 0.045], [-0.14, 1.08, 0.045]].entries()) flowerPot(L, [x, z], height(x, z) + 0.001, r, i + 2, ['gaPink', 'gaCoral', 'gaCream'])
+  // ---- 散步的人與蝴蝶 ----
+  const stroll = (x, z, dir, amp, look, y = height(x, z) + 0.008) => withTag({ kind: 'person' }, () => cafeGuest(L.rig([x, y, z], { type: 'walk', dir, amp, laps: 1, steps: 12 }), look, 0.235, { stride: 0.16 }))
+  stroll(0.38, 0.03, [1, 0], 0.1, { top: 'viewRoseLight', pants: 'guestRose', hair: 'guestBrown', skirt: true, long: true })
+  stroll(-0.86, -1.0, [0.86, -0.5], 0.08, { top: 'guestTeal', pants: 'guestSand', hair: 'guestShoe' })
+  flutter(L, [[-0.8, P + 0.2, -0.3], [-0.62, P + 0.15, -0.2], [-0.7, P + 0.24, -0.02], [-0.92, P + 0.2, -0.12]], 'gaCream', 0)
+  flutter(L, [[0.5, P + 0.18, 1.2], [0.75, P + 0.24, 1.25], [1.0, P + 0.17, 1.2], [0.8, P + 0.22, 1.36]], 'viewRoseLight', 0.4)
+  flutter(L, [[0.3, P + 0.28, -0.3], [0.5, P + 0.22, -0.36], [0.58, P + 0.3, -0.16], [0.36, P + 0.25, -0.12]], 'gaLilac', 0.7)
+}
+
 export const DIORAMAS = {
+  cat_garden: flowerGarden,
   cat_onsen: hotSpring,
   cat_beach: sunnyBeach,
   cat_museum: grandMuseum,

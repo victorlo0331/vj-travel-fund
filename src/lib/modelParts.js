@@ -1057,6 +1057,57 @@ export const SWATCHES = {
   onsenWater: ['#93B8AC', 'lagoon'],
   onsenFall: ['#D5E8E2', 'satin'],
   onsenIndigo: ['#6D7893', 'matte'],
+  // 公園花園：草地、花帶、石造花亭與木橋
+  gaGrass: ['#A3AA78', 'matte'],
+  gaGrassLight: ['#B1B686', 'matte'],
+  gaGrassDeep: ['#929B69', 'matte'],
+  gaBlade: ['#A0A872', 'matte'],
+  gaBladeLight: ['#B5BB88', 'matte'],
+  gaBladeDeep: ['#8B9562', 'matte'],
+  gaLeaf: ['#8A9A68', 'matte'],
+  gaLeafLight: ['#A3B07E', 'matte'],
+  gaLeafDeep: ['#72835A', 'matte'],
+  gaWillowDeep: ['#84965F', 'matte'],
+  gaWillow: ['#9DAE78', 'matte'],
+  gaBank: ['#A8917F', 'matte'],
+  gaBed: ['#9FAE9C', 'matte'],
+  gaWater: ['#7FAAA8', 'lagoon'],
+  gaMortar: ['#C7B5A4', 'matte'],
+  gaCobble: ['#BFB0A4', 'matte'],
+  gaCobbleLight: ['#D3C6BA', 'matte'],
+  gaCobbleDeep: ['#A99B90', 'matte'],
+  gaCobbleRose: ['#C9AFA6', 'matte'],
+  gaGravel: ['#D6C2B0', 'matte'],
+  gaStone: ['#DDBDB4', 'matte'],
+  gaStoneLight: ['#EAD2C8', 'matte'],
+  gaStoneDeep: ['#C5A39B', 'matte'],
+  gaDome: ['#CF969B', 'satin'],
+  gaDomeLight: ['#DDADAF', 'satin'],
+  gaPlank: ['#C29A8C', 'matte'],
+  gaPlankLight: ['#D2AFA1', 'matte'],
+  gaPlankDeep: ['#A67F73', 'matte'],
+  gaIron: ['#7B7D79', 'satin'],
+  gaCoral: ['#DC8A84', 'matte'],
+  gaPink: ['#E2A2AC', 'matte'],
+  gaPeach: ['#EBB392', 'matte'],
+  gaCream: ['#F3E7C9', 'matte'],
+  gaYellow: ['#EACB82', 'matte'],
+  gaRed: ['#C8686F', 'matte'],
+  gaLilac: ['#C5AFD6', 'matte'],
+  gaViolet: ['#A08CC4', 'matte'],
+  gaBlue: ['#9AA5D4', 'matte'],
+  gaBlush: ['#EBCFC6', 'matte'],
+  gaHeart: ['#E3BE6E', 'matte'],
+  gaBird: ['#8FA9B8', 'matte'],
+  gaRug: ['#F1E6DA', 'matte'],
+  gaCheck: ['#E3BDBB', 'matte'],
+  gaCheckDeep: ['#CF9A9C', 'matte'],
+  gaPillow: ['#D79AA0', 'matte'],
+  gaPillowPale: ['#EBCBC8', 'matte'],
+  gaCup: ['#DDA6A8', 'glaze'],
+  gaWicker: ['#B98A62', 'matte'],
+  gaWickerLight: ['#CDA27A', 'matte'],
+  gaWickerDeep: ['#9A6F4E', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -1084,7 +1135,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'seaTealLight', 'seaTealMid', 'seaTeal', 'seaTealDeep', 'onsenWater', 'uniLake', 'lagoonDeep'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'seaTealLight', 'seaTealMid', 'seaTeal', 'seaTealDeep', 'onsenWater', 'gaWater', 'uniLake', 'lagoonDeep'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -1179,7 +1230,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'onsenWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'onsenWater' || token === 'gaWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }

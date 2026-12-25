@@ -33,6 +33,7 @@ const DETAILS = {
   cat_museum: ['圓頂博物館', '美術館與博物館'],
   cat_beach: ['海風沙灘', '海灘與海水浴場'],
   cat_onsen: ['花見溫泉', '溫泉與湯屋'],
+  cat_garden: ['花漾花園', '公園、花園與植物園'],
   cat_park: ['遊樂園', '娛樂與樂園'],
   cat_shop: ['街角小店', '商圈與購物'],
   cat_default: ['山丘觀景亭', '其他景點'],
