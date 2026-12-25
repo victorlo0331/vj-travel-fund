@@ -1,6 +1,6 @@
 // 微縮導覽框的模型設定表：「特殊地標優先＋類別通用 Fallback」
 // 使用者選了「購物」「娛樂」分類時直接用 cat_shop、cat_park；「景點」才用名稱關鍵字猜
-// 判斷順序：0. byId 指定 → 1. 客製地標（名稱關鍵字＋分類限制）→ 2. 類別通用（依行程項目的 kind，spot 再用關鍵字細分）
+// 判斷順序：0. byId 指定 → 1. 客製地標（名稱關鍵字＋分類限制）→ 2. 類別通用（美食與景點先看名稱 nameRules，再依行程項目的 kind，spot 另用 spotRules 細分）
 // 擴充：類別模型照 key 命名（例如 cat_park.glb）放進 public/models/ 就自動生效；新地標在 landmarks 補一行並放入 {key}.glb
 // 檔案不存在或讀取失敗時一律使用 placeholder（placeholders.js 的 PLACEHOLDERS）
 import { toSimplified } from './address.js'
@@ -36,12 +36,19 @@ export const modelRegistry = {
   categories: {
     cat_hotel: { label: '住宿', icon: '🏨', placeholder: 'cat_hotel' },
     cat_food: { label: '餐廳', icon: '🍜', placeholder: 'cat_food' },
+    cat_cafe: { label: '咖啡甜點', icon: '☕', placeholder: 'cat_cafe' },
     cat_park: { label: '娛樂', icon: '🎡', placeholder: 'cat_park' },
     cat_shop: { label: '商圈・購物', icon: '🛍️', placeholder: 'cat_shop' },
     cat_transit: { label: '交通站', icon: '🚆', placeholder: 'cat_transit' },
     cat_luggage: { label: '寄放行李', icon: '🧳', placeholder: 'cat_luggage' },
     cat_default: { label: '其他', icon: '📍', placeholder: 'cat_default' },
   },
+
+  // 依名稱判斷的類型：kinds 裡的卡片，名稱含有任一個字就用這款（依順序，先命中的為準；字的比對忽略大小寫、空白與繁簡）
+  // not 為例外（名稱含有這些字就不算）；英文短字用 pattern（完整單字，避免 Bar 誤中 Barcelona）
+  nameRules: [
+    { category: 'cat_cafe', kinds: ['food', 'spot'], words: ['咖啡', '星巴克', '甜點', '甜品', '蛋糕', '下午茶', '烘焙', '鬆餅', '冰淇淋', 'Cafe', 'Café', 'Coffee', 'Starbucks', 'Bakery', 'Patisserie', 'Dessert'] },
+  ],
 
   // 景點（spot）細分：依順序比對，先命中的為準；一般公園不算遊樂園，沒命中為 cat_default
   spotRules: [
@@ -70,11 +77,19 @@ const LOCKER = /置物櫃|置物柜|寄存櫃|寄存柜|locker/i
 const CHOSEN = ['shop', 'fun']
 const isHotelPlace = (station) => !['food', ...CHOSEN].includes(station.kind) && HOTEL_NAME.test(station.name ?? '') && !LOCKER.test(station.name ?? '')
 
+function namedAs({ words = [], not = [], pattern }, name) {
+  const text = normalize(name)
+  if (not.some((word) => text.includes(normalize(word)))) return false
+  return words.some((word) => text.includes(normalize(word))) || Boolean(pattern?.test(String(name ?? '')))
+}
+
 export function categoryOf(station) {
   if (CHOSEN.includes(station.kind)) return KIND_CATEGORY[station.kind]
   if (station.kind !== 'airport' && isHotelPlace(station)) return 'cat_hotel'
   if (station.kind !== 'stay' && station.kind !== 'airport' && atHotel(station)) return 'cat_hotel'
   if (station.kind === 'luggage' && AT_TRANSIT.test(station.name ?? '')) return 'cat_transit'
+  const named = modelRegistry.nameRules.find((rule) => rule.kinds.includes(station.kind) && namedAs(rule, station.name))
+  if (named) return named.category
   if (KIND_CATEGORY[station.kind]) return KIND_CATEGORY[station.kind]
   if (station.kind === 'spot') {
     const name = normalize(station.name)

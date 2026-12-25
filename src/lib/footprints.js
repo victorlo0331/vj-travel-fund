@@ -51,6 +51,7 @@ export const FOOTPRINTS = {
   cat_food: 2.3,
   cat_default: 4.2,
   cat_shop: 3,
+  cat_cafe: 3.25,
   shantang: 4.5,
   xiyuan: 4.5,
   hanshan: 4.5,
