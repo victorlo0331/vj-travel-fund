@@ -38,6 +38,7 @@ export const modelRegistry = {
     cat_food: { label: '餐廳', icon: '🍜', placeholder: 'cat_food' },
     cat_cafe: { label: '咖啡甜點', icon: '☕', placeholder: 'cat_cafe' },
     cat_market: { label: '夜市', icon: '🏮', placeholder: 'cat_market' },
+    cat_museum: { label: '美術館和博物館', icon: '🏛️', placeholder: 'cat_museum' },
     cat_park: { label: '娛樂', icon: '🎡', placeholder: 'cat_park' },
     cat_shop: { label: '商圈・購物', icon: '🛍️', placeholder: 'cat_shop' },
     cat_transit: { label: '交通站', icon: '🚆', placeholder: 'cat_transit' },
@@ -49,6 +50,7 @@ export const modelRegistry = {
   // not 為例外（名稱含有這些字就不算）；英文短字用 pattern（完整單字，避免 Bar 誤中 Barcelona）
   nameRules: [
     { category: 'cat_market', kinds: ['food', 'spot'], words: ['夜市', 'Night Market'] },
+    { category: 'cat_museum', kinds: ['spot'], words: ['博物館', '博物院', '美術館', '藝術館', '藝術中心', 'Museum', 'Art Gallery', 'Gallery of Art'] },
     { category: 'cat_cafe', kinds: ['food', 'spot'], words: ['咖啡', '星巴克', '甜點', '甜品', '蛋糕', '下午茶', '烘焙', '鬆餅', '冰淇淋', 'Cafe', 'Café', 'Coffee', 'Starbucks', 'Bakery', 'Patisserie', 'Dessert'] },
   ],
 
