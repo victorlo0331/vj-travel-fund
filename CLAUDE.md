@@ -124,7 +124,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 
 - 底部固定 iOS 液態玻璃風格的懸浮膠囊導覽列（`BottomNav`），以 `activeTab` 狀態局部切換主內容，不重新整理網頁；選中分頁背後有滑動的透光水滴，內容切換時淡入微滑動。
 - 導覽列可「按住滑動」選分頁：在膠囊上按住（觸控或滑鼠）左右滑動時，水滴依手指位置 1:1 跟隨（無過渡）並膨脹成玻璃透鏡，圖示與文字依與水滴中心的距離放大，最近的一項轉莓果紅。滑動超過 6px 後上方主畫面同步預覽：`BottomNav` 以 `onPreviewStart`／`onPreview(連續進度 0～4)`／`onPreviewEnd(最近的分頁)` 呼叫 `TabPager` 的 `beginPreview`／`preview`／`endPreview`，軌道每幀以短緩衝追上水滴的進度（按下就跳到遠處時也是滑過去），只畫出正經過與水滴指向的分頁。放手時水滴與軌道一起以 320ms、`cubic-bezier(0.22, 1, 0.36, 1)` 吸附並切換、平滑捲回頂部；沒有滑動的輕點走 `onChange`（`slideTo`）。用 Pointer 事件與 `setPointerCapture`，膠囊加 `touch-none select-none`；按鈕的 `onClick` 只處理鍵盤（`event.detail === 0`）。水滴的吸附動畫寫在 class，TabPager 只暫時改 inline 樣式。
-- `TabPager` 的軌道：操作時畫出的分頁放在自己的格子（相對目前分頁的位置 k，`left: calc(k * (100% + var(--pager-gap)))`，間隔等於左右內距相加），整條軌道用 `translate3d` 平移；分頁準備好之後不卸載（`ready`，進入網站約 1.5 秒後以 `startTransition` 在背景準備其他分頁）：沒在看的收成 `h-0 overflow-hidden` 並設 `inert`，不可改成卸載或 `display: none`（滑動當下重建整頁與 3D 會卡頓）；分頁元素以 `pageOf` 快取，滑動中不重新渲染。滑動期間 `src/lib/pageMotion.js` 的 `setPageMoving(true)` 讓微縮導覽暫停繪製與烘焙，停下 150ms 後接著動；3D 也要等導覽框看得見且沒有在滑動時才建立。旅行頁不卸載，所以「回看行程」以 `opens` 切回行程規劃。軌道不可加 `will-change` 或常駐 transform，否則分頁內的 `position: fixed` 會跑位。
+- `TabPager` 的軌道：操作時畫出的分頁放在自己的格子（相對目前分頁的位置 k，`left: calc(k * (100% + var(--pager-gap)))`，間隔等於左右內距相加），整條軌道用 `translate3d` 平移；分頁準備好之後不卸載（`ready`，開場動畫收起約 0.8 秒後以 `startTransition` 在背景準備其他分頁）：沒在看的收成 `h-0 overflow-hidden` 並設 `inert`，不可改成卸載或 `display: none`（滑動當下重建整頁與 3D 會卡頓）；分頁元素以 `pageOf` 快取，滑動中不重新渲染。滑動期間 `src/lib/pageMotion.js` 的 `setPageMoving(true)` 讓微縮導覽暫停繪製與烘焙，停下 150ms 後接著動；3D 也要等導覽框看得見且沒有在滑動時才建立。旅行頁不卸載，所以「回看行程」以 `opens` 切回行程規劃。軌道不可加 `will-change` 或常駐 transform，否則分頁內的 `position: fixed` 會跑位。
 - 由左至右（使用者指定）：`dev1` 美食靈感、`tasks` 旅行、`home` 主頁（原本的基金儀表板，正中間，打開網站時的預設分頁）、`collection` 收藏（微縮模型收藏櫃，取代原本的神秘彩蛋）、`dev2` 回憶拍立得；`dev1`、`dev2` 帶 `🚧` 小徽章，進入施工中頁面（`ComingSoon`，各有自訂 SVG 插畫、開發進度條與回主頁按鈕）。主頁（`TABS` 的 `main`）要和其他分頁有區分感，但必須是同一套液態玻璃風格（使用者指定，不可用實心或白框的浮起圓形按鈕）：常駐一顆粉色玻璃水珠，上下比導覽列各多出約 3px（不可碰到固定在導覽列上方的按鈕列）；選取的水滴以 `--main`（0～1，依與主頁的距離）連續脹高，停在主頁時與水珠重合成一顆，輕點切換時由 `TabPager` 的 `slideTo` 在滑動開始就設定。
 - 點導覽列（或回主頁按鈕）切換分頁時呼叫 `TabPager` 的 `slideTo(key)`：把目標分頁畫在對應的一側（依 `TABS` 順序，往右的分頁在右側），整條軌道以 320ms、`cubic-bezier(0.22, 1, 0.36, 1)` 整頁滑過去，舊頁面滑出、新頁面滑入，水滴同步移動，完成後平滑捲回頂部；動畫進行中再點會被忽略。只有第一次進入時播 `animate-tab-in`。
 - 只有底部導覽列能切換分頁（輕點或按住滑動）；主內容區不監聽左右滑動換頁（已移除 `TabPager` 的觸控／滑鼠拖曳換頁），在天數列、地圖、橫向清單或觸控板上滑動都不會誤切分頁。不可再加回主內容的換頁手勢或橫向 scroll-snap。
@@ -220,12 +220,19 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 收起時機在 `src/lib/splash.js`：讀取中的畫面呼叫 `useSplash()`（`LoadingScreen`：確認登入狀態、等待基金資料），全部讀好且至少播 1.5 秒後淡出 0.4 秒；「本次更新亮點」用 `useSplashGone()` 等動畫收起後才跳出（dialog 在最上層會蓋住動畫）。
 - 手機深色模式：`index.html` 設 `color-scheme: light` 與粉色底。iPhone／iPad 從主畫面開啟時，網頁載入前的畫面只認 `apple-touch-startup-image`，尺寸必須和螢幕完全相同，否則是黑底：清單在 `scripts/startup-screens.js`（由 `vite.config.js` 插入 `<link>`），圖片在 `public/startup/`。改過開場動畫造型或新增機型後執行 `npm run startup` 重畫並一起提交；圖片是動畫的第一格，`--lift` 讓兩者位置對齊。iOS 在「加入主畫面」時就存下開啟圖，已安裝的要重新加入才會更新。
 
+### 開啟速度
+
+- 使用者指定：加快開啟速度時不可降低微縮模型的畫質與品質（面數、材質、燈光、解析度、動畫、展示圖），只能靠載入順序、拆分程式與快取。
+- 打開網站先顯示這台裝置上次存下的內容（`useSession` 直接用上次的身分、`withCopy` 馬上給副本），登入狀態、權限與最新內容在背景確認後自動更新；已登出、換帳號或 `permission-denied` 時馬上清除並離開。`onData` 的第二個參數 `confirmed` 為 false 代表還是副本：這時不顯示發薪日橫幅，基金的寫入以 `requireOnline('fund')` 擋下（金額檢查依畫面上的資料計算）。
+- 主頁以外的分頁以 `lazy` 另外下載，包在 `LazyPage`（骨架畫面；下載失敗時可重新整理，不影響其他分頁）。主頁用到的檔案不可直接匯入 `TripTasks`、`ItineraryPlanner`、`CollectionCabinet`、`aiPlanner` 或 Three.js，否則又會併回主程式。
+- `vite.config.js` 的 `codeSplitting` 把 React、Firebase、Three.js 獨立成檔案，網站更新時不用重新下載；`re2js`（只有 Firestore Pipeline 的文字比對會用到）以 `src/lib/re2jsStub.js` 代替。
+
 ### 離線查看
 
 - 沒有網路，或連得上網但連不到服務（例如在中國大陸）時，網站仍可打開並查看上次存下的基金、行程與任務；離線時**只能看不能改**，所有寫入先經過 `requireOnline()`（`src/lib/offline.js`）擋下，不排隊等連線後才送出，避免重複記帳。新增任何寫入 Firestore 的函式都要先呼叫它。不使用 Firestore 內建的離線快取（`persistentLocalCache`），因為它會把沒送出的寫入留到下次。
 - 離線副本存在 `localStorage` 的 `vj_offline_*`（`fund`、`session`、`tasks`、`trip_{goalId}`），由 `withCopy` 在每次收到伺服器的最新內容時更新；連線時 `Dashboard` 另把所有旅程的行程與任務先存好（`storeItineraries`、`storeTaskCards`，切回網站超過 10 分鐘再存一次），沒打開過的旅程也能離線看。登出、換帳號或 `permission-denied` 時全部清除（`clearCopies`）。
-- 3 秒內沒有伺服器回應就改顯示副本，頂部顯示「📴 目前離線」與存下的時間（`OfflineBar`、`useOffline`）；連上後自動換成最新內容。離線時停用存入、取出與登出，不顯示發薪日橫幅。`useSession` 在登入服務沒回應時用上次的身分進入。
-- `vite.config.js` 產生 `dist/offline.json`（所有 JS／CSS，不含各國行政區界線），`public/sw.js` 收到 `store-offline` 訊息後事先存好；頁面請求 1.5 秒（其他檔案 4 秒）沒回應就用存好的頁面；快取比對一律 `ignoreVary`。`index.html` 的 Google 字型不可阻擋畫面。地圖底圖、AI 與匯率更新仍需要網路。
+- 3 秒內沒有伺服器回應就視為離線（副本在打開時就已顯示），頂部顯示「📴 目前離線」與存下的時間（`OfflineBar`、`useOffline`）；連上後自動換成最新內容。離線時停用存入、取出與登出，不顯示發薪日橫幅。
+- `vite.config.js` 產生 `dist/offline.json`（所有 JS／CSS，不含各國行政區界線），`public/sw.js` 收到 `store-offline` 訊息（打開網站 5 秒後送出，不和畫面搶網路）後事先存好，並在網頁已是最新版時清掉舊版檔案；打開網站一律先用存好的首頁，同時在背景用 `refreshPage` 換成最新的（先存好它需要的程式與樣式才換），所以部署後第一次打開可能是上一版、由「立即更新」提示；其他檔案 4 秒沒回應就用存好的；快取比對一律 `ignoreVary`。`index.html` 的 Google 字型不可阻擋畫面。地圖底圖、AI 與匯率更新仍需要網路。
 
 ### 匯率換算
 
@@ -237,7 +244,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 ### 版本更新提示
 
 - 版本號為建置時間，由 `vite.config.js` 在每次 `npm run build` 自動寫入程式與 `dist/version.json`，不需手動修改。
-- 網頁開啟時每 60 秒，以及切回分頁、`focus`、`pageshow`、`online` 時檢查 `version.json`（網址加時間戳＋`cache: 'no-store'`，2 秒內只查一次），有較新版本就顯示「立即更新」浮動條。按下後 `applyUpdate` 先 `registration.update()` 並清除所有離線快取（最多等 3 秒）再重新載入；`public/sw.js` 的頁面請求以 `no-store` 繞過瀏覽器快取。
+- 網頁開啟時每 60 秒，以及切回分頁、`focus`、`pageshow`、`online` 時檢查 `version.json`（網址加時間戳＋`cache: 'no-store'`，2 秒內只查一次），有較新版本就顯示「立即更新」浮動條。按下後 `applyUpdate` 先 `registration.update()` 並把存好的首頁換成最新的（最多等 3 秒，來不及就刪掉舊首頁）再重新載入；檔名含雜湊的程式與圖片留著，不可整個清空快取（會重新下載約 8 MB）。首頁一律以 `no-store` 繞過瀏覽器快取。
 - 更新後第一次進入主畫面時，顯示「本次更新亮點 ✨」；已看過的版本記在 `localStorage` 的 `vj_seen_version`。
 
 ## 5. 開發規範

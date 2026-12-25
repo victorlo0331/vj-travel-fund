@@ -53,4 +53,9 @@ export function useSplash() {
   useEffect(hold, [])
 }
 
+// 放在最外層：打開時就有上次的內容、沒有任何讀取畫面時，播完最短時間也會收起來
+export function useSplashEnd() {
+  useEffect(() => hold()(), [])
+}
+
 export const useSplashGone = () => useSyncExternalStore(subscribe, () => gone)

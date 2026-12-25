@@ -9,14 +9,14 @@ const transactionsRef = collection(db, 'transactions')
 // 用 transaction 寫入會等伺服器確認，離線時直接失敗，
 // 不會先排隊等之後才送出，避免使用者以為沒存到而重複記帳。
 const commit = async (write) => {
-  requireOnline()
+  requireOnline('fund')
   return runTransaction(db, async (transaction) => write(transaction))
 }
 
 // 一次寫入多份文件，全部成功或全部不變。
 // batch 在離線時會排隊等連線後才送出，先擋下來以免使用者誤以為沒有執行。
 async function commitBatch(write) {
-  requireOnline()
+  requireOnline('fund')
   const batch = writeBatch(db)
   write(batch)
   return batch.commit()
@@ -233,7 +233,7 @@ export const deleteGoal = (id) => commit((transaction) => transaction.delete(doc
 
 // 用 batch 讓畫面立即套用新順序，寫入失敗時 Firestore 會自動還原。
 export async function reorderGoals(ids) {
-  requireOnline()
+  requireOnline('fund')
   const batch = writeBatch(db)
   ids.forEach((id, order) => batch.update(doc(goalsRef, id), { order }))
   return batch.commit()

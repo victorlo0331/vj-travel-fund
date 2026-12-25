@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { signOut } from '../services/auth.js'
 import { addTransaction, subscribe } from '../services/fund.js'
 import { skipPaydayMonth } from '../services/quickDeposits.js'
@@ -20,10 +20,8 @@ import { usePresence } from '../lib/usePresence.js'
 import { LoadingScreen } from './AuthScreens.jsx'
 import Avatar from './Avatar.jsx'
 import BottomNav, { TABS } from './BottomNav.jsx'
-import CollectionCabinet from './CollectionCabinet.jsx'
-import ComingSoon from './ComingSoon.jsx'
+import LazyPage from './LazyPage.jsx'
 import TabPager from './TabPager.jsx'
-import TripTasks from './TripTasks.jsx'
 import GoalList from './GoalList.jsx'
 import InstallAppModal from './InstallAppModal.jsx'
 import { MinusIcon, PlusIcon, SlidersIcon } from './Icons.jsx'
@@ -41,6 +39,11 @@ import TransactionModal from './TransactionModal.jsx'
 import WhatsNewModal from './WhatsNewModal.jsx'
 import WithdrawTeaseModal from './WithdrawTeaseModal.jsx'
 
+// 主頁以外的分頁另外下載，打開網站時不用等；開場動畫收起後由 TabPager 在背景準備好
+const TripTasks = lazy(() => import('./TripTasks.jsx'))
+const CollectionCabinet = lazy(() => import('./CollectionCabinet.jsx'))
+const ComingSoon = lazy(() => import('./ComingSoon.jsx'))
+
 // 切回網站時，距離上次超過這麼久就重新存一次離線用的行程
 const STORE_EVERY_MS = 10 * 60_000
 
@@ -50,6 +53,8 @@ export default function Dashboard({ user, role }) {
   const { can, partner } = usePermissions(role)
   const [editingPermissions, setEditingPermissions] = useState(false)
   const [fund, setFund] = useState(null)
+  // 已經是伺服器的最新內容；剛打開時先顯示這台裝置上次存下的
+  const [confirmed, setConfirmed] = useState(false)
   const [failed, setFailed] = useState(false)
   const [transactionType, setTransactionType] = useState(null)
   const [teasing, setTeasing] = useState(false)
@@ -78,10 +83,16 @@ export default function Dashboard({ user, role }) {
 
   useEffect(
     () =>
-      subscribe(setFund, (cause) => {
-        console.error(cause)
-        setFailed(true)
-      }),
+      subscribe(
+        (data, isLatest) => {
+          setFund(data)
+          setConfirmed(isLatest)
+        },
+        (cause) => {
+          console.error(cause)
+          setFailed(true)
+        },
+      ),
     [],
   )
   // 進入網站時先在背景更新今日匯率；失敗不影響使用，打開換算視窗時會再試
@@ -89,7 +100,7 @@ export default function Dashboard({ user, role }) {
     refreshDailyRates().catch((cause) => console.error('[匯率]', cause))
   }, [])
   // 連線時把所有旅程的行程與任務存在這台裝置，出門後沒有網路也能看
-  const ready = Boolean(fund) && !offline
+  const ready = confirmed && !offline
   useEffect(() => {
     if (!ready) return
     let last = 0
@@ -111,8 +122,8 @@ export default function Dashboard({ user, role }) {
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
 
   const reminder = useMemo(
-    () => (fund && can.deposit && !offline ? paydayReminder(quickSettings, role, fund.goals, fund.transactions, new Date(today)) : null),
-    [fund, can.deposit, offline, quickSettings, role, today],
+    () => (confirmed && can.deposit && !offline ? paydayReminder(quickSettings, role, fund.goals, fund.transactions, new Date(today)) : null),
+    [fund, confirmed, can.deposit, offline, quickSettings, role, today],
   )
 
   const milestones = useMemo(() => fund && { V: milestonesOf('V', fund.transactions), J: milestonesOf('J', fund.transactions) }, [fund])
@@ -208,12 +219,16 @@ export default function Dashboard({ user, role }) {
 
   // 分頁內容；TabPager 會畫出目前分頁，拖曳時另外畫出左右相鄰的分頁
   const renderPage = (key) =>
-    key === 'tasks' ? (
-      <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
-    ) : key === 'collection' ? (
-      <CollectionCabinet goals={fund.goals} />
-    ) : key !== 'home' ? (
-      <ComingSoon tab={key} onGoHome={goHome} />
+    key !== 'home' ? (
+      <LazyPage>
+        {key === 'tasks' ? (
+          <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
+        ) : key === 'collection' ? (
+          <CollectionCabinet goals={fund.goals} />
+        ) : (
+          <ComingSoon tab={key} onGoHome={goHome} />
+        )}
+      </LazyPage>
     ) : (
       <>
         <header className="pt-4 pb-8 text-center sm:pb-10">
