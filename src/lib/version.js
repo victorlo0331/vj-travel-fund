@@ -54,19 +54,23 @@ export function useUpdateAvailable() {
   return available
 }
 
-// 立即更新：先讓 App 的背景程式抓最新版本並清掉舊的離線快取，再重新載入。
-// 任何一步出錯或超過 3 秒都直接重新載入，不會卡在更新中。
+// 立即更新：把存在這台裝置的首頁換成最新的，再重新載入。模型圖片與沒改過的程式檔名不變，留著不用重新下載。
+// 任何一步出錯或超過 3 秒都直接重新載入，不會卡在更新中；來不及換好時刪掉舊首頁，重新載入時直接向網路拿。
 export async function applyUpdate() {
+  const page = new URL(import.meta.env.BASE_URL, window.location.href).href
+  const keys = 'caches' in window ? await caches.keys().catch(() => []) : []
+  const eachCache = (run) => Promise.all(keys.map(async (key) => run(await caches.open(key))))
   const prepare = async () => {
     const registration = await navigator.serviceWorker?.getRegistration()
     await registration?.update()
-    if ('caches' in window) await Promise.all((await caches.keys()).map((key) => caches.delete(key)))
+    const response = await fetch(`${page}?t=${Date.now()}`, { cache: 'no-store' })
+    if (!response.ok) throw new Error(`index.html ${response.status}`)
+    await eachCache((cache) => cache.put(page, response.clone()))
+    return true
   }
-  try {
-    await Promise.race([prepare(), new Promise((resolve) => setTimeout(resolve, 3000))])
-  } catch {
-    // 照樣重新載入
-  }
+  const timeout = new Promise((resolve) => setTimeout(resolve, 3000))
+  const done = await Promise.race([prepare(), timeout]).catch(() => false)
+  if (!done && navigator.onLine) await eachCache((cache) => cache.delete(page, { ignoreVary: true })).catch(() => {})
   window.location.reload()
 }
 

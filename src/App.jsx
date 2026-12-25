@@ -2,6 +2,7 @@ import { BlockedScreen, LoadingScreen, LoginScreen, SessionErrorScreen } from '.
 import Dashboard from './components/Dashboard.jsx'
 import RoleScreen from './components/RoleScreen.jsx'
 import UpdateBanner from './components/UpdateBanner.jsx'
+import { useSplashEnd } from './lib/splash.js'
 import { useSession } from './lib/useSession.js'
 
 function Screen() {
@@ -24,6 +25,7 @@ function Screen() {
 }
 
 export default function App() {
+  useSplashEnd()
   return (
     <>
       <Screen />

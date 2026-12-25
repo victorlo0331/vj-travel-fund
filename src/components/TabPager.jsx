@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { setPageMoving } from '../lib/pageMotion.js'
+import { useSplashGone } from '../lib/splash.js'
 import { MAIN_INDEX, TABS } from './BottomNav.jsx'
 
 // 分頁軌道：每個分頁在軌道上有自己的格子（相對目前分頁的位置 k，間隔一個畫面寬加 --pager-gap），
@@ -12,7 +13,7 @@ import { MAIN_INDEX, TABS } from './BottomNav.jsx'
 
 const KEYS = TABS.map(({ key }) => key)
 const SETTLE_MS = 320
-const PREPARE_MS = 1500 // 進入網站多久後開始準備其他分頁
+const PREPARE_MS = 800 // 開場動畫收起多久後開始準備其他分頁
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 const ENTER = {
@@ -162,10 +163,12 @@ export default function TabPager({ ref, active, direction, onSwitch, renderPage,
   if (shownKeys.some((key) => !ready.has(key))) setReady(new Set([...ready, ...shownKeys]))
 
   // 趁空檔準備其他分頁（低優先、可中斷），第一次滑過去也不用等
+  const splashGone = useSplashGone()
   useEffect(() => {
+    if (!splashGone) return
     const timer = setTimeout(() => startTransition(() => setReady(new Set(KEYS))), PREPARE_MS)
     return () => clearTimeout(timer)
-  }, [])
+  }, [splashGone])
 
   // 分頁換好（或回彈完）後，在畫面更新前把拖曳用的樣式清掉
   useLayoutEffect(() => {

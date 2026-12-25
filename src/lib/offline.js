@@ -9,6 +9,8 @@ const GRACE_MS = 3000
 const listeners = new Set()
 // 目前拿不到最新內容的資料：{ 名稱 → 副本的儲存時間（沒有副本時為 null） }
 const stale = new Map()
+// 畫面上是上次存下的副本、還沒等到伺服器最新內容的資料名稱
+const unconfirmed = new Set()
 let state = { offline: false, savedAt: null }
 let version = 0
 
@@ -36,8 +38,10 @@ export const useOffline = () => useSyncExternalStore(subscribeStore, () => state
 // 副本有更新時會改變的版本號
 export const useCopyVersion = () => useSyncExternalStore(subscribeStore, () => version)
 
-export function requireOnline() {
+// 每個寫入都要先呼叫。name 為寫入前必須先是最新內容的資料（例如金額檢查依畫面上的基金計算），剛打開還在顯示副本時先擋下
+export function requireOnline(name) {
   if (state.offline) throw Object.assign(new Error('目前離線，無法寫入'), { code: 'offline', userMessage: '目前離線，只能查看；連上網路後再修改。' })
+  if (unconfirmed.has(name)) throw Object.assign(new Error('還在讀取最新內容'), { code: 'syncing', userMessage: '正在讀取最新內容，請等一兩秒再試一次。' })
 }
 
 export function readCopy(name) {
@@ -72,11 +76,13 @@ export function clearCopies(start = '', keep = []) {
 
 // 即時監聽，並附上離線副本。
 // start(onSnapshot, onError) 開始監聽，onSnapshot(data, fromCache) 的 fromCache 代表還沒跟伺服器確認過。
-// 連不上時先給上次的副本，連上後自動換成最新內容。
+// 有副本時馬上給副本，不用等網路；收到伺服器的內容後自動換成最新的。
+// onData(data, confirmed) 的 confirmed 代表已經是伺服器的最新內容，false 為這台裝置的副本。
 export function withCopy(name, start, onData, onError) {
   let live = false // 這次開啟後曾經拿到最新內容
-  let savedAt = null
   let timer = null
+  const copy = readCopy(name)
+  let savedAt = copy?.savedAt ?? null
 
   function fresh() {
     clearTimeout(timer)
@@ -87,11 +93,6 @@ export function withCopy(name, start, onData, onError) {
     clearTimeout(timer)
     timer = null
     if (stale.has(name)) return
-    if (!live) {
-      const copy = readCopy(name)
-      savedAt = copy?.savedAt ?? null
-      if (copy) onData(copy.data)
-    }
     stale.set(name, savedAt)
     notify()
   }
@@ -99,17 +100,22 @@ export function withCopy(name, start, onData, onError) {
   // 還在等第一次回應時斷線，不用等完
   const dropped = () => !live && goStale()
 
+  if (copy) {
+    unconfirmed.add(name)
+    onData(copy.data, false)
+  }
   const unsubscribe = start(
     (data, fromCache) => {
       if (fromCache) {
         // 沒連過伺服器時，快取裡是空的，不能當成「沒有資料」
-        if (live) onData(data)
+        if (live) onData(data, true)
         return wait()
       }
       live = true
       savedAt = Date.now()
+      unconfirmed.delete(name)
       fresh()
-      onData(data)
+      onData(data, true)
       saveCopy(name, data)
     },
     (cause) => {
@@ -122,6 +128,7 @@ export function withCopy(name, start, onData, onError) {
   window.addEventListener('offline', dropped)
   return () => {
     window.removeEventListener('offline', dropped)
+    unconfirmed.delete(name)
     fresh()
     unsubscribe()
   }
