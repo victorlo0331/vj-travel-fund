@@ -53,6 +53,7 @@ export const FOOTPRINTS = {
   cat_default: 4.2,
   cat_shop: 3,
   cat_cafe: 3.25,
+  cat_bar: 4,
   cat_trail: 4.16,
   cat_garden: 4.16,
   cat_onsen: 4.16,
