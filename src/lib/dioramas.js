@@ -29293,6 +29293,8 @@ function sunnyBeach(b) {
   guest(0.62, 0.38, 0, { top: 'guestTeal', pants: 'guestSand', hair: 'guestShoe' }, { walk: [[1, 0], 0.04], y: G(0.62, 0.38) + 0.002 })
   guest(0.86, walkZ(0.86), 0, { top: 'shopHoney', pants: 'guestNavy', hair: 'guestShoe' }, { walk: [[1, 0], 0.06], y: DECK })
   guest(-0.8, walkZ(-0.8), 0, { top: 'guestTeal', pants: 'guestNavy', hair: 'guestSilver' }, { walk: [[1, 0], 0.1], y: DECK })
+}
+
 // ---------- 環球影城 ----------
 // 依使用者提供的等角插畫（地球儀噴泉、裝飾藝術大門、兩側商店、攝影棚、水塔與雲霄飛車），再補上各地園區查得到的特色：
 // 中央潟湖、紐約街景、片廠遊園車、岩山上的魔法城堡與積雪小村、恐龍叢林與激流、水上特技舞台、復古餐車餐廳
