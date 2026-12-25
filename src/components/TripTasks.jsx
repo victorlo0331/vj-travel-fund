@@ -274,9 +274,9 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
   }
 
   return (
-    <div className="w-full max-w-full min-w-0 space-y-6">
-      <header className="pt-2 text-center">
-        <h1 className="font-display text-3xl text-rose-deeper sm:text-5xl">旅行</h1>
+    <div className="w-full max-w-full min-w-0 space-y-3">
+      <header className="text-center">
+        <h1 className="font-display text-2xl text-rose-deeper sm:text-4xl">旅行</h1>
       </header>
 
       {trips.length === 0 ? (
@@ -288,7 +288,9 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
         </div>
       ) : (
         <>
-          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 -mt-3 mb-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] sm:-mx-2 sm:px-2">
+          {/* 只有一趟旅程時不用選，下方標題已經寫了名稱 */}
+          {trips.length > 1 && (
+          <nav aria-label="選擇旅程" data-no-swipe className="-mx-4 -my-1 overflow-x-auto px-4 py-2 [scrollbar-width:none] sm:-mx-2 sm:px-2">
             <div className="flex w-max gap-2 sm:w-auto sm:flex-wrap">
               {trips.map((item) => {
                 const selected = item.id === goal.id
@@ -297,7 +299,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
                     key={item.id}
                     type="button"
                     aria-pressed={selected}
-                    className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-all duration-300 ${
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-all duration-300 ${
                       selected
                         ? 'border-rose-deep bg-linear-to-r from-blush-200 to-blush-100 text-rose-deeper shadow-card'
                         : 'border-blush-200 bg-white text-ink-soft hover:border-blush-300 hover:text-rose-deep'
@@ -316,6 +318,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
               })}
             </div>
           </nav>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-2 text-center">
             <h2 className="min-w-0 text-lg font-bold break-words text-rose-deeper">{goal.name}</h2>
@@ -329,7 +332,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
           <div ref={setGuideSlot} className="min-w-0" />
 
           {/* 雙模式切換：行程規劃／行前任務，最右邊是「✨ AI 排程」（由行程規劃器以 portal 畫進 aiSlot） */}
-          <div className="mx-2 flex items-center gap-1 rounded-full bg-white p-1.5 shadow-card ring-1 ring-blush-200">
+          <div className="mx-2 flex items-center gap-1 rounded-full bg-white p-1 shadow-card ring-1 ring-blush-200">
             <div role="tablist" aria-label="旅行工作區" className="relative grid min-w-0 flex-1 grid-cols-2">
               <span
                 aria-hidden="true"
@@ -348,7 +351,7 @@ export default function TripTasks({ goals, spans, chosenGoalId, opens, onChoose,
                   id={`trip-tab-${tab.key}`}
                   aria-selected={view === tab.key}
                   aria-controls={`trip-panel-${tab.key}`}
-                  className={`relative min-h-10 truncate rounded-full px-1 text-[13px] font-bold whitespace-nowrap tabular-nums transition-colors sm:px-2 sm:text-sm ${
+                  className={`relative min-h-9 truncate rounded-full px-1 text-[13px] font-bold whitespace-nowrap tabular-nums transition-colors sm:px-2 sm:text-sm ${
                     view === tab.key ? 'text-rose-deeper' : 'text-ink-soft hover:text-rose-deep'
                   }`}
                   onClick={() => setView(tab.key)}

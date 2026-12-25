@@ -191,7 +191,7 @@ function addMeal(days, target, request, checks) {
     time: request.time,
     duration: meal.duration,
     bestTimeTip: '',
-    note: `依你的需求「${request.quote}」保留的時段，點「⋯ → 編輯」換成想去的店家`,
+    note: `依你的需求「${request.quote}」保留的時段`,
     leg: null,
   }
   checks.push({ status: 'added', day: target, time: request.time, name, request })
