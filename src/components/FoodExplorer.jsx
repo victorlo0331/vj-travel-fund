@@ -23,7 +23,8 @@ const anchorsOf = (items, day) =>
     .map((place) => place.name)
 
 // 🍴 一鍵找美食：分類快選 → 4～6 間真實店家 → 建議時間可自由修改 → 依時間插入當天時間軸，不動其他行程
-export default function FoodExplorer({ goal, engine, items, day, onRun }) {
+// onPick：替「待選店家」挑店時使用，選了就換掉那張卡片（時間不變），不新增卡片
+export default function FoodExplorer({ goal, engine, items, day, onRun, onPick }) {
   const ai = useAiStatus()
   const [category, setCategory] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -55,9 +56,11 @@ export default function FoodExplorer({ goal, engine, items, day, onRun }) {
     }
   }
 
+  const noteOf = (entry) => [entry.signature && `招牌：${entry.signature}`, entry.area, entry.near].filter(Boolean).join('｜').slice(0, MAX_STOP_NOTE)
+
   function add(entry, time) {
     const meta = FOOD_CATEGORIES[category]
-    const note = [entry.signature && `招牌：${entry.signature}`, entry.area, entry.near].filter(Boolean).join('｜').slice(0, MAX_STOP_NOTE)
+    const note = noteOf(entry)
     const place = {
       id: newStopId(),
       kind: 'food',
@@ -119,7 +122,7 @@ export default function FoodExplorer({ goal, engine, items, day, onRun }) {
               <ul className="grid gap-2 sm:grid-cols-2">
                 {result.picks.map((entry) => {
                   const time = times[entry.name] ?? suggestTime(places, category)
-                  const overlap = !added[entry.name] && overlapOf(places, time, meta.duration)
+                  const overlap = !onPick && !added[entry.name] && overlapOf(places, time, meta.duration)
                   return (
                     <li key={entry.name} className="flex flex-col rounded-2xl border border-white/80 bg-white/90 p-3 shadow-card">
                       <p className="text-sm font-bold break-words text-ink">
@@ -131,7 +134,15 @@ export default function FoodExplorer({ goal, engine, items, day, onRun }) {
                           📍 {[entry.area, entry.near && `${entry.near}（參考）`].filter(Boolean).join(' · ')}
                         </p>
                       )}
-                      {added[entry.name] ? (
+                      {onPick ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary mt-2 min-h-10 px-3 text-xs"
+                          onClick={() => onPick({ name: entry.name, address: entry.address || undefined, note: noteOf(entry) || undefined, ...(city && { city }) })}
+                        >
+                          選這家
+                        </button>
+                      ) : added[entry.name] ? (
                         <p className="mt-2 rounded-lg bg-blush-50 px-2 py-1 text-[11px] font-medium text-rose-deeper">
                           ✓ 已加入 Day {day} {added[entry.name]}，之後可在卡片「⋯ → 編輯」改時間
                         </p>
@@ -159,7 +170,7 @@ export default function FoodExplorer({ goal, engine, items, day, onRun }) {
                 })}
               </ul>
               <p className="text-[11px] leading-relaxed text-ink-soft">
-                🤖 AI 推薦的店家，營業時間與是否需要排隊請出發前在{engineLabel}確認；加入後依時間排進時間軸，不會改動其他行程。
+                🤖 AI 推薦的店家，營業時間與是否需要排隊請出發前在{engineLabel}確認；{onPick ? '選了會換掉這張待選卡片，時間不變。' : '加入後依時間排進時間軸，不會改動其他行程。'}
               </p>
             </>
           ) : (
@@ -168,7 +179,7 @@ export default function FoodExplorer({ goal, engine, items, day, onRun }) {
               {result.errorCode && <p className="mt-0.5 font-mono text-[10px] text-amber-deep/80">錯誤代碼：{result.errorCode}</p>}
             </div>
           )}
-          {full && <p className="text-[11px] text-amber-deep">行程已達 {MAX_STOPS} 個項目上限，刪掉一些才能再加入。</p>}
+          {full && !onPick && <p className="text-[11px] text-amber-deep">行程已達 {MAX_STOPS} 個項目上限，刪掉一些才能再加入。</p>}
           <a href={search} target="_blank" rel="noreferrer" className="inline-block text-xs font-medium text-rose-deep hover:underline">
             在{engineLabel}搜尋附近的{meta.label} ↗
           </a>

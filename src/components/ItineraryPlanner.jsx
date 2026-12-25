@@ -8,6 +8,7 @@ import { categoryOf, resolveModel } from '../lib/modelRegistry.js'
 import { STATION_STYLES, isSameStation, stationStyleOf } from '../lib/stationStyles.js'
 import { TRAIN_STYLES, linkedStations, trainStyleOf } from '../lib/trainStyles.js'
 import { RIDE_TYPES, rideBetween } from '../lib/rides.js'
+import { timeConflicts } from '../lib/conflicts.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
@@ -469,7 +470,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
   }, [selected])
   return (
     <nav aria-label="選擇天數" data-no-swipe className={className}>
-      <div ref={listRef} className={`relative flex items-center gap-2.5 overflow-x-auto py-4 [scrollbar-width:none] ${padding}`}>
+      <div ref={listRef} className={`relative flex items-center gap-2.5 overflow-x-auto py-3 [scrollbar-width:none] ${padding}`}>
         {dayOptions(dayCount).map((day) => {
           const active = day === selected
           const city = cityOfDay(items, day)
@@ -480,7 +481,7 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
               type="button"
               aria-current={active}
               onClick={() => onSelect(day)}
-              className={`flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl px-3 transition-all duration-300 ${
+              className={`flex h-11 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl px-3 leading-tight transition-all duration-300 ${
                 active
                   ? 'border border-transparent bg-linear-to-br from-rose-deep to-blush-300 text-white shadow-glow'
                   : 'border border-white/80 bg-white/70 text-ink-soft shadow-soft hover:bg-white'
@@ -498,10 +499,10 @@ function DayTabs({ items, dayCount, selected, onSelect, onAdd, canAdd, className
           type="button"
           onClick={onAdd}
           disabled={!canAdd}
-          className="flex h-14 min-w-20 shrink-0 flex-col items-center justify-center rounded-2xl border border-dashed border-blush-300 bg-white/50 px-3 shadow-soft text-xs font-medium text-rose-deep transition-colors hover:bg-white disabled:opacity-40"
+          className="flex h-11 min-w-20 shrink-0 items-center justify-center gap-0.5 rounded-2xl border border-dashed border-blush-300 bg-white/50 px-3 shadow-soft text-xs font-medium text-rose-deep transition-colors hover:bg-white disabled:opacity-40"
           aria-label="新增天數"
         >
-          <span className="text-lg leading-none" aria-hidden="true">
+          <span aria-hidden="true">
             ＋
           </span>
           新增天
@@ -846,14 +847,15 @@ function Leg({ from, to, mode: dayMode, engine, label, transit: aiTransit, roadK
   return (
     <div className="relative py-1.5 pl-10">
       <span className={RAIL} aria-hidden="true" />
-      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-xs text-ink-soft">
+      <div className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-ink-soft">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span aria-hidden="true">{ride ? RIDE_TYPES[ride.type].icon : estimate?.walk ? TRAVEL_MODES.walking.icon : TRAVEL_MODES[mode].icon}</span>
         {label && <span className="text-[11px] text-gold">{label}</span>}
         {estimate ? (
-          <span className="font-bold text-ink tabular-nums">
+          <span className="text-[15px] font-bold text-ink tabular-nums">
             {estimate.walk ? '步行' : ''}
             {formatMinutes(estimate.minutes)}
-            {estimate.km !== null && ` · ${formatKm(estimate.km)}`}
+            {estimate.km !== null && <span className="ml-1.5 text-xs font-medium text-ink-soft">{formatKm(estimate.km)}</span>}
           </span>
         ) : canFix ? (
           <button
@@ -868,14 +870,18 @@ function Leg({ from, to, mode: dayMode, engine, label, transit: aiTransit, roadK
           <span>{waiting ? '選好店家後估算時間' : '定位完成後估算時間'}</span>
         )}
         {estimate?.tip && !estimate.walk && <span className="text-[11px]">· {estimate.tip}</span>}
+        </div>
         <a
           href={routeUrl(engine, from, to, mode)}
           target="_blank"
           rel="noreferrer"
-          className="ml-auto text-[11px] whitespace-nowrap text-ink-soft underline-offset-2 hover:text-rose-deep hover:underline"
-          aria-label={`${MAP_ENGINES[engine].label}路線：${from.name} 到 ${to.name}`}
+          className="-my-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-white/90 text-ride ring-1 ring-ride-line hover:bg-ride-soft"
+          title={routeLinkText(engine, mode)}
+          aria-label={`${routeLinkText(engine, mode)}：${from.name} 到 ${to.name}`}
         >
-          {routeLinkText(engine, mode)}
+          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15" />
+          </svg>
         </a>
       </div>
       {onRide && <LegRide ride={ride} stale={to.ride ?? from.rideOut} onSave={onRide} />}
@@ -1190,7 +1196,12 @@ function PlaceCard({
   stationStyle,
   onTrainStyle,
   onStationStyle,
+  conflict,
+  shopPicker,
 }) {
+  // 待選店家：虛線框，按「選店家」直接在卡片裡挑
+  const undecided = isPlaceholderStop(place)
+  const [picking, setPicking] = useState(false)
   const [editing, setEditing] = useState(false)
   const alerts = timingAlerts(place, date)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -1212,14 +1223,14 @@ function PlaceCard({
         </span>
       <div
         onClick={() => onSelect(place.id)}
-        className={`${KIND_CARD[place.kind]} p-2.5 transition-all duration-300 ${
-          active ? 'shadow-lift ring-2 ring-rose-deep' : 'shadow-card'
+        className={`${undecided ? 'rounded-2xl border-2 border-dashed border-food bg-white/80' : KIND_CARD[place.kind]} p-2.5 transition-all duration-300 ${
+          active ? 'shadow-lift ring-2 ring-rose-deep' : conflict ? 'shadow-card ring-2 ring-expense' : undecided ? '' : 'shadow-card'
         } ${isDragging ? 'opacity-90 shadow-lift' : ''}`}
       >
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1 pt-1 pl-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {place.time && <span className={`text-lg leading-6 font-bold tabular-nums ${kind.text}`}>{place.time}</span>}
+              {place.time && <span className={`text-lg leading-6 font-bold tabular-nums ${conflict ? 'text-expense' : kind.text}`}>{place.time}</span>}
               <button
                 type="button"
                 className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full bg-white/90 px-2 text-[11px] font-bold ${kind.text}`}
@@ -1235,15 +1246,19 @@ function PlaceCard({
               {!isAirportStop(place) && place.duration && <span className="text-xs text-ink-soft">停留 {formatDuration(place.duration)}</span>}
               {showCity && <span className="text-xs text-ink-soft">{place.city}</span>}
             </div>
-            <a
-              href={placeUrl(engine, located)}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-0.5 inline-block max-w-full text-[17px] leading-snug font-bold break-words text-ink hover:text-rose-deep"
-              onClick={stop}
-            >
-              {place.name}
-            </a>
+            {undecided ? (
+              <p className="mt-0.5 text-[17px] leading-snug font-bold break-words text-ink">{place.name}</p>
+            ) : (
+              <a
+                href={placeUrl(engine, located)}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-0.5 inline-block max-w-full text-[17px] leading-snug font-bold break-words text-ink hover:text-rose-deep"
+                onClick={stop}
+              >
+                {place.name}
+              </a>
+            )}
           </div>
           <div className="flex shrink-0 items-center" onClick={stop}>
             {handle}
@@ -1319,6 +1334,36 @@ function PlaceCard({
                 {place.timing && <TimingLine timing={place.timing} />}
                 {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
                 {onStationStyle && <StationStylePicker place={place} value={stationStyle} onStyle={onStationStyle} onTrain={onTrainStyle} />}
+              </div>
+            )}
+            {conflict && (
+              <div className="mt-1.5 rounded-xl bg-white/90 px-2.5 py-2 text-xs text-ink ring-1 ring-expense/40" onClick={stop}>
+                <p className="font-bold text-expense">⏱️ 時間趕不上，最快 {conflict.earliest} 才會到</p>
+                <p className="mt-0.5 text-ink-soft">{conflict.reason}</p>
+                {conflict.suggest ? (
+                  <button
+                    type="button"
+                    className="mt-1.5 min-h-9 rounded-full bg-expense px-3.5 text-xs font-bold text-white tabular-nums"
+                    onClick={() => onUpdate({ time: conflict.suggest }).catch(() => {})}
+                  >
+                    改成 {conflict.suggest}
+                  </button>
+                ) : (
+                  <p className="mt-0.5 font-medium">{conflict.fixed ? '這是發車時間，請提早離開上一站，或改搭晚一點的車。' : '當天已經排不下，請縮短停留或移到其他天。'}</p>
+                )}
+              </div>
+            )}
+            {undecided && shopPicker && (
+              <div onClick={stop}>
+                <button
+                  type="button"
+                  aria-expanded={picking}
+                  className="mt-2 min-h-10 rounded-full bg-food px-4 text-sm font-bold text-white shadow-card"
+                  onClick={() => setPicking((value) => !value)}
+                >
+                  {picking ? '收合 ▴' : '🍴 選店家'}
+                </button>
+                {picking && shopPicker}
               </div>
             )}
             {isPendingStayName(place.name) && (
@@ -1481,6 +1526,35 @@ function Gems({ gems, onAdd }) {
 }
 
 // ---- ＋ 新增行程：直接加到這一天的最後（可一次輸入多個，用「、」或換行分隔） ----
+// 替「待選店家」挑店：自己輸入店名，或從附近推薦挑一家；選了就換掉那張卡片，時間與停留不變
+function ShopPicker({ goal, engine, items, day, onPick }) {
+  const [name, setName] = useState('')
+  return (
+    <div className="animate-tab-in mt-2 space-y-2">
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (name.trim()) onPick({ name: name.trim() })
+        }}
+      >
+        <input
+          className="field min-h-10 min-w-0 flex-1 text-sm"
+          value={name}
+          maxLength={MAX_STOP_NAME}
+          aria-label="店名"
+          placeholder="想好了？輸入店名"
+          onChange={(event) => setName(event.target.value)}
+        />
+        <button type="submit" className="btn btn-primary min-h-10 shrink-0 px-4 text-sm" disabled={!name.trim()}>
+          確定
+        </button>
+      </form>
+      <FoodExplorer goal={goal} engine={engine} items={items} day={day} onPick={onPick} />
+    </div>
+  )
+}
+
 // ＋ 新增行程：先選要加景點、餐廳還是交通（使用者指定同一個入口），再填對應的欄位
 const ADD_KINDS = {
   spot: { text: '📍 景點', hint: '例如：武康大樓、豫園', tone: 'border-spot-line bg-spot-soft' },
@@ -1616,7 +1690,7 @@ function AiToggle({ open, onToggle }) {
       type="button"
       aria-expanded={open}
       title="用 AI 重新排程、貼上航班或上傳行程截圖"
-      className={`flex min-h-10 items-center gap-1 rounded-full px-3 text-[13px] font-bold whitespace-nowrap transition-colors sm:px-5 sm:text-sm ${
+      className={`flex min-h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold whitespace-nowrap transition-colors sm:px-5 sm:text-sm ${
         open ? 'bg-rose-deeper text-white' : 'bg-rose-deep text-white hover:bg-rose-deeper'
       }`}
       onClick={onToggle}
@@ -2360,6 +2434,9 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
   ]
     .filter((leg) => leg.from)
     .map(({ from: a, to: b, save: onSave }) => ({ key: `${a.id}|${b.id}`, label: `${a.name} → ${b.name}`, ride: rideBetween(a, b), save: onSave }))
+  // 上一站的停留加上交通趕不上下一站時，卡片標紅並建議改成幾點
+  const conflicts = timeConflicts(shown, (a, b) => estimateLeg(a, b, mode, roadKm(a, b)))
+  const conflictIds = Object.keys(conflicts)
   const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : ''
   // 時間軸最後：最後一站回到今晚住宿的交通
   const endFrom = endStay && shown.at(-1)
@@ -2406,7 +2483,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&
         createPortal(
-          <div className="space-y-3">
+          <div className="space-y-2">
             {data && !failed && (
               <div className="flex justify-center">
                 <Segmented
@@ -2432,7 +2509,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                 onSelect={setSelected}
                 onAdd={addDay}
                 canAdd={items.length < MAX_STOPS}
-                className="-my-3"
+                className="-my-2"
                 padding="px-3 scroll-px-3"
               />
             )}
@@ -2499,6 +2576,15 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
+                  )}
+                  {conflictIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="mt-1 min-h-8 text-left text-sm font-bold text-expense underline decoration-dotted underline-offset-4"
+                      onClick={() => document.getElementById(`stop-${conflictIds[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                    >
+                      ⏱️ 有 {conflictIds.length} 站時間趕不上，點此查看
+                    </button>
                   )}
                 </div>
                 <div className="flex gap-2">
@@ -2640,6 +2726,20 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                               />
                             )
                           }
+                          conflict={conflicts[place.id]}
+                          shopPicker={
+                            isPlaceholderStop(place) && (
+                              <ShopPicker
+                                goal={goal}
+                                engine={engine}
+                                items={items}
+                                day={day}
+                                onPick={(shop) =>
+                                  update(place.id, { note: undefined, ...shop, name: shop.name.slice(0, MAX_STOP_NAME), kind: 'food' }).catch(() => {})
+                                }
+                              />
+                            )
+                          }
                           onSelect={pickStation}
                           onMove={(step) => move(index, step)}
                           onMoveDay={(target) => run((latest) => moveToDay(latest, place.id, target), '沒有移動成功。')}
@@ -2717,7 +2817,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
             )}
 
             <p className="text-[11px] leading-relaxed text-ink-soft/80">
-              ※ 交通時間依路網距離估算，實際以{MAP_ENGINES[engine].label}的路線為準；最多 {MAX_STOPS} 個項目（含天數），目前 {items.length}{' '}
+              ※ 交通時間依路網距離估算，點每段路右邊的地圖圖示，可在{MAP_ENGINES[engine].label}查看實際路線與班次；最多 {MAX_STOPS} 個項目（含天數），目前 {items.length}{' '}
               個。地點定位與地圖資料 ©{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-rose-deep">
                 OpenStreetMap
