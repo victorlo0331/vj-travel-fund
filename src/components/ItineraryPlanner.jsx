@@ -1211,7 +1211,6 @@ function PlaceCard({
   const [detail, setDetail] = useState(false)
   const showCity = place.city && place.city !== dayCity // 和當天城市不同（例如跨城移動）才標示
   const hasDetail = Boolean(located.at || place.address || located.approx || place.timing || carrying || onStationStyle)
-  const nextKind = PLACE_KINDS[(PLACE_KINDS.indexOf(place.kind) + 1) % PLACE_KINDS.length]
   const stop = (event) => event.stopPropagation()
   return (
     <li {...itemProps} id={`stop-${place.id}`} className={`scroll-mt-24 scroll-mb-40 ${isDragging ? 'relative z-10' : menuOpen ? 'relative z-20' : ''}`}>
@@ -1231,18 +1230,26 @@ function PlaceCard({
           <div className="min-w-0 flex-1 pt-1 pl-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {place.time && <span className={`text-lg leading-6 font-bold tabular-nums ${conflict ? 'text-expense' : kind.text}`}>{place.time}</span>}
-              <button
-                type="button"
-                className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full bg-white/90 px-2 text-[11px] font-bold ${kind.text}`}
-                aria-label={`${kind.label}，點一下改為${STOP_KINDS[nextKind].label}`}
-                onClick={(event) => {
-                  stop(event)
-                  onUpdate({ kind: nextKind }).catch(() => {})
-                }}
+              <label
+                className={`relative inline-flex min-h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white/90 px-2 text-[11px] font-bold has-focus-visible:outline-2 has-focus-visible:outline-rose-deep ${kind.text}`}
+                onClick={stop}
               >
                 <span aria-hidden="true">{kind.icon}</span>
                 {isLuggagePickup(place) ? '領取行李' : kind.label}
-              </button>
+                <span aria-hidden="true">▾</span>
+                <select
+                  aria-label={`${place.name}的類型`}
+                  className="absolute inset-0 w-full cursor-pointer text-base opacity-0"
+                  value={place.kind}
+                  onChange={(event) => onUpdate({ kind: event.target.value }).catch(() => {})}
+                >
+                  {PLACE_KINDS.map((key) => (
+                    <option key={key} value={key}>
+                      {STOP_KINDS[key].icon} {STOP_KINDS[key].label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {!isAirportStop(place) && place.duration && <span className="text-xs text-ink-soft">停留 {formatDuration(place.duration)}</span>}
               {showCity && <span className="text-xs text-ink-soft">{place.city}</span>}
             </div>
@@ -1555,11 +1562,13 @@ function ShopPicker({ goal, engine, items, day, onPick }) {
   )
 }
 
-// ＋ 新增行程：先選要加景點、餐廳還是交通（使用者指定同一個入口），再填對應的欄位
+// ＋ 新增行程：先選要加景點、餐廳、購物、娛樂還是交通（使用者指定同一個入口），再填對應的欄位
 const ADD_KINDS = {
-  spot: { text: '📍 景點', hint: '例如：武康大樓、豫園', tone: 'border-spot-line bg-spot-soft' },
-  food: { text: '🍜 餐廳', hint: '例如：南翔小籠、老吉士酒家', tone: 'border-food-line bg-food-soft' },
-  transport: { text: '🚄 交通', tone: 'border-ride-line bg-ride-soft' },
+  spot: { icon: '📍', text: '景點', hint: '例如：武康大樓、豫園', tone: 'border-spot-line bg-spot-soft' },
+  food: { icon: '🍜', text: '餐廳', hint: '例如：南翔小籠、老吉士酒家', tone: 'border-food-line bg-food-soft' },
+  shop: { icon: '🛍️', text: '購物', hint: '例如：百貨、超市、紀念品店', tone: 'border-shop-line bg-shop-soft' },
+  fun: { icon: '🎡', text: '娛樂', hint: '例如：迪士尼樂園、動物園、水族館', tone: 'border-fun-line bg-fun-soft' },
+  transport: { icon: '🚄', text: '交通', tone: 'border-ride-line bg-ride-soft' },
 }
 function AddPlace({ goal, items, day, places, legs, onRun, onSaveLeg }) {
   const [open, setOpen] = useState(false)
@@ -1572,24 +1581,25 @@ function AddPlace({ goal, items, day, places, legs, onRun, onSaveLeg }) {
         className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl border border-dashed border-blush-300 bg-white/50 text-sm font-medium text-rose-deep transition-colors hover:bg-white"
         onClick={() => setOpen(true)}
       >
-        <PlusIcon /> 新增行程<span className="text-xs text-ink-soft">（景點・餐廳・交通）</span>
+        <PlusIcon /> 新增行程<span className="text-xs text-ink-soft">（景點・餐廳・購物・娛樂・交通）</span>
       </button>
     )
   return (
     <div className={`animate-tab-in space-y-3 rounded-2xl border p-3 ${ADD_KINDS[kind].tone}`}>
       <p className="text-sm font-bold text-ink">要加什麼到 Day {day}？</p>
-      <div role="radiogroup" aria-label="要新增的類型" className="grid grid-cols-3 gap-1.5">
-        {Object.entries(ADD_KINDS).map(([key, { text }]) => (
+      <div role="radiogroup" aria-label="要新增的類型" className="grid grid-cols-5 gap-1.5">
+        {Object.entries(ADD_KINDS).map(([key, { icon, text }]) => (
           <button
             key={key}
             type="button"
             role="radio"
             aria-checked={kind === key}
-            className={`min-h-11 rounded-2xl text-sm font-bold transition-colors ${
+            className={`flex min-h-14 flex-col items-center justify-center rounded-2xl text-sm leading-tight font-bold transition-colors ${
               kind === key ? `${STOP_KINDS[key].dot} text-white shadow-card` : 'bg-white/90 text-ink ring-1 ring-blush-100 hover:bg-white'
             }`}
             onClick={() => setKind(key)}
           >
+            <span aria-hidden="true">{icon}</span>
             {text}
           </button>
         ))}
@@ -1603,13 +1613,13 @@ function AddPlace({ goal, items, day, places, legs, onRun, onSaveLeg }) {
   )
 }
 
-// 用名稱新增景點或餐廳：可一次輸入多個，只輸入一個時可以填時間（依時間排進時間軸）
+// 用名稱新增景點、餐廳、購物或娛樂：可一次輸入多個，只輸入一個時可以填時間（依時間排進時間軸）
 function AddByName({ kind, goal, items, day, onRun, onClose }) {
   const [text, setText] = useState('')
   const [time, setTime] = useState('')
-  // 選了餐廳就一律當餐廳；選景點時仍辨識得出住宿、車站與寄放行李（例如「蘇州站」）
+  // 選了餐廳、購物、娛樂就照選的；選景點時仍辨識得出住宿、車站與寄放行李（例如「蘇州站」）
   const preview = (text.trim() ? parsePool(text, { cities: goal.cities ?? [], countryCode: goal.countryCode }) : []).map((place) =>
-    kind === 'food' || place.kind === 'food' ? { ...place, kind } : place,
+    kind !== 'spot' || place.kind === 'food' ? { ...place, kind } : place,
   )
   const room = Math.max(0, MAX_STOPS - items.length)
   const single = preview.length === 1 && preview[0].kind !== 'stay'
@@ -1636,7 +1646,7 @@ function AddByName({ kind, goal, items, day, onRun, onClose }) {
   return (
     <form className="space-y-2.5" onSubmit={add}>
       <label className="block text-xs text-ink-soft">
-        {kind === 'food' ? '餐廳' : '景點'}名稱（可一次輸入多個，用「、」分隔）
+        {ADD_KINDS[kind].text}名稱（可一次輸入多個，用「、」分隔）
         <input
           className="field mt-1 min-h-11 w-full min-w-0 text-sm"
           value={text}

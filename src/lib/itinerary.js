@@ -6,7 +6,7 @@ import { RIDE_TYPES, cleanRide, rideBetween, rideMinutes } from './rides.js'
 // items 是一個平面清單，順序就是畫面順序：
 // - { kind: 'day', day, city? }：天數標記，讓空白的天與當天城市也能保存
 // - { kind: 'stay', day, nights?, pending? }：住宿，nights 為連住晚數（自動顯示在後續天數）
-// - { kind: 'spot' | 'food' | 'transport' | 'luggage', day, time?, duration?, bestTimeTip? }：當天的行程卡片（luggage 為寄放／領取行李）
+// - { kind: 'spot' | 'food' | 'shop' | 'fun' | 'transport' | 'luggage', day, time?, duration?, bestTimeTip? }：當天的行程卡片（shop 為購物，fun 為樂園、動物園等娛樂，luggage 為寄放／領取行李）
 // - 沒有 day 的住宿與行程卡片放在「待排靈感池」
 // - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
 // 共同欄位：id、name、note?、city?、address?（詳細地址，定位與導航優先使用）、lat?、lng?
@@ -25,11 +25,15 @@ export const MAX_DAYS = 30
 export const STOP_KINDS = {
   spot: { icon: '📍', label: '景點', card: 'border-spot-line bg-spot-soft border-l-spot', dot: 'bg-spot', text: 'text-spot' },
   food: { icon: '🍜', label: '美食', card: 'border-food-line bg-food-soft border-l-food', dot: 'bg-food', text: 'text-food' },
+  shop: { icon: '🛍️', label: '購物', card: 'border-shop-line bg-shop-soft border-l-shop', dot: 'bg-shop', text: 'text-shop' },
+  fun: { icon: '🎡', label: '娛樂', card: 'border-fun-line bg-fun-soft border-l-fun', dot: 'bg-fun', text: 'text-fun' },
   transport: { icon: '🚄', label: '交通', card: 'border-ride-line bg-ride-soft border-l-ride', dot: 'bg-ride', text: 'text-ride' },
   luggage: { icon: '🧳', label: '寄放行李', card: 'border-bag-line bg-bag-soft border-l-bag', dot: 'bg-bag', text: 'text-bag' },
   stay: { icon: '🏨', label: '住宿', card: 'border-stay-line bg-stay-soft border-l-stay', dot: 'bg-stay', text: 'text-stay' },
 }
-export const PLACE_KINDS = ['spot', 'food', 'transport', 'luggage']
+export const PLACE_KINDS = ['spot', 'food', 'shop', 'fun', 'transport', 'luggage']
+// 去逛去玩的地方（景點、購物、娛樂）：找附近美食、列必拍清單時一起算
+export const isSight = (place) => ['spot', 'shop', 'fun'].includes(place.kind)
 // 順路私房推薦只會是一般地點
 export const GEM_KINDS = ['spot', 'food', 'transport']
 
@@ -750,6 +754,10 @@ const KIND_TAGS = {
   景点: 'spot',
   美食: 'food',
   餐廳: 'food',
+  商店: 'shop',
+  購物: 'shop',
+  娛樂: 'fun',
+  樂園: 'fun',
   交通: 'transport',
 }
 const TRAILING_TAG = /\s*[（(]\s*([^()（）]{1,6})\s*[)）]\s*$/

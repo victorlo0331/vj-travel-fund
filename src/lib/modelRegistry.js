@@ -1,4 +1,5 @@
 // 微縮導覽框的模型設定表：「特殊地標優先＋類別通用 Fallback」
+// 使用者選了「購物」「娛樂」分類時直接用 cat_shop、cat_park；「景點」才用名稱關鍵字猜
 // 判斷順序：0. byId 指定 → 1. 客製地標（名稱關鍵字＋分類限制）→ 2. 類別通用（依行程項目的 kind，spot 再用關鍵字細分）
 // 擴充：類別模型照 key 命名（例如 cat_park.glb）放進 public/models/ 就自動生效；新地標在 landmarks 補一行並放入 {key}.glb
 // 檔案不存在或讀取失敗時一律使用 placeholder（placeholders.js 的 PLACEHOLDERS）
@@ -16,7 +17,7 @@ export const modelRegistry = {
     // 'stop_def456': 'cat_park',
   },
 
-  // 第 1 層：客製地標。kinds 省略時只比對景點（spot），避免「豫園南翔饅頭店」被畫成豫園
+  // 第 1 層：客製地標。kinds 省略時只比對景點、購物與娛樂，避免「豫園南翔饅頭店」被畫成豫園
   // file 省略時為 `${key}.glb`；tune 可微調 { scale, rotateY（弧度）, lift }；icon 省略時用所屬類別的圖示；place 是所在城市，收藏櫃依此分層（省略時放在「世界各地」）
   landmarks: [
     { key: 'oriental_pearl', label: '東方明珠', place: '上海', match: ['東方明珠', 'Oriental Pearl'], placeholder: 'tower' },
@@ -35,7 +36,7 @@ export const modelRegistry = {
   categories: {
     cat_hotel: { label: '住宿', icon: '🏨', placeholder: 'cat_hotel' },
     cat_food: { label: '餐廳', icon: '🍜', placeholder: 'cat_food' },
-    cat_park: { label: '遊樂園', icon: '🎡', placeholder: 'cat_park' },
+    cat_park: { label: '娛樂', icon: '🎡', placeholder: 'cat_park' },
     cat_shop: { label: '商圈・購物', icon: '🛍️', placeholder: 'cat_shop' },
     cat_transit: { label: '交通站', icon: '🚆', placeholder: 'cat_transit' },
     cat_luggage: { label: '寄放行李', icon: '🧳', placeholder: 'cat_luggage' },
@@ -51,7 +52,7 @@ export const modelRegistry = {
 }
 
 // 行程項目的 kind 直接對應的類別（spot 另外細分）
-const KIND_CATEGORY = { airport: 'cat_transit', stay: 'cat_hotel', food: 'cat_food', transport: 'cat_transit', luggage: 'cat_luggage' }
+const KIND_CATEGORY = { airport: 'cat_transit', stay: 'cat_hotel', food: 'cat_food', shop: 'cat_shop', fun: 'cat_park', transport: 'cat_transit', luggage: 'cat_luggage' }
 
 const normalize = (text) => toSimplified(String(text ?? '')).toLowerCase().replace(/\s+/g, '')
 
@@ -65,9 +66,12 @@ const atHotel = (station) => (station.kind === 'luggage' || AT_HOTEL.test(statio
 // 名稱裡的「機場」「站」只是飯店的位置，不可因此畫成機場或車站。置物櫃與美食卡片除外
 const HOTEL_NAME = /飯店|酒店|旅館|旅店|民宿|賓館|宾馆|客棧|客栈|hotel|hostel|\binn\b/i
 const LOCKER = /置物櫃|置物柜|寄存櫃|寄存柜|locker/i
-const isHotelPlace = (station) => station.kind !== 'food' && HOTEL_NAME.test(station.name ?? '') && !LOCKER.test(station.name ?? '')
+// 使用者自己選的購物、娛樂也以分類為準（例如「酒店購物中心」）
+const CHOSEN = ['shop', 'fun']
+const isHotelPlace = (station) => !['food', ...CHOSEN].includes(station.kind) && HOTEL_NAME.test(station.name ?? '') && !LOCKER.test(station.name ?? '')
 
 export function categoryOf(station) {
+  if (CHOSEN.includes(station.kind)) return KIND_CATEGORY[station.kind]
   if (station.kind !== 'airport' && isHotelPlace(station)) return 'cat_hotel'
   if (station.kind !== 'stay' && station.kind !== 'airport' && atHotel(station)) return 'cat_hotel'
   if (station.kind === 'luggage' && AT_TRANSIT.test(station.name ?? '')) return 'cat_transit'
@@ -80,14 +84,19 @@ export function categoryOf(station) {
   return 'cat_default'
 }
 
-// 名稱命中的地標；多個命中時取關鍵字最長的
+// 名稱是一間店（「迪士尼商店」「Disney Store」）：去的是店，不是那個地標
+const STORE_NAME = /(?:店|賣場|卖场|store|shop)\s*(?:[（(].*)?$/i
+
+// 名稱命中的地標；多個命中時取關鍵字最長的。購物與娛樂和景點一樣比對，專屬地標優先於類別模型
 function landmarkOf(station) {
   if (station.kind !== 'airport' && isHotelPlace(station)) return null // 飯店名稱裡的地名（例如「浦東機場飯店」）不算地標
+  if (station.kind === 'shop' && STORE_NAME.test(station.name ?? '')) return null
+  const kind = CHOSEN.includes(station.kind) ? 'spot' : station.kind
   const name = normalize(station.name)
   let best = null
   let length = 0
   for (const landmark of modelRegistry.landmarks) {
-    if (!(landmark.kinds ?? ['spot']).includes(station.kind)) continue
+    if (!(landmark.kinds ?? ['spot']).includes(kind)) continue
     for (const word of landmark.match) {
       const key = normalize(word)
       if (key.length > length && name.includes(key)) {
