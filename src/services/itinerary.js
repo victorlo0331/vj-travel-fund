@@ -1,6 +1,7 @@
 import { collection, doc, getDocsFromServer, onSnapshot, runTransaction } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { FLIGHT_FIELDS } from '../lib/flights.js'
+import { cleanRide } from '../lib/rides.js'
 import { MAX_ADDRESS, MAX_STOPS, MAX_TRANSIT_TEXT, STOP_KINDS, cleanTiming, locateItems } from '../lib/itinerary.js'
 import { HOTEL_STYLES } from '../lib/hotelStyles.js'
 import { STATION_STYLES } from '../lib/stationStyles.js'
@@ -52,6 +53,8 @@ function cleanTransit(transit) {
 function cleanItem(item) {
   const transit = cleanTransit(item.transit)
   const timing = item.kind !== 'stay' && cleanTiming(item.timing)
+  const ride = item.kind !== 'stay' && cleanRide(item.ride, 'from')
+  const rideOut = item.kind !== 'stay' && cleanRide(item.rideOut, 'to')
   if (item.kind === 'day') return { id: item.id, kind: 'day', day: item.day, ...(item.city && { city: item.city }) }
   if (item.kind === 'flight')
     return {
@@ -90,6 +93,8 @@ function cleanItem(item) {
     ...(item.kind !== 'stay' && typeof item.stayId === 'string' && item.stayId && { stayId: item.stayId }),
     ...(transit && { transit }),
     ...(timing && { timing }),
+    ...(ride && { ride }),
+    ...(rideOut && { rideOut }),
     ...(Number.isFinite(item.lat) && Number.isFinite(item.lng) && { lat: item.lat, lng: item.lng, ...(item.approx === true && { approx: true }) }),
   }
 }
