@@ -29,6 +29,7 @@ const DETAILS = {
   cat_transit_modern: ['現代火車站', '火車與地鐵'],
   cat_food: ['轉角餐館', '餐廳與小吃'],
   cat_cafe: ['花漾咖啡館', '咖啡與甜點'],
+  cat_market: ['燈籠夜市', '夜市'],
   cat_park: ['遊樂園', '娛樂與樂園'],
   cat_shop: ['街角小店', '商圈與購物'],
   cat_default: ['山丘觀景亭', '其他景點'],
