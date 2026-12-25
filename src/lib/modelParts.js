@@ -798,6 +798,108 @@ export const SWATCHES = {
   gumDeep: ['#74845C', 'matte'],
   tussock: ['#C3AE72', 'matte'],
   suvSand: ['#C9B49B', 'glaze'],
+  // 公版景點：玫瑰色觀景亭、粉棕岩壁、碎石步道、繡球花樹與淺淺的溪流
+  viewGrass: ['#A7A171', 'matte'],
+  viewGrassDeep: ['#918C62', 'matte'],
+  viewGrassLight: ['#BAB282', 'matte'],
+  viewMoss: ['#81825D', 'matte'],
+  viewReed: ['#B59C5F', 'matte'],
+  viewPath: ['#CAB7A9', 'matte'],
+  viewPathLight: ['#E0D2C7', 'matte'],
+  viewPathDeep: ['#B39E91', 'matte'],
+  viewSoil: ['#CC9C9B', 'matte'],
+  viewSoilDeep: ['#BB8A8C', 'matte'],
+  viewSoilLight: ['#B99585', 'matte'],
+  viewBank: ['#AB9686', 'matte'],
+  viewRock: ['#BA9E98', 'matte'],
+  viewRockLight: ['#CCB5AE', 'matte'],
+  viewRockDeep: ['#A28782', 'matte'],
+  viewRockWarm: ['#C0A197', 'matte'],
+  viewWood: ['#A87678', 'matte'],
+  viewWoodLight: ['#BC8B8B', 'matte'],
+  viewWoodDeep: ['#875C5F', 'matte'],
+  viewPlank: ['#B18180', 'matte'],
+  viewSeat: ['#9C736B', 'matte'],
+  viewSeatLight: ['#AE847A', 'matte'],
+  viewTile: ['#BA7982', 'satin'],
+  viewTileLight: ['#C88D94', 'satin'],
+  viewRidge: ['#A4666E', 'matte'],
+  viewPillar: ['#D0A39F', 'matte'],
+  viewCeiling: ['#E0C4BB', 'matte'],
+  viewStone: ['#DAC0B6', 'matte'],
+  viewStoneLight: ['#E5CFC4', 'matte'],
+  viewStoneDeep: ['#C1A29A', 'matte'],
+  viewFloor: ['#D7B7AF', 'matte'],
+  viewScope: ['#7D7F81', 'satin'],
+  viewScopeLight: ['#9EA1A2', 'satin'],
+  viewScopeDeep: ['#5C5F61', 'satin'],
+  viewLens: ['#B2C3CB', 'glaze'],
+  viewLamp: ['#676162', 'satin'],
+  viewTrunk: ['#7D5C54', 'matte'],
+  viewBloom: ['#D8A19F', 'matte'],
+  viewBloomLight: ['#E4B7B2', 'matte'],
+  viewBloomPale: ['#EECFC8', 'matte'],
+  viewBloomDeep: ['#C08585', 'matte'],
+  viewCream: ['#C9BF9C', 'matte'],
+  viewCreamLight: ['#DCD4B7', 'matte'],
+  viewCreamDeep: ['#A89E7A', 'matte'],
+  viewTan: ['#B5A47E', 'matte'],
+  viewRose: ['#BC727B', 'matte'],
+  viewRoseLight: ['#CE8D93', 'matte'],
+  viewRoseDeep: ['#975C64', 'matte'],
+  viewMapGreen: ['#ADB596', 'matte'],
+  viewMapSage: ['#8C997C', 'matte'],
+  viewMapBlue: ['#8CAAAE', 'matte'],
+  viewWater: ['#6E9FA0', 'lagoon'], // 溪水：半透明，看得見溪底卵石（RIPPLES.canal）
+  viewBed: ['#A9AE9B', 'matte'],
+  // 公版商店：米色灰泥牆、紅陶筒瓦、玫瑰色窗框、石板街與木製陳列
+  shopWall: ['#E6D8CB', 'matte'],
+  shopWallLight: ['#EADED2', 'matte'],
+  shopWallWarm: ['#E1D1C4', 'matte'],
+  shopWallDeep: ['#C2AC9C', 'matte'],
+  shopTrim: ['#E8D9CC', 'matte'],
+  shopTrimLight: ['#F0E4D9', 'matte'],
+  shopMortar: ['#D6C2B4', 'matte'],
+  shopBrick: ['#B88A7F', 'matte'],
+  shopBrickLight: ['#C99E92', 'matte'],
+  shopBrickDeep: ['#A2746A', 'matte'],
+  shopTile: ['#B8746C', 'matte'],
+  shopTileLight: ['#C5877D', 'matte'],
+  shopTileWarm: ['#BD7D70', 'matte'],
+  shopTileRose: ['#AC6A66', 'matte'],
+  shopTileDeep: ['#8A5450', 'matte'],
+  shopRose: ['#B47C80', 'satin'],
+  shopRoseLight: ['#C99699', 'satin'],
+  shopRoseDeep: ['#93636A', 'satin'],
+  shopStripe: ['#CF959D', 'matte'],
+  shopCanvas: ['#F3E9DE', 'matte'],
+  shopPave: ['#B5ABA1', 'matte'],
+  shopPaveLight: ['#C2B8AD', 'matte'],
+  shopPaveWarm: ['#BDAFA4', 'matte'],
+  shopPaveDeep: ['#ADA195', 'matte'],
+  shopJoint: ['#958A80', 'matte'],
+  shopWood: ['#B08A73', 'matte'],
+  shopWoodLight: ['#C5A289', 'matte'],
+  shopWoodRose: ['#B58C80', 'matte'],
+  shopWoodDeep: ['#8D6A58', 'matte'],
+  shopKraft: ['#D0AE8C', 'matte'],
+  shopLeaf: ['#8C986B', 'matte'],
+  shopLeafLight: ['#A7AE80', 'matte'],
+  shopLeafDeep: ['#717D58', 'matte'],
+  shopClay: ['#C08B76', 'matte'],
+  shopClayDeep: ['#AD7767', 'matte'],
+  shopInside: ['#D8B690', 'matte'], // 店內背牆，入夜透出暖光（GLOWS）
+  shopGlow: ['#EBCDA2', 'matte'], // 店內天花與窗後的燈光（GLOWS）
+  shopGlass: ['#F6EADB', 'pane'],
+  shopJar: ['#E6D6C2', 'glaze'],
+  shopCream: ['#F0E3CC', 'matte'],
+  shopHoney: ['#DDAF72', 'satin'],
+  shopBread: ['#C79763', 'matte'],
+  shopBreadLight: ['#DDB889', 'matte'],
+  shopSteel: ['#9BA0A3', 'satin'],
+  shopSteelLight: ['#C0C3C4', 'satin'],
+  shopTire: ['#6A6062', 'matte'],
+  shopBoard: ['#57565A', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -825,7 +927,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -920,7 +1022,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'viewWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }
