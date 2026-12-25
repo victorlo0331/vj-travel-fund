@@ -29,8 +29,8 @@ const DETAILS = {
   cat_transit_modern: ['現代火車站', '火車與地鐵'],
   cat_food: ['轉角餐館', '餐廳與小吃'],
   cat_park: ['遊樂園', '娛樂與樂園'],
-  cat_shop: ['粉色商店', '商圈與購物'],
-  cat_default: ['小塔', '其他景點'],
+  cat_shop: ['街角小店', '商圈與購物'],
+  cat_default: ['山丘觀景亭', '其他景點'],
 }
 const detail = (key, label = '') => ({ title: DETAILS[key]?.[0] ?? label, place: DETAILS[key]?.[1] ?? EVERYWHERE })
 
