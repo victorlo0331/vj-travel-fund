@@ -28867,7 +28867,435 @@ function grandMuseum(b) {
   guest([-1.05, 0.7], 0, 0, C, { walk: [[1, 0], 0.05] })
 }
 
+// ---------- 海灘 ----------
+// 瓦片四坡屋頂：屋脊沿 x（w = d 時收成一點）；y 為屋簷高度、over 已含在 w、d 裡
+function coveHip(T, [x, y, z], w, d, h, seed = 0) {
+  const P = placed(T, [x, y, z])
+  const r = Math.max(0.004, (w - d) / 2)
+  const tiles = ['beachTile', 'beachTileLight', 'beachTile', 'beachTileWarm', 'beachTileDeep']
+  const rows = Math.max(4, Math.round(Math.hypot(d / 2, h) / 0.05))
+  for (const [Q, long, deep, top] of [[P, w, d / 2, r], [placed(P, [0, 0, 0], Math.PI), w, d / 2, r], [placed(P, [0, 0, 0], HALF), d, w / 2, 0.004], [placed(P, [0, 0, 0], -HALF), d, w / 2, 0.004]]) {
+    barrelSlope(Q, -long / 2, long / 2, [0, deep], [h, deep === w / 2 && w > d ? r : 0], Math.max(4, Math.round(long / 0.036)), rows, seed + long, [-top, top], tiles)
+    Q.fine(rbox(long, 0.014, 0.016, 0.003), 'beachTrim', [0, -0.006, deep - 0.012])
+  }
+  P.fine(box(w - 0.03, 0.008, d - 0.03), 'beachTrim', [0, -0.006, 0])
+  for (const s of [-1, 1]) for (const e of [-1, 1]) {
+    const [a, c] = [v3(s * w / 2, 0.004, e * d / 2), v3(s * r, h + 0.006, 0)]
+    const n = Math.max(3, Math.round(a.distanceTo(c) / 0.045))
+    for (let i = 0; i < n; i += 1) {
+      const [p, q] = [a.clone().lerp(c, i / n), a.clone().lerp(c, (i + 1.12) / n)]
+      P.strut([p.x, p.y, p.z], [q.x, q.y, q.z], 0.0105, i % 2 ? 'beachTile' : 'beachTileLight', false, 8)
+    }
+  }
+  if (r > 0.02) for (let i = 0, n = Math.round((r * 2) / 0.045); i < n; i += 1) P.strut([-r + ((r * 2) / n) * i, h + 0.007, 0], [-r + ((r * 2) / n) * (i + 1.1), h + 0.007, 0], 0.0112, i % 2 ? 'beachTile' : 'beachTileLight', false, 8)
+  else P.fine(ball(0.018, 12, 9), 'beachTile', [0, h + 0.018, 0])
+}
+// 海邊的窗：木窗格、外推百葉窗與窗台
+function coveWindow(F, x, y, w, h, shutters = true) {
+  F.fine(box(w + 0.016, h + 0.016, 0.006), 'beachTrim', [x, y, 0.002])
+  F.fine(box(w, h, 0.006), 'muLit', [x, y, 0.004])
+  for (const dx of [-w / 2, 0, w / 2]) F.fine(box(0.0055, h, 0.007), 'beachWood', [x + dx, y, 0.0065])
+  for (const k of [-0.5, -0.12, 0.2, 0.5]) F.fine(box(w, 0.0055, 0.007), 'beachWood', [x, y + h * k, 0.0065])
+  F.fine(rbox(w + 0.04, 0.01, 0.026, 0.002), 'beachTrim', [x, y - h / 2 - 0.01, 0.01])
+  if (!shutters) return
+  for (const s of [-1, 1]) {
+    F.fine(rbox(w * 0.46, h + 0.006, 0.008, 0.002), 'beachShutter', [x + s * (w * 0.76), y, 0.006])
+    for (let i = 0; i < 7; i += 1) F.fine(box(w * 0.34, 0.0035, 0.003), 'beachShutterDeep', [x + s * (w * 0.76), y - h * 0.4 + (h * 0.8 * i) / 6, 0.011])
+  }
+}
+// 兩層粉色瓦頂別墅：正面（+z）為拱廊門廊與二樓露台，右側是一層的側屋
+function coveVilla(H) {
+  const [w, d, S] = [0.62, 0.46, 0.33] // 主屋寬、深、每層高
+  H.fine(rbox(w + 0.03, 0.03, d + 0.03, 0.004), 'beachStone', [0, 0.012, 0])
+  H.fine(box(w, S * 2, d), 'beachWall', [0, S, 0])
+  for (const [F, long] of [[placed(H, [0, 0, d / 2]), w], [placed(H, [0, 0, -d / 2], Math.PI), w], [placed(H, [w / 2, 0, 0], HALF), d], [placed(H, [-w / 2, 0, 0], -HALF), d]]) {
+    F.fine(rbox(long + 0.014, 0.014, 0.016, 0.003), 'beachTrim', [0, S, 0.004])
+    F.fine(rbox(long + 0.014, 0.02, 0.018, 0.003), 'beachTrim', [0, S * 2 - 0.012, 0.005])
+    for (const s of [-1, 1]) F.fine(rbox(0.024, S * 2, 0.012, 0.002), 'beachTrim', [s * (long / 2 - 0.008), S, 0.003])
+  }
+  coveHip(H, [0, S * 2 + 0.012, 0], w + 0.12, d + 0.12, 0.2, 1)
+  // 側面與背面的窗；左側二樓有小陽台
+  const Lf = placed(H, [-w / 2, 0, 0], -HALF)
+  for (const y of [0.17, 0.5]) for (const x of [-0.11, 0.11]) coveWindow(Lf, x, y, 0.066, 0.12)
+  Lf.fine(rbox(0.3, 0.018, 0.07, 0.003), 'beachTrim', [0, S + 0.06, 0.036])
+  museumRail(Lf, [-0.142, S + 0.068, 0.064], [0.142, S + 0.068, 0.064], 0.06, { posts: false })
+  for (const s of [-1, 1]) museumRail(Lf, [s * 0.142, S + 0.068, 0.01], [s * 0.142, S + 0.068, 0.064], 0.06, { posts: false })
+  const Bk = placed(H, [0, 0, -d / 2], Math.PI)
+  for (const x of [-0.2, 0, 0.2]) { coveWindow(Bk, x, 0.5, 0.066, 0.12); if (x) coveWindow(Bk, x, 0.17, 0.066, 0.12) }
+  Bk.fine(rbox(0.1, 0.22, 0.012, 0.003), 'beachTrim', [0, 0.12, 0.003])
+  Bk.fine(rbox(0.076, 0.2, 0.012, 0.003), 'beachShutter', [0, 0.115, 0.007])
+  coveWindow(placed(H, [w / 2, 0, 0], HALF), 0.05, 0.5, 0.066, 0.12)
+  // 門廊：前面三個拱、兩側各一個拱，上面是露台
+  const [pw, pd] = [0.5, 0.17]
+  const P = placed(H, [0.04, 0.026, d / 2])
+  P.fine(rbox(pw + 0.02, 0.016, pd + 0.02, 0.003), 'beachStone', [0, 0, pd / 2])
+  const arches = (F, long, n) => {
+    const holes = Array.from({ length: n }, (_, i) => archedPath(-long / 2 + (long / n) * (i + 0.5), long / n - 0.04, 0.001, 0.235, (long / n - 0.04) / 2))
+    shopWall(F, new Shape().moveTo(-long / 2, 0).lineTo(long / 2, 0).lineTo(long / 2, S - 0.04).lineTo(-long / 2, S - 0.04).closePath(), holes, 0.026, 'beachWall')
+    for (let i = 0; i < n; i += 1) archTrim(F, -long / 2 + (long / n) * (i + 0.5), long / n - 0.04, 0.11, 0.235, (long / n - 0.04) / 2, 0.008, 0.006, 'beachTrim', 0)
+    F.fine(rbox(long + 0.024, 0.02, 0.03, 0.003), 'beachTrim', [0, S - 0.03, 0.006])
+  }
+  arches(placed(P, [0, 0.008, pd]), pw, 3)
+  for (const s of [-1, 1]) arches(placed(P, [s * pw / 2, 0.008, pd / 2], s * HALF), pd, 1)
+  P.fine(rbox(pw + 0.016, 0.02, pd + 0.02, 0.003), 'beachTrim', [0, S - 0.024, pd / 2])
+  const top = S - 0.014
+  museumRail(P, [-pw / 2, top, pd], [pw / 2, top, pd], 0.082, { gap: 0.023 })
+  for (const s of [-1, 1]) museumRail(P, [s * pw / 2, top, 0.02], [s * pw / 2, top, pd], 0.082, { gap: 0.023 })
+  for (const s of [-1, 1]) museumRail(P, [s * 0.165 - 0.05, 0.008, pd - 0.013], [s * 0.165 + 0.05, 0.008, pd - 0.013], 0.066, { posts: false })
+  // 門、落地窗、露台門與躺椅
+  const door = (x, y, h, k = 1) => {
+    P.fine(rbox(0.11 * k, h + 0.014, 0.012, 0.003), 'beachTrim', [x, y + h / 2, 0.002])
+    for (const s of [-1, 1]) {
+      P.fine(box(0.044 * k, h, 0.012), 'beachWood', [x + s * 0.023 * k, y + h / 2, 0.005])
+      for (let r = 0; r < 3; r += 1) P.fine(box(0.03 * k, h * 0.25, 0.004), 'muLit', [x + s * 0.023 * k, y + h * (0.2 + r * 0.3), 0.012])
+    }
+  }
+  door(0, 0.008, 0.215)
+  coveWindow(P, -0.165, 0.145, 0.07, 0.13, false)
+  coveWindow(P, 0.165, 0.145, 0.07, 0.13, false)
+  for (const x of [-0.16, 0, 0.16]) door(x, top, 0.2, 0.92)
+  for (const x of [-0.08, 0.09]) {
+    P.fine(rbox(0.05, 0.02, 0.05, 0.004), 'beachCushion', [x, top + 0.024, 0.1])
+    P.fine(rbox(0.05, 0.05, 0.012, 0.004), 'beachCushion', [x, top + 0.046, 0.074], [-0.2, 0, 0])
+    P.fine(rbox(0.056, 0.012, 0.056, 0.003), 'beachWood', [x, top + 0.01, 0.1])
+  }
+  withTag({ kind: 'steps' }, () => { for (let i = 0; i < 2; i += 1) P.fine(rbox(0.16, 0.012, 0.045, 0.003), 'beachStone', [0, -0.006 - i * 0.011, pd + 0.028 + i * 0.034]) })
+  // 一層側屋
+  const W = placed(H, [w / 2 + 0.15, 0, -0.03])
+  const [ww, wd] = [0.32, 0.36]
+  W.fine(rbox(ww + 0.02, 0.03, wd + 0.02, 0.004), 'beachStone', [0, 0.012, 0])
+  W.fine(box(ww, S, wd), 'beachWall', [0, S / 2, 0])
+  coveHip(W, [0, S + 0.01, 0], ww + 0.09, wd + 0.09, 0.15, 5)
+  coveWindow(placed(W, [0.04, 0, wd / 2]), 0, 0.17, 0.066, 0.12)
+  coveWindow(placed(W, [ww / 2, 0, 0], HALF), 0, 0.17, 0.066, 0.12)
+  coveWindow(placed(W, [0.03, 0, -wd / 2], Math.PI), 0, 0.17, 0.066, 0.12)
+}
+// 瓦頂涼亭：木平台、四根柱子、綁起來的紗簾、欄杆與沙發；開口朝 +z
+const coveGazebo = (H, [x, y, z], turn) => withTag({ kind: 'building' }, () => {
+  const G = placed(H, [x, y, z], turn)
+  const s = 0.34
+  G.fine(rbox(s + 0.05, 0.03, s + 0.05, 0.004), 'beachWood', [0, 0.013, 0])
+  for (let i = 0; i < 9; i += 1) G.fine(box(s + 0.04, 0.006, (s + 0.04) / 9 - 0.003), i % 2 ? 'beachDeckLight' : 'beachDeck', [0, 0.03, -(s + 0.04) / 2 + ((s + 0.04) / 9) * (i + 0.5)])
+  for (const a of [-1, 1]) for (const c of [-1, 1]) {
+    G.fine(rbox(0.03, 0.29, 0.03, 0.003), 'beachTrim', [a * s / 2, 0.175, c * s / 2])
+    G.fine(rbox(0.042, 0.02, 0.042, 0.003), 'beachTrim', [a * s / 2, 0.043, c * s / 2])
+    // 綁在柱子上的紗簾
+    const T = placed(G, [a * (s / 2 - 0.028), 0.033, c * (s / 2 - 0.004)])
+    const curtain = new LatheGeometry([[0.017, 0], [0.013, 0.05], [0.006, 0.1], [0.012, 0.16], [0.022, 0.27]].map(([r, h]) => new Vector2(r, h)), 14)
+    T.fine(curtain, 'linen', [0, 0, 0], [0, 0, 0], [1.3, 1, 0.6])
+    T.fine(new TorusGeometry(0.0075, 0.0028, 5, 12).rotateX(HALF), 'beachCushion', [0, 0.1, 0], [0, 0, 0], [1.3, 1, 0.8])
+  }
+  for (let k = 0; k < 4; k += 1) G.fine(rbox(s + 0.03, 0.026, 0.026, 0.003), 'beachTrim', [Math.sin(k * HALF) * s / 2, 0.318, Math.cos(k * HALF) * s / 2], [0, k * HALF, 0])
+  const e = s / 2
+  museumRail(G, [-e + 0.02, 0.033, -e], [e - 0.02, 0.033, -e], 0.082, { posts: false })
+  for (const a of [-1, 1]) museumRail(G, [a * e, 0.033, -e + 0.02], [a * e, 0.033, e - 0.02], 0.082, { posts: false })
+  for (const a of [-1, 1]) museumRail(G, [a * (e - 0.05) - 0.035, 0.033, e], [a * (e - 0.05) + 0.035, 0.033, e], 0.082, { posts: false })
+  coveHip(G, [0, 0.335, 0], s + 0.13, s + 0.13, 0.16, x * 3)
+  // L 形沙發、抱枕與小圓桌
+  for (const [px, pz, w, d2] of [[0, -0.1, 0.24, 0.075], [-0.1, 0.02, 0.075, 0.17]]) {
+    G.fine(rbox(w, 0.03, d2, 0.005), 'beachWood', [px, 0.05, pz])
+    G.fine(rbox(w - 0.006, 0.022, d2 - 0.006, 0.007), 'linen', [px, 0.075, pz])
+  }
+  for (const [px, pz, a] of [[-0.09, -0.125, 0.3], [0.0, -0.125, 0], [0.08, -0.125, -0.2], [-0.125, 0.06, 1.4]]) G.fine(rbox(0.045, 0.042, 0.016, 0.007), px > 0.05 || pz > 0 ? 'linen' : 'beachCushion', [px, 0.105, pz], [-0.25, a, 0])
+  G.fine(cyl(0.038, 0.038, 0.007, 20), 'beachDeckLight', [0.04, 0.084, 0.03])
+  G.fine(cyl(0.006, 0.014, 0.05, 9), 'beachWood', [0.04, 0.058, 0.03])
+  G.fine(cyl(0.008, 0.007, 0.018, 10), 'viewBloom', [0.05, 0.097, 0.03])
+})
+// 條紋躺椅：木框、一條條木板與椅墊，椅背抬起；頭朝 −z
+const coveLounger = (H, [x, y, z], turn, token = 'beachCushion') => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, y, z], turn)
+  for (const s of [-1, 1]) {
+    T.fine(rbox(0.009, 0.01, 0.2, 0.002), 'beachWood', [s * 0.038, 0.038, 0.015])
+    for (const pz of [-0.055, 0.1]) T.fine(rbox(0.01, 0.038, 0.01, 0.002), 'beachWood', [s * 0.038, 0.018, pz])
+    T.fine(rbox(0.009, 0.01, 0.105, 0.002), 'beachWood', [s * 0.038, 0.071, -0.092], [0.72, 0, 0])
+    T.strut([s * 0.038, 0.036, -0.12], [s * 0.038, 0.088, -0.112], 0.0035, 'beachWood', false, 5)
+  }
+  T.fine(rbox(0.07, 0.012, 0.168, 0.005), token, [0, 0.048, 0.03])
+  T.fine(rbox(0.07, 0.012, 0.106, 0.005), token, [0, 0.0795, -0.09], [0.72, 0, 0])
+  for (let i = 0; i < 6; i += 1) T.fine(box(0.071, 0.0015, 0.011), 'linen', [0, 0.0545, -0.035 + i * 0.027])
+  for (let i = 0; i < 3; i += 1) T.fine(box(0.071, 0.0015, 0.011), 'linen', [0, 0.0665 + i * 0.0178, -0.066 - i * 0.0203], [0.72, 0, 0])
+  T.fine(rbox(0.056, 0.014, 0.026, 0.006), 'linen', [0, 0.112, -0.112], [0.72, 0, 0])
+})
+const coveParasol = (H, [x, y, z], lean = 0) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, y, z], x * 5)
+  T.fine(new LatheGeometry([[0.0001, 0.02], [0.012, 0.016], [0.034, 0]].map(([r, h]) => new Vector2(r, h)), 16), 'beachSandLight')
+  cafeParasol(T, 0.27 + lean, 0.135, 12)
+})
+// 救生員瞭望椅：斜撐木腳、平台、座椅、梯子、小屋頂與旗子
+const lifeguardTower = (H, [x, y, z], turn) => withTag({ kind: 'prop' }, () => {
+  const T = placed(H, [x, y, z], turn)
+  const foot = 0.085
+  const deck = 0.17
+  for (const a of [-1, 1]) for (const c of [-1, 1]) T.strut([a * foot, -0.012, c * foot], [a * 0.062, deck, c * 0.062], 0.007, 'beachTrim', false, 8)
+  for (const s of [-1, 1]) {
+    T.strut([s * 0.081, 0.02, -0.08], [s * 0.066, 0.15, 0.066], 0.0045, 'beachTrim', false, 6)
+    T.strut([s * 0.081, 0.02, 0.08], [s * 0.066, 0.15, -0.066], 0.0045, 'beachTrim', false, 6)
+    T.strut([-0.08, 0.02, s * 0.081], [0.066, 0.15, s * 0.066], 0.0045, 'beachTrim', false, 6)
+  }
+  T.fine(rbox(0.165, 0.012, 0.165, 0.003), 'beachPale', [0, deck + 0.004, 0])
+  for (const [px, pz, w, d] of [[0, -0.076, 0.16, 0.007], [-0.076, 0, 0.007, 0.16], [0.076, 0, 0.007, 0.16]]) for (const h of [0.03, 0.058]) T.fine(rbox(w, 0.009, d, 0.002), 'beachTrim', [px, deck + h, pz])
+  for (const a of [-1, 1]) for (const c of [-1, 1]) T.fine(rbox(0.009, c > 0 ? 0.13 : 0.15, 0.009, 0.002), 'beachTrim', [a * 0.076, deck + 0.07, c * 0.076])
+  T.fine(rbox(0.09, 0.014, 0.06, 0.004), 'beachCushion', [0, deck + 0.045, -0.025])
+  T.fine(rbox(0.09, 0.07, 0.01, 0.004), 'beachCushion', [0, deck + 0.078, -0.056], [-0.12, 0, 0])
+  for (const s of [-1, 1]) T.fine(rbox(0.008, 0.04, 0.05, 0.002), 'beachTrim', [s * 0.04, deck + 0.024, -0.025])
+  for (const s of [-1, 1]) T.fine(rbox(0.19, 0.009, 0.112, 0.003), s > 0 ? 'beachPale' : 'beachPale', [0, deck + 0.162, s * 0.048], [s * 0.3, 0, 0])
+  for (const s of [-1, 1]) T.strut([s * 0.026, -0.012, 0.165], [s * 0.026, deck + 0.012, 0.082], 0.005, 'beachTrim', false, 7)
+  for (let i = 0; i < 6; i += 1) T.fine(rbox(0.056, 0.006, 0.011, 0.002), 'beachTrim', [0, 0.014 + i * 0.027, 0.153 - i * 0.0122])
+  T.strut([0.076, deck + 0.14, -0.076], [0.076, deck + 0.27, -0.076], 0.003, 'beachTrim', false, 6)
+  T.fine(leafBlade(0.075, 0.05, { rise: 0.1, droop: 0.3, segments: 5 }), 'beachTile', [0.076, deck + 0.25, -0.076], [0, 0.5, 0])
+  T.fine(new TorusGeometry(0.021, 0.0065, 8, 22), 'beachTile', [-0.081, deck + 0.045, 0.02], [0, HALF, 0])
+})
+// 沿曲線鋪的木棧道：木板、兩側方柱與橫木欄杆；open(t, 側) 為真的地方不裝欄杆
+function shoreWalk(L, points, deck, width, height, open = () => false) {
+  const curve = new CatmullRomCurve3(points.map(([x, z]) => v3(x, 0, z)), false, 'centripetal')
+  const len = curve.getLength()
+  const n = Math.round(len / 0.032)
+  for (let i = 0; i < n; i += 1) {
+    const p = curve.getPointAt((i + 0.5) / n)
+    const t = curve.getTangentAt((i + 0.5) / n)
+    L.fine(rbox(0.0285, 0.013, width + (hash2(i, 3) - 0.5) * 0.008, 0.002), ['beachDeck', 'beachDeckLight', 'beachDeck', 'beachDeckDeep'][Math.floor(hash2(i, 8) * 4)], [p.x, deck - 0.0065, p.z], [0, -Math.atan2(t.z, t.x), 0])
+  }
+  const m = Math.round(len / 0.16)
+  for (const s of [-1, 1]) {
+    let last = null
+    const side = (u) => { const [p, t] = [curve.getPointAt(u), curve.getTangentAt(u)]; return [p.x - t.z * s * (width / 2 - 0.008), p.z + t.x * s * (width / 2 - 0.008)] }
+    const beam = Array.from({ length: m * 2 + 1 }, (_, i) => side(i / (m * 2)))
+    for (let i = 1; i < beam.length; i += 1) L.strut([beam[i - 1][0], deck - 0.024, beam[i - 1][1]], [beam[i][0], deck - 0.024, beam[i][1]], 0.009, 'beachWood', false, 6)
+    for (let i = 0; i <= m; i += 1) {
+      const [x, z] = side(i / m)
+      const gap = open(i / m, s)
+      const y0 = Math.min(height(x, z), deck) - 0.02
+      const y1 = deck + (gap ? 0 : 0.112)
+      L.fine(rbox(0.018, y1 - y0, 0.018, 0.003), 'beachWood', [x, (y0 + y1) / 2, z])
+      if (!gap) {
+        L.fine(rbox(0.023, 0.008, 0.023, 0.003), 'beachDeckLight', [x, y1 + 0.003, z])
+        if (last) for (const h of [0.045, 0.092]) L.strut([last[0], deck + h, last[1]], [x, deck + h, z], h > 0.06 ? 0.0068 : 0.0052, h > 0.06 ? 'beachDeckLight' : 'beachDeck', false, 7)
+      }
+      last = gap ? null : [x, z]
+    }
+  }
+}
+// 小帆船：木船身、白帆與粉色帆布（船頭朝 +x）
+function dinghy(V) {
+  V.fine(ball(0.032, 22, 10), 'beachDeckLight', [0, 0.012, 0], [0, 0, 0], [3.4, 0.7, 1.15])
+  V.fine(ball(0.0325, 22, 7), 'beachTile', [0, 0.02, 0], [0, 0, 0], [3.38, 0.16, 1.17])
+  V.fine(rbox(0.14, 0.005, 0.044, 0.002), 'beachDeck', [0, 0.0325, 0])
+  V.fine(rbox(0.035, 0.012, 0.034, 0.003), 'beachWood', [-0.045, 0.034, 0])
+  V.fine(cyl(0.0028, 0.004, 0.25, 8), 'beachWood', [0.016, 0.155, 0])
+  V.strut([0.016, 0.055, 0], [-0.088, 0.055, 0.008], 0.0028, 'beachWood', false, 6)
+  const sail = (points, token) => {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([...points, ...[points[2], points[1], points[0]]].flat(), 3))
+    g.computeVertexNormals()
+    V.fine(g, token)
+  }
+  for (let i = 0; i < 8; i += 1) { // 鼓起來的主帆與前帆
+    const [t0, t1] = [i / 8, (i + 1) / 8]
+    const main = (t, u) => [0.013 - u * 0.098 * (1 - t), 0.062 + t * 0.21, Math.sin(u * Math.PI) * 0.014 * (1 - t) + u * 0.008]
+    const jib = (t, u) => [0.024 + u * 0.075 * (1 - t), 0.05 + t * 0.19 - u * 0.008 * (1 - t), Math.sin(u * Math.PI) * 0.012 * (1 - t)]
+    for (const [f, token] of [[main, 'linen'], [jib, 'beachPale']]) for (let k = 0; k < 4; k += 1) {
+      const [u0, u1] = [k / 4, (k + 1) / 4]
+      sail([f(t0, u0), f(t0, u1), f(t1, u1)], token)
+      sail([f(t0, u0), f(t1, u1), f(t1, u0)], token)
+    }
+  }
+}
+
+// 海灘：後方草坡上的別墅與涼亭，木棧道往下接沙灘，前方一波波海浪
+function sunnyBeach(b) {
+  const L = unlined(plinth(b, '海灘', 3.2, 1.3, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.55, 0.36]
+  const WY = 0.112 // 海面
+  const DECK = 0.35
+  const GRASS = 0.33
+  const walk = [[-1.52, -0.62], [-1.0, -0.6], [-0.35, -0.6], [0.15, -0.65], [0.62, -0.7], [1.0, -0.62], [1.52, -0.4]]
+  const walkCurve = new CatmullRomCurve3(walk.map(([x, z]) => v3(x, 0, z)), false, 'centripetal').getSpacedPoints(160)
+  const walkZ = (x) => {
+    const i = walkCurve.findIndex((p) => p.x >= x)
+    if (i <= 0) return i ? walkCurve[160].z : walkCurve[0].z
+    const [a, c] = [walkCurve[i - 1], walkCurve[i]]
+    return a.z + ((c.z - a.z) * (x - a.x)) / (c.x - a.x)
+  }
+  const wob = (x) => Math.sin(x * 2.3 + 0.5) * 0.05 + Math.sin(x * 5.1) * 0.022
+  // 小物件腳下壓平的沙地：[x, z, 半徑]
+  const pads = [[-1.12, -0.37, 0.17], [-0.74, -0.37, 0.17], [0.02, 0.12, 0.13], [-1.16, 0.13, 0.17], [-0.5, 0.06, 0.17], [0.74, -0.18, 0.14], [0.92, 0.06, 0.13], [1.26, -0.06, 0.15], [-0.47, -0.36, 0.05], [-1.3, -0.12, 0.09], [-0.24, 0.27, 0.1]]
+  const sand = (x, z) => {
+    const u = z - wob(x)
+    const y = u < 0.55 ? 0.2 - 0.088 * ((u + 0.5) / 1.05) : 0.112 - 0.075 * (1 - Math.exp(-(u - 0.55) * 3.2))
+    const dry = ramp(0.45, 0.2, u)
+    return y + dry * (Math.sin(x * 9 + z * 5) * Math.sin(z * 12 - x * 3) * 0.006 + Math.sin(x * 24 + z * 9) * Math.sin(z * 27) * 0.0022)
+  }
+  const level = pads.map(([x, z]) => sand(x, z) + 0.002)
+  const height = remember((x, z) => {
+    let y = sand(x, z)
+    pads.forEach(([px, pz, r], i) => { y += (level[i] - y) * ramp(r + 0.07, r, Math.hypot(x - px, z - pz)) })
+    const k = ramp(0.1, -0.06, z - walkZ(x))
+    return y + (GRASS + Math.sin(x * 4 + z * 3) * 0.004 - y) * k
+  })
+  terrain(L, {
+    M, R, N: 118, height, base: 'beachSand',
+    zones: [['beachGrass', (x, z) => walkZ(x) - 0.03 - z + Math.sin(x * 14) * 0.012], ['beachSandDeep', (x, z) => 0.07 - z + walkZ(x) + Math.sin(x * 19) * 0.012], ['beachWet', (x, z) => WY + 0.014 - height(x, z)], ['beachSandLight', (x, z) => Math.sin(x * 6 + z * 3) * Math.sin(z * 9 - x * 2) - 0.45]],
+  })
+  terrainSides(L, { M, R, height, strata: [['beachStrataDeep', (x, z, top, u) => top * 0.42 + Math.sin(u * 5) * 0.006], ['beachStrata', (x, z, top, u) => top * 0.74 + Math.sin(u * 3.6 + 1) * 0.007], ['beachSandDeep', (x, z, top) => (top > 0.3 ? top - 0.022 : top)], ['beachGrassDeep', () => 9]] })
+
+  // ---- 海：由淺到深一層層的青綠色，波峰往岸邊推，岸邊一道道白色浪花 ----
+  const sea = remember((x, z) => {
+    const u = z - wob(x)
+    const far = ramp(0.55, 1.0, u) * (1 - 0.72 * ramp(0.16, 0.06, Math.abs(z - 1.3))) // 帆船的航道浪小一點
+    return WY + far * (Math.pow(0.5 + 0.5 * Math.sin(u * 17 + Math.sin(x * 3.1) * 0.9), 3) * 0.02 + Math.sin(x * 7 + z * 9) * 0.004 + Math.sin(x * 13 - z * 6) * 0.003)
+  })
+  const deep = (d) => (x, z) => z - wob(x) - d + Math.sin(x * 7 + z * 3) * 0.018
+  terrain(L, { M: M - 0.002, R, N: 100, height: sea, base: 'seaShore', clip: (x, z) => WY + 0.0015 - height(x, z), zones: [['seaTealDeep', deep(1.28)], ['seaTeal', deep(1.05)], ['seaTealMid', deep(0.87)], ['seaTealLight', deep(0.74)]] })
+  const edge = roundedShape((M - 0.001) * 2, R).getSpacedPoints(240)
+  const skirt = { seaTealDeep: [], seaTeal: [], seaTealMid: [], seaTealLight: [], seaShore: [] }
+  for (let i = 1; i < edge.length; i += 1) {
+    const [p, q] = [edge[i - 1], edge[i]]
+    const [p0, q0, p1, q1] = [height(p.x, p.y), height(q.x, q.y), sea(p.x, p.y), sea(q.x, q.y)]
+    if (p1 - p0 < 0.001 && q1 - q0 < 0.001) continue
+    const token = deep(1.28)(p.x, p.y) > 0 ? 'seaTealDeep' : deep(1.05)(p.x, p.y) > 0 ? 'seaTeal' : deep(0.87)(p.x, p.y) > 0 ? 'seaTealMid' : deep(0.74)(p.x, p.y) > 0 ? 'seaTealLight' : 'seaShore'
+    const [p2, q2] = [Math.max(p0, p1), Math.max(q0, q1)]
+    skirt[token].push(p.x, p0, p.y, q.x, q2, q.y, q.x, q0, q.y, p.x, p0, p.y, p.x, p2, p.y, q.x, q2, q.y)
+  }
+  for (const [token, list] of Object.entries(skirt)) if (list.length) {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(list, 3))
+    g.computeVertexNormals()
+    L.fine(g, token)
+  }
+  // 浪花：幾道沿岸起伏的白線，邊緣破碎、中間有孔洞
+  const lace = (x, z) => Math.abs(Math.sin(x * 47 + Math.sin(z * 33) * 1.5) * Math.sin(z * 58 + Math.sin(x * 27 + 1) * 1.7))
+  const foamLines = [[0.545, 0.018, 0.2], [0.63, 0.036, 1.3], [0.73, 0.026, 2.6], [0.87, 0.032, 4.1], [1.07, 0.026, 5.2], [1.27, 0.02, 7]]
+  const foam = (x, z) => {
+    const u = z - wob(x)
+    let best = -1
+    foamLines.forEach(([d, w, seed], i) => {
+      const line = d + Math.sin(x * 4.3 + seed * 2) * 0.026 + Math.sin(x * 9.7 + seed) * 0.012
+      const gap = i < 2 ? 1 : ramp(-0.15, 0.45, Math.sin(x * 2.9 + seed * 3.7) + 0.1)
+      const v = w * gap - Math.abs(u - line) * (u > line ? 1 : 0.6) - lace(x, z) * 0.036
+      if (v > best) best = v
+    })
+    return best
+  }
+  terrain(L, { M: M - 0.01, R: R - 0.01, N: 300, height: (x, z) => Math.max(sea(x, z), height(x, z)) + 0.0025, base: 'beachFoam', clip: (x, z) => (z < 0.4 ? -1 : foam(x, z)) })
+
+  // ---- 草坡上的別墅、涼亭與棕櫚 ----
+  withTag({ kind: 'building' }, () => coveVilla(placed(L, [-0.32, GRASS - 0.004, -1.17])))
+  coveGazebo(L, [-1.14, GRASS - 0.004, -1.0], 0)
+  coveGazebo(L, [0.72, GRASS - 0.004, -1.09], 0)
+  const palm = ([x, z], k, h, lean, turn) => palmTree(sized(L, k), [x / k, z / k], h, (GRASS - 0.01) / k, lean, turn)
+  palm([-1.46, -0.82], 1.3, 0.46, 0.04, 2.6)
+  palm([-1.36, -1.3], 1.5, 0.42, 0.05, 0.4)
+  palm([-0.96, -1.42], 1.25, 0.38, -0.03, 1.1)
+  palm([0.36, -1.42], 1.45, 0.48, 0.04, 0.2)
+  palm([1.08, -1.38], 1.6, 0.46, 0.05, 2.2)
+  palm([1.3, -1.12], 1.3, 0.38, -0.05, 0.9)
+  palm([1.43, -0.72], 1.35, 0.4, 0.03, 0.2)
+  const greens = ['muHedge', 'muHedgeLight', 'shopLeafLight', 'muHedgeDeep']
+  const rosy = ['viewRose', 'viewRoseLight', 'viewBloomPale', 'muHedge']
+  const pale = ['viewBloomPale', 'muBloom', 'viewBloom', 'muHedge']
+  withTag({ kind: 'prop' }, () => {
+    for (const [i, [x, z, r, t]] of [[-1.44, -0.98, 0.06, rosy], [-1.42, -1.14, 0.055, greens], [-0.86, -0.78, 0.045, pale], [-0.88, -1.2, 0.06, greens], [-0.76, -0.98, 0.055, rosy], [-0.76, -0.87, 0.05, pale], [-0.62, -0.81, 0.05, rosy], [0.09, -0.8, 0.045, greens], [0.08, -0.88, 0.058, rosy], [0.19, -0.87, 0.052, pale], [0.29, -0.86, 0.05, greens], [0.38, -0.84, 0.052, rosy], [0.47, -0.95, 0.05, pale], [1.0, -1.08, 0.06, greens], [1.22, -1.3, 0.065, pale], [1.18, -1.0, 0.055, greens], [1.44, -0.98, 0.06, rosy], [0.5, -1.4, 0.065, greens], [0.2, -1.43, 0.055, rosy], [-0.55, -1.47, 0.05, greens], [-1.1, -1.42, 0.06, pale], [0.86, -1.44, 0.05, rosy], [-0.1, -1.47, 0.045, pale]].entries()) puffBush(L, [x, z], GRASS - 0.006, r, t, i + 2)
+    for (const [x, z, r, t] of [[-1.36, -0.43, 0.05, greens], [0.12, -0.46, 0.05, greens], [0.21, -0.49, 0.04, rosy]]) puffBush(L, [x, z], height(x, z) - 0.008, r, t, x * 9 + 30)
+  })
+  for (const [i, [x, z, s]] of [[-1.24, -1.42, 1], [0.58, -0.84, 0.8], [1.36, -0.86, 1], [1.49, -0.6, 0.9], [0.3, -0.42, 1], [0.86, -0.42, 0.9], [-0.3, -0.42, 0.8], [1.16, -1.44, 1], [-1.48, -0.42, 0.8]].entries()) tussock(L, [x, z], height(x, z) - 0.004, s, i % 2 ? 'muHedge' : 'muHedgeLight')
+  // 石板小徑通往棧道
+  for (const [i, [x, z, w]] of [[-0.29, -0.76, 0.17], [-0.28, -0.7, 0.15], [-1.14, -0.76, 0.1], [0.72, -0.85, 0.15], [0.72, -0.8, 0.14]].entries()) L.fine(rbox(w, 0.01, 0.045, 0.004), i % 2 ? 'beachStone' : 'beachTrim', [x, GRASS + 0.004, z], [0, 0.04 * (i - 2), 0])
+
+  // ---- 木棧道、台階與街燈 ----
+  const stairX = -0.06
+  withTag({ kind: 'steps' }, () => {
+    shoreWalk(L, walk, DECK, 0.18, height, (t, s) => {
+      const p = walkCurve[Math.round(t * 160)]
+      return s > 0 ? Math.abs(p.x - stairX) < 0.13 : [-0.28, 0.72, 1.18, -1.14].some((x) => Math.abs(p.x - x) < 0.1)
+    })
+    const S = placed(L, [stairX, 0, walkZ(stairX) + 0.09])
+    const low = height(stairX, walkZ(stairX) + 0.32)
+    const n = 5
+    for (let i = 0; i < n; i += 1) S.fine(rbox(0.2, 0.013, 0.05, 0.003), i % 2 ? 'beachDeckLight' : 'beachDeck', [0, DECK - ((DECK - low) * (i + 1)) / (n + 1), 0.022 + i * 0.044])
+    for (const s of [-1, 1]) {
+      S.strut([s * 0.098, DECK - 0.03, 0], [s * 0.098, low - 0.01, 0.235], 0.011, 'beachWood', false, 6)
+      for (const [t, y] of [[0.0, DECK], [0.11, (DECK + low) / 2], [0.225, low]]) S.fine(rbox(0.018, 0.13, 0.018, 0.003), 'beachWood', [s * 0.106, y + 0.05, t + 0.006])
+      for (const h of [0.045, 0.092]) S.strut([s * 0.106, DECK + h, 0.006], [s * 0.106, low + h, 0.231], h > 0.06 ? 0.0068 : 0.0052, 'beachDeckLight', false, 7)
+    }
+  })
+  for (const [x, dz] of [[-1.25, 0.115], [-0.5, 0.115], [0.3, 0.115], [1.32, -0.12]]) {
+    const z = walkZ(x) + dz
+    shopStreetLamp(sized(L, 0.55), [x / 0.55, z / 0.55], (height(x, z) - 0.004) / 0.55, (dz > 0 ? 0.52 : 0.36) / 0.55)
+  }
+
+  // ---- 沙灘 ----
+  const G = (x, z) => height(x, z)
+  const stall = (x, z, k, turn, opts) => marketStall(sized(placed(L, [x, G(x, z) - 0.002, z], turn), k), [0, 0], 0, opts)
+  stall(-1.12, -0.37, 0.58, 0.05, { food: 'fruit', roof: 'stripe', w: 0.4, seed: 2, seller: { top: 'guestTeal', pants: 'guestNavy', hair: 'guestBrown', at: 0.02 } })
+  stall(-0.74, -0.37, 0.6, -0.06, { food: 'bowls', roof: 'cream', w: 0.42, seed: 5, wheels: true, seller: { top: 'viewRoseLight', pants: 'guestNavy', hair: 'guestShoe', long: true, at: -0.05 } })
+  marketStall(sized(placed(L, [1.12, GRASS + 0.002, -0.84]), 0.6), [0, 0], 0, { food: 'fried', roof: 'stripe', w: 0.38, seed: 3, wheels: true })
+  chalkEasel(sized(placed(L, [-0.47, G(-0.47, -0.36), -0.36]), 0.62), [0, 0], 0.2)
+  const loungers = (x, z, turn, token, gap = 0.2) => {
+    coveParasol(L, [x, G(x, z) - 0.002, z])
+    for (const s of [-1, 1]) coveLounger(L, [x + Math.cos(turn) * s * gap / 2 + Math.sin(turn) * 0.04, G(x, z) - 0.001, z - Math.sin(turn) * s * gap / 2 + Math.cos(turn) * 0.04], turn + s * 0.08, token)
+  }
+  loungers(-1.16, 0.13, 0.1, 'beachCushion')
+  loungers(-0.5, 0.06, -0.12, 'beachCushion')
+  loungers(1.26, -0.06, 0.15, 'beachCushion')
+  loungers(0.92, 0.08, -0.1, 'beachBlue', 0.18)
+  coveParasol(L, [0.7, G(0.7, -0.2) - 0.002, -0.22])
+  coveLounger(L, [0.77, G(0.74, -0.18) - 0.001, -0.15], 0.25)
+  const towel = (x, z, turn, token) => withTag({ kind: 'prop' }, () => {
+    const T = placed(L, [x, G(x, z) + 0.001, z], turn)
+    T.fine(rbox(0.1, 0.006, 0.17, 0.002), 'linen', [0, 0.002, 0])
+    for (let i = 0; i < 5; i += 1) T.fine(box(0.101, 0.002, 0.017), token, [0, 0.0048, -0.068 + i * 0.034])
+    T.fine(ball(0.02, 12, 8), token, [0.02, 0.016, -0.06], [0, 0, 0], [1.2, 0.5, 0.7])
+  })
+  towel(-1.3, -0.12, 0.5, 'beachCushion')
+  towel(-0.24, 0.27, 0.35, 'beachBlue')
+  withTag({ kind: 'prop' }, () => { // 海灘球與一座小沙堡
+    const B = placed(L, [-1.38, G(-1.38, 0.32), 0.32])
+    for (let i = 0; i < 6; i += 1) B.fine(new SphereGeometry(0.028, 4, 12, (i / 6) * Math.PI * 2, Math.PI / 3), i % 2 ? 'linen' : i % 4 ? 'beachCushion' : 'beachTile', [0, 0.026, 0], [0.5, 0, 0.3])
+    const C = placed(L, [0.24, G(0.24, 0.3) - 0.004, 0.33], 0.3)
+    C.fine(rbox(0.1, 0.03, 0.1, 0.006), 'beachSandDeep', [0, 0.014, 0])
+    for (const a of [-1, 1]) for (const c of [-1, 1]) { C.fine(cyl(0.013, 0.017, 0.05, 12), 'beachSandDeep', [a * 0.038, 0.03, c * 0.038]); C.fine(cone(0.016, 0.02, 12), 'beachWet', [a * 0.038, 0.064, c * 0.038]) }
+    C.fine(cyl(0.017, 0.022, 0.07, 12), 'beachSandDeep', [0, 0.04, 0])
+    C.fine(cone(0.02, 0.028, 12), 'beachWet', [0, 0.088, 0])
+  })
+  lifeguardTower(L, [0.02, G(0.02, 0.12), 0.1], 0.15)
+  for (const [x, z, t] of [[0.42, 0.42, 'beachCushion'], [-0.8, 0.42, 'beachTileLight'], [-0.05, 0.44, 'beachSandLight'], [0.68, 0.36, 'beachTileLight']]) for (let i = 0; i < 5; i += 1) L.fine(ball(0.0075, 7, 5), t, [x + Math.cos(i * 1.257) * 0.0095, G(x, z) + 0.002, z + Math.sin(i * 1.257) * 0.0095], [0, -i * 1.257, 0], [1.7, 0.5, 0.7])
+  // 石頭堤與棧道下的大石
+  const boulder = (x, z, r, s, y = null) => L.fine(facetRock(r * 2.3, r * 1.8, r * 2, s, 12, 0.4), viewRock(s), [x, (y ?? G(x, z)) + r * 0.45, z], [0, s * 1.3, 0.1 * Math.sin(s)])
+  for (let i = 0; i < 26; i += 1) {
+    const t = i / 25
+    const r = 0.042 + hash2(i, 2) * 0.03 + t * 0.012
+    boulder(0.36 + t * 0.12 + (hash2(i, 4) - 0.5) * (0.1 + t * 0.09), -0.02 + t * 0.98, r, i + 210, Math.max(G(0.42, -0.02 + t * 0.98), WY - 0.03))
+  }
+  for (const [x, z, r] of [[1.12, -0.42, 0.075], [1.24, -0.36, 0.085], [1.36, -0.3, 0.095], [1.46, -0.22, 0.06], [1.02, -0.47, 0.05], [1.17, -0.31, 0.045], [1.3, -0.25, 0.045], [0.42, -0.47, 0.06], [0.52, -0.5, 0.07], [0.36, -0.4, 0.04], [0.6, -0.44, 0.04], [0.14, -0.4, 0.045], [-0.26, -0.4, 0.05]]) boulder(x, z, r, x * 31 + 90)
+  boulder(0.72, 1.12, 0.05, 260, WY - 0.02)
+  boulder(-0.94, 0.86, 0.035, 262, WY - 0.02)
+
+  // ---- 碼頭、帆船與人 ----
+  // 碼頭：水裡的木樁不標記，只有橋面算橋
+  const [px, z0, z1, py] = [1.16, 0.4, 1.2, 0.2]
+  for (const s of [-1, 1]) for (let i = 0; i < 5; i += 1) {
+    const z = z0 + 0.03 + ((z1 - z0 - 0.06) * i) / 4
+    L.fine(cyl(0.017, 0.019, py + 0.03, 12), 'beachWood', [px + s * 0.113, (py + 0.05) / 2 + 0.018, z])
+    L.fine(cyl(0.0185, 0.0185, 0.006, 12), 'beachDeckLight', [px + s * 0.113, py + 0.059, z])
+  }
+  withTag({ kind: 'bridge' }, () => {
+    const n = 25
+    for (let i = 0; i < n; i += 1) L.fine(rbox(0.19 + (hash2(i, 5) - 0.5) * 0.01, 0.014, (z1 - z0) / n - 0.003, 0.002), ['beachDeck', 'beachDeckLight', 'beachDeckDeep'][Math.floor(hash2(i, 6) * 3)], [px, py - 0.007, z0 + ((z1 - z0) / n) * (i + 0.5)])
+    for (const s of [-1, 1]) {
+      L.fine(rbox(0.016, 0.018, z1 - z0, 0.003), 'beachWood', [px + s * 0.07, py - 0.022, (z0 + z1) / 2])
+    }
+  })
+  const seaY = WY + 0.019
+  tagged('vehicle', () => dinghy(L.rig([-0.5, seaY, 1.3], { type: 'drive', dir: [1, 0], min: -0.6, max: 1.25, ms: 26000 })))()
+  tagged('vehicle', () => dinghy(placed(L, [1.42, seaY, 1.0], 1.2)))()
+  const guest = (x, z, turn, who, opts = {}) => marketGoer(L, (opts.y ?? G(x, z)), [x, z], turn, who, { h: 0.185, ...opts })
+  guest(-0.98, 0.42, 0, { top: 'viewRose', pants: 'guestRose', hair: 'guestBrown', skirt: true, long: true }, { walk: [[1, 0], 0.12], y: G(-0.98, 0.42) + 0.002 })
+  guest(0.62, 0.38, 0, { top: 'guestTeal', pants: 'guestSand', hair: 'guestShoe' }, { walk: [[1, 0], 0.04], y: G(0.62, 0.38) + 0.002 })
+  guest(0.86, walkZ(0.86), 0, { top: 'shopHoney', pants: 'guestNavy', hair: 'guestShoe' }, { walk: [[1, 0], 0.06], y: DECK })
+  guest(-0.8, walkZ(-0.8), 0, { top: 'guestTeal', pants: 'guestNavy', hair: 'guestSilver' }, { walk: [[1, 0], 0.1], y: DECK })
+}
+
 export const DIORAMAS = {
+  cat_beach: sunnyBeach,
   cat_museum: grandMuseum,
   cat_market: nightMarket,
   cat_cafe: pastryCafe,
