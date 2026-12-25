@@ -44,6 +44,7 @@ export const modelRegistry = {
     cat_onsen: { label: '溫泉', icon: '♨️', placeholder: 'cat_onsen' },
     cat_garden: { label: '公園花園', icon: '🌷', placeholder: 'cat_garden' },
     cat_trail: { label: '山林步道', icon: '🥾', placeholder: 'cat_trail' },
+    cat_bar: { label: '夜景酒吧', icon: '🍸', placeholder: 'cat_bar' },
     cat_park: { label: '娛樂', icon: '🎡', placeholder: 'cat_park' },
     cat_shop: { label: '商圈・購物', icon: '🛍️', placeholder: 'cat_shop' },
     cat_transit: { label: '交通站', icon: '🚆', placeholder: 'cat_transit' },
@@ -54,12 +55,13 @@ export const modelRegistry = {
   // 依名稱判斷的類型：kinds 裡的卡片，名稱含有任一個字就用這款（依順序，先命中的為準；字的比對忽略大小寫、空白與繁簡）
   // not 為例外（名稱含有這些字就不算）；英文短字用 pattern（完整單字，避免 Bar 誤中 Barcelona）
   nameRules: [
+    { category: 'cat_bar', kinds: ['food', 'spot'], words: ['酒吧'], pattern: /\b(bars?|lounge|rooftop)\b/i, not: ['Sushi', 'Oyster', 'Coffee', 'Snack', 'Juice', 'Salad', 'Airport'] },
     { category: 'cat_market', kinds: ['food', 'spot'], words: ['夜市', 'Night Market'] },
     { category: 'cat_museum', kinds: ['spot'], words: ['博物館', '博物院', '美術館', '藝術館', '藝術中心', 'Museum', 'Art Gallery', 'Gallery of Art'] },
     { category: 'cat_beach', kinds: ['spot'], words: ['海灘', '沙灘', '海水浴場', '海邊', 'Beach'] },
     { category: 'cat_onsen', kinds: ['spot'], words: ['溫泉', '泡湯', '湯屋', 'Onsen', 'Hot Spring'] },
     { category: 'cat_trail', kinds: ['spot'], words: ['步道', '登山', '瀑布', '古道', '國家公園', '國家森林', 'Trail', 'Trails', 'Hiking', 'Waterfall', 'Waterfalls', 'Falls', 'National Park'], pattern: /森林(?!公園)/, not: ['樂園', '動物園'] },
-    { category: 'cat_garden', kinds: ['spot'], words: ['公園', '花園', '植物園', '花海', '花田', 'Park', 'Garden', 'Gardens'], not: ['國家公園', '國家森林', '海洋公園', '主題公園', '遊樂', '水上', '動物', 'Theme Park', 'Water Park', 'Ocean Park', 'National Park'] },
+    { category: 'cat_garden', kinds: ['spot'], words: ['公園', '花園', '植物園', '花海', '花田', 'Garden'], pattern: /\bparks?\b/i, not: ['國家公園', '國家森林', '海洋公園', '主題公園', '遊樂', '水上', '動物', 'Theme Park', 'Water Park', 'Ocean Park', 'National Park'] },
     { category: 'cat_cafe', kinds: ['food', 'spot'], words: ['咖啡', '星巴克', '甜點', '甜品', '蛋糕', '下午茶', '烘焙', '鬆餅', '冰淇淋', 'Cafe', 'Café', 'Coffee', 'Starbucks', 'Bakery', 'Patisserie', 'Dessert'] },
   ],
 

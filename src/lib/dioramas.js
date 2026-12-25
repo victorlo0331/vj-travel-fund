@@ -32135,7 +32135,504 @@ function mountainTrail(b) {
   hiker(0.98, 0.42, height(0.98, 0.42) + 0.006, -1.6, ['gaYellow', 'guestNavy', 'viewRose'], [[1, 0.12], 0.06])
 }
 
+// ---------- 夜景酒吧 ----------
+// 多邊形（[x, z]，順序同 offsetPolygon）往上長 h：y 為底面高度
+const polyBlock = (L, points, y, h, token) => {
+  const shape = new Shape()
+  points.forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
+  L.fine(new ExtrudeGeometry(shape.closePath(), { depth: h, bevelEnabled: false }).rotateX(-HALF), token, [0, y, 0])
+}
+// 沿圓弧的一段矮牆（椅背、弧形沙發）：半徑 r0～r1、角度 a0～a1（0 為 +z 方向），底面在 y
+const arcWall = (T, r0, r1, a0, a1, y, h, token, bevel = 0.008) => {
+  const shape = new Shape()
+  const n = 26
+  const at = (r, a) => [Math.sin(a) * r, -Math.cos(a) * r]
+  for (let i = 0; i <= n; i += 1) shape[i ? 'lineTo' : 'moveTo'](...at(r1 - bevel, a0 + ((a1 - a0) * i) / n))
+  for (let i = n; i >= 0; i -= 1) shape.lineTo(...at(r0 + bevel, a0 + ((a1 - a0) * i) / n))
+  T.fine(new ExtrudeGeometry(shape.closePath(), { depth: h - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3 }).rotateX(-HALF), token, [0, y + bevel, 0])
+}
+// 玻璃護欄：玻璃板、金屬立柱與夾片、圓扶手
+function glassGuard(L, points, y, h = 0.165) {
+  points.slice(1).forEach(([x2, z2], i) => {
+    const [x1, z1] = points[i]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    const R = placed(L, [x1, y, z1], -Math.atan2(z2 - z1, x2 - x1))
+    const n = Math.max(1, Math.round(w / 0.24))
+    R.fine(capsule(0.0062, w - 0.004).rotateZ(HALF), 'lbSteel', [w / 2, h, 0])
+    for (let k = 0; k <= n; k += 1) {
+      const x = (w / n) * k
+      R.fine(cyl(0.0055, 0.0055, h, 9), 'lbSteel', [x, h / 2, 0])
+      R.fine(cyl(0.012, 0.013, 0.006, 12), 'lbSteel', [x, 0.003, 0])
+      if (k === n) continue
+      R.fine(box(w / n - 0.018, h - 0.032, 0.0035), 'railGlass', [x + w / n / 2, h / 2 - 0.002, 0])
+      for (const s of [0.013, w / n - 0.013]) for (const e of [0.26, 0.78]) R.fine(rbox(0.012, 0.012, 0.009, 0.002), 'lbSteelDeep', [x + s, h * e, 0])
+    }
+  })
+}
+// 桌上的調酒：馬丁尼杯、高球杯與小燭台
+function cocktail(T, [x, y, z], kind, s = 1) {
+  const C = sized(placed(T, [x, y, z]), s)
+  const drink = ['viewRose', 'lbAmber', 'gaCoral', 'lbGreen'][kind % 4]
+  if (kind % 3 === 0) {
+    C.fine(cyl(0.0085, 0.009, 0.0016, 14), 'shopGlass', [0, 0.001, 0])
+    C.fine(cyl(0.0012, 0.0012, 0.018, 6), 'shopGlass', [0, 0.01, 0])
+    C.fine(cone(0.013, 0.014, 16).rotateX(Math.PI), drink, [0, 0.0245, 0])
+    C.fine(ball(0.0026, 7, 5), 'gaRed', [0.004, 0.0325, 0.002])
+  } else {
+    C.fine(cyl(0.0072, 0.0062, 0.026, 14), drink, [0, 0.0135, 0])
+    C.fine(new TorusGeometry(0.007, 0.0011, 5, 14).rotateX(HALF), 'shopGlass', [0, 0.0275, 0])
+    C.strut([0.002, 0.012, 0], [0.007, 0.04, 0.002], 0.0011, 'gaPink', false, 5)
+  }
+}
+const candle = (T, [x, y, z]) => {
+  T.fine(cyl(0.0105, 0.009, 0.017, 14), 'shopGlass', [x, y + 0.0085, z])
+  T.fine(ball(0.0072, 9, 7), 'lamp', [x, y + 0.0105, z], [0, 0, 0], [0.8, 1.15, 0.8])
+}
+// 圓酒桌：喇叭底座、大理石桌面
+function loungeTable(T, r, h, seed) {
+  T.fine(new LatheGeometry([[0.0001, 0], [r * 0.6, 0], [r * 0.6, 0.006], [r * 0.24, 0.018], [r * 0.14, h * 0.4], [r * 0.16, h * 0.8], [r * 0.36, h - 0.006], [0.0001, h - 0.006]].map(([a, c]) => new Vector2(a, c)), 26), 'lbGold')
+  T.fine(new LatheGeometry([[0.0001, h - 0.007], [r - 0.004, h - 0.007], [r, h - 0.003], [r, h + 0.003], [r - 0.003, h + 0.006], [0.0001, h + 0.006]].map(([a, c]) => new Vector2(a, c)), 34), 'lbMarble')
+  candle(T, [0, h + 0.006, 0])
+  for (let i = 0; i < 3; i += 1) cocktail(T, [Math.sin(i * 2.1 + seed) * r * 0.6, h + 0.006, Math.cos(i * 2.1 + seed) * r * 0.6], i + seed)
+}
+// 絨布圍背椅（面向 +z）：圓座墊、弧形椅背與細金屬腳
+function tubChair(T, light = false) {
+  const [body, seat] = light ? ['lbVelvetLight', 'lbCream'] : ['lbVelvet', 'lbVelvetLight']
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.fine(cyl(0.0046, 0.0034, 0.034, 8), 'lbGold', [sx * 0.036, 0.017, sz * 0.036])
+  T.fine(new LatheGeometry([[0.0001, 0.032], [0.052, 0.032], [0.057, 0.038], [0.057, 0.062], [0.0001, 0.062]].map(([a, c]) => new Vector2(a, c)), 26), body)
+  T.fine(ball(0.05, 22, 12), seat, [0, 0.066, 0.004], [0, 0, 0], [1, 0.32, 1])
+  arcWall(T, 0.045, 0.066, HALF * 0.82, Math.PI * 2 - HALF * 0.82, 0.036, 0.082, body, 0.007)
+  arcWall(T, 0.046, 0.068, Math.PI - 1.05, Math.PI + 1.05, 0.1, 0.062, body, 0.0085)
+  for (let i = -3; i <= 3; i += 1) T.strut([Math.sin(Math.PI + i * 0.27) * 0.0462, 0.082, Math.cos(Math.PI + i * 0.27) * 0.0462], [Math.sin(Math.PI + i * 0.27) * 0.0462, 0.15, Math.cos(Math.PI + i * 0.27) * 0.0462], 0.0022, 'lbVelvetDeep', false, 5)
+}
+// 一組座位：桌子、椅子與客人；seats 為 [方向, 客人（可省略）]
+const loungeGroup = (L, [x, z], y, turn, seats, seed) => withTag({ kind: 'prop' }, () => {
+  const T = placed(L, [x, y, z], turn)
+  loungeTable(T, 0.082, 0.135, seed)
+  seats.forEach(([a, guest], i) => {
+    const S = placed(T, [Math.sin(a) * 0.172, 0, Math.cos(a) * 0.172], a + Math.PI)
+    tubChair(S, (i + seed) % 3 === 0)
+    if (guest) cafeGuest(placed(S, [0, 0, -0.008]), guest, 0.33, { sit: 0.082, reach: i % 2 === 0 })
+  })
+})
+// 長沙發（面向 +z）：厚座墊、分格靠背、圓扶手與抱枕
+const loungeSofa = (L, [x, z], y, turn, w, cushions = 2, tone = 0) => withTag({ kind: 'prop' }, () => {
+  const T = placed(L, [x, y, z], turn)
+  const [body, pad] = tone ? ['lbVelvet', 'lbVelvetLight'] : ['lbVelvetLight', 'lbCream']
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) T.fine(cyl(0.005, 0.004, 0.016, 8), 'lbGold', [sx * (w / 2 - 0.02), 0.008, sz * 0.06])
+  T.fine(rbox(w, 0.04, 0.165, 0.012), body, [0, 0.035, 0])
+  T.fine(rbox(w, 0.135, 0.045, 0.019), body, [0, 0.092, -0.066])
+  for (const s of [-1, 1]) T.fine(rbox(0.036, 0.092, 0.165, 0.016), body, [s * (w / 2 - 0.018), 0.066, 0])
+  const cw = (w - 0.074) / cushions
+  for (let i = 0; i < cushions; i += 1) {
+    const cx = -w / 2 + 0.037 + cw * (i + 0.5)
+    T.fine(rbox(cw - 0.004, 0.032, 0.122, 0.012), pad, [cx, 0.069, 0.018])
+    T.fine(rbox(cw - 0.004, 0.078, 0.034, 0.014), pad, [cx, 0.118, -0.036], [-0.14, 0, 0])
+  }
+  for (const [s, token] of [[-1, 'lbVelvetDeep'], [1, 'lbVelvet']]) T.fine(rbox(0.056, 0.056, 0.022, 0.01), token, [s * (w / 2 - 0.072), 0.112, 0.002], [-0.32, s * -0.3, s * 0.2])
+})
+// 半圓包廂沙發（開口朝 +z）：直條絎縫的高靠背
+const curvedBooth = (L, [x, z], y, turn, r, guest) => withTag({ kind: 'prop' }, () => {
+  const T = placed(L, [x, y, z], turn)
+  const [a0, a1] = [HALF * 0.78, Math.PI * 2 - HALF * 0.78]
+  arcWall(T, r * 0.5, r, a0, a1, 0, 0.03, 'lbVelvetDeep', 0.003)
+  arcWall(T, r * 0.48, r * 0.86, a0, a1, 0.028, 0.05, 'lbVelvetLight', 0.013)
+  arcWall(T, r * 0.84, r, a0 - 0.02, a1 + 0.02, 0.026, 0.165, 'lbVelvet', 0.01)
+  const n = Math.round((a1 - a0) * r * 34)
+  for (let i = 0; i <= n; i += 1) {
+    const a = a0 + ((a1 - a0) * i) / n
+    T.fine(capsule(0.0135, 0.086), i % 2 ? 'lbVelvetLight' : 'lbVelvet', [Math.sin(a) * r * 0.845, 0.122, Math.cos(a) * r * 0.845], [0, a, 0], [1, 1, 0.6])
+  }
+  for (const [a, token] of [[Math.PI - 0.7, 'lbCream'], [Math.PI + 0.75, 'lbVelvetDeep'], [Math.PI + 1.5, 'lbCream']]) T.fine(rbox(0.055, 0.055, 0.021, 0.0095), token, [Math.sin(a) * r * 0.7, 0.11, Math.cos(a) * r * 0.7], [0, a + Math.PI, 0.12])
+  loungeTable(T, r * 0.34, 0.125, Math.round(r * 20 + x * 3))
+  if (guest) cafeGuest(placed(T, [Math.sin(Math.PI) * r * 0.62, 0, -r * 0.66]), guest, 0.33, { sit: 0.078, reach: true })
+})
+// 高腳吧台椅（面向 −z）：圓盤底座、腳踏圈、絨布小靠背
+const loungeStool = (L, [x, z], y, turn) => withTag({ kind: 'prop' }, () => {
+  const T = placed(L, [x, y, z], turn)
+  T.fine(new LatheGeometry([[0.0001, 0], [0.042, 0], [0.042, 0.004], [0.012, 0.012], [0.0068, 0.026], [0.0068, 0.148], [0.0001, 0.148]].map(([a, c]) => new Vector2(a, c)), 24), 'lbGold')
+  T.fine(new TorusGeometry(0.028, 0.0032, 6, 22).rotateX(HALF), 'lbGold', [0, 0.056, 0])
+  for (const s of [-1, 1]) T.strut([s * 0.006, 0.056, 0], [s * 0.027, 0.056, 0], 0.0026, 'lbGold', false, 6)
+  T.fine(new LatheGeometry([[0.0001, 0.146], [0.036, 0.146], [0.044, 0.154], [0.045, 0.168], [0.039, 0.178], [0.0001, 0.181]].map(([a, c]) => new Vector2(a, c)), 26), 'lbVelvetLight')
+  arcWall(T, 0.036, 0.05, -1.2, 1.2, 0.166, 0.05, 'lbVelvet', 0.0065)
+})
+// 水泥盆栽：棕櫚羽葉或寬葉
+const terracePlant = (L, [x, z], y, r, kind, seed) => withTag({ kind: 'prop' }, () => {
+  const T = placed(L, [x, y, z], seed)
+  T.fine(new LatheGeometry([[0.0001, 0], [r * 0.76, 0], [r * 0.82, r * 0.08], [r, r * 1.5], [r, r * 1.62], [r * 0.9, r * 1.62], [r * 0.87, r * 1.5], [0.0001, r * 1.48]].map(([a, c]) => new Vector2(a, c)), 26), 'lbPot')
+  const top = r * 1.5
+  const n = kind ? 24 : 17
+  for (let i = 0; i < n; i += 1) {
+    const inner = i / n
+    const len = r * (kind ? 2.5 + hash2(i, seed) * 0.8 : 3.5 + hash2(i, seed) * 0.9)
+    T.fine(leafBlade(len, kind ? r * 0.85 : r * 1.15, { feather: !kind, rise: 0.75 + inner * 1.5, droop: 0.95 - inner * 0.35, segments: 8 }), ['lbLeaf', 'lbLeafLight', 'lbLeaf', 'lbLeafDeep'][i % 4], [0, top, 0], [0, i * 2.4, 0])
+  }
+  for (let i = 0; i < 6; i += 1) T.fine(ball(r * 0.28, 8, 6), 'lbLeafDeep', [Math.cos(i * 1.05) * r * 0.5, top, Math.sin(i * 1.05) * r * 0.5], [0, 0, 0], [1, 0.5, 1])
+})
+// 酒瓶：瓶身、瓶頸、酒標與瓶蓋
+const liquor = (F, [x, y, z], h, seed) => {
+  const r = h * (0.13 + hash2(seed, 2) * 0.05)
+  F.fine(new LatheGeometry([[0.0001, 0], [r, 0], [r, h * 0.56], [r * 0.42, h * 0.74], [r * 0.38, h * 0.94], [0.0001, h * 0.94]].map(([a, c]) => new Vector2(a, c)), 11), ['lbAmber', 'lbGreen', 'lbRuby', 'shopGlass', 'lbAmber'][Math.floor(hash2(seed, 5) * 5)], [x, y, z])
+  F.fine(cyl(r * 1.04, r * 1.04, h * 0.24, 11), seed % 3 ? 'shopCanvas' : 'lbVelvetLight', [x, y + h * 0.3, z])
+  F.fine(cyl(r * 0.46, r * 0.46, h * 0.1, 9), 'lbGold', [x, y + h * 0.96, z])
+}
+// 一面石造外牆（面向 +z）：每個開間三扇落地暖光窗、粗石壁柱、浮雕飾帶與壁燈
+function loungeFacade(F, w, h, bays, seed) {
+  const pier = 0.1
+  const step = (w - pier) / bays
+  const [y0, y1] = [h * 0.31, h * 0.7]
+  const pw = (step - pier - 0.05) / 3
+  const holes = []
+  for (let i = 0; i < bays; i += 1) for (let k = 0; k < 3; k += 1) {
+    const x = -w / 2 + pier + 0.025 + step * i + pw * k
+    holes.push([x + 0.006, x + pw - 0.006])
+  }
+  shopWall(F, new Shape().moveTo(-w / 2, 0).lineTo(w / 2, 0).lineTo(w / 2, h).lineTo(-w / 2, h).closePath(), holes.map(([a, c]) => rectPath(a, c, y0, y1)), 0.04, 'lbStone')
+  holes.forEach(([a, c], i) => {
+    const cx = (a + c) / 2
+    F.fine(box(c - a, y1 - y0, 0.004), hash2(i, seed) < 0.68 ? 'shopGlow' : 'lbPane', [cx, (y0 + y1) / 2, -0.034])
+    for (const s of [-1, 1]) {
+      F.fine(rbox(0.013, y1 - y0, 0.022, 0.003), 'lbFrame', [cx + s * ((c - a) / 2 - 0.0065), (y0 + y1) / 2, -0.02])
+      F.fine(rbox(c - a, 0.013, 0.022, 0.003), 'lbFrame', [cx, (s > 0 ? y1 : y0) - s * 0.0065, -0.02])
+    }
+    F.fine(rbox(c - a, 0.011, 0.018, 0.003), 'lbFrame', [cx, y0 + (y1 - y0) * 0.52, -0.018])
+    if (hash2(i, seed) >= 0.68) F.fine(ribbonSheet([[-0.031, y0], [-0.031, y1]], (c - a) * 0.3), 'lbVelvetLight', [cx - (c - a) * 0.28, 0, 0.002])
+    F.fine(rbox(c - a + 0.008, 0.014, 0.03, 0.003), 'lbStoneLight', [cx, y0 - 0.008, 0.006]) // 窗台
+    F.fine(rbox(c - a - 0.012, y0 - 0.125, 0.008, 0.003), 'lbStoneLight', [cx, (y0 + 0.058) / 2 + 0.012, 0.002]) // 窗下嵌板
+    F.fine(rbox(c - a - 0.034, y0 - 0.15, 0.008, 0.003), 'lbStoneDeep', [cx, (y0 + 0.058) / 2 + 0.012, 0.0045])
+  })
+  for (let i = 0; i < bays; i += 1) { // 窗上飾帶
+    const [a, c] = [-w / 2 + pier + 0.012 + step * i, -w / 2 + step * (i + 1) - 0.012]
+    F.fine(rbox(c - a, 0.012, 0.014, 0.003), 'lbStoneLight', [(a + c) / 2, h * 0.735, 0.004])
+    F.fine(rbox(c - a, 0.012, 0.014, 0.003), 'lbStoneLight', [(a + c) / 2, h * 0.855, 0.004])
+    const m = Math.round((c - a) / 0.045)
+    for (let k = 0; k < m; k += 1) {
+      const x = a + ((c - a) / m) * (k + 0.5)
+      F.fine(new TorusGeometry(0.0115, 0.0026, 5, 14, Math.PI * 1.55), 'lbStoneDeep', [x, h * 0.795, 0.0025], [0, 0, k % 2 ? 0.4 : Math.PI + 0.4])
+      F.fine(ball(0.0045, 7, 5), 'lbStoneDeep', [x, h * 0.795, 0.003])
+      F.strut([x - (c - a) / m / 2, h * 0.795 + (k % 2 ? 0.012 : -0.012), 0.002], [x + (c - a) / m / 2, h * 0.795 + (k % 2 ? -0.012 : 0.012), 0.002], 0.0022, 'lbStoneDeep', false, 5)
+    }
+  }
+  for (let i = 0; i <= bays; i += 1) { // 粗石壁柱
+    const x = -w / 2 + pier / 2 + step * i
+    for (let k = 0; k < 9; k += 1) F.fine(rbox(pier + (k % 2 ? 0 : 0.006), (h * 0.9 - 0.05) / 9 - 0.003, 0.024, 0.004), ['lbStoneLight', 'lbStone', 'lbStoneWarm'][Math.floor(hash2(i * 9 + k, seed) * 3)], [x, 0.05 + ((h * 0.9 - 0.05) / 9) * (k + 0.5), 0.004])
+    F.fine(rbox(pier + 0.02, 0.05, 0.034, 0.004), 'lbStoneDeep', [x, 0.025, 0.006])
+    if (i && i < bays) { // 壁燈
+      F.fine(rbox(0.012, 0.03, 0.012, 0.003), 'lbGold', [x, h * 0.56, 0.021])
+      F.fine(rbox(0.021, 0.042, 0.02, 0.004), 'lamp', [x, h * 0.56, 0.034])
+      for (const s of [-1, 1]) F.fine(rbox(0.026, 0.005, 0.025, 0.002), 'lbGold', [x, h * 0.56 + s * 0.023, 0.034])
+    }
+  }
+  F.fine(rbox(w, 0.036, 0.016, 0.003), 'lbStoneDeep', [0, 0.018, 0.004])
+}
+// 素牆面上的單扇窗
+const loungeSash = (F, x, y, w, h, lit) => {
+  F.fine(rbox(w + 0.03, h + 0.03, 0.012, 0.004), 'lbStoneLight', [x, y, 0.003])
+  F.fine(rbox(w + 0.004, h + 0.004, 0.014, 0.003), 'lbFrame', [x, y, 0.005])
+  F.fine(box(w - 0.02, h - 0.02, 0.014), lit ? 'shopGlow' : 'lbPane', [x, y, 0.0065])
+  F.fine(box(w - 0.01, 0.008, 0.016), 'lbFrame', [x, y, 0.0068])
+  F.fine(rbox(w + 0.05, 0.014, 0.034, 0.003), 'lbStoneLight', [x, y - h / 2 - 0.02, 0.012])
+}
+// 立體燈管折線（面向 +z）
+const neonLine = (F, points, token, r = 0.0052, closed = false) => F.fine(new TubeGeometry(new CatmullRomCurve3(points.map((p) => v3(...p)), closed, 'catmullrom', 0.12), points.length * 6, r, 7, closed), token)
+
+// 夜景酒吧：石造轉角樓頂上的露天酒吧，霓虹吧台、玻璃護欄、串燈與樓上的 DJ 花棚
+function rooftopBar(b) {
+  const L = unlined(plinth(b, '夜景酒吧', 3.2, 1.25, { ornate: 0 }))
+  b.outline = 'soft'
+  const [G, Y1, Y2] = [0.05, 0.72, 1.47] // 人行道、露天酒吧、樓上露台
+  const plan = [[-1.4, -1.4], [1.4, -1.4], [1.4, 1.12], [0.62, 1.12], [0.62, 1.38], [-0.95, 1.38], [-1.4, 0.93]]
+  const block = [[-0.25, -1.37], [1.37, -1.37], [1.37, -0.3], [-0.25, -0.3]]
+  plazaPaving(retoken(L, { shopPave: 'lbWalk', shopPaveLight: 'lbWalkLight', shopPaveWarm: 'lbWalk', shopPaveDeep: 'lbWalkDeep', shopJoint: 'lbWalkDeep' }), 1.55, 0.36, G, { skip: (x, z) => x < 1.28 && x > -1.28 && z > -1.28 && z < 1.0 })
+
+  // ---- 一樓：石造外牆 ----
+  const H = Y1 - G
+  polyBlock(L, offsetPolygon(plan, -0.039), G, H - 0.004, 'shopInside')
+  const side = (i, draw) => {
+    const [[x1, z1], [x2, z2]] = [plan[i], plan[(i + 1) % plan.length]]
+    const w = Math.hypot(x2 - x1, z2 - z1)
+    draw(placed(L, [(x1 + x2) / 2, G, (z1 + z2) / 2], Math.atan2(z2 - z1, -(x2 - x1))), w)
+  }
+  const plain = (F, w, windows, seed) => {
+    F.fine(box(w, H, 0.04), 'lbStoneWarm', [0, H / 2, -0.02])
+    F.fine(rbox(w, 0.036, 0.016, 0.003), 'lbStoneDeep', [0, 0.018, 0.004])
+    for (let y = 0.1; y < H - 0.05; y += 0.082) F.fine(box(w, 0.0045, 0.006), 'lbStoneDeep', [0, y, 0])
+    for (let k = 0; k < 8; k += 1) for (const s of [-1, 1]) F.fine(rbox(k % 2 ? 0.06 : 0.09, 0.076, 0.012, 0.003), k % 3 ? 'lbStoneLight' : 'lbStone', [s * (w / 2 - (k % 2 ? 0.03 : 0.045)), 0.077 + k * 0.0745, 0.004])
+    windows.forEach((x, i) => loungeSash(F, x, 0.33, 0.12, 0.21, hash2(i, seed) < 0.6))
+  }
+  side(0, (F, w) => { plain(F, w, [-1.05, -0.7, -0.35, 0.35, 0.7, 1.05], 3); F.fine(rbox(0.17, 0.38, 0.016, 0.003), 'lbStoneLight', [0, 0.19, 0.003]); F.fine(rbox(0.13, 0.35, 0.02, 0.003), 'lbFrame', [0, 0.175, 0.004]); F.fine(ball(0.007, 9, 7), 'lbGold', [0.045, 0.17, 0.018]); wallCooler(F, -0.53, 0.46); wallCooler(F, 0.53, 0.46) })
+  side(1, (F, w) => plain(F, w, [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0], 5))
+  side(2, (F, w) => plain(F, w, [-0.17, 0.12], 8))
+  side(3, (F, w) => plain(F, w, [], 1))
+  side(4, (F, w) => loungeFacade(F, w, H, 2, 11))
+  side(6, (F, w) => loungeFacade(F, w, H, 3, 23))
+  side(5, (F, w) => { // 轉角大門
+    F.fine(box(w, H, 0.04), 'lbStone', [0, H / 2, -0.02])
+    for (const s of [-1, 1]) for (let k = 0; k < 9; k += 1) F.fine(rbox(0.13, (H * 0.9 - 0.05) / 9 - 0.003, 0.024, 0.004), ['lbStoneLight', 'lbStone', 'lbStoneWarm'][(k * 2 + (s > 0 ? 1 : 0)) % 3], [s * (w / 2 - 0.075), 0.05 + ((H * 0.9 - 0.05) / 9) * (k + 0.5), 0.004])
+    F.fine(rbox(0.33, 0.455, 0.022, 0.004), 'lbStoneLight', [0, 0.2275, 0.004])
+    F.fine(box(0.27, 0.42, 0.024), 'lbFrame', [0, 0.21, 0.0055])
+    for (const s of [-1, 1]) {
+      F.fine(rbox(0.122, 0.395, 0.012, 0.004), 'lbVelvetDeep', [s * 0.064, 0.2, 0.018])
+      F.fine(rbox(0.088, 0.26, 0.014, 0.004), 'shopGlow', [s * 0.064, 0.245, 0.0185])
+      F.fine(box(0.088, 0.006, 0.018), 'lbVelvetDeep', [s * 0.064, 0.245, 0.019])
+      F.fine(rbox(0.088, 0.06, 0.006, 0.003), 'lbFrame', [s * 0.064, 0.058, 0.0235])
+      F.fine(capsule(0.0036, 0.075), 'lbGold', [s * 0.015, 0.21, 0.031])
+    }
+    F.fine(rbox(0.36, 0.024, 0.05, 0.004), 'lbStoneLight', [0, 0.468, 0.014])
+    for (let k = 0; k < 7; k += 1) F.fine(new TorusGeometry(0.0135, 0.003, 5, 14, Math.PI * 1.55), 'lbStoneDeep', [-0.12 + k * 0.04, 0.53, 0.0025], [0, 0, k % 2 ? 0.4 : Math.PI + 0.4])
+    for (const s of [-1, 1]) { F.fine(rbox(0.021, 0.046, 0.02, 0.004), 'lamp', [s * 0.215, 0.36, 0.034]); for (const e of [-1, 1]) F.fine(rbox(0.026, 0.005, 0.025, 0.002), 'lbGold', [s * 0.215, 0.36 + e * 0.0255, 0.034]) }
+  })
+  polyBlock(L, offsetPolygon(plan, 0.016), Y1 - 0.082, 0.02, 'lbStoneLight')
+  polyBlock(L, offsetPolygon(plan, 0.03), Y1 - 0.056, 0.02, 'lbStone')
+  polyBlock(L, offsetPolygon(plan, 0.05), Y1 - 0.034, 0.03, 'lbStoneLight')
+  // 露台地磚
+  const inPlan = (x, z, e) => Math.abs(x) < 1.4 - e && z > -1.4 + e && z < (x > 0.62 - e ? 1.12 : 1.38) - e && x - z > -2.33 + e * 1.42
+  const inBlock = (x, z) => x > -0.25 && z < -0.3
+  for (let i = -8; i < 8; i += 1) for (let j = -8; j < 8; j += 1) {
+    const [x, z] = [(i + 0.5) * 0.172, (j + 0.5) * 0.172]
+    if ([[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, c]) => inPlan(x + a * 0.086, z + c * 0.086, 0.0)) && !inBlock(x - 0.09, z + 0.09)) L.fine(bevelSlab(0.1695, 0.006, 0.1695, 0.0025), ['lbTile', 'lbTileLight', 'lbTile', 'lbTileWarm'][Math.floor(hash2(i + 20, j + 31) * 4)], [x, Y1 - 0.004, z])
+  }
+  const F1 = Y1 + 0.003
+  glassGuard(L, [[-0.27, -1.36], [-1.36, -1.36], [-1.36, 0.915], [-0.935, 1.34], [0.58, 1.34], [0.58, 1.08], [1.36, 1.08], [1.36, -0.27]], Y1 - 0.004)
+
+  // ---- 二樓量體 ----
+  polyBlock(L, block, Y1 - 0.01, Y2 - Y1 - 0.01, 'lbStone')
+  for (const [off, y, h, token] of [[0.012, 0.09, 0.02, 'lbStoneLight'], [0.028, 0.066, 0.022, 'lbStone'], [0.045, 0.04, 0.036, 'lbStoneLight']]) polyBlock(L, offsetPolygon(block, off), Y2 - y, h, token)
+  const face = (x, z, turn) => placed(L, [x, Y1, z], turn)
+  const quoins = (F, w, ends) => {
+    for (let y = 0.1; y < Y2 - Y1 - 0.12; y += 0.082) F.fine(box(w, 0.0045, 0.006), 'lbStoneDeep', [0, y, 0])
+    for (const s of ends) for (let k = 0; k < 8; k += 1) F.fine(rbox(k % 2 ? 0.05 : 0.076, 0.076, 0.012, 0.003), k % 3 ? 'lbStoneLight' : 'lbStoneWarm', [s * (w / 2 - (k % 2 ? 0.025 : 0.038)), 0.06 + k * 0.0785, 0.004])
+  }
+  quoins(face(0.56, -1.37, Math.PI), 1.62, [-1, 1])
+  quoins(face(1.37, -0.835, HALF), 1.07, [-1, 1])
+  quoins(face(1.03, -0.3, 0), 0.68, [1])
+  const back = face(0.56, -1.37, Math.PI)
+  for (const x of [-0.55, -0.18, 0.18, 0.55]) loungeSash(back, x, 0.36, 0.13, 0.22, x > 0)
+  const right = face(1.37, -0.84, HALF)
+  for (const x of [-0.3, 0.3]) loungeSash(right, x, 0.36, 0.13, 0.22, x > 0)
+  const front = face(0, -0.3, 0)
+  front.fine(rbox(0.15, 0.37, 0.016, 0.003), 'lbStoneLight', [0.76, 0.185, 0.004]) // 員工門
+  front.fine(rbox(0.12, 0.345, 0.018, 0.003), 'lbVelvetDeep', [0.76, 0.1725, 0.006])
+  front.fine(ball(0.006, 9, 7), 'lbGold', [0.72, 0.17, 0.018])
+
+  // ---- 吧台：繞著轉角的 L 形，offset 為離牆角的距離 ----
+  const ell = (o, zs, xe, r = Math.min(o * 0.62, 0.26), n = 14) => {
+    const [x0, z0] = [-0.25 - o, -0.3 + o]
+    const line = [[x0, zs]]
+    for (let i = 0; i <= n; i += 1) { const a = Math.PI + (i / n) * HALF; line.push([x0 + r + Math.cos(a) * r, z0 - r - Math.sin(a) * r]) }
+    return [...line, [xe, z0]]
+  }
+  const band = (o0, o1, zs, xe, y, h, token) => polyBlock(L, [...ell(o0, zs, xe), ...ell(o1, zs, xe).reverse()], y, h, token)
+  const along = (o, zs, xe, y) => new CatmullRomCurve3(ell(o, zs, xe).map(([x, z]) => v3(x, y, z)), false, 'catmullrom', 0.02)
+  band(0.42, 0.3, -1.1, 0.62, F1, 0.212, 'lbCounter')
+  band(0.408, 0.31, -1.112, 0.632, F1, 0.026, 'lbVelvetDeep')
+  band(0.445, 0.285, -1.12, 0.64, F1 + 0.212, 0.02, 'lbMarble')
+  const curve = along(0.42, -1.1, 0.62, 0)
+  const flutes = Math.round(curve.getLength() / 0.0195)
+  for (let i = 0; i <= flutes; i += 1) { const p = curve.getPointAt(i / flutes); L.fine(cyl(0.0082, 0.0082, 0.174, 8), i % 2 ? 'lbVelvetLight' : 'lbCounter', [p.x, F1 + 0.12, p.z]) }
+  for (const [o, y, r] of [[0.428, 0.034, 0.0045], [0.43, 0.205, 0.0045], [0.468, 0.055, 0.0062]]) L.fine(new TubeGeometry(along(o, -1.1, 0.62, F1 + y), 90, r, 8), 'lbGold')
+  for (let i = 0; i <= 6; i += 1) { const [p, q] = [along(0.42, -1.1, 0.62, F1 + 0.055), along(0.468, -1.1, 0.62, F1 + 0.055)].map((c) => c.getPointAt((i + 0.25) / 6.5)); L.strut([p.x, p.y, p.z], [q.x, q.y, q.z], 0.0036, 'lbGold', false, 6) }
+  // 酒櫃：打光的背板、層板與一排排酒瓶
+  const shelf = (F, w) => {
+    F.fine(box(w, 0.47, 0.03), 'lbVelvetDeep', [0, 0.235, 0.014])
+    F.fine(rbox(w, 0.17, 0.075, 0.004), 'lbCounter', [0, 0.085, 0.036])
+    F.fine(rbox(w + 0.01, 0.012, 0.084, 0.003), 'lbMarble', [0, 0.176, 0.04])
+    const n = Math.max(1, Math.round(w / 0.24))
+    for (let i = 0; i < n; i += 1) {
+      const cw = w / n
+      const cx = -w / 2 + cw * (i + 0.5)
+      F.fine(box(cw - 0.026, 0.262, 0.004), 'shopGlow', [cx, 0.324, 0.031])
+      F.fine(rbox(cw - 0.024, 0.125, 0.006, 0.003), 'lbVelvet', [cx, 0.088, 0.075])
+      F.fine(ball(0.0045, 7, 5), 'lbGold', [cx, 0.12, 0.08])
+      for (const y of [0.184, 0.277, 0.366]) {
+        if (y > 0.2) F.fine(rbox(cw - 0.022, 0.007, 0.05, 0.002), 'lbGold', [cx, y - 0.0035, 0.055])
+        const m = Math.floor((cw - 0.04) / 0.0245)
+        for (let k = 0; k < m; k += 1) liquor(F, [cx + (k - (m - 1) / 2) * 0.0245, y, 0.053 + (hash2(k, y * 90 + i) - 0.5) * 0.008], 0.058 + hash2(k + i * 7, y * 60) * 0.02, k + i * 13 + Math.round(y * 100))
+      }
+    }
+    for (let i = 0; i <= n; i += 1) F.fine(rbox(0.018, 0.3, 0.05, 0.004), 'lbVelvetDeep', [-w / 2 + (w / n) * i, 0.325, 0.04])
+  }
+  shelf(placed(L, [-0.25, F1, -0.79], -HALF), 0.96)
+  shelf(placed(L, [0.2, F1, -0.3], 0), 0.84)
+  // 弧形雨庇與霓虹燈帶
+  const C1 = Y1 + 0.5
+  band(0.34, -0.02, -1.36, 0.68, C1, 0.082, 'lbCanopy')
+  band(0.36, -0.02, -1.365, 0.69, C1 + 0.08, 0.018, 'lbCanopyLight')
+  band(0.31, -0.02, -1.355, 0.67, C1 + 0.098, 0.03, 'lbCanopy')
+  band(0.32, 0.02, -1.35, 0.67, C1 - 0.006, 0.008, 'lbStoneLight')
+  for (const [y, token] of [[0.014, 'neonViolet'], [0.03, 'neonPink'], [0.068, 'neonPink']]) L.fine(new TubeGeometry(along(0.345, -1.34, 0.68, C1 + y), 120, 0.0052, 8), token)
+  for (const t of [0.1, 0.24, 0.38, 0.52, 0.66, 0.8, 0.94]) { const p = along(0.2, -1.2, 0.62, 0).getPointAt(t); L.fine(cyl(0.017, 0.02, 0.008, 14), 'lamp', [p.x, C1 - 0.01, p.z]) }
+  const ring = (F, x, y, w, h, z, token) => neonLine(F, Array.from({ length: 14 }, (_, i) => [x + Math.cos((i / 14) * 6.2832) * w, y + Math.sin((i / 14) * 6.2832) * h, z]), token, 0.0046, true)
+  const sign = (F) => { // 霓虹招牌：BAR
+    F.fine(rbox(0.35, 0.155, 0.01, 0.005), 'lbVelvetDeep', [0, 0, -0.012])
+    const z = 0.004
+    neonLine(F, [[-0.13, -0.05, z], [-0.13, 0.05, z]], 'neonPink', 0.0058)
+    neonLine(F, [[-0.13, 0.05, z], [-0.09, 0.048, z], [-0.072, 0.028, z], [-0.09, 0.005, z], [-0.13, 0.002, z]], 'neonPink', 0.0058)
+    neonLine(F, [[-0.105, 0.002, z], [-0.08, -0.004, z], [-0.064, -0.026, z], [-0.085, -0.05, z], [-0.13, -0.05, z]], 'neonPink', 0.0058)
+    for (const s of [-1, 1]) F.strut([0, 0.052, z], [s * 0.04, -0.05, z], 0.0058, 'neonPink', false, 7)
+    F.strut([-0.026, -0.014, z], [0.026, -0.014, z], 0.005, 'neonPink', false, 7)
+    neonLine(F, [[0.072, -0.05, z], [0.072, 0.05, z]], 'neonPink', 0.0058)
+    neonLine(F, [[0.072, 0.05, z], [0.11, 0.048, z], [0.13, 0.026, z], [0.11, 0.002, z], [0.072, 0.0, z]], 'neonPink', 0.0058)
+    F.strut([0.1, 0.0, z], [0.134, -0.05, z], 0.0058, 'neonPink', false, 7)
+    neonLine(F, [[-0.16, -0.066, 0], [0.16, -0.066, 0], [0.16, 0.066, 0], [-0.16, 0.066, 0]].flatMap(([x, y], i, all) => { const [u, w] = all[(i + 1) % 4]; return [0.08, 0.5, 0.92].map((t) => [x + (u - x) * t, y + (w - y) * t, z]) }), 'neonViolet', 0.0036, true)
+  }
+  sign(placed(L, [0.36, C1 + 0.055, 0.062], 0))
+  sign(placed(L, [-0.612, C1 + 0.055, -0.78], -HALF))
+  const glass = placed(L, [-0.612, C1 + 0.055, -1.12], -HALF) // 霓虹酒杯
+  glass.fine(rbox(0.15, 0.17, 0.01, 0.005), 'lbVelvetDeep', [0, 0.004, -0.012])
+  for (const [p, q] of [[[-0.05, 0.062], [0.05, 0.062]], [[-0.05, 0.062], [0, 0.0]], [[0.05, 0.062], [0, 0.0]], [[0, 0.0], [0, -0.052]], [[-0.03, -0.054], [0.03, -0.054]]]) glass.strut([...p, 0.004], [...q, 0.004], 0.0048, 'neonViolet', false, 7)
+  ring(glass, 0.022, 0.044, 0.01, 0.01, 0.009, 'neonPink')
+  // 吧台上：調酒、酒瓶、檯燈與點心
+  const top = F1 + 0.232
+  ;[0.05, 0.16, 0.27, 0.38, 0.55, 0.66, 0.76, 0.86, 0.95].forEach((t, i) => { const p = along(0.4, -1.1, 0.6, 0).getPointAt(t); cocktail(L, [p.x, top, p.z], i, 1.1) })
+  for (const [x, z, h, s] of [[-0.565, -0.62, 0.085, 1], [-0.562, -0.585, 0.075, 4], [-0.565, -0.55, 0.08, 6], [0.2, 0.02, 0.082, 9], [0.236, 0.022, 0.075, 12], [0.272, 0.02, 0.085, 15]]) liquor(L, [x, top, z], h, s)
+  L.fine(new LatheGeometry([[0.0001, 0], [0.02, 0], [0.02, 0.005], [0.005, 0.012], [0.004, 0.055], [0.0001, 0.055]].map(([a, c]) => new Vector2(a, c)), 18), 'lbGold', [-0.605, top, -1.06])
+  L.fine(cyl(0.02, 0.036, 0.038, 20), 'lamp', [-0.605, top + 0.068, -1.06])
+  L.fine(new LatheGeometry([[0.0001, 0], [0.018, 0], [0.018, 0.004], [0.004, 0.01], [0.004, 0.03], [0.032, 0.044], [0.034, 0.05], [0.0001, 0.04]].map(([a, c]) => new Vector2(a, c)), 20), 'shopSteelLight', [0.56, top, 0.05])
+  for (let i = 0; i < 9; i += 1) L.fine(ball(0.0115, 9, 7), ['gaCoral', 'lbGreen', 'shopHoney'][i % 3], [0.56 + Math.cos(i * 2.4) * 0.017 * (i > 5 ? 0.4 : 1), top + 0.052 + (i > 5 ? 0.014 : 0), 0.05 + Math.sin(i * 2.4) * 0.017 * (i > 5 ? 0.4 : 1)])
+  const bartender = (x, z, turn, look) => withTag({ kind: 'person' }, () => {
+    const T = placed(L, [x, F1, z], turn)
+    cafeGuest(T, look, 0.36, { reach: true })
+    for (const s of [-1, 1]) T.fine(ball(0.0055, 7, 5), 'lbVelvetDeep', [s * 0.006, 0.284, 0.027], [0, 0, 0], [1, 0.7, 0.6])
+    T.fine(rbox(0.052, 0.085, 0.006, 0.003), 'lbVelvetDeep', [0, 0.17, 0.031])
+  })
+  bartender(-0.438, -0.7, -HALF, { top: 'shopCanvas', pants: 'guestNavy', hair: 'guestBrown' })
+  bartender(0.12, -0.112, 0, { top: 'shopCanvas', pants: 'guestNavy', hair: 'guestSand' })
+  for (const z of [-1.0, -0.77, -0.54, -0.31]) loungeStool(L, [-0.795, z], F1, -HALF)
+  for (const x of [-0.13, 0.08, 0.29, 0.5]) loungeStool(L, [x, 0.245], F1, 0)
+
+  // ---- 露台座位 ----
+  const who = [{ top: 'guestNavy', pants: 'guestSand', hair: 'guestBrown' }, { top: 'guestRose', pants: 'lbCream', hair: 'guestBrown', long: true, skirt: true }, { top: 'gaCoral', pants: 'guestNavy', hair: 'cafeBean', long: true }, { top: 'shopCanvas', pants: 'guestTeal', hair: 'guestSand' }, { top: 'guestTeal', pants: 'guestNavy', hair: 'cafeBean' }, { top: 'lbVelvetLight', pants: 'guestSand', hair: 'guestBrown', long: true, skirt: true }]
+  loungeSofa(L, [-1.245, -0.95], F1, HALF, 0.42)
+  loungeSofa(L, [-1.09, -0.6], F1, Math.PI, 0.3, 2, 1)
+  withTag({ kind: 'prop' }, () => loungeTable(placed(L, [-1.02, F1, -0.93]), 0.075, 0.105, 2))
+  loungeGroup(L, [-1.03, -0.1], F1, 0.2, [[0.9, who[2]], [2.9, who[1]], [4.9, who[3]]], 1)
+  loungeGroup(L, [-1.02, 0.43], F1, -0.3, [[0.6], [2.6, who[5]], [4.6]], 5)
+  loungeGroup(L, [-0.44, 0.54], F1, 0.1, [[0.7], [2.3], [3.9, who[1]], [5.4, who[0]]], 3)
+  loungeGroup(L, [0.1, 0.62], F1, 0.7, [[0.5], [2.6], [4.6]], 4)
+  loungeGroup(L, [-0.5, 1.06], F1, 0.5, [[1.2], [3.4], [5.2]], 6)
+  loungeGroup(L, [0.0, 1.085], F1, 0, [[1.55], [4.5, who[4]]], 8)
+  loungeSofa(L, [0.4, 1.23], F1, Math.PI, 0.32, 2, 1)
+  withTag({ kind: 'prop' }, () => loungeTable(placed(L, [0.4, F1, 1.035]), 0.07, 0.105, 5))
+  loungeGroup(L, [0.63, 0.43], F1, 0, [[1.5, who[0]], [4.6, who[2]], [3.05]], 7)
+  curvedBooth(L, [1.1, 0.14], F1, -0.9, 0.235)
+  curvedBooth(L, [1.1, 0.8], F1, -0.9, 0.235, who[5])
+  withTag({ kind: 'prop' }, () => { // 包廂之間的矮花牆
+    L.fine(rbox(0.4, 0.13, 0.075, 0.006), 'lbVelvetDeep', [1.13, F1 + 0.065, 0.47])
+    L.fine(rbox(0.41, 0.014, 0.085, 0.004), 'lbMarble', [1.13, F1 + 0.135, 0.47])
+    const bins = petalBins()
+    for (let i = 0; i < 7; i += 1) florets(L, bins, [0.965 + i * 0.055, F1 + 0.165, 0.47], [0.034, 0.032, 0.032], 60, 0.0135, ['lbLeaf', 'lbLeafLight', 'lbLeaf', 'gaCream'], i, 'lbLeafDeep')
+    bins.done(L)
+  })
+  for (const [x, z, r, kind, s] of [[-1.25, -1.24, 0.05, 0, 1], [-0.9, -1.24, 0.042, 1, 2], [-1.265, 0.72, 0.046, 0, 4], [-0.82, 1.24, 0.044, 0, 5], [0.76, 0.98, 0.046, 0, 6], [0.72, -0.13, 0.046, 1, 7]]) terracePlant(L, [x, z], F1, r, kind, s)
+  scopeViewer(L, [-1.08, 1.08], F1, -0.785, 0.95)
+
+  // ---- 往樓上露台的鐵梯 ----
+  withTag({ kind: 'steps' }, () => {
+    const rise = Y2 - F1
+    const n = 11
+    const [x0, x1] = [0.87, 1.16]
+    for (let i = 0; i < n; i += 1) L.fine(rbox(0.05, 0.008, 0.135, 0.002), i % 2 ? 'lbVelvet' : 'lbVelvetLight', [x0 + ((x1 - x0) / n) * (i + 0.5), F1 + (rise / n) * (i + 1) - 0.01, -0.208])
+    for (const z of [-0.278, -0.138]) {
+      L.strut([x0 - 0.012, F1, z], [x1, Y2 - 0.012, z], 0.0085, 'lbVelvetDeep', false, 7)
+      L.strut([x0 - 0.012, F1 + 0.13, z], [x1, Y2 + 0.12, z], 0.0052, 'lbVelvetDeep', false, 7)
+      for (let i = 0; i <= 5; i += 1) L.strut([x0 - 0.012 + ((x1 - x0 + 0.012) * i) / 5, F1 + ((rise - 0.012) * i) / 5, z], [x0 - 0.012 + ((x1 - x0 + 0.012) * i) / 5, F1 + 0.13 + ((rise - 0.01) * i) / 5, z], 0.0036, 'lbVelvetDeep', false, 6)
+    }
+    L.fine(rbox(0.2, 0.014, 0.16, 0.003), 'lbVelvet', [1.262, Y2 - 0.012, -0.214]) // 平台
+    for (const [p, q] of [[[1.165, -0.138], [1.36, -0.138]], [[1.36, -0.138], [1.36, -0.285]]]) {
+      for (const h of [0.06, 0.12]) L.strut([p[0], Y2 + h, p[1]], [q[0], Y2 + h, q[1]], 0.0045, 'lbVelvetDeep', false, 7)
+      for (const t of [0, 0.5, 1]) L.strut([p[0] + (q[0] - p[0]) * t, Y2 - 0.01, p[1] + (q[1] - p[1]) * t], [p[0] + (q[0] - p[0]) * t, Y2 + 0.12, p[1] + (q[1] - p[1]) * t], 0.0042, 'lbVelvetDeep', false, 6)
+    }
+    for (const x of [1.18, 1.345]) L.strut([x, Y2 - 0.02, -0.15], [x, Y2 - 0.17, -0.296], 0.005, 'lbVelvetDeep', false, 6)
+  })
+
+  // ---- 樓上露台：木地板、沙發區與 DJ 花棚 ----
+  const planks = (x0, x1, z0, z1, y, h) => { const n = Math.round((z1 - z0) / 0.042); for (let i = 0; i < n; i += 1) L.fine(rbox(x1 - x0, h, (z1 - z0) / n - 0.0025, 0.002), ['lbDeck', 'lbDeckLight', 'lbDeck', 'lbDeckDeep'][Math.floor(hash2(i, 77 + y) * 4)], [(x0 + x1) / 2, y + h / 2, z0 + ((z1 - z0) / n) * (i + 0.5)]) }
+  planks(-0.24, 1.36, -1.36, -0.31, Y2 - 0.006, 0.01)
+  const F2 = Y2 + 0.004
+  glassGuard(L, [[1.15, -0.32], [-0.22, -0.32], [-0.22, -1.34], [1.34, -1.34], [1.34, -0.32]], Y2)
+  planks(0.52, 1.28, -1.28, -0.46, F2, 0.045)
+  L.fine(rbox(0.05, 0.022, 0.5, 0.003), 'lbDeckLight', [0.492, F2 + 0.011, -0.84])
+  const F3 = F2 + 0.045
+  const P = 0.6 // 花棚高
+  const posts = [[0.57, -1.23], [1.23, -1.23], [0.57, -0.51], [1.23, -0.51]]
+  posts.forEach(([x, z]) => { L.fine(rbox(0.034, P, 0.034, 0.004), 'lbWood', [x, F3 + P / 2, z]); L.fine(rbox(0.044, 0.022, 0.044, 0.004), 'lbWoodDeep', [x, F3 + 0.011, z]) })
+  for (const z of [-1.23, -0.51]) L.fine(rbox(0.8, 0.036, 0.024, 0.004), 'lbWood', [0.9, F3 + P + 0.012, z])
+  for (const x of [0.57, 1.23]) L.fine(rbox(0.024, 0.036, 0.86, 0.004), 'lbWood', [x, F3 + P + 0.012, -0.87])
+  for (let i = 0; i < 9; i += 1) L.fine(rbox(0.79, 0.024, 0.017, 0.003), 'lbWoodLight', [0.9, F3 + P + 0.042, -1.2 + i * 0.0825])
+  const T3 = F3 + P + 0.03
+  const vine = (pts, seed, d = 1.1) => climbRoses(L, pts, seed, { r: 0.028, density: d, tokens: ['gaCream', 'linen', 'viewBloomPale'] })
+  vine([[0.5, T3 + 0.02, -0.5], [0.75, T3 + 0.035, -0.49], [1.0, T3 + 0.028, -0.5], [1.3, T3 + 0.02, -0.5]], 3)
+  vine([[0.5, T3 + 0.025, -1.24], [0.8, T3 + 0.035, -1.23], [1.05, T3 + 0.03, -1.24], [1.3, T3 + 0.02, -1.23]], 5)
+  vine([[0.565, T3 + 0.03, -1.2], [0.56, T3 + 0.035, -0.9], [0.565, T3 + 0.03, -0.52]], 7)
+  vine([[1.235, T3 + 0.03, -1.2], [1.24, T3 + 0.035, -0.9], [1.235, T3 + 0.03, -0.52]], 9)
+  vine([[0.59, T3, -1.21], [0.548, F3 + 0.4, -1.248], [0.594, F3 + 0.2, -1.21], [0.55, F3 + 0.03, -1.25]], 11, 0.8)
+  vine([[1.25, T3, -0.49], [1.206, F3 + 0.42, -0.53], [1.252, F3 + 0.26, -0.488]], 13, 0.8)
+  vine([[0.55, T3, -0.49], [0.594, F3 + 0.46, -0.53], [0.55, F3 + 0.34, -0.488]], 15, 0.8)
+  withTag({ kind: 'prop' }, () => { // DJ 台：兩座唱盤、混音器與喇叭
+    const D = placed(L, [0.9, F3, -0.86])
+    D.fine(rbox(0.36, 0.17, 0.14, 0.006), 'lbWood', [0, 0.085, 0])
+    for (let i = 0; i < 17; i += 1) D.fine(rbox(0.014, 0.15, 0.008, 0.002), i % 2 ? 'lbWoodLight' : 'lbWood', [-0.166 + i * 0.0208, 0.08, 0.072])
+    D.fine(rbox(0.385, 0.014, 0.16, 0.004), 'lbWoodLight', [0, 0.176, 0])
+    for (const s of [-1, 1]) {
+      D.fine(rbox(0.115, 0.012, 0.1, 0.004), 'lbSteelDeep', [s * 0.12, 0.189, 0])
+      D.fine(cyl(0.043, 0.043, 0.005, 28), 'graphite', [s * 0.12 - 0.008, 0.1975, 0])
+      D.fine(cyl(0.015, 0.015, 0.006, 18), 'lbVelvetLight', [s * 0.12 - 0.008, 0.198, 0])
+      D.strut([s * 0.12 + 0.046, 0.202, -0.034], [s * 0.12 + 0.018, 0.202, 0.02], 0.0022, 'lbSteel', false, 5)
+    }
+    D.fine(rbox(0.09, 0.014, 0.1, 0.004), 'graphite', [0, 0.19, 0])
+    for (let i = 0; i < 9; i += 1) D.fine(cyl(0.0045, 0.005, 0.006, 9), i % 4 ? 'lbSteel' : 'neonPink', [-0.026 + (i % 3) * 0.026, 0.2, -0.032 + Math.floor(i / 3) * 0.028])
+  })
+  for (const s of [-1, 1]) withTag({ kind: 'prop' }, () => {
+    const S = placed(L, [0.9 + s * 0.25, F3, -0.92], s * -0.25)
+    S.fine(rbox(0.09, 0.15, 0.08, 0.006), 'lbSteelDeep', [0, 0.075, 0])
+    for (const [y, r] of [[0.05, 0.031], [0.112, 0.019]]) {
+      S.fine(new TorusGeometry(r, 0.004, 7, 24), 'lbSteel', [0, y, 0.041])
+      S.fine(cyl(r - 0.003, r * 0.5, 0.007, 22).rotateX(HALF), 'graphite', [0, y, 0.0385])
+      S.fine(ball(r * 0.34, 10, 7), 'lbSteel', [0, y, 0.041], [0, 0, 0], [1, 1, 0.5])
+    }
+  })
+  withTag({ kind: 'person' }, () => {
+    const T = placed(L, [0.9, F3, -1.02])
+    cafeGuest(T, { top: 'guestRose', pants: 'guestNavy', hair: 'cafeBean' }, 0.34, { reach: true })
+    T.fine(new TorusGeometry(0.0235, 0.0034, 6, 16, Math.PI), 'lbSteelDeep', [0, 0.312, 0])
+    for (const s of [-1, 1]) T.fine(cyl(0.0085, 0.0085, 0.008, 12).rotateZ(HALF), 'lbSteelDeep', [s * 0.0245, 0.31, 0])
+  })
+  loungeSofa(L, [0.24, -1.215], F2, 0, 0.42)
+  loungeSofa(L, [-0.105, -0.84], F2, HALF, 0.4)
+  loungeSofa(L, [0.17, -0.45], F2, Math.PI, 0.34, 2, 1)
+  withTag({ kind: 'prop' }, () => loungeTable(placed(L, [0.19, F2, -0.84]), 0.085, 0.105, 9))
+  for (const [x, z, kind, s] of [[-0.14, -1.24, 1, 3], [-0.14, -0.41, 1, 9], [0.43, -0.42, 0, 12]]) terracePlant(L, [x, z], F2, 0.042, kind, s)
+
+  // ---- 燈柱與串燈 ----
+  const pole = (x, z, y, h) => { L.fine(cyl(0.0078, 0.0088, h, 10), 'lbVelvetDeep', [x, y + h / 2, z]); L.fine(ball(0.0125, 10, 8), 'lbGold', [x, y + h + 0.004, z]); return [x, y + h - 0.02, z] }
+  const [p1, p2, p3, p4, p5] = [pole(-1.375, -1.375, Y1 - 0.004, 0.82), pole(-0.236, -1.356, Y2, 0.42), pole(-0.236, -0.304, Y2, 0.42), pole(1.376, 1.096, Y1 - 0.004, 0.84), pole(-1.376, 0.92, Y1 - 0.004, 0.62)]
+  const near = (a, c, k = 0.016) => { const d = Math.hypot(...a.map((v, i) => c[i] - v)); return a.map((v, i) => v + ((c[i] - v) / d) * k) }
+  const string = (a, c, sag, bulbs) => festoon(sized(L, 1.4), near(a, c).map((v) => v / 1.4), near(c, a).map((v) => v / 1.4), sag / 1.4, { bulbs })
+  string(p1, p2, 0.1, 13)
+  string(p1, p3, 0.14, 17)
+  string(p2, [0.5, F3 + P + 0.03, -1.26], 0.05, 8)
+  string(p3, [0.5, F3 + P + 0.03, -0.47], 0.06, 8)
+  string(p3, p4, 0.16, 22)
+  string([1.3, F3 + P + 0.03, -0.47], p4, 0.13, 16)
+  string(p1, p5, 0.16, 20)
+
+  // ---- 人行道 ----
+  const planter = (x, z, w, seed) => withTag({ kind: 'prop' }, () => {
+    const T = placed(L, [x, G, z])
+    T.fine(rbox(w, 0.1, 0.13, 0.008), 'lbStoneLight', [0, 0.05, 0])
+    T.fine(rbox(w - 0.03, 0.006, 0.1, 0.003), 'cafeBean', [0, 0.1, 0])
+    T.fine(rbox(w + 0.012, 0.016, 0.142, 0.005), 'lbStone', [0, 0.012, 0])
+    for (let k = 0; k < 3; k += 1) for (let i = 0; i < 17; i += 1) T.fine(leafBlade(0.105 + hash2(i, k + seed) * 0.05, 0.036, { rise: 0.8 + (i / 17) * 1.5, droop: 0.9 - (i / 17) * 0.35, segments: 7 }), ['lbLeaf', 'lbLeafLight', 'lbLeafDeep'][(i + k) % 3], [(k - 1) * w * 0.3, 0.1, 0], [0, i * 2.4 + k, 0])
+  })
+  planter(0.86, 1.31, 0.33, 2)
+  planter(1.21, 1.29, 0.3, 6)
+  for (const s of [-1, 1]) topiaryPot(L, [-1.225 + s * 0.17 - 0.07, 1.205 + s * 0.17 + 0.07], G, 0.045, s + 2)
+  marketGoer(L, G, [-0.1, 1.475], HALF, { top: 'guestTeal', pants: 'guestSand', hair: 'cafeBean' }, { walk: [[1, 0], 0.16], h: 0.33 })
+}
+
 export const DIORAMAS = {
+  cat_bar: rooftopBar,
   cat_trail: mountainTrail,
   cat_garden: flowerGarden,
   cat_onsen: hotSpring,
