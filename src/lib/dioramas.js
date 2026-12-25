@@ -5,6 +5,7 @@
 // - 底座為正方形，一般 2.3（比例 1）；建築太小的場景用 plinth 的比例等比放大、底座跟著拓寬（b.fit、b.size），微縮導覽依底座大小排站距
 import { BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Float32BufferAttribute, IcosahedronGeometry, LatheGeometry, Path, PlaneGeometry, Quaternion, RingGeometry, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3 } from 'three'
 import { ball, capsule, cone, cyl, loft, PLINTH_TOP, puck, rbox, ring, vault } from './modelParts.js'
+import { GLOBE_LAND } from './globeLand.js'
 import { flightMs, PLANE_GAP, PLANE_HOLD, swimPose } from './motions.js'
 import { STATION_PORTS } from './stationPorts.js'
 import { roofGeometry, taperTube } from './sweptRoof.js'
@@ -29292,6 +29293,1497 @@ function sunnyBeach(b) {
   guest(0.62, 0.38, 0, { top: 'guestTeal', pants: 'guestSand', hair: 'guestShoe' }, { walk: [[1, 0], 0.04], y: G(0.62, 0.38) + 0.002 })
   guest(0.86, walkZ(0.86), 0, { top: 'shopHoney', pants: 'guestNavy', hair: 'guestShoe' }, { walk: [[1, 0], 0.06], y: DECK })
   guest(-0.8, walkZ(-0.8), 0, { top: 'guestTeal', pants: 'guestNavy', hair: 'guestSilver' }, { walk: [[1, 0], 0.1], y: DECK })
+// ---------- 環球影城 ----------
+// 依使用者提供的等角插畫（地球儀噴泉、裝飾藝術大門、兩側商店、攝影棚、水塔與雲霄飛車），再補上各地園區查得到的特色：
+// 中央潟湖、紐約街景、片廠遊園車、岩山上的魔法城堡與積雪小村、恐龍叢林與激流、水上特技舞台、復古餐車餐廳
+// 正面朝 +x+z 的轉角（收藏櫃與微縮導覽的預設視角都看得到地球儀）
+const STUDIO_LETTERS = {
+  A: [[[0, 0], [0.5, 1], [1, 0]], [[0.2, 0.34], [0.8, 0.34]]],
+  C: [[[1, 0.84], [0.78, 1], [0.22, 1], [0, 0.8], [0, 0.2], [0.22, 0], [0.78, 0], [1, 0.16]]],
+  D: [[[0, 0], [0, 1], [0.62, 1], [1, 0.72], [1, 0.28], [0.62, 0], [0, 0]]],
+  E: [[[1, 1], [0, 1], [0, 0], [1, 0]], [[0, 0.5], [0.8, 0.5]]],
+  I: [[[0.5, 0], [0.5, 1]]],
+  L: [[[0, 1], [0, 0], [0.9, 0]]],
+  M: [[[0, 0], [0, 1], [0.5, 0.4], [1, 1], [1, 0]]],
+  N: [[[0, 0], [0, 1], [1, 0], [1, 1]]],
+  O: [[[0.22, 0], [0, 0.2], [0, 0.8], [0.22, 1], [0.78, 1], [1, 0.8], [1, 0.2], [0.78, 0], [0.22, 0]]],
+  R: [[[0, 0], [0, 1], [0.76, 1], [1, 0.84], [1, 0.62], [0.76, 0.47], [0, 0.47]], [[0.5, 0.47], [1, 0]]],
+  S: [[[1, 0.85], [0.8, 1], [0.2, 1], [0, 0.84], [0, 0.66], [0.2, 0.53], [0.8, 0.47], [1, 0.34], [1, 0.16], [0.8, 0], [0.2, 0], [0, 0.15]]],
+  T: [[[0, 1], [1, 1]], [[0.5, 1], [0.5, 0]]],
+  U: [[[0, 1], [0, 0.2], [0.22, 0], [0.78, 0], [1, 0.2], [1, 1]]],
+  V: [[[0, 1], [0.5, 0], [1, 1]]],
+  1: [[[0.2, 0.8], [0.55, 1], [0.55, 0]]],
+  2: [[[0, 0.82], [0.22, 1], [0.78, 1], [1, 0.8], [1, 0.62], [0, 0], [1, 0]]],
+  7: [[[0, 1], [1, 1], [0.35, 0]]],
+}
+// 立體方塊字：一個字母由幾段粗筆畫組成；(cx, cy) 為中心，z 為字背
+function blockLetter(F, letter, [cx, cy, z], h, w = h * 0.66, { t = h * 0.2, depth = h * 0.2, token = 'gilt' } = {}) {
+  const at = ([a, c]) => [cx + (a - 0.5) * (w - t), cy + (c - 0.5) * (h - t)]
+  for (const line of STUDIO_LETTERS[letter]) for (let k = 1; k < line.length; k += 1) {
+    const [[x1, y1], [x2, y2]] = [at(line[k - 1]), at(line[k])]
+    const long = Math.hypot(x2 - x1, y2 - y1)
+    F.fine(box(long + t * (long > h * 0.3 ? 0.92 : 0.5), t, depth), token, [(x1 + x2) / 2, (y1 + y2) / 2, z + depth / 2], [0, 0, Math.atan2(y2 - y1, x2 - x1)])
+  }
+}
+function blockWord(F, text, [cx, cy, z], h, options = {}) {
+  const w = h * 0.66
+  const step = w + h * 0.2
+  ;[...text].forEach((letter, i) => blockLetter(F, letter, [cx + (i - (text.length - 1) / 2) * step, cy, z], h, w, options))
+}
+// 凸起的陸地：沿 GLOBE_LAND 的 50% 等值線切出平滑海岸，頂面貼著球面、側面往下接到海面
+function globeLand(R, lift, angleOf) {
+  const [position, normal] = [[], []]
+  const spot = (lon, lat, r) => {
+    const [a, b] = [angleOf(lon), (lat * Math.PI) / 180]
+    return v3(Math.sin(a) * Math.cos(b) * r, Math.sin(b) * r, Math.cos(a) * Math.cos(b) * r)
+  }
+  const tri = (points, normals) => {
+    const n = points[1].clone().sub(points[0]).cross(points[2].clone().sub(points[0]))
+    const order = n.dot(normals[0]) < 0 ? [0, 2, 1] : [0, 1, 2]
+    for (const i of order) (position.push(points[i].x, points[i].y, points[i].z), normal.push(normals[i].x, normals[i].y, normals[i].z))
+  }
+  const value = (i, j) => Number(GLOBE_LAND[j][i % 120]) / 9 - 0.5
+  for (let j = 0; j < GLOBE_LAND.length - 1; j += 1) for (let i = 0; i < 120; i += 1) {
+    const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, c]) => [-180 + a * 3, 84 - c * 3, value(a, c)])
+    if (corners.every(([, , v]) => v <= 0)) continue
+    const ring3 = []
+    const cuts = []
+    corners.forEach((p, k) => {
+      const q = corners[(k + 1) % 4]
+      if (p[2] > 0) ring3.push(p)
+      if (p[2] > 0 !== q[2] > 0) {
+        const t = p[2] / (p[2] - q[2])
+        const cut = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+        ring3.push(cut)
+        cuts.push(cut)
+      }
+    })
+    const top = ring3.map(([lon, lat]) => spot(lon, lat, R + lift))
+    for (let k = 1; k < top.length - 1; k += 1) {
+      const list = [top[0], top[k], top[k + 1]]
+      tri(list, list.map((p) => p.clone().normalize()))
+    }
+    for (let k = 0; k + 1 < cuts.length; k += 2) {
+      const [a, c] = [cuts[k], cuts[k + 1]]
+      const [p, q, r, s] = [spot(...a, R + lift), spot(...c, R + lift), spot(...c, R - 0.002), spot(...a, R - 0.002)]
+      const inside = corners.filter(([, , v]) => v > 0).reduce((sum, [lon, lat]) => sum.add(spot(lon, lat, R)), v3(0, 0, 0)).divideScalar(corners.filter(([, , v]) => v > 0).length)
+      const n = q.clone().sub(p).cross(s.clone().sub(p)).normalize()
+      if (n.dot(p.clone().sub(inside)) < 0) n.negate()
+      tri([p, q, r], [n, n, n])
+      tri([p, r, s], [n, n, n])
+    }
+  }
+  return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3)).setAttribute('normal', new Float32BufferAttribute(normal, 3))
+}
+// 旋轉地球儀噴泉：石砌圓池、一圈水柱與水霧，地球儀連同環繞的立體字一起慢慢自轉；face 為字正對的方位
+function studioGlobe(L, [x, z], face) {
+  const F = placed(L, [x, 0, z])
+  const [B, R, H] = [0.37, 0.225, 0.345] // 水池半徑、地球半徑、球心高度
+  F.fine(new LatheGeometry([[0.001, 0], [B + 0.045, 0], [B + 0.045, 0.012], [B + 0.02, 0.016], [B + 0.012, 0.05], [B + 0.028, 0.054], [B + 0.028, 0.068], [B - 0.022, 0.068], [B - 0.024, 0.034], [0.001, 0.034]].map(([a, c]) => new Vector2(a, c)), 56), 'uniTrim', [0, 0, 0])
+  F.fine(new TorusGeometry(B + 0.004, 0.0085, 7, 56).rotateX(HALF), 'uniRose', [0, 0.034, 0], [0, 0, 0], [1.03, 1, 1.03])
+  F.fine(cyl(B - 0.02, B - 0.02, 0.003, 48), 'lagoonDeep', [0, 0.05, 0])
+  // 階梯狀底座與托著地球的喇叭形支座
+  F.fine(new LatheGeometry([[0.001, 0], [0.15, 0], [0.15, 0.012], [0.125, 0.016], [0.125, 0.03], [0.1, 0.034], [0.078, 0.055], [0.076, 0.085], [0.1, 0.118], [0.001, 0.118]].map(([a, c]) => new Vector2(a, c)), 40), 'uniCream', [0, 0.048, 0])
+  F.fine(new TorusGeometry(0.092, 0.006, 7, 36).rotateX(HALF), 'gilt', [0, 0.128, 0])
+  // 兩圈水柱：外圈較高、內圈較低，水花上下跳動
+  const drops = [5, 7, 6].map((times) => F.rig([0, 0.05, 0], { type: 'bob', times, height: 0.012 }))
+  for (const [r, n, h] of [[0.285, 20, 0.075], [0.238, 14, 0.045]]) for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2 + (r < 0.25 ? 0.1 : 0)
+    const [px, pz] = [Math.cos(a) * r, Math.sin(a) * r]
+    const tall = h * (0.82 + hash2(i, 3) * 0.36)
+    F.fine(cyl(0.0022, 0.0062, tall, 7), 'parkFoam', [px, 0.05 + tall / 2, pz])
+    F.fine(cyl(0.0032, 0.0085, tall * 0.62, 7), 'uniMist', [px, 0.05 + tall * 0.31, pz])
+    F.fine(cyl(0.015, 0.017, 0.003, 10), 'white', [px, 0.052, pz])
+    drops[i % 3].fine(ball(0.0068, 7, 5), 'white', [px, tall, pz], [0, 0, 0], [1, 1.35, 1])
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const a = face + 0.6 + i * 2.1
+    const M = F.rig([Math.sin(a) * 0.17, 0.09, Math.cos(a) * 0.17], { type: 'drift', height: 0.09, laps: 1, grow: 0.9, ms: 5200 + i * 700 })
+    for (const [dx, dy, r] of [[0, 0, 0.03], [0.026, 0.01, 0.022], [-0.024, 0.008, 0.024]]) M.fine(ball(r, 10, 7), 'uniMist', [dx, dy, dx * 0.4], [0, 0, 0], [1.2, 0.7, 1.2])
+  }
+  // ---- 地球儀 ----
+  const S = F.rig([0, H, 0], { type: 'spin', axis: 'y', turns: 1, ms: 42000 })
+  S.fine(ball(R, 56, 36), 'uniGlobe')
+  S.fine(globeLand(R, 0.0065, (lon) => ((lon + 72) * Math.PI) / 180 + face), 'uniLand')
+  for (let i = 0; i < 12; i += 1) S.fine(new TorusGeometry(R + 0.0006, 0.0013, 5, 64), 'uniGlobeLine', [0, 0, 0], [0, (i * Math.PI) / 12, 0])
+  for (const lat of [-60, -40, -20, 0, 20, 40, 60]) {
+    const b = (lat * Math.PI) / 180
+    S.fine(new TorusGeometry(Math.cos(b) * (R + 0.0006), 0.0013, 5, 64).rotateX(HALF), 'uniGlobeLine', [0, Math.sin(b) * R, 0])
+  }
+  // 環繞赤道的立體字：上下兩條金屬環與支架
+  const ringR = R + 0.045
+  for (const dy of [-0.052, 0.036]) S.fine(new TorusGeometry(ringR - 0.004, 0.0032, 6, 72).rotateX(HALF), 'uniRoseDeep', [0, dy - 0.012, 0])
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2 + face
+    for (const dy of [-0.064, 0.024]) S.strut([Math.sin(a) * (R - 0.012), dy * 0.9, Math.cos(a) * (R - 0.012)], [Math.sin(a) * (ringR - 0.004), dy, Math.cos(a) * (ringR - 0.004)], 0.0022, 'uniRoseDeep', false, 5)
+  }
+  ;[...'UNIVERSAL'].forEach((letter, i) => {
+    const a = face + (i - 4) * 0.292
+    const W = placed(S, [Math.sin(a) * ringR, -0.02, Math.cos(a) * ringR], a)
+    blockLetter(W, letter, [0, 0, -0.004], 0.094, 0.064, { t: 0.0175, depth: 0.019, token: 'uniRoseDeep' })
+    blockLetter(W, letter, [0, 0, 0.0145], 0.088, 0.058, { t: 0.0115, depth: 0.0035, token: 'uniLetter' })
+  })
+}
+// 一段拱門牆：正面朝 +z（z = 0 為正面），厚 d，中間圓拱洞
+const archWall = (F, w, h, d, open, spring, token) => shopWall(F, new Shape().moveTo(-w / 2, 0).lineTo(-open / 2, 0).lineTo(-open / 2, spring).absarc(0, spring, open / 2, Math.PI, 0, true).lineTo(open / 2, 0).lineTo(w / 2, 0).lineTo(w / 2, h).lineTo(-w / 2, h).closePath(), [], d, token)
+// 拱圈線板（半圓拱）：寬 width、突出 depth
+const archRing = (F, open, spring, width, depth, token, z = 0) => {
+  const r = open / 2
+  const s = new Shape().moveTo(-r - width, 0).lineTo(-r - width, spring).absarc(0, spring, r + width, Math.PI, 0, true).lineTo(r + width, 0).lineTo(r, 0).lineTo(r, spring).absarc(0, spring, r, 0, Math.PI, false).lineTo(-r, 0).closePath()
+  F.fine(new ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 22 }), token, [0, 0, z])
+}
+// 簷口：線腳、齒飾與玫瑰色筒瓦般的壓頂；w、d 為牆身尺寸
+function studioCornice(F, w, d, y, { teeth = 0.024, cap = 'uniRose' } = {}) {
+  F.fine(box(w + 0.014, 0.01, d + 0.014), 'uniTrim', [0, y + 0.005, 0])
+  F.fine(box(w + 0.006, 0.02, d + 0.006), cap, [0, y + 0.02, 0])
+  F.fine(box(w + 0.03, 0.012, d + 0.03), 'uniTrim', [0, y + 0.036, 0])
+  const rows = [[w, 0, d / 2, 0], [w, 0, -d / 2, 0], [d, w / 2, 0, 1], [d, -w / 2, 0, 1]]
+  for (const [span, px, pz, side] of rows) {
+    const n = Math.max(2, Math.round(span / teeth))
+    for (let i = 0; i < n; i += 1) {
+      const t = -span / 2 + (span / n) * (i + 0.5)
+      F.fine(box(side ? 0.012 : (span / n) * 0.55, 0.016, side ? (span / n) * 0.55 : 0.012), 'uniTrim', [side ? px + Math.sign(px) * 0.005 : t, y + 0.021, side ? t : pz + Math.sign(pz) * 0.005])
+    }
+  }
+}
+// 裝飾藝術大門：層層內縮的圓拱、階梯狀側柱、上方招牌與簷口；前後兩面相同
+function studioPortal(F) {
+  const [W, H, D, O, S] = [0.48, 0.8, 0.17, 0.29, 0.33]
+  archWall(placed(F, [0, 0, D / 2]), W, H, D, O, S, 'uniCream')
+  for (const s of [-1, 1]) {
+    // 兩側往下一階階降低的側柱，貼著玫瑰色直條
+    for (const [x, w, h, d] of [[0.262, 0.07, 0.69, 0.205], [0.318, 0.055, 0.55, 0.19], [0.36, 0.04, 0.43, 0.175]]) {
+      F.fine(box(w, h, d), x === 0.318 ? 'uniCreamLight' : 'uniCream', [s * x, h / 2, 0])
+      F.fine(box(w + 0.01, 0.055, d + 0.012), 'uniRose', [s * x, 0.0275, 0])
+      F.fine(box(w + 0.012, 0.008, d + 0.014), 'uniTrim', [s * x, 0.059, 0])
+      F.fine(box(w + 0.008, 0.012, d + 0.01), 'uniTrim', [s * x, h, 0])
+      F.fine(box(w * 0.8, 0.022, d * 0.94), 'uniRose', [s * x, h + 0.016, 0])
+      F.fine(box(w * 0.55, 0.018, d * 0.86), 'uniTrim', [s * x, h + 0.034, 0])
+      const n = w > 0.06 ? 3 : 2
+      for (const e of [-1, 1]) for (let i = 0; i < n; i += 1) F.fine(box(0.008, h * 0.36, 0.008), 'uniRose', [s * x + (i - (n - 1) / 2) * 0.018, h * 0.8, e * (d / 2 + 0.002)])
+    }
+  }
+  for (const e of [0, Math.PI]) {
+    const G = placed(placed(F, [0, 0, 0], e), [0, 0, D / 2])
+    archRing(G, O, S, 0.03, 0.014, 'uniCreamLight')
+    archRing(G, O + 0.06, S, 0.012, 0.02, 'uniRose')
+    archRing(G, O + 0.084, S, 0.018, 0.01, 'uniTrim')
+    for (const s of [-1, 1]) G.fine(box(0.092, 0.05, 0.014), 'uniRose', [s * 0.193, 0.025, 0.002])
+    G.fine(rbox(0.05, 0.06, 0.03, 0.006), 'uniTrim', [0, S + O / 2 + 0.024, 0.012]) // 拱心石
+    G.fine(box(0.016, 0.044, 0.034), 'gilt', [0, S + O / 2 + 0.024, 0.013])
+    // 招牌
+    G.fine(box(0.41, 0.19, 0.014), 'uniTrim', [0, 0.66, 0.002])
+    G.fine(box(0.38, 0.162, 0.02), 'uniRose', [0, 0.66, 0.002])
+    G.fine(box(0.36, 0.142, 0.022), 'uniRoseDeep', [0, 0.66, 0.002])
+    blockWord(G, 'UNIVERSAL', [0, 0.688, 0.012], 0.045, { t: 0.0085, depth: 0.007, token: 'uniLetter' })
+    blockWord(G, 'STUDIOS', [0, 0.63, 0.012], 0.034, { t: 0.0066, depth: 0.006, token: 'uniLetter' })
+    for (let i = 0; i < 18; i += 1) for (const dy of [-0.081, 0.081]) G.fine(ball(0.0042, 6, 5), 'lamp', [-0.187 + i * 0.022, 0.66 + dy, 0.012])
+    for (let i = 1; i < 7; i += 1) for (const s of [-1, 1]) G.fine(ball(0.0042, 6, 5), 'lamp', [s * 0.19, 0.579 + i * 0.0232, 0.012])
+    for (const s of [-1, 1]) { // 拱門兩旁的壁燈
+      G.fine(box(0.014, 0.05, 0.016), 'uniRoseDeep', [s * 0.216, 0.27, 0.01])
+      G.fine(cyl(0.0125, 0.007, 0.045, 8), 'lamp', [s * 0.216, 0.312, 0.022])
+    }
+  }
+  studioCornice(F, W, D + 0.012, H)
+  F.fine(box(W - 0.04, 0.03, D - 0.03), 'uniCream', [0, H + 0.055, 0])
+  F.fine(box(W - 0.028, 0.008, D - 0.018), 'uniTrim', [0, H + 0.072, 0])
+  F.fine(box(W - 0.13, 0.024, D - 0.06), 'uniRose', [0, H + 0.086, 0])
+  F.fine(box(W - 0.12, 0.007, D - 0.05), 'uniTrim', [0, H + 0.1, 0])
+}
+// 大門兩側的驗票拱廊：兩座拱門、鐵柵與旋轉閘門（正面朝 +z，長 w）
+function studioWing(F, w) {
+  const [D, H, n] = [0.13, 0.33, 2]
+  const bay = w / n
+  for (let i = 0; i < n; i += 1) {
+    const x = -w / 2 + bay * (i + 0.5)
+    const B = placed(F, [x, 0, D / 2])
+    archWall(B, bay, H, D, bay * 0.6, 0.15, 'uniCream')
+    for (const e of [0, Math.PI]) {
+      const G = placed(placed(F, [x, 0, 0], e), [0, 0, D / 2])
+      archRing(G, bay * 0.6, 0.15, 0.018, 0.009, 'uniCreamLight')
+      archRing(G, bay * 0.6 + 0.036, 0.15, 0.007, 0.013, 'uniRose')
+    }
+    // 兩座三臂旋轉閘門
+    for (const s of [-1, 1]) {
+      F.fine(rbox(0.018, 0.05, 0.06, 0.004), 'uniSteel', [x + s * 0.042, 0.025, 0])
+      F.fine(box(0.012, 0.004, 0.044), 'uniRose', [x + s * 0.042, 0.052, 0])
+      for (let k = 0; k < 3; k += 1) F.strut([x + s * 0.034, 0.04, 0], [x + s * 0.034 - s * 0.03, 0.04 + Math.cos(k * 2.1) * 0.012, Math.sin(k * 2.1) * 0.016], 0.0022, 'uniSteel', false, 5)
+    }
+  }
+  for (let i = 0; i <= n; i += 1) {
+    const x = -w / 2 + bay * i
+    const tall = i === n || i === 0 ? 0.4 : 0.375
+    F.fine(box(0.05, tall, D + 0.03), 'uniCream', [x, tall / 2, 0])
+    F.fine(box(0.058, 0.045, D + 0.04), 'uniRose', [x, 0.0225, 0])
+    F.fine(box(0.06, 0.009, D + 0.042), 'uniTrim', [x, tall, 0])
+    F.fine(box(0.042, 0.018, D + 0.02), 'uniRose', [x, tall + 0.013, 0])
+    for (const e of [-1, 1]) F.fine(box(0.018, 0.13, 0.008), 'uniRose', [x, tall - 0.1, e * (D / 2 + 0.0155)])
+  }
+  F.fine(box(w, 0.008, D + 0.014), 'uniTrim', [0, H, 0])
+  // 壓頂的一排玫瑰色筒瓦
+  const tiles = Math.round(w / 0.022)
+  for (let i = 0; i < tiles; i += 1) F.fine(cyl(0.0095, 0.0095, D + 0.024, 8).rotateX(HALF), i % 2 ? 'uniRose' : 'uniRoseDeep', [-w / 2 + (w / tiles) * (i + 0.5), H + 0.011, 0])
+}
+// 條紋布篷（面向 +z，上緣貼在牆面 y 高度）
+function studioAwning(F, x, y, w, out = 0.055, token = 'uniRose') {
+  const n = Math.max(4, Math.round(w / 0.018))
+  for (let i = 0; i < n; i += 1) {
+    const px = x - w / 2 + (w / n) * (i + 0.5)
+    F.fine(box(w / n, 0.0045, out * 1.18), i % 2 ? 'linen' : token, [px, y - out * 0.3, out / 2], [0.56, 0, 0])
+    F.fine(box(w / n, 0.013, 0.004), i % 2 ? 'linen' : token, [px, y - out * 0.6 - 0.005, out - 0.001])
+  }
+}
+// 平屋頂：女兒牆、壓頂與屋頂設備；h 為牆頂高度
+function studioRoof(F, w, d, h, { up = 0.035, wall = 'uniCream', seed = 1, units = 2 } = {}) {
+  F.fine(box(w - 0.03, 0.006, d - 0.03), 'uniRoof', [0, h + 0.003, 0])
+  for (const s of [-1, 1]) {
+    F.fine(box(w, up, 0.018), wall, [0, h + up / 2, s * (d / 2 - 0.009)])
+    F.fine(box(0.018, up, d - 0.036), wall, [s * (w / 2 - 0.009), h + up / 2, 0])
+    F.fine(box(w + 0.014, 0.009, 0.032), 'uniTrim', [0, h + up + 0.0045, s * (d / 2 - 0.009)])
+    F.fine(box(0.032, 0.009, d - 0.05), 'uniTrim', [s * (w / 2 - 0.009), h + up + 0.0045, 0])
+  }
+  // 天窗與沿著女兒牆的風管
+  const S = placed(F, [w * 0.2, h + 0.006, d * 0.2], 0)
+  S.fine(box(0.13, 0.014, 0.085), 'uniTrim', [0, 0.007, 0])
+  S.fine(prismShape(0.076, 0.026, 0.12), 'suiteLit', [0, 0.013, 0])
+  for (let i = 0; i < 6; i += 1) for (const s of [-1, 1]) S.fine(box(0.003, 0.003, 0.047), 'uniTrim', [-0.06 + i * 0.024, 0.0275, s * 0.0195], [s * 0.6, 0, 0])
+  F.fine(rbox(0.022, 0.018, d * 0.5, 0.003), 'uniSteel', [-w / 2 + 0.05, h + 0.016, -d * 0.06])
+  F.fine(rbox(w * 0.24, 0.018, 0.022, 0.003), 'uniSteel', [-w / 2 + 0.05 + w * 0.12, h + 0.016, -d * 0.31])
+  for (let i = 0; i < 6; i += 1) F.fine(box(0.025, 0.021, 0.003), 'uniRoof', [-w / 2 + 0.05, h + 0.016, -d * 0.27 + i * d * 0.085])
+  for (let i = 0; i < units; i += 1) {
+    const [x, z] = [w * 0.06 + i * 0.085 - (units > 2 ? 0.05 : 0), -d * 0.22 + (i % 2) * 0.03 + hash2(seed, i) * 0.02]
+    F.fine(rbox(0.07, 0.036, 0.05, 0.005), 'uniSteel', [x, h + 0.024, z])
+    F.fine(cyl(0.016, 0.016, 0.006, 14), 'uniRoseDeep', [x - 0.014, h + 0.044, z])
+    for (let k = 0; k < 4; k += 1) F.fine(box(0.05, 0.003, 0.002), 'uniRoof', [x, h + 0.012 + k * 0.007, z + 0.0255])
+    F.fine(cyl(0.008, 0.008, 0.045, 9), 'uniRoof', [x + 0.075, h + 0.022, z + 0.02])
+    F.fine(cone(0.013, 0.01, 9), 'uniSteel', [x + 0.075, h + 0.05, z + 0.02])
+  }
+}
+// 有框的窗：kind 為 flat（直式窗）、arch（圓拱窗）
+function studioWindow(F, x, y, w, h, { arch = false, lit = true, box: sill = false } = {}) {
+  const pane = lit ? 'suiteLit' : 'suiteDim'
+  if (arch) {
+    F.fine(archPane(w + 0.022, h + 0.014, 0.008), 'uniTrim', [x, y, 0])
+    F.fine(archPane(w, h, 0.0115), pane, [x, y + 0.004, 0])
+  } else {
+    F.fine(box(w + 0.02, h + 0.02, 0.012), 'uniTrim', [x, y + h / 2, 0.002])
+    F.fine(box(w, h, 0.018), pane, [x, y + h / 2, 0.002])
+    F.fine(box(w + 0.032, 0.01, 0.022), 'uniTrim', [x, y + h + 0.014, 0.004])
+  }
+  F.fine(box(0.0036, h - 0.004, 0.0135 * (arch ? 1 : 1.55)), 'uniTrim', [x, y + h / 2, arch ? 0.0065 : 0.002])
+  F.fine(box(w, 0.0034, 0.0135 * (arch ? 1 : 1.55)), 'uniTrim', [x, y + h * 0.55, arch ? 0.0065 : 0.002])
+  F.fine(box(w + 0.03, 0.007, 0.024), 'uniTrim', [x, y - 0.008, 0.006])
+  if (!sill) return
+  F.fine(box(w + 0.02, 0.013, 0.018), 'uniRoseDeep', [x, y - 0.002, 0.02])
+  for (let i = 0; i < 6; i += 1) F.fine(ball(0.0072, 6, 4), ['parkLeaf', 'viewBloom', 'parkLeafDeep', 'petal'][i % 4], [x - w / 2 + (w / 5) * i, y + 0.009, 0.021])
+}
+// 櫥窗：深框、透光玻璃與裡面的商品
+function studioShop(F, x, w, h = 0.1, seed = 1) {
+  F.fine(box(w, h, 0.01), 'uniRoseDeep', [x, 0.022 + h / 2, 0.002])
+  F.fine(box(w - 0.014, h - 0.014, 0.015), 'suiteLit', [x, 0.022 + h / 2, 0.002])
+  F.fine(box(w + 0.006, 0.024, 0.016), 'uniRose', [x, 0.012, 0.003])
+  const n = Math.max(2, Math.round(w / 0.026))
+  for (let i = 0; i < n; i += 1) F.fine(i % 2 ? ball(0.0085, 7, 5) : box(0.014, 0.02 + hash2(i, seed) * 0.016, 0.006), ['rose', 'parkButter', 'parkAqua', 'castleBlue', 'blossom'][Math.floor(hash2(seed, i) * 5)], [x - w / 2 + 0.018 + ((w - 0.036) * i) / (n - 1), 0.042 + (i % 2 ? 0.004 : 0), 0.0095])
+  F.fine(box(0.0035, h - 0.014, 0.019), 'uniRoseDeep', [x, 0.022 + h / 2, 0.002])
+  F.fine(box(w - 0.014, 0.003, 0.019), 'uniRoseDeep', [x, 0.022 + h * 0.76, 0.002])
+}
+const studioDoor = (F, x, w = 0.075, h = 0.115) => {
+  F.fine(box(w + 0.02, h + 0.014, 0.01), 'uniTrim', [x, (h + 0.014) / 2, 0.002])
+  F.fine(box(w, h, 0.014), 'uniRoseDeep', [x, h / 2, 0.002])
+  for (const s of [-1, 1]) {
+    F.fine(box(w * 0.36, h * 0.62, 0.018), 'suiteLit', [x + s * w * 0.24, h * 0.58, 0.002])
+    F.fine(cyl(0.0018, 0.0018, 0.03, 5), 'gilt', [x + s * 0.007, h * 0.48, 0.013])
+  }
+}
+// 左側的裝飾藝術戲院（正面朝 +z，寬 w、深 d）：中央階梯狀直鰭、大遮簷與燈泡、直式霓虹招牌
+function studioTheatre(L, at, rotY) {
+  const [w, d, h] = [0.6, 0.52, 0.5]
+  const T = placed(L, [at[0], 0, at[1]], rotY)
+  T.fine(box(w, h, d), 'uniPink', [0, h / 2, 0])
+  const faces = [[0, 0, d / 2, 0, w], [0, 0, -d / 2, Math.PI, w], [w / 2, 0, 0, HALF, d], [-w / 2, 0, 0, -HALF, d]]
+  faces.forEach(([x, , z, turn, span], k) => {
+    const F = placed(T, [x, 0, z], turn)
+    F.fine(box(span + 0.014, 0.05, 0.014), 'uniRoseDeep', [0, 0.025, 0.002])
+    F.fine(box(span + 0.012, 0.014, 0.016), 'uniTrim', [0, 0.2, 0.002])
+    F.fine(box(span + 0.016, 0.016, 0.02), 'uniTrim', [0, h - 0.045, 0.003])
+    F.fine(box(span + 0.01, 0.018, 0.014), 'uniRose', [0, h - 0.064, 0.002])
+    const n = Math.round(span / 0.04)
+    for (let i = 0; i < n; i += 1) F.fine(box(0.014, 0.014, 0.018), 'uniTrim', [-span / 2 + (span / n) * (i + 0.5), h - 0.064, 0.003]) // 方塊飾帶
+    for (const s of [-1, 1]) {
+      F.fine(box(0.044, h + 0.03, 0.02), 'uniCream', [s * (span / 2 - 0.024), (h + 0.03) / 2, 0.003])
+      for (let i = -1; i <= 1; i += 1) F.fine(box(0.006, h * 0.52, 0.026), 'uniRose', [s * (span / 2 - 0.024) + i * 0.012, h * 0.7, 0.003])
+    }
+    if (k === 0) return
+    // 側面與背面：海報框、窗與後門
+    const cols = k === 1 ? 4 : 3
+    for (let i = 0; i < cols; i += 1) {
+      const px = (i - (cols - 1) / 2) * ((span - 0.14) / cols)
+      studioWindow(F, px, 0.27, 0.062, 0.105, { lit: (i + k) % 3 !== 0, box: k !== 1 })
+      if (k === 1 && i === 1) studioDoor(F, px, 0.06, 0.11)
+      else {
+        F.fine(box(0.076, 0.112, 0.01), 'gilt', [px, 0.122, 0.002])
+        F.fine(box(0.064, 0.1, 0.014), ['uniTeal', 'uniRose', 'parkButter', 'castleBlue'][(i + k) % 4], [px, 0.122, 0.002])
+        // 海報圖案：太陽、山與飛船等抽象圖形
+        F.fine(cyl(0.015, 0.015, 0.004, 16).rotateX(HALF), 'linen', [px + (i % 2 ? 0.01 : -0.01), 0.142, 0.009])
+        F.fine(prismShape(0.05, 0.034, 0.003).rotateY(HALF), 'uniRoseDeep', [px, 0.08, 0.0095])
+        F.fine(box(0.044, 0.005, 0.004), 'linen', [px, 0.165, 0.009])
+      }
+    }
+  })
+  // ---- 正面 ----
+  const F = placed(T, [0, 0, d / 2])
+  const fins = [[0, 0.72, 0.05], [0.042, 0.665, 0.044], [0.08, 0.61, 0.038], [0.114, 0.565, 0.032]]
+  fins.forEach(([x, top, out]) => (x ? [-1, 1] : [1]).forEach((s) => {
+    F.fine(box(0.03, top - 0.2, out), 'uniCreamLight', [s * x, 0.2 + (top - 0.2) / 2, out / 2 - 0.004])
+    F.fine(box(0.011, top - 0.23, out + 0.008), 'uniRose', [s * x, 0.2 + (top - 0.2) / 2, out / 2 - 0.004])
+    F.fine(box(0.034, 0.01, out + 0.006), 'uniTrim', [s * x, top, out / 2 - 0.004])
+  }))
+  F.fine(ball(0.012, 10, 8), 'gilt', [0, 0.735, 0.022])
+  for (const s of [-1, 1]) for (const [px, i] of [[0.165, 0], [0.225, 1]]) studioWindow(F, s * px, 0.27, 0.044, 0.125, { lit: (i + s) % 2 !== 0 })
+  // 遮簷：梯形看板、三面燈泡與發亮的天花
+  const canopy = new Shape().moveTo(-0.17, 0).lineTo(0.17, 0).lineTo(0.125, -0.115).lineTo(-0.125, -0.115).closePath()
+  F.fine(slabOf(canopy, 0.05), 'uniRose', [0, 0.182, 0])
+  F.fine(slabOf(canopy, 0.007), 'uniTrim', [0, 0.23, 0], [0, 0, 0], [1.04, 1, 1.04])
+  F.fine(slabOf(canopy, 0.007), 'uniTrim', [0, 0.177, 0], [0, 0, 0], [1.04, 1, 1.04])
+  F.fine(slabOf(canopy, 0.004), 'suiteLit', [0, 0.1745, 0], [0, 0, 0], [0.92, 1, 0.92])
+  const board = placed(F, [0, 0.207, 0.1165])
+  board.fine(box(0.2, 0.034, 0.004), 'linen')
+  blockWord(board, 'CINEMA', [0, 0, 0.002], 0.025, { t: 0.0045, depth: 0.003, token: 'uniRoseDeep' })
+  for (const s of [-1, 1]) {
+    const B = placed(F, [s * 0.1485, 0.207, 0.0585], s * 1.197)
+    B.fine(box(0.1, 0.032, 0.004), 'linen')
+    for (let i = 0; i < 3; i += 1) B.fine(box(0.07 - (i % 2) * 0.02, 0.004, 0.003), 'uniRoseDeep', [0, 0.009 - i * 0.009, 0.003])
+    for (let i = 0; i < 7; i += 1) for (const dy of [-0.021, 0.021]) B.fine(ball(0.0036, 6, 5), 'lamp', [-0.052 + i * 0.0173, dy, 0.004])
+  }
+  for (let i = 0; i < 14; i += 1) for (const dy of [-0.021, 0.021]) F.fine(ball(0.0036, 6, 5), 'lamp', [-0.121 + i * 0.0186, 0.207 + dy, 0.119])
+  // 售票亭與入口
+  F.fine(cyl(0.028, 0.028, 0.105, 10), 'uniRoseDeep', [0, 0.0525, 0.05])
+  F.fine(cyl(0.0288, 0.0288, 0.044, 10), 'suiteLit', [0, 0.076, 0.05])
+  F.fine(cyl(0.034, 0.034, 0.009, 10), 'gilt', [0, 0.108, 0.05])
+  for (const s of [-1, 1]) {
+    studioDoor(F, s * 0.082, 0.07, 0.125)
+    studioShop(F, s * 0.21, 0.105, 0.105, 4 + s)
+    studioAwning(F, s * 0.215, 0.19, 0.115, 0.05)
+  }
+  // 直式招牌
+  const V = placed(F, [-0.262, 0.4, 0.05])
+  V.fine(box(0.02, 0.3, 0.07), 'uniRoseDeep', [0, 0, 0])
+  V.fine(box(0.026, 0.012, 0.078), 'gilt', [0, 0.152, 0])
+  V.fine(box(0.026, 0.012, 0.078), 'gilt', [0, -0.152, 0])
+  for (const s of [-1, 1]) [...'MOVIE'].forEach((letter, i) => blockLetter(placed(V, [s * 0.01, 0.112 - i * 0.056, 0], s * HALF), letter, [0, 0, 0], 0.042, 0.036, { t: 0.007, depth: 0.004, token: 'neonPink' }))
+  for (let i = 0; i < 13; i += 1) V.fine(ball(0.0036, 6, 5), 'lamp', [0, -0.138 + i * 0.023, 0.037])
+  studioRoof(T, w, d, h, { wall: 'uniPink', seed: 5, units: 3 })
+}
+// 右側的紀念品商店（正面朝 +z）：地中海式圓拱窗、小陽台、條紋布篷與轉角塔樓
+function studioStore(L, at, rotY) {
+  const [w, d, h] = [0.6, 0.52, 0.44]
+  const T = placed(L, [at[0], 0, at[1]], rotY)
+  T.fine(box(w, h, d), 'uniCream', [0, h / 2, 0])
+  const faces = [[0, d / 2, 0, w], [0, -d / 2, Math.PI, w], [w / 2, 0, HALF, d], [-w / 2, 0, -HALF, d]]
+  faces.forEach(([x, z, turn, span], k) => {
+    const F = placed(T, [x, 0, z], turn)
+    F.fine(box(span + 0.012, 0.028, 0.012), 'uniRose', [0, 0.014, 0.002])
+    F.fine(box(span + 0.012, 0.013, 0.018), 'uniTrim', [0, 0.2, 0.003])
+    F.fine(box(span + 0.008, 0.02, 0.012), 'uniRose', [0, 0.182, 0.002])
+    for (const s of [-1, 1]) {
+      F.fine(box(0.034, h + 0.02, 0.016), 'uniCreamLight', [s * (span / 2 - 0.018), (h + 0.02) / 2, 0.003])
+      for (let i = 0; i < 9; i += 1) F.fine(box(i % 2 ? 0.026 : 0.034, 0.02, 0.021), 'uniTrim', [s * (span / 2 - 0.018), 0.23 + i * 0.024, 0.003])
+    }
+    const n = k < 2 ? 4 : 3
+    const bay = (span - 0.09) / n
+    for (let i = 0; i < n; i += 1) {
+      const px = (i - (n - 1) / 2) * bay
+      studioWindow(F, px, 0.25, 0.056, 0.12, { arch: true, lit: (i * 2 + k) % 3 !== 0 })
+      if (k === 1 && i === 2) studioDoor(F, px, 0.066, 0.115)
+      else if (k === 0 && (i === 1 || i === 2)) continue
+      else {
+        studioShop(F, px, bay - 0.022, 0.1, k * 4 + i)
+        studioAwning(F, px, 0.176, bay - 0.008, 0.055)
+      }
+    }
+    // 窗下的鐵花小陽台
+    if (k !== 1) for (const px of k === 0 ? [-1.5 * bay, 1.5 * bay] : [0]) {
+      F.fine(box(0.092, 0.009, 0.036), 'uniTrim', [px, 0.24, 0.018])
+      F.fine(box(0.092, 0.004, 0.004), 'uniRoseDeep', [px, 0.276, 0.034])
+      for (let i = 0; i < 10; i += 1) F.fine(box(0.0025, 0.034, 0.0025), 'uniRoseDeep', [px - 0.043 + i * 0.00956, 0.259, 0.034])
+      for (const s of [-1, 1]) F.fine(box(0.003, 0.034, 0.034), 'uniRoseDeep', [px + s * 0.0445, 0.259, 0.018])
+    }
+    studioCorniceLine(F, span, h)
+  })
+  // 正中央的大門與招牌
+  const F = placed(T, [0, 0, d / 2])
+  F.fine(archPane(0.17, 0.165, 0.016), 'uniTrim', [0, 0, 0])
+  F.fine(archPane(0.14, 0.148, 0.02), 'uniRoseDeep', [0, 0, 0])
+  for (const s of [-1, 1]) F.fine(box(0.05, 0.09, 0.024), 'suiteLit', [s * 0.032, 0.056, 0.01])
+  F.fine(box(0.2, 0.046, 0.016), 'uniRoseDeep', [0, 0.214, 0.012])
+  F.fine(box(0.21, 0.006, 0.022), 'gilt', [0, 0.238, 0.012])
+  F.fine(box(0.21, 0.006, 0.022), 'gilt', [0, 0.19, 0.012])
+  blockWord(F, 'STORE', [0, 0.214, 0.02], 0.028, { t: 0.0052, depth: 0.004, token: 'uniLetter' })
+  studioRoof(T, w, d, h, { wall: 'uniCream', seed: 9, units: 2 })
+  // 轉角塔樓：圓拱開口與紅瓦尖頂
+  const B = placed(T, [0.21, h, -0.17])
+  B.fine(box(0.13, 0.17, 0.13), 'uniCreamLight', [0, 0.085, 0])
+  for (let k = 0; k < 4; k += 1) studioWindow(placed(B, [Math.sin(k * HALF) * 0.065, 0, Math.cos(k * HALF) * 0.065], k * HALF), 0, 0.055, 0.05, 0.075, { arch: true })
+  B.fine(box(0.152, 0.012, 0.152), 'uniTrim', [0, 0.172, 0])
+  B.fine(frustum(0.17, 0.17, 0.075, 0.08), 'uniRose', [0, 0.215, 0])
+  for (let i = 1; i < 6; i += 1) B.fine(frustum(0.174 * (1 - i * 0.155), 0.174 * (1 - i * 0.155), 0.004, 0.97), 'uniRoseDeep', [0, 0.178 + i * 0.0125, 0])
+  B.fine(cone(0.005, 0.05, 6), 'gilt', [0, 0.272, 0])
+}
+const studioCorniceLine = (F, span, h) => {
+  F.fine(box(span + 0.02, 0.014, 0.024), 'uniTrim', [0, h - 0.012, 0.005])
+  const n = Math.round(span / 0.03)
+  for (let i = 0; i < n; i += 1) F.fine(box(0.012, 0.018, 0.018), 'uniTrim', [-span / 2 + (span / n) * (i + 0.5), h - 0.028, 0.004])
+}
+
+// 攝影棚：弧頂鐵皮倉庫、兩面都看得到的編號與大拉門（正面朝 +z；背面也有門窗）
+function soundStage(L, [x, z], [w, d], rotY, number, { h = 0.3, rise = 0.11 } = {}) {
+  const T = placed(L, [x, 0, z], rotY)
+  const arch = (half, up, base = 0) => {
+    const s = new Shape().moveTo(-half, base).lineTo(half, base).lineTo(half, h)
+    for (let i = 1; i <= 20; i += 1) s.lineTo(half - (half * 2 * i) / 20, h + up * Math.sin((i / 20) * Math.PI) ** 0.8)
+    return s.closePath()
+  }
+  T.fine(new ExtrudeGeometry(arch(w / 2, rise), { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2), 'uniStage')
+  // 弧形屋面：一片片立縫鐵皮，前後微微挑出
+  const roofAt = (t) => [w / 2 - w * t, h + rise * Math.sin(t * Math.PI) ** 0.8]
+  for (let i = 0; i < 20; i += 1) {
+    const [[x1, y1], [x2, y2]] = [roofAt(i / 20), roofAt((i + 1) / 20)]
+    const a = Math.atan2(y2 - y1, x2 - x1)
+    T.fine(box(Math.hypot(x2 - x1, y2 - y1) + 0.003, 0.009, d - 0.05), i % 2 ? 'uniRoof' : 'uniRoofLight', [(x1 + x2) / 2, (y1 + y2) / 2 + 0.003, 0], [0, 0, a])
+    T.fine(box(0.004, 0.009, d - 0.05), 'uniRoofDeep', [x1, y1 + 0.007, 0], [0, 0, a])
+    // 山牆壓頂線板
+    for (const s of [-1, 1]) T.fine(box(Math.hypot(x2 - x1, y2 - y1) + 0.006, 0.03, 0.03), 'uniTrim', [(x1 + x2) / 2, (y1 + y2) / 2 + 0.008, s * (d / 2 - 0.012)], [0, 0, a])
+  }
+  for (const [dx, dz] of [[-0.09, 0.12], [0.1, -0.1], [0.02, -0.2]]) {
+    const y = h + rise * Math.sin((0.5 - dx / w) * Math.PI) ** 0.8
+    T.fine(cyl(0.017, 0.017, 0.03, 10), 'uniSteel', [dx, y + 0.012, dz])
+    T.fine(new SphereGeometry(0.023, 12, 7), 'uniRoofLight', [dx, y + 0.034, dz], [0, 0, 0], [1, 0.62, 1])
+  }
+  // 側牆：扶壁柱、線板與高窗
+  for (const s of [-1, 1]) {
+    const F = placed(T, [s * (w / 2), 0, 0], s * HALF)
+    F.fine(box(d + 0.012, 0.045, 0.012), 'uniRose', [0, 0.0225, 0.002])
+    F.fine(box(d + 0.016, 0.014, 0.022), 'uniTrim', [0, h - 0.008, 0.005])
+    const n = Math.round(d / 0.13)
+    for (let i = 0; i <= n; i += 1) F.fine(box(0.026, h - 0.012, 0.016), 'uniStageLight', [-d / 2 + 0.013 + ((d - 0.026) / n) * i, (h - 0.012) / 2, 0.004])
+    for (let i = 0; i < n; i += 1) {
+      const px = -d / 2 + 0.013 + ((d - 0.026) / n) * (i + 0.5)
+      F.fine(box(0.066, 0.038, 0.01), 'uniTrim', [px, h * 0.72, 0.002])
+      F.fine(box(0.054, 0.026, 0.014), (i + number) % 2 ? 'suiteLit' : 'suiteDim', [px, h * 0.72, 0.002])
+      for (const dx of [-0.013, 0.013]) F.fine(box(0.0025, 0.026, 0.016), 'uniTrim', [px + dx, h * 0.72, 0.002])
+    }
+    if (s > 0) { // 側門與小雨棚
+      studioDoor(F, 0, 0.05, 0.1)
+      studioAwning(F, 0, 0.142, 0.1, 0.05)
+    }
+  }
+  for (const e of [0, Math.PI]) {
+    const F = placed(placed(T, [0, 0, 0], e), [0, 0, d / 2])
+    F.fine(box(w + 0.012, 0.045, 0.012), 'uniRose', [0, 0.0225, 0.002])
+    F.fine(box(w - 0.01, 0.01, 0.012), 'uniTrim', [0, h - 0.006, 0.002])
+    // 大拉門：木格板、滑軌與黃銅把手
+    const [dw, dh] = e ? [w * 0.52, 0.2] : [w * 0.4, 0.17]
+    const px = e ? 0 : -w * 0.17
+    F.fine(box(dw + 0.026, dh + 0.014, 0.01), 'uniTrim', [px, (dh + 0.014) / 2, 0.002])
+    for (const s of [-1, 1]) {
+      F.fine(box(dw / 2 - 0.003, dh, 0.018), 'uniRose', [px + (s * dw) / 4, dh / 2, 0.002])
+      for (const y of [0.03, 0.09, 0.15]) if (y < dh - 0.02) F.fine(box(dw / 2 - 0.022, 0.042, 0.022), 'uniRoseDeep', [px + (s * dw) / 4, y + 0.004, 0.002])
+      F.fine(cyl(0.0025, 0.0025, 0.034, 6), 'gilt', [px + s * 0.012, dh * 0.45, 0.016])
+    }
+    F.fine(box(dw * 1.2, 0.009, 0.016), 'uniRoofDeep', [px, dh + 0.018, 0.006])
+    // 編號圓牌
+    F.fine(cyl(0.05, 0.05, 0.012, 32).rotateX(HALF), 'uniTrim', [0, h + rise * 0.33, 0.004])
+    F.fine(cyl(0.044, 0.044, 0.016, 32).rotateX(HALF), 'uniRoseDeep', [0, h + rise * 0.33, 0.004])
+    blockLetter(F, String(number), [0, h + rise * 0.33, 0.012], 0.05, 0.03, { t: 0.0095, depth: 0.006, token: 'uniLetter' })
+    if (e) {
+      for (const s of [-1, 1]) F.fine(cyl(0.012, 0.007, 0.018, 9), 'lamp', [s * w * 0.36, dh + 0.012, 0.018])
+      continue
+    }
+    // 底片帶與場記板：掛在朝外的牆面
+    const film = w * 0.34
+    F.fine(box(film, 0.05, 0.01), 'uniRoseDeep', [w * 0.29, 0.215, 0.002])
+    for (let i = 0; i < 4; i += 1) F.fine(box(film / 4 - 0.01, 0.028, 0.013), ['suiteLit', 'uniTeal', 'parkButter', 'blossom'][i], [w * 0.29 - film / 2 + (film / 4) * (i + 0.5), 0.215, 0.002])
+    for (let i = 0; i < 12; i += 1) for (const s of [-1, 1]) F.fine(box(0.006, 0.005, 0.0125), 'linen', [w * 0.29 - film / 2 + (film / 12) * (i + 0.5), 0.215 + s * 0.0195, 0.002])
+    studioDoor(F, w * 0.24, 0.05, 0.1)
+    F.fine(ball(0.008, 8, 6), 'neonRed', [w * 0.24, 0.128, 0.012]) // 拍攝中紅燈
+  }
+}
+// 片廠水塔：斜撐鐵塔、環形走道、木桶般的水箱與玫瑰色尖頂
+const studioTower = tagged('prop', function studioTower(L, [x, z]) {
+  const T = placed(L, [x, 0, z], 0.3)
+  const [H, foot, top] = [0.4, 0.105, 0.066]
+  const leg = (k, t) => {
+    const r = foot + (top - foot) * t
+    return [k % 3 ? r : -r, H * t, k > 1 ? r : -r]
+  }
+  for (let k = 0; k < 4; k += 1) {
+    T.fine(cyl(0.013, 0.016, 0.012, 8), 'uniTrim', [leg(k, 0)[0], 0.006, leg(k, 0)[2]])
+    T.strut(leg(k, 0), leg(k, 1), 0.0058, 'uniRose', false, 7)
+    const n = (k + 1) % 4
+    for (const t of [0.32, 0.66]) T.strut(leg(k, t), leg(n, t), 0.0036, 'uniRose', false, 5)
+    for (const [a, c] of [[0, 0.32], [0.32, 0.66], [0.66, 1]]) (T.strut(leg(k, a), leg(n, c), 0.0022, 'uniRoseDeep', false, 5), T.strut(leg(n, a), leg(k, c), 0.0022, 'uniRoseDeep', false, 5))
+  }
+  T.strut([0, 0, 0], [0, H, 0], 0.007, 'uniRoseDeep', false, 8)
+  T.fine(cyl(0.128, 0.122, 0.01, 28), 'uniRose', [0, H, 0])
+  for (const y of [0.018, 0.034]) T.fine(new TorusGeometry(0.124, 0.0018, 5, 32).rotateX(HALF), 'uniRoseDeep', [0, H + y, 0])
+  for (let i = 0; i < 20; i += 1) T.fine(cyl(0.0014, 0.0014, 0.036, 4), 'uniRoseDeep', [Math.cos(i * 0.314) * 0.124, H + 0.018, Math.sin(i * 0.314) * 0.124])
+  T.fine(cyl(0.1, 0.1, 0.17, 32), 'uniCream', [0, H + 0.09, 0])
+  for (let i = 0; i < 32; i += 1) T.fine(box(0.003, 0.168, 0.003), 'uniTrim', [Math.cos((i / 32) * Math.PI * 2) * 0.1, H + 0.09, Math.sin((i / 32) * Math.PI * 2) * 0.1], [0, (-i / 32) * Math.PI * 2, 0])
+  for (const y of [0.016, 0.052, 0.132, 0.166]) T.fine(new TorusGeometry(0.101, 0.0026, 5, 36).rotateX(HALF), 'uniRoseDeep', [0, H + y, 0])
+  T.fine(cyl(0.1035, 0.1035, 0.058, 32), 'uniRose', [0, H + 0.092, 0])
+  for (let k = 0; k < 3; k += 1) { // 塔身上的星星
+    const a = 0.5 + k * 2.09
+    const star = new Shape(Array.from({ length: 10 }, (_, i) => new Vector2(Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.0085 : 0.021), Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.0085 : 0.021))))
+    T.fine(new ExtrudeGeometry(star, { depth: 0.004, bevelEnabled: false }), 'uniLetter', [Math.sin(a) * 0.103, H + 0.092, Math.cos(a) * 0.103], [0, a, 0])
+  }
+  T.fine(cone(0.125, 0.1, 32), 'uniRose', [0, H + 0.226, 0])
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2
+    T.strut([Math.cos(a) * 0.124, H + 0.178, Math.sin(a) * 0.124], [0, H + 0.277, 0], 0.0018, 'uniRoseDeep', false, 4)
+  }
+  T.fine(ball(0.009, 10, 8), 'gilt', [0, H + 0.28, 0])
+  for (const s of [-1, 1]) T.strut([foot + 0.012, 0, s * 0.012], [0.113, H + 0.17, s * 0.012], 0.002, 'uniSteel', false, 5) // 爬梯
+  for (let i = 1; i < 22; i += 1) T.fine(box(0.002, 0.002, 0.024), 'uniSteel', [0.117 - i * 0.0002, i * 0.0255, 0])
+})
+// 紐約街景的一棟樓：前後兩面都有店面、窗戶、簷口；escape 為真時正面有消防梯
+function cityHouse(L, x, w, d, floors, wall, seed, { escape = false, tank = false, arch = false, ends = [] } = {}) {
+  const [shop, storey] = [0.13, 0.092]
+  const h = shop + storey * floors + 0.03
+  const T = placed(L, [x, 0, 0])
+  T.fine(box(w, h, d), wall, [0, h / 2, 0])
+  const joint = wall.startsWith('shopBrick') ? 'uniBrickLine' : 'uniTrim'
+  for (let y = shop + 0.012; y < h - 0.03; y += wall.startsWith('shopBrick') ? 0.0115 : storey) T.fine(box(w + 0.0018, wall.startsWith('shopBrick') ? 0.0015 : 0.006, d + 0.0018), joint, [0, y, 0])
+  const n = Math.max(2, Math.round((w - 0.03) / 0.08))
+  const faces = [[0, d / 2, 0, w, n], [0, -d / 2, Math.PI, w, n], ...ends.map((s) => [(s * w) / 2, 0, s * HALF, d, 3])]
+  for (const [px, pz, turn, span, cols] of faces) {
+    const F = placed(T, [px, 0, pz], turn)
+    const bay = (span - 0.022) / cols
+    F.fine(box(span, 0.012, 0.016), 'uniTrim', [0, shop, 0.004])
+    F.fine(box(span - 0.012, 0.022, 0.012), 'uniRoseDeep', [0, shop - 0.017, 0.003])
+    for (let k = 0; k < Math.round(span / 0.034); k += 1) F.fine(box(0.013, 0.007, 0.0145), 'uniLetter', [-span / 2 + 0.026 + k * 0.032 > span / 2 - 0.014 ? 0 : -span / 2 + 0.026 + k * 0.032, shop - 0.017, 0.003])
+    studioShop(F, -span * 0.21, span * 0.5, 0.082, seed)
+    studioDoor(F, span * 0.24, 0.044, 0.084)
+    studioAwning(F, -span * 0.21, shop - 0.028, span * 0.52, 0.042, seed % 2 ? 'uniTeal' : 'uniRose')
+    for (let f = 0; f < floors; f += 1) for (let i = 0; i < cols; i += 1) studioWindow(F, (i - (cols - 1) / 2) * bay, shop + 0.022 + f * storey, 0.032, 0.052, { arch: arch || (f === floors - 1 && seed % 3 === 0), lit: hash2(seed + i, f + turn) > 0.34 })
+    for (const s of [-1, 1]) F.fine(box(0.014, h - shop, 0.012), 'uniTrim', [s * (span / 2 - 0.007), shop + (h - shop) / 2, 0.003])
+    F.fine(box(span + 0.012, 0.012, 0.028), 'uniTrim', [0, h - 0.004, 0.008])
+    F.fine(box(span + 0.022, 0.009, 0.038), seed % 2 ? 'uniRose' : 'uniRoseDeep', [0, h + 0.006, 0.01])
+    for (let k = 0; k < Math.round(span / 0.026); k += 1) F.fine(box(0.009, 0.016, 0.02), 'uniTrim', [-span / 2 + 0.013 + k * 0.026, h - 0.018, 0.007])
+    if (!escape || turn) continue
+    // 消防梯：每層鐵格平台、欄杆與斜梯
+    for (let f = 0; f < floors; f += 1) {
+      const y = shop + 0.012 + f * storey
+      F.fine(box(w * 0.6, 0.004, 0.036), 'uniIron', [0, y, 0.022])
+      for (const dy of [0.012, 0.026]) F.fine(box(w * 0.6, 0.0022, 0.0022), 'uniIron', [0, y + dy, 0.039])
+      for (let k = 0; k <= 8; k += 1) F.fine(box(0.0018, 0.026, 0.0018), 'uniIron', [-w * 0.3 + (w * 0.6 * k) / 8, y + 0.013, 0.039])
+      const s = f % 2 ? 1 : -1
+      if (f < floors - 1) for (const dz of [0.018, 0.032]) F.strut([-s * w * 0.2, y, dz], [s * w * 0.2, y + storey, dz], 0.0022, 'uniIron', false, 4)
+      if (f < floors - 1) for (let k = 1; k < 7; k += 1) F.fine(box(0.012, 0.0018, 0.014), 'uniIron', [-s * w * 0.2 + (s * w * 0.4 * k) / 7, y + (storey * k) / 7, 0.025])
+    }
+  }
+  const R = placed(T, [0, h, 0])
+  R.fine(box(w - 0.016, 0.005, d - 0.016), 'uniRoof', [0, 0.006, 0])
+  for (const s of [-1, 1]) R.fine(box(0.01, 0.026, d), 'uniTrim', [s * (w / 2 - 0.005), 0.013, 0])
+  if (tank) { // 屋頂的木造水塔
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) R.strut([sx * 0.026, 0.008, sz * 0.026], [sx * 0.02, 0.06, sz * 0.02], 0.0028, 'uniIron', false, 5)
+    R.fine(cyl(0.031, 0.033, 0.056, 14), 'logLight', [0, 0.088, 0])
+    for (const y of [0.068, 0.088, 0.108]) R.fine(new TorusGeometry(0.0325, 0.0013, 4, 18).rotateX(HALF), 'uniIron', [0, y, 0])
+    R.fine(cone(0.037, 0.028, 14), 'uniRoofDeep', [0, 0.13, 0])
+  } else {
+    R.fine(rbox(0.045, 0.028, 0.036, 0.004), 'uniSteel', [-w * 0.16, 0.022, -d * 0.12])
+    R.fine(box(0.028, 0.046, 0.034), wall, [w * 0.24, 0.03, d * 0.14])
+    R.fine(box(0.036, 0.007, 0.042), 'uniTrim', [w * 0.24, 0.055, d * 0.14])
+  }
+  return h
+}
+// 街角的圓頂樓：圓弧牆面、金色小圓頂（像參考圖中鐘樓般的店屋）
+function domeCorner(L, x, d) {
+  const T = placed(L, [x, 0, 0])
+  const [r, h] = [0.085, 0.4]
+  T.fine(cyl(r, r, h, 28), 'uniCream', [0, h / 2, 0])
+  for (const [y, k] of [[0.012, 1.08], [0.13, 1.09], [0.25, 1.06], [h - 0.014, 1.1]]) T.fine(cyl(r * k, r * k, y < 0.02 ? 0.024 : 0.01, 28), y < 0.02 ? 'uniRose' : 'uniTrim', [0, y, 0])
+  for (let i = 0; i < 9; i += 1) {
+    const a = HALF + (i - 4) * 0.52
+    const F = placed(T, [Math.sin(a) * (r - 0.0035), 0, Math.cos(a) * (r - 0.0035)], a)
+    studioWindow(F, 0, 0.16, 0.026, 0.062, { arch: true, lit: i % 3 !== 1 })
+    studioWindow(F, 0, 0.275, 0.026, 0.066, { arch: true, lit: i % 3 !== 0 })
+    if (i % 3 === 1) studioDoor(F, 0, 0.034, 0.088)
+    else studioShop(F, 0, 0.036, 0.078, i)
+  }
+  for (let i = 0; i < 24; i += 1) T.fine(box(0.009, 0.014, 0.014), 'uniTrim', [Math.sin(i * 0.2618) * r * 1.05, h - 0.03, Math.cos(i * 0.2618) * r * 1.05], [0, i * 0.2618, 0])
+  T.fine(cyl(r * 0.66, r * 0.72, 0.05, 20), 'uniCreamLight', [0, h + 0.022, 0])
+  for (let i = 0; i < 8; i += 1) T.fine(box(0.02, 0.028, 0.006), 'suiteLit', [Math.sin(i * 0.785) * r * 0.69, h + 0.022, Math.cos(i * 0.785) * r * 0.69], [0, i * 0.785, 0])
+  T.fine(cyl(r * 0.8, r * 0.8, 0.008, 24), 'uniTrim', [0, h + 0.05, 0])
+  T.fine(cap(r * 0.7, 28, 12), 'uniRose', [0, h + 0.054, 0], [0, 0, 0], [1, 1.05, 1])
+  for (let i = 0; i < 12; i += 1) T.fine(new TorusGeometry(r * 0.703, 0.0016, 4, 16, HALF), 'uniRoseDeep', [0, h + 0.054, 0], [0, (i / 12) * Math.PI * 2, 0], [1, 1.05, 1])
+  T.fine(ball(0.011, 10, 8), 'gilt', [0, h + 0.12, 0])
+  T.fine(cone(0.0045, 0.04, 6), 'gilt', [0, h + 0.145, 0])
+}
+// 片廠遊園車：一節車頭與三節開放式車廂，沿紐約街景外圍的車道慢慢繞圈
+function studioTram(L, curve, y) {
+  const total = curve.getLength()
+  for (let i = 0; i < 4; i += 1) {
+    const at = (((0.1 - (i * 0.178) / total) % 1) + 1) % 1
+    const p = curve.getPointAt(at)
+    const C = withTag({ kind: 'vehicle' }, () => L.rig([p.x, p.y + y, p.z], { type: 'track', curve, at, laps: 1, ms: 46000 }))
+    const len = 0.158
+    C.fine(rbox(len, 0.026, 0.066, 0.007), 'uniRose', [0, 0.029, 0])
+    C.fine(box(len - 0.004, 0.005, 0.068), 'uniLetter', [0, 0.034, 0])
+    C.fine(rbox(len + 0.004, 0.008, 0.074, 0.003), 'uniCreamLight', [0, 0.103, 0])
+    C.fine(rbox(len - 0.03, 0.006, 0.05, 0.002), 'uniRose', [0, 0.109, 0])
+    for (const s of [-1, 1]) for (const wx of [-0.05, 0.05]) {
+      C.fine(cyl(0.0135, 0.0135, 0.008, 12).rotateX(HALF), 'uniIron', [wx, 0.0135, s * 0.029])
+      C.fine(cyl(0.006, 0.006, 0.009, 9).rotateX(HALF), 'uniSteel', [wx, 0.0135, s * 0.0295])
+    }
+    for (const s of [-1, 1]) for (const px of [-0.072, -0.024, 0.024, 0.072]) C.fine(box(0.0032, 0.062, 0.0032), 'uniSteel', [px, 0.07, s * 0.0325])
+    if (i) C.fine(box(0.02, 0.005, 0.007), 'uniIron', [len / 2 + 0.01, 0.02, 0])
+    const rows = i ? [-0.054, -0.018, 0.018, 0.054] : [-0.054, -0.018]
+    rows.forEach((px, k) => {
+      C.fine(box(0.012, 0.008, 0.056), 'linen', [px, 0.046, 0])
+      C.fine(box(0.0035, 0.024, 0.056), 'linen', [px - 0.0075, 0.055, 0])
+      for (const s of [-1, 1]) {
+        C.fine(capsule(0.0062, 0.009), ['uniTeal', 'parkButter', 'castleBlue', 'blossom', 'linen'][(k * 2 + i + (s > 0 ? 1 : 0)) % 5], [px + 0.001, 0.06, s * 0.0145])
+        C.fine(ball(0.0066, 8, 6), 'cream', [px + 0.001, 0.0755, s * 0.0145])
+        C.fine(ball(0.007, 7, 5), ['bark', 'wood', 'logLight'][(k + i) % 3], [px - 0.0008, 0.0775, s * 0.0145], [0, 0, 0], [1, 0.9, 1])
+      }
+    })
+    if (i) continue
+    C.fine(rbox(0.05, 0.066, 0.064, 0.009), 'uniRose', [0.051, 0.066, 0])
+    C.fine(box(0.0025, 0.03, 0.052), 'autoGlass', [0.0765, 0.078, 0])
+    C.fine(box(0.03, 0.028, 0.0655), 'autoGlass', [0.05, 0.078, 0])
+    for (const s of [-1, 1]) C.fine(ball(0.0062, 8, 6), 'lamp', [0.077, 0.038, s * 0.022], [0, 0, 0], [0.5, 1, 1])
+    C.fine(rbox(0.006, 0.01, 0.062, 0.002), 'uniSteel', [0.079, 0.024, 0])
+  }
+}
+// 水上特技秀：階梯看台（朝 +x）與水中的鏽鐵浮台、瞭望塔
+function stuntArena(L, G) {
+  const T = placed(L, [-1.68, G, 0.005])
+  const ROWS = 7
+  for (let i = 0; i < ROWS; i += 1) {
+    const [x, h] = [0.2 - i * 0.056, 0.026 + i * 0.03]
+    T.fine(box(0.056, h, 0.46), i % 2 ? 'uniCream' : 'uniCreamLight', [x, h / 2, 0])
+    T.fine(box(0.022, 0.006, 0.44), 'uniTeal', [x - 0.006, h + 0.007, 0])
+    // 坐滿的觀眾（固定不動，和場景一起合併）
+    for (let k = 0; k < 15; k += 1) {
+      const pz = -0.2 + k * 0.0286
+      if (Math.abs(pz) < 0.02 || hash2(i * 3 + 1, k) < 0.2) continue
+      T.fine(capsule(0.0068, 0.012), ['uniRose', 'linen', 'castleBlue', 'parkButter', 'blossom', 'uniTeal', 'parkLeaf'][Math.floor(hash2(k, i) * 7)], [x - 0.004, h + 0.022, pz])
+      T.fine(ball(0.0073, 8, 6), 'cream', [x - 0.004, h + 0.0405, pz])
+      T.fine(ball(0.0078, 7, 5), ['bark', 'wood', 'logLight'][Math.floor(hash2(i, k + 5) * 3)], [x - 0.0058, h + 0.0427, pz], [0, 0, 0], [1, 0.88, 1])
+    }
+  }
+  T.fine(box(0.012, 0.29, 0.48), 'uniRust', [-0.17, 0.145, 0])
+  for (let i = 0; i < 17; i += 1) T.fine(box(0.006, 0.286, 0.012), i % 2 ? 'uniRustLight' : 'uniRustDeep', [-0.178, 0.143, -0.224 + i * 0.028])
+  // 帆布頂棚：前低後高，三片拉緊的弧形帆布
+  for (const pz of [-0.225, 0, 0.225]) {
+    T.strut([-0.165, 0.28, pz], [-0.165, 0.42, pz], 0.006, 'uniRustDeep', false, 7)
+    T.strut([-0.165, 0.418, pz], [0.09, 0.352, pz], 0.0042, 'uniRustDeep', false, 6)
+  }
+  for (const s of [-1, 1]) for (let i = 0; i < 8; i += 1) {
+    const [a, c] = [i / 8, (i + 1) / 8]
+    const y = (t) => -0.022 * Math.sin(t * Math.PI)
+    T.fine(box(0.27, 0.004, 0.03), i % 2 ? 'linen' : 'uniTeal', [-0.0375, 0.391 + (y(a) + y(c)) / 2, s * (0.225 * (a + c)) / 2], [0, 0, -0.254])
+  }
+  for (const s of [-1, 1]) { // 兩側欄杆
+    T.strut([0.225, 0.07, s * 0.236], [-0.165, 0.28, s * 0.236], 0.003, 'uniRustDeep', false, 5)
+    for (let i = 0; i < 6; i += 1) T.strut([0.2 - i * 0.07, 0.02 + i * 0.03, s * 0.236], [0.2 - i * 0.07, 0.083 + i * 0.0377, s * 0.236], 0.0024, 'uniRustDeep', false, 5)
+  }
+  // 水中的鏽鐵浮台
+  const W = placed(L, [-1.08, 0.012, -0.05])
+  const planks = (P, w, d, y) => {
+    P.fine(box(w, 0.012, d), 'uniRustDeep', [0, y, 0])
+    const n = Math.round(w / 0.022)
+    for (let i = 0; i < n; i += 1) P.fine(box(w / n - 0.003, 0.006, d + 0.008), i % 3 ? 'uniRust' : 'uniRustLight', [-w / 2 + (w / n) * (i + 0.5), y + 0.008, 0])
+  }
+  planks(W, 0.3, 0.2, 0.05)
+  for (const x of [-0.12, 0, 0.12]) for (const s of [-1, 1]) W.fine(cyl(0.022, 0.022, 0.058, 12).rotateZ(HALF), s > 0 ? 'uniRustLight' : 'uniRose', [x, 0.026, s * 0.075])
+  const U = placed(W, [-0.05, 0, -0.02], 0.12)
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) U.strut([sx * 0.07, 0.05, sz * 0.055], [sx * 0.045, 0.4, sz * 0.036], 0.0062, 'uniRustDeep', false, 7)
+  for (const [y0, y1, r0, r1] of [[0.06, 0.21, 1, 0.84], [0.21, 0.36, 0.84, 0.68]]) for (const s of [-1, 1]) {
+    U.strut([-0.07 * r0, y0, s * 0.055 * r0], [0.07 * r1, y1, s * 0.055 * r1], 0.0028, 'uniRust', false, 5)
+    U.strut([0.07 * r0, y0, s * 0.055 * r0], [-0.07 * r1, y1, s * 0.055 * r1], 0.0028, 'uniRust', false, 5)
+    U.strut([s * 0.07 * r0, y0, -0.055 * r0], [s * 0.07 * r1, y1, 0.055 * r1], 0.0028, 'uniRust', false, 5)
+  }
+  planks(placed(U, [0, 0, 0]), 0.17, 0.12, 0.215)
+  planks(placed(U, [0, 0, 0]), 0.13, 0.105, 0.38)
+  U.fine(box(0.082, 0.07, 0.07), 'uniRustLight', [0, 0.424, 0])
+  U.fine(box(0.05, 0.03, 0.074), 'suiteLit', [0, 0.434, 0])
+  U.fine(prismShape(0.1, 0.034, 0.108), 'uniRust', [0, 0.459, 0])
+  for (let i = 0; i < 7; i += 1) for (const s of [-1, 1]) U.fine(box(0.007, 0.003, 0.058), 'uniRustDeep', [-0.045 + i * 0.015, 0.478, s * 0.026], [s * 0.6, 0, 0])
+  U.strut([0.03, 0.49, 0], [0.03, 0.6, 0], 0.0026, 'uniRustDeep', false, 5)
+  U.fine(box(0.048, 0.028, 0.002), 'uniRose', [0.056, 0.58, 0], [0, 0.2, 0])
+  for (const y of [0.24, 0.405]) for (const s of [-1, 1]) (U.fine(box(0.16 - (y > 0.3 ? 0.035 : 0), 0.003, 0.003), 'uniRustDeep', [0, y + 0.012, s * (y > 0.3 ? 0.05 : 0.058)]))
+  // 起重吊臂、油桶與繩索
+  U.strut([0.04, 0.38, 0.03], [0.23, 0.45, 0.1], 0.0055, 'uniRust', false, 6)
+  U.strut([0.03, 0.47, 0], [0.23, 0.45, 0.1], 0.0014, 'uniIron', false, 4)
+  U.strut([0.23, 0.45, 0.1], [0.23, 0.2, 0.1], 0.0014, 'uniIron', false, 4)
+  U.fine(rbox(0.04, 0.03, 0.034, 0.003), 'logLight', [0.23, 0.186, 0.1])
+  for (const [x, z, token] of [[0.1, -0.06, 'uniRose'], [0.125, -0.03, 'uniTeal'], [0.095, 0.06, 'uniRustLight']]) {
+    W.fine(cyl(0.016, 0.016, 0.042, 14), token, [x, 0.083, z])
+    for (const y of [0.066, 0.083, 0.1]) W.fine(new TorusGeometry(0.0163, 0.0014, 4, 16).rotateX(HALF), 'uniRustDeep', [x, y, z])
+  }
+  // 舞台上的爆破水柱與燈具
+  for (const [x, z, h, times] of [[0.21, 0.1, 0.17, 5], [-0.2, 0.11, 0.13, 7]]) {
+    W.fine(cyl(0.006, 0.02, h, 10), 'uniMist', [x, 0.01 + h / 2, z])
+    const J = W.rig([x, 0.01, z], { type: 'bob', times, height: 0.03 })
+    for (let k = 0; k < 9; k += 1) { // 往四周散開的水柱
+      const a = k * 0.698
+      const reach = k % 2 ? 0.05 : 0.032
+      const arc = Array.from({ length: 8 }, (_, n) => v3(Math.cos(a) * reach * (n / 7) ** 1.2, Math.sin((n / 7) * 2.25) * h * (k % 2 ? 0.82 : 1.05), Math.sin(a) * reach * (n / 7) ** 1.2))
+      J.fine(taperTube(arc, (t) => 0.0085 * (1 - t * 0.6), { sides: 6 }), k % 3 ? 'white' : 'parkFoam')
+      J.fine(ball(0.0046, 6, 4), 'white', [arc[7].x * 1.12, arc[7].y - 0.008, arc[7].z * 1.12])
+    }
+    for (let k = 0; k < 8; k += 1) W.fine(ball(0.013, 7, 5), 'white', [x + Math.cos(k * 0.785) * 0.022, 0.012, z + Math.sin(k * 0.785) * 0.022], [0, 0, 0], [1, 0.4, 1])
+  }
+}
+// 水上摩托車：車身、把手、騎士與船尾水花（沿橢圓高速繞圈）
+const jetSki = (L, motion, y, token, suit) => withTag({ kind: 'vehicle' }, () => {
+  const V = L.rig([motion.cx, y, motion.cz], { type: 'swim', laps: 1, ...motion })
+  V.fine(loft([[-0.047, 0.012, 0.004, 0.018], [-0.02, 0.0175, 0.003, 0.026], [0.018, 0.0165, 0.004, 0.028], [0.042, 0.009, 0.01, 0.026], [0.054, 0.003, 0.016, 0.023]], 2.6, 16), token)
+  V.fine(rbox(0.04, 0.01, 0.015, 0.004), 'linen', [-0.016, 0.03, 0])
+  V.strut([0.016, 0.024, 0], [0.008, 0.043, 0], 0.0026, 'uniIron', false, 5)
+  V.fine(box(0.003, 0.003, 0.028), 'uniIron', [0.008, 0.044, 0])
+  V.fine(capsule(0.0078, 0.014), suit, [-0.014, 0.048, 0], [0, 0, -0.34])
+  V.fine(ball(0.0082, 9, 7), suit === 'uniTeal' ? 'uniRose' : 'uniTeal', [-0.006, 0.069, 0])
+  for (const s of [-1, 1]) V.strut([-0.01, 0.052, s * 0.008], [0.007, 0.045, s * 0.012], 0.0028, suit, false, 5)
+  for (let i = 0; i < 12; i += 1) V.fine(ball(0.0085 - i * 0.0003, 6, 4), i % 3 ? 'white' : 'parkFoam', [-0.05 - i * 0.0062, 0.006 + Math.sin(i * 0.5) * 0.009, ((i % 3) - 1) * (0.006 + i * 0.0013)], [0, 0, 0], [1.2, 0.8, 1])
+})
+// 岩塊：底部切平貼著地面，頂面高 h
+const groundRock = (w, h, d, seed) => {
+  const g = facetRock(w, h * 2, d, seed, 17, 0.35)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i += 1) if (p.getY(i) < 0) p.setY(i, 0)
+  return g
+}
+
+// 城堡腳下的岩山：頂部平坦、往下一層層突出的岩階，切面分明；local 橢圓半徑 a × b，頂高 h
+function castleCliff(T, [x, z], rotY, a, b, h) {
+  const F = placed(T, [x, 0, z], rotY)
+  const N = 52
+  const LEVELS = [[1, 0.9], [0.985, 1], [0.8, 1.0], [0.74, 1.07], [0.52, 1.075], [0.45, 1.15], [0.24, 1.16], [0.17, 1.24], [0, 1.27]]
+  const at = (i, j) => {
+    const k = i % N
+    const t = (k / N) * Math.PI * 2
+    const [up, out] = LEVELS[j]
+    const r = 1 / ((Math.abs(Math.cos(t)) / a) ** 2.6 + (Math.abs(Math.sin(t)) / b) ** 2.6) ** (1 / 2.6)
+    const crag = 0.05 * Math.sin(k * 1.9) + 0.035 * Math.sin(k * 3.7 + j * 0.6) + (hash2(k, j) - 0.5) * 0.034
+    const q = r * (out + (j ? crag * (0.4 + j * 0.06) : 0))
+    return v3(Math.cos(t) * q, j < 2 || j === LEVELS.length - 1 ? h * up : h * up + (hash2(j, k) - 0.5) * 0.018, Math.sin(t) * q)
+  }
+  const bins = petalBins()
+  const tri = (p, q, r, tone) => {
+    const n = q.clone().sub(p).cross(r.clone().sub(p)).normalize()
+    if (n.dot(v3(p.x, 0.05, p.z)) < 0) n.negate()
+    const order = q.clone().sub(p).cross(r.clone().sub(p)).dot(n) < 0 ? [p, r, q] : [p, q, r]
+    bins.tri(n.y > 0.72 ? (tone % 3 ? 'moss' : 'uniRockLight') : ['uniRock', 'uniRock', 'uniRockDeep', 'uniRockLight'][tone % 4], order, [n, n, n])
+  }
+  for (let j = 0; j < LEVELS.length - 1; j += 1) for (let i = 0; i < N; i += 1) {
+    const [p, q, r, s] = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]
+    const tone = Math.floor(i / 3 + hash2(j, Math.floor(i / 3)) * 4) + j // 一塊塊同色的岩面，層與層之間深淺錯開
+    if ((i + j) % 2) (tri(p, r, q, tone), tri(q, r, s, tone))
+    else (tri(p, r, s, tone), tri(p, s, q, tone))
+  }
+  for (let i = 0; i < N; i += 1) bins.tri('uniCastleLight', [v3(0, h, 0), at(i + 1, 0), at(i, 0)], [v3(0, 1, 0)])
+  bins.done(F)
+}
+// 岩山上的魔法城堡：多座尖塔、大廳、鐘樓與石拱橋（以岩頂中央為原點，正面朝 +z）
+function wizardCastle(K0) {
+  const K = retoken(K0, { britStone: 'uniCastle', britStoneLight: 'uniCastleLight', britStoneDeep: 'uniCastleDeep', britStoneGray: 'uniCastle', britTrim: 'uniCastleLight', britSlate: 'uniSlate', britSlateLight: 'uniSlateLight', britSlateDeep: 'uniSlateDeep' })
+  // 石牆方樓：四面砌石；faces 為各面的窗戶 [x, y, 寬, 高]
+  const keep = ([x, y, z], w, h, d, windows = {}, seed = 1) => {
+    const T = placed(K, [x, y, z])
+    T.fine(box(w - 0.004, h, d - 0.004), 'britStoneDeep', [0, h / 2, 0])
+    ;[[0, d / 2, 0, w], [w / 2, 0, HALF, d], [0, -d / 2, Math.PI, w], [-w / 2, 0, -HALF, d]].forEach(([px, pz, turn, span], k) => {
+      const F = placed(T, [px, 0, pz], turn)
+      const list = windows[k] ?? []
+      rubbleFace(F, -span / 2, span / 2, 0, h, (a, c) => !list.some(([wx, wy, ww, wh]) => Math.abs(a - wx) < ww / 2 + 0.018 && c > wy - 0.02 && c < wy + wh + 0.02), 0.022, seed + k * 7)
+      for (const [wx, wy, ww, wh] of list) {
+        F.fine(archPane(ww + 0.016, wh + 0.012, 0.009), 'britTrim', [wx, wy - 0.004, 0])
+        F.fine(archPane(ww, wh, 0.013), 'suiteLit', [wx, wy, 0])
+        F.fine(box(0.003, wh - 0.004, 0.015), 'britTrim', [wx, wy + wh / 2 - 0.002, 0.007])
+        for (const t of [0.35, 0.65]) F.fine(box(ww, 0.0024, 0.015), 'britTrim', [wx, wy + wh * t, 0.007])
+      }
+    })
+    return T
+  }
+  // 陡坡石板屋頂（屋脊沿 x），前後鋪一排排石板、兩端石山牆
+  const steep = (T, y, w, d, rise, turn = 0) => {
+    const R = placed(T, [0, y, 0], turn)
+    R.fine(prismShape(d, rise, w - 0.004), 'britStoneLight')
+    const slope = Math.hypot(d / 2, rise)
+    const a = Math.atan2(rise, d / 2)
+    const rows = Math.max(4, Math.round(slope / 0.017))
+    for (const s of [-1, 1]) for (let i = 0; i < rows; i += 1) {
+      const t = (i + 0.5) / rows
+      R.fine(box(w - 0.018, 0.006, slope / rows + 0.004), ['britSlate', 'britSlateLight', 'britSlateDeep', 'britSlate'][(i * 3 + (s > 0 ? 1 : 0)) % 4], [0, rise * t + 0.005, s * (d / 2) * (1 - t) * 1.02], [s * a, 0, 0])
+    }
+    for (const e of [-1, 1]) {
+      for (const s of [-1, 1]) R.fine(box(0.014, 0.011, slope + 0.014), 'britTrim', [e * (w / 2 - 0.005), rise / 2 + 0.006, (s * d) / 4], [s * a, 0, 0])
+      R.fine(cone(0.006, 0.036, 6), 'britTrim', [e * (w / 2 - 0.005), rise + 0.026, 0])
+    }
+    R.fine(box(w, 0.007, 0.009), 'britSlateDeep', [0, rise + 0.007, 0])
+  }
+  const spike = (T, y, w, h) => { // 方塔尖頂
+    const n = Math.round(h / 0.02)
+    T.fine(box(w + 0.022, 0.01, w + 0.022), 'britTrim', [0, y + 0.003, 0])
+    for (let i = 0; i < n; i += 1) T.fine(frustum((w + 0.016) * (1 - i / n), (w + 0.016) * (1 - i / n), h / n + 0.002, 1 - 1 / (n - i + 0.001)), ['britSlate', 'britSlateLight', 'britSlateDeep'][i % 3], [0, y + 0.008 + (h / n) * (i + 0.5), 0])
+    T.fine(cyl(0.001, 0.0024, 0.04, 5), 'gilt', [0, y + h + 0.024, 0])
+  }
+  // 大廳（右前）：六扇高窗、扶壁與小尖塔
+  const hall = keep([0.2, 0, 0.1], 0.36, 0.2, 0.16, { 0: Array.from({ length: 6 }, (_, i) => [-0.135 + i * 0.054, 0.05, 0.024, 0.115]), 1: [[0, 0.07, 0.06, 0.11]], 3: [[0, 0.09, 0.03, 0.08]] }, 2)
+  steep(hall, 0.2, 0.37, 0.17, 0.15)
+  for (let i = 0; i < 7; i += 1) {
+    const x = -0.162 + i * 0.054
+    hall.fine(box(0.012, 0.18, 0.026), 'britStoneLight', [x, 0.09, 0.088])
+    hall.fine(box(0.011, 0.045, 0.018), 'britTrim', [x, 0.2, 0.084])
+    hall.fine(cone(0.008, 0.034, 6), 'britSlate', [x, 0.238, 0.084])
+  }
+  // 主堡：前後走向的高屋頂
+  const nave = keep([-0.08, 0, -0.06], 0.2, 0.32, 0.26, { 0: [[-0.05, 0.09, 0.028, 0.1], [0.05, 0.09, 0.028, 0.1], [0, 0.22, 0.05, 0.085]], 1: [[0, 0.21, 0.024, 0.08], [-0.07, 0.21, 0.024, 0.08], [0.07, 0.21, 0.024, 0.08]], 2: [[-0.05, 0.1, 0.028, 0.1], [0.05, 0.1, 0.028, 0.1], [0, 0.22, 0.04, 0.08]], 3: [[-0.07, 0.17, 0.024, 0.1], [0, 0.17, 0.024, 0.1], [0.07, 0.17, 0.024, 0.1]] }, 5)
+  steep(nave, 0.32, 0.27, 0.21, 0.18, HALF)
+  // 鐘樓：四面鐘、尖頂
+  const clock = keep([-0.25, 0, 0.14], 0.12, 0.33, 0.12, { 0: [[0, 0.06, 0.036, 0.08]], 1: [[0, 0.08, 0.024, 0.08]], 2: [[0, 0.08, 0.024, 0.08]], 3: [[0, 0.08, 0.036, 0.08]] }, 9)
+  for (let k = 0; k < 4; k += 1) {
+    const F = placed(clock, [Math.sin(k * HALF) * 0.062, 0.245, Math.cos(k * HALF) * 0.062], k * HALF)
+    F.fine(cyl(0.041, 0.041, 0.012, 28).rotateX(HALF), 'britTrim')
+    F.fine(cyl(0.034, 0.034, 0.016, 28).rotateX(HALF), 'suiteLit')
+    for (let i = 0; i < 12; i += 1) F.fine(box(0.0022, 0.0055, 0.002), 'uniSlateDeep', [Math.sin(i * 0.5236) * 0.029, Math.cos(i * 0.5236) * 0.029, 0.0085], [0, 0, -i * 0.5236])
+    F.fine(box(0.0024, 0.024, 0.002), 'uniSlateDeep', [0, 0.01, 0.0092])
+    F.fine(box(0.018, 0.0026, 0.002), 'uniSlateDeep', [0.008, 0, 0.0092])
+  }
+  spike(clock, 0.33, 0.12, 0.17)
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    clock.fine(cyl(0.013, 0.013, 0.06, 8), 'britStoneLight', [sx * 0.058, 0.33, sz * 0.058])
+    clock.fine(cone(0.017, 0.05, 8), 'britSlateDeep', [sx * 0.058, 0.385, sz * 0.058])
+  }
+  // 圓塔群：高矮不一
+  const slit = (a, y, w = 0.017, h = 0.046) => [a, y, w, h]
+  const around = (ys, w, h, n = 4, o = 0.4) => ys.flatMap((y, k) => Array.from({ length: n }, (_, i) => slit(o + k * 0.5 + (i / n) * Math.PI * 2, y, w, h)))
+  keepTower(K, [0.06, 0, -0.17], 0.082, 0.56, { crown: false, spire: 0.27, windows: around([0.12, 0.28, 0.45], 0.02, 0.06) })
+  keepTower(K, [-0.31, -0.06, -0.12], 0.07, 0.58, { crown: false, spire: 0.21, windows: around([0.16, 0.34, 0.49], 0.018, 0.05) })
+  keepTower(K, [0.27, 0, -0.07], 0.058, 0.4, { crown: false, spire: 0.18, windows: around([0.14, 0.3], 0.018, 0.05) })
+  keepTower(K, [0.41, -0.1, 0.1], 0.05, 0.36, { crown: false, spire: 0.14, windows: around([0.16, 0.28], 0.016, 0.044) })
+  keepTower(K, [0.03, 0, 0.1], 0.04, 0.42, { crown: false, spire: 0.15, windows: around([0.12, 0.3], 0.015, 0.04, 3) })
+  keepTower(K, [-0.14, 0, 0.1], 0.036, 0.3, { crown: false, spire: 0.12, windows: around([0.2], 0.014, 0.04, 3) })
+  keepTower(K, [-0.14, 0, -0.24], 0.045, 0.46, { crown: false, spire: 0.16, windows: around([0.2, 0.34], 0.015, 0.042, 3) })
+  for (const [r, y, x, z] of [[0.093, 0.5, 0.06, -0.17], [0.08, 0.46, -0.31, -0.12]]) { // 高塔上的石飄台
+    K.fine(cyl(r + 0.008, r - 0.012, 0.024, 26), 'britTrim', [x, y, z])
+    for (let i = 0; i < 14; i += 1) K.fine(box(0.013, 0.018, 0.009), 'britStoneLight', [x + Math.sin(i * 0.4488) * (r + 0.003), y + 0.02, z + Math.cos(i * 0.4488) * (r + 0.003)], [0, i * 0.4488, 0])
+  }
+  // 前方露台：石欄與拱門
+  K.fine(box(0.3, 0.02, 0.1), 'britStoneLight', [-0.02, -0.006, 0.2])
+  for (let i = 0; i < 12; i += 1) K.fine(box(0.012, 0.022, 0.01), 'britTrim', [-0.16 + i * 0.026, 0.014, 0.245])
+  K.fine(box(0.3, 0.006, 0.013), 'britTrim', [-0.02, 0.027, 0.245])
+  britDoor(placed(K, [-0.08, 0.004, 0.071]), 0, 0.05, 0.075)
+}
+// 積雪小村的一棟石屋：陡坡雪頂、歪斜煙囪、亮著燈的櫥窗（正面朝 +z）
+function snowShop(L, [x, z], w, d, h, rise, seed, rotY = 0) {
+  const T = placed(L, [x, 0, z], rotY)
+  T.fine(box(w, h, d), seed % 2 ? 'uniCastle' : 'uniCastleLight', [0, h / 2, 0])
+  T.fine(prismShape(w, rise, d - 0.004).rotateY(HALF), seed % 2 ? 'uniCastle' : 'uniCastleLight', [0, h, 0])
+  for (const e of [0, Math.PI]) {
+    const F = placed(placed(T, [0, 0, 0], e), [0, 0, d / 2])
+    F.fine(box(w + 0.006, 0.02, 0.01), 'uniCastleDeep', [0, 0.01, 0.002])
+    for (let i = 0; i < 9; i += 1) F.fine(box(0.02 + hash2(i, seed) * 0.01, 0.011, 0.006), i % 2 ? 'uniCastleDeep' : 'uniCastle', [(hash2(seed, i) - 0.5) * (w - 0.04), 0.03 + hash2(i * 2, seed + 1) * (h - 0.03), 0.001])
+    F.fine(box(w * 0.46, 0.056, 0.012), 'cedarDeep', [-w * 0.18, 0.05, 0.003])
+    F.fine(box(w * 0.4, 0.044, 0.016), 'suiteLit', [-w * 0.18, 0.05, 0.003])
+    for (const t of [-0.1, 0, 0.1]) F.fine(box(0.0022, 0.044, 0.018), 'cedarDeep', [-w * 0.18 + t * w, 0.05, 0.003])
+    F.fine(box(w * 0.4, 0.0022, 0.018), 'cedarDeep', [-w * 0.18, 0.054, 0.003])
+    F.fine(box(w * 0.5, 0.008, 0.026), 'snow', [-w * 0.18, 0.083, 0.01])
+    F.fine(archPane(0.036, 0.074, 0.012), 'cedarDeep', [w * 0.27, 0.002, 0])
+    F.fine(box(0.012, 0.016, 0.014), 'suiteLit', [w * 0.27, 0.05, 0.007])
+    for (const dx of w > 0.15 ? [-0.034, 0.034] : [0]) {
+      F.fine(archPane(0.03, 0.044, 0.009), 'uniCastleLight', [dx, h - 0.004, 0])
+      F.fine(archPane(0.021, 0.036, 0.012), 'suiteLit', [dx, h, 0])
+      F.fine(box(0.034, 0.006, 0.014), 'snow', [dx, h - 0.007, 0.006])
+    }
+  }
+  const slope = Math.hypot(w / 2, rise) + 0.02
+  const a = Math.atan2(rise, w / 2)
+  for (const s of [-1, 1]) {
+    T.fine(box(slope, 0.01, d + 0.02), 'uniSlateDeep', [(s * w) / 4 + s * 0.004, h + rise / 2, 0], [0, 0, -s * a])
+    T.fine(rbox(slope + 0.004, 0.016, d + 0.03, 0.007), 'snow', [(s * w) / 4 + s * 0.007, h + rise / 2 + 0.011, 0], [0, 0, -s * a])
+    for (let i = 0; i < 6; i += 1) T.fine(cone(0.0034, 0.016 + (i % 3) * 0.005, 5), 'snow', [s * (w / 2 + 0.012), h - 0.016, -d / 2 + (d / 5) * i], [Math.PI, 0, 0]) // 簷下冰柱
+  }
+  T.fine(rbox(0.018, 0.012, d + 0.03, 0.005), 'snow', [0, h + rise + 0.012, 0])
+  const C = placed(T, [w * 0.27, h + rise * 0.4, -d * 0.16], 0)
+  C.fine(box(0.026, 0.074, 0.026), 'uniCastleDeep', [0, 0.02, 0], [0, 0, seed % 2 ? 0.09 : -0.09])
+  C.fine(cyl(0.006, 0.008, 0.02, 7), 'uniRust', [seed % 2 ? -0.004 : 0.004, 0.066, 0])
+  C.fine(rbox(0.032, 0.009, 0.032, 0.004), 'snow', [seed % 2 ? -0.003 : 0.003, 0.058, 0])
+}
+// 紅色蒸汽火車頭（頭朝 +x）與一節客車
+function wizardTrain(L, [x, z]) {
+  tagged('vehicle', () => {
+    const V = placed(L, [x, 0.012, z])
+    V.fine(box(0.19, 0.01, 0.042), 'uniIron', [0, 0.024, 0])
+    V.fine(cyl(0.021, 0.021, 0.115, 22).rotateZ(HALF), 'uniLoco', [0.036, 0.05, 0])
+    for (const dx of [-0.01, 0.024, 0.058]) V.fine(cyl(0.0217, 0.0217, 0.0036, 22).rotateZ(HALF), 'gilt', [dx, 0.05, 0])
+    V.fine(cyl(0.022, 0.022, 0.012, 22).rotateZ(HALF), 'uniIron', [0.09, 0.05, 0])
+    V.fine(cyl(0.015, 0.015, 0.014, 18).rotateZ(HALF), 'uniLoco', [0.0915, 0.05, 0])
+    V.fine(cyl(0.0085, 0.0065, 0.03, 12), 'uniIron', [0.076, 0.083, 0])
+    V.fine(cyl(0.0105, 0.0085, 0.006, 12), 'gilt', [0.076, 0.098, 0])
+    V.fine(ball(0.0105, 10, 7), 'gilt', [0.034, 0.072, 0], [0, 0, 0], [1, 0.9, 1])
+    V.fine(rbox(0.05, 0.05, 0.045, 0.005), 'uniLoco', [-0.052, 0.054, 0])
+    V.fine(rbox(0.06, 0.007, 0.052, 0.003), 'uniIron', [-0.052, 0.082, 0])
+    for (const s of [-1, 1]) {
+      V.fine(box(0.024, 0.018, 0.003), 'suiteLit', [-0.05, 0.062, s * 0.0225])
+      V.fine(box(0.17, 0.006, 0.006), 'uniLoco', [0.004, 0.034, s * 0.023])
+      for (const [wx, r] of [[-0.045, 0.0165], [-0.008, 0.0165], [0.029, 0.0165], [0.063, 0.0095], [0.084, 0.0095]]) {
+        V.fine(new TorusGeometry(r - 0.0024, 0.0026, 6, 20), 'uniLoco', [wx, r, s * 0.019])
+        V.fine(cyl(0.004, 0.004, 0.005, 8).rotateX(HALF), 'gilt', [wx, r, s * 0.02])
+        for (let k = 0; k < 4; k += 1) V.fine(box(0.0016, r * 1.8, 0.002), 'uniLoco', [wx, r, s * 0.019], [0, 0, (k * Math.PI) / 4])
+      }
+      V.fine(box(0.078, 0.0034, 0.0026), 'uniSteel', [-0.008, 0.013, s * 0.0235])
+      V.fine(cyl(0.0055, 0.0055, 0.022, 10).rotateZ(HALF), 'uniLoco', [0.07, 0.024, s * 0.022])
+      V.fine(ball(0.0044, 7, 5), 'lamp', [0.099, 0.034, s * 0.016])
+      V.fine(cyl(0.0045, 0.0045, 0.006, 9).rotateZ(HALF), 'uniSteel', [0.102, 0.024, s * 0.015])
+    }
+    V.fine(rbox(0.066, 0.036, 0.044, 0.005), 'uniLoco', [-0.125, 0.044, 0])
+    V.fine(box(0.052, 0.008, 0.034), 'uniIron', [-0.125, 0.0635, 0])
+    for (const s of [-1, 1]) for (const wx of [-0.145, -0.106]) V.fine(cyl(0.0105, 0.0105, 0.005, 14).rotateX(HALF), 'uniIron', [wx, 0.0105, s * 0.019])
+    V.fine(rbox(0.13, 0.052, 0.046, 0.006), 'uniLoco', [-0.232, 0.05, 0])
+    V.fine(rbox(0.134, 0.009, 0.05, 0.004), 'uniIron', [-0.232, 0.0795, 0])
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 5; k += 1) V.fine(box(0.018, 0.02, 0.003), 'suiteLit', [-0.284 + k * 0.026, 0.06, s * 0.0225])
+      V.fine(box(0.124, 0.0024, 0.003), 'gilt', [-0.232, 0.042, s * 0.0229])
+      for (const wx of [-0.275, -0.19]) V.fine(cyl(0.0105, 0.0105, 0.005, 14).rotateX(HALF), 'uniIron', [wx, 0.0105, s * 0.019])
+    }
+  })()
+  for (const s of [-1, 1]) L.fine(box(0.62, 0.005, 0.004), 'uniSteel', [x - 0.03, 0.0095, z + s * 0.019])
+  for (let i = 0; i < 22; i += 1) L.fine(box(0.01, 0.005, 0.066), 'cedarDeep', [x - 0.33 + i * 0.0286, 0.0045, z])
+  for (let i = 0; i < 2; i += 1) {
+    const S = L.rig([x + 0.076, 0.13, z], { type: 'drift', height: 0.16, laps: 1, grow: 1.3, ms: 4200 + i * 1700 })
+    for (const [dx, dy, r] of [[0, 0, 0.018], [-0.014, 0.018, 0.022], [-0.03, 0.036, 0.017]]) S.fine(ball(r, 10, 8), 'steam', [dx, dy, i * 0.006])
+  }
+}
+// 暴龍：弓背前傾的身軀、張開的大嘴與長尾（頭朝 +x）
+function rexOf(L, [x, z], turn, k = 1) {
+  tagged('prop', () => {
+    const D = sized(placed(L, [x, 0, z], turn), k)
+    const skin = 'uniDino'
+    const spine = smoothLine([[-0.3, 0.13, 0.03], [-0.2, 0.15, 0.01], [-0.1, 0.175, 0], [0, 0.185, 0], [0.075, 0.205, 0], [0.125, 0.25, 0], [0.155, 0.285, 0]], 6)
+    D.fine(taperTube(spine, (t) => (t < 0.62 ? 0.006 + 0.05 * Math.sin(Math.min(t / 0.62, 1) * HALF) ** 1.5 : 0.056 - (t - 0.62) * 0.068), { sides: 14, tall: 1.12 }), skin)
+    D.fine(taperTube(smoothLine([[-0.1, 0.15, 0], [0, 0.152, 0], [0.08, 0.178, 0], [0.128, 0.225, 0]], 6), (t) => 0.028 + 0.016 * Math.sin(t * Math.PI), { sides: 12 }), 'uniDinoLight')
+    // 頭：上顎、下顎、牙齒、眼睛
+    D.fine(loft([[0.115, 0.024, 0.262, 0.312], [0.15, 0.032, 0.272, 0.33], [0.195, 0.026, 0.28, 0.324], [0.235, 0.019, 0.283, 0.313], [0.252, 0.012, 0.286, 0.304]], 2.8, 20), skin)
+    D.fine(loft([[-0.02, 0.022, -0.016, 0.008], [0.04, 0.022, -0.012, 0.006], [0.098, 0.014, -0.008, 0.004]], 2.8, 16), skin, [0.145, 0.262, 0], [0, 0, -0.3])
+    D.fine(box(0.07, 0.004, 0.026), 'blossom', [0.19, 0.258, 0], [0, 0, -0.3])
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 7; i += 1) {
+        D.fine(cone(0.0032, 0.013, 5), 'linen', [0.172 + i * 0.0115, 0.277, s * (0.022 - i * 0.0014)], [Math.PI, 0, 0])
+        D.fine(cone(0.0028, 0.01, 5), 'linen', [0.17 + i * 0.0105, 0.264 - i * 0.0033, s * (0.018 - i * 0.0012)])
+      }
+      D.fine(ball(0.0052, 8, 6), 'lamp', [0.166, 0.312, s * 0.0265])
+      D.fine(ball(0.009, 8, 6), 'uniDinoDeep', [0.163, 0.32, s * 0.022], [0, 0, 0], [1.4, 0.6, 1])
+      D.fine(ball(0.003, 6, 4), 'uniDinoDeep', [0.24, 0.306, s * 0.012])
+      // 粗壯後腿與三趾
+      const f = s > 0 ? 0.035 : -0.03
+      D.fine(ball(0.046, 14, 10), skin, [-0.03 + f * 0.4, 0.15, s * 0.04], [0, 0, 0.2], [1, 1.4, 0.66])
+      const joints = [[-0.018 + f * 0.6, 0.12, 0.028], [0.026 + f, 0.082, 0.02], [-0.014 + f, 0.04, 0.0135], [0.01 + f, 0.01, 0.0125]]
+      joints.forEach(([jx, jy, r], i) => {
+        D.fine(ball(r, 12, 9), skin, [jx, jy, s * 0.047], [0, 0, 0], [1, 1, 0.86])
+        if (!i) return
+        const [ax, ay, ar] = joints[i - 1]
+        D.fine(cyl(ar * 0.96, r * 0.96, Math.hypot(jx - ax, jy - ay), 12), skin, [(ax + jx) / 2, (ay + jy) / 2, s * 0.047], [0, 0, Math.atan2(ay - jy, ax - jx) - HALF], [1, 1, 0.86])
+      })
+      for (const a of [-0.45, 0, 0.45]) D.fine(taperTube([v3(0.01 + f, 0.009, s * 0.048), v3(0.034 + f, 0.008, s * 0.048 + a * 0.03), v3(0.05 + f, 0.004, s * 0.048 + a * 0.05)], (t) => 0.008 - 0.005 * t, { sides: 6 }), skin)
+      D.fine(taperTube(smoothLine([[0.085, 0.19, s * 0.035], [0.108, 0.168, s * 0.042], [0.128, 0.176, s * 0.036]], 4), (t) => 0.0075 - 0.004 * t, { sides: 6 }), skin)
+    }
+    for (let i = 0; i < 22; i += 1) {
+      const p = spine[Math.min(4 + Math.round(i * 1.45), spine.length - 1)]
+      const t = Math.min(4 + Math.round(i * 1.45), spine.length - 1) / (spine.length - 1)
+      const r = (t < 0.62 ? 0.006 + 0.05 * Math.sin((t / 0.62) * HALF) ** 1.5 : 0.056 - (t - 0.62) * 0.068) * 1.1
+      D.fine(cone(0.0055, 0.013, 4), 'uniDinoDeep', [p.x, p.y + r + 0.002, p.z]) // 背脊
+      if (i % 2) for (const s of [-1, 1]) D.fine(ball(0.011, 7, 5), 'uniDinoDeep', [p.x, p.y + r * 0.72, p.z + s * r * 0.66], [s * 0.8, 0, 0], [1.1, 0.24, 1])
+    }
+  })()
+}
+// 長頸恐龍：圓滾身軀、長頸與長尾（頭朝 +x）
+function longneck(L, [x, z], turn, k = 1) {
+  tagged('prop', () => {
+    const D = sized(placed(L, [x, 0, z], turn), k)
+    const spine = smoothLine([[-0.36, 0.06, 0.05], [-0.25, 0.1, 0.02], [-0.13, 0.15, 0], [0, 0.168, 0], [0.1, 0.2, 0], [0.16, 0.3, 0], [0.185, 0.42, 0], [0.225, 0.5, 0], [0.262, 0.512, 0]], 7)
+    const girth = (t) => (t < 0.44 ? 0.006 + 0.064 * Math.sin((t / 0.44) * HALF) ** 1.7 : 0.018 + 0.052 * Math.cos(Math.min((t - 0.44) / 0.3, 1) * HALF))
+    D.fine(taperTube(spine, girth, { sides: 14, tall: 1.05 }), 'uniDinoBlue')
+    D.fine(loft([[0.235, 0.014, 0.502, 0.535], [0.262, 0.018, 0.5, 0.54], [0.29, 0.014, 0.5, 0.523], [0.306, 0.009, 0.502, 0.516]], 2.4, 16), 'uniDinoBlue')
+    for (const s of [-1, 1]) {
+      D.fine(ball(0.0042, 7, 5), 'uniIron', [0.262, 0.528, s * 0.0165])
+      for (const lx of [-0.085, 0.06]) {
+        D.fine(taperTube([v3(lx, 0.15, s * 0.038), v3(lx + 0.006, 0.08, s * 0.045), v3(lx, 0.006, s * 0.045)], (t) => 0.03 - 0.012 * Math.sin(t * Math.PI * 0.6), { sides: 9 }), 'uniDinoBlue')
+        D.fine(cyl(0.02, 0.022, 0.008, 12), 'uniDinoDeep', [lx, 0.004, s * 0.045])
+      }
+    }
+    for (let i = 8; i < spine.length - 6; i += 2) D.fine(ball(0.014, 7, 5), 'uniDinoLight', [spine[i].x, spine[i].y + girth(i / (spine.length - 1)) * 0.97, spine[i].z], [0, 0, 0], [1.2, 0.26, 0.7])
+  })()
+}
+// 叢林大門：石砌高柱、熊熊火把與厚重木門（正面朝 +z）
+function jungleGate(L, [x, z], rotY) {
+  const T = placed(L, [x, 0, z], rotY)
+  for (const s of [-1, 1]) {
+    T.fine(frustum(0.115, 0.1, 0.36, 0.76), 'uniRockDeep', [s * 0.17, 0.18, 0])
+    for (let r = 0; r < 11; r += 1) for (const [turn, reach, span] of [[0, 0.05, 0.115], [Math.PI, 0.05, 0.115], [s * HALF, 0.0575, 0.1]]) {
+      const k = 1 - 0.24 * ((r + 0.5) / 11)
+      const F = placed(T, [s * 0.17, 0, 0], turn)
+      const n = r % 2 ? 2 : 3
+      for (let i = 0; i < n; i += 1) F.fine(rbox((span * k) / n - 0.004, 0.029, 0.014, 0.004), ['uniRock', 'uniRockLight', 'uniRock', 'uniRockDeep'][Math.floor(hash2(i + s, r * 3 + turn) * 4)], [-(span * k) / 2 + ((span * k) / n) * (i + 0.5), 0.0165 + r * 0.0325, reach * k])
+    }
+    T.fine(box(0.108, 0.014, 0.096), 'uniRockLight', [s * 0.17, 0.366, 0])
+    T.fine(cyl(0.032, 0.018, 0.028, 12), 'uniIron', [s * 0.17, 0.386, 0])
+    const flame = T.rig([s * 0.17, 0.398, 0], { type: 'bob', times: s > 0 ? 9 : 11, height: 0.007 })
+    for (const [dx, dz, r, h, token] of [[0, 0, 0.021, 0.066, 'neonRed'], [0.011, 0.006, 0.013, 0.04, 'lanternRed'], [-0.01, 0.005, 0.013, 0.046, 'lamp'], [0.001, 0.014, 0.012, 0.036, 'lamp']]) flame.fine(new LatheGeometry([[0.001, 0], [r, h * 0.2], [r * 0.7, h * 0.5], [r * 0.25, h * 0.8], [0.001, h]].map(([a, b]) => new Vector2(a, b)), 10), token, [dx, 0, dz])
+  }
+  // 門楣、匾額與骨架裝飾
+  T.fine(rbox(0.33, 0.05, 0.06, 0.01), 'uniTimber', [0, 0.322, 0])
+  T.fine(rbox(0.38, 0.03, 0.05, 0.009), 'uniTimberDeep', [0, 0.285, 0])
+  for (let i = 0; i < 7; i += 1) for (const e of [-1, 1]) T.fine(cyl(0.011, 0.011, 0.012, 10).rotateX(HALF), 'uniTimberDeep', [-0.12 + i * 0.04, 0.322, e * 0.031])
+  for (const e of [0, Math.PI]) {
+    const F = placed(placed(T, [0, 0, 0], e), [0, 0, 0.033])
+    F.fine(rbox(0.2, 0.062, 0.012, 0.006), 'uniRoseDeep', [0, 0.322, 0.002])
+    F.fine(rbox(0.186, 0.05, 0.016, 0.005), 'uniLetter', [0, 0.322, 0.002])
+    // 恐龍腳印與化石螺旋
+    for (const dx of [-0.055, 0.055]) {
+      F.fine(ball(0.0088, 9, 6), 'uniTimberDeep', [dx, 0.314, 0.01], [0, 0, 0], [1, 0.9, 0.35])
+      for (const a of [-0.6, 0, 0.6]) F.fine(ball(0.0055, 7, 5), 'uniTimberDeep', [dx + Math.sin(a) * 0.016, 0.314 + Math.cos(a) * 0.016, 0.01], [0, 0, -a], [0.62, 1.5, 0.4])
+    }
+    for (let i = 0; i < 16; i += 1) F.fine(ball(0.0024 + i * 0.00012, 6, 4), 'uniRust', [Math.cos(i * 0.62) * (0.002 + i * 0.0011), 0.322 + Math.sin(i * 0.62) * (0.002 + i * 0.0011), 0.0105])
+  }
+  // 向內敞開的兩扇木門
+  for (const s of [-1, 1]) {
+    const D = placed(T, [s * 0.112, 0, -0.012], s * (Math.PI - 1.15))
+    const dir = s > 0 ? 1 : -1
+    for (let i = 0; i < 6; i += 1) D.fine(rbox(0.0165, 0.25, 0.012, 0.003), i % 2 ? 'uniTimber' : 'uniTimberDeep', [dir * (0.01 + i * 0.0175), 0.128, 0])
+    for (const y of [0.05, 0.13, 0.21]) D.fine(box(0.108, 0.011, 0.018), 'uniIron', [dir * 0.054, y, 0])
+  }
+}
+// 雲霄飛車：高聳的第一坡、駝峰與繞圈的回程，玫瑰色鋼軌架在成排支柱上
+const STUDIO_COASTER = [
+  [1.28, 0.125, -0.36], [1.05, 0.125, -0.36], [0.84, 0.128, -0.38], [0.71, 0.17, -0.53], [0.7, 0.34, -0.82], [0.72, 0.66, -1.17], [0.79, 0.97, -1.5], [0.95, 1.08, -1.72], [1.14, 0.93, -1.72], [1.28, 0.58, -1.5],
+  [1.4, 0.26, -1.2], [1.53, 0.22, -0.92], [1.68, 0.44, -0.68], [1.8, 0.62, -0.66], [1.85, 0.62, -0.9], [1.83, 0.52, -1.25], [1.76, 0.42, -1.6], [1.55, 0.36, -1.8], [1.27, 0.33, -1.8], [1.05, 0.31, -1.6],
+  [1.0, 0.29, -1.28], [1.05, 0.27, -0.98], [1.24, 0.25, -0.8], [1.4, 0.23, -0.64], [1.36, 0.21, -0.51], [1.16, 0.19, -0.5], [1.0, 0.185, -0.64], [1.08, 0.18, -0.8], [1.32, 0.165, -0.78], [1.53, 0.15, -0.6], [1.5, 0.13, -0.41],
+].map(([x, y, z]) => v3(x, y, z))
+function studioCoaster(T) {
+  const curve = new CatmullRomCurve3(STUDIO_COASTER, true, 'centripetal')
+  const total = curve.getLength()
+  railPair(T, curve, { half: 0.024, radius: 0.0064, tie: [0.008, 0.006, 0.054], tieEvery: 0.03, tokens: ['uniRail', 'uniRailLight'], drop: 0.006 })
+  const line = curve.getSpacedPoints(420)
+  T.fine(taperTube(line.map((p) => p.clone().setY(p.y - 0.026)), () => 0.0088, { sides: 7 }), 'uniRailDeep')
+  // 支柱：避開下方的軌道；高的用 A 形斜撐
+  const clear = (x, z, from, to) => line.every((p) => p.y > to - 0.07 || p.y < from || Math.hypot(p.x - x, p.z - z) > 0.052)
+  const posts = 58
+  for (let i = 0; i < posts; i += 1) {
+    const u = i / posts
+    const p = curve.getPointAt(u)
+    const d = curve.getTangentAt(u)
+    const top = p.y - 0.03
+    if (p.y < 0.14) continue // 車站
+    const n = Math.hypot(d.x, d.z) || 1
+    const lean = top > 0.32 ? 0.05 + top * 0.05 : 0
+    const feet = lean ? [-1, 1].map((s) => [p.x - (d.z / n) * s * lean, p.z + (d.x / n) * s * lean]) : [[p.x, p.z]]
+    if (feet.some(([x, z]) => Math.max(Math.abs(x), Math.abs(z)) > 1.94)) continue
+    if (feet.some(([x, z]) => [0.25, 0.5, 0.75, 1].some((t) => !clear(p.x + (x - p.x) * t, p.z + (z - p.z) * t, 0, top)))) continue
+    for (const [x, z] of feet) {
+      T.strut([x, 0, z], [p.x, top, p.z], top > 0.5 ? 0.0105 : 0.0088, 'uniRail', false, 9)
+      T.fine(cyl(0.019, 0.022, 0.012, 12), 'uniTrim', [x, 0.006, z])
+    }
+    if (lean && top > 0.55) for (const t of [0.36, 0.66]) T.strut([feet[0][0] + (p.x - feet[0][0]) * t, top * t, feet[0][1] + (p.z - feet[0][1]) * t], [feet[1][0] + (p.x - feet[1][0]) * t, top * t, feet[1][1] + (p.z - feet[1][1]) * t], 0.005, 'uniRail', false, 6)
+  }
+  // 列車：五節，乘客舉起雙手
+  for (let i = 0; i < 5; i += 1) {
+    const at = (0.262 - (i * 0.078) / total + 1) % 1
+    const p = curve.getPointAt(at)
+    const C = withTag({ kind: 'vehicle' }, () => T.rig([p.x, p.y + 0.008, p.z], { type: 'track', curve, at, laps: 1, tilt: true, ms: 17000 }))
+    C.fine(loft([[-0.034, 0.021, 0.002, 0.022], [0, 0.024, 0, 0.026], [0.028, 0.021, 0.002, 0.024], [i ? 0.034 : 0.05, i ? 0.018 : 0.008, 0.004, i ? 0.02 : 0.014]], 3.4, 18), 'uniRoseDeep')
+    C.fine(box(0.058, 0.0035, 0.05), 'uniLetter', [-0.002, 0.012, 0])
+    for (const wx of [-0.022, 0.02]) for (const s of [-1, 1]) C.fine(cyl(0.0055, 0.0055, 0.006, 9).rotateX(HALF), 'uniIron', [wx, -0.002, s * 0.024])
+    for (const [row, px] of [[0, -0.016], [1, 0.013]]) for (const s of [-1, 1]) {
+      C.fine(box(0.005, 0.024, 0.017), 'uniIron', [px - 0.009, 0.034, s * 0.0105])
+      C.fine(capsule(0.0062, 0.008), ['castleBlue', 'parkButter', 'uniTeal', 'linen'][(i + row + (s > 0 ? 2 : 0)) % 4], [px, 0.034, s * 0.0105])
+      C.fine(ball(0.0066, 8, 6), 'cream', [px + 0.001, 0.049, s * 0.0105])
+      C.fine(ball(0.007, 7, 5), ['bark', 'wood', 'logLight'][(i + row) % 3], [px - 0.001, 0.051, s * 0.0105], [0, 0, 0], [1, 0.88, 1])
+      for (const q of [-1, 1]) C.strut([px, 0.04, s * 0.0105 + q * 0.006], [px + 0.006, 0.064, s * 0.0105 + q * 0.0085], 0.0017, 'cream', false, 4)
+    }
+  }
+  // 車站：月台、柱子與玫瑰色長屋頂
+  const S = placed(T, [1.06, 0, -0.36])
+  for (const s of [-1, 1]) {
+    S.fine(box(0.46, 0.1, 0.05), 'uniCream', [0, 0.05, s * 0.062])
+    S.fine(box(0.47, 0.008, 0.054), 'uniTrim', [0, 0.101, s * 0.062])
+    S.fine(box(0.462, 0.03, 0.052), 'uniRose', [0, 0.015, s * 0.062])
+    for (let i = 0; i < 5; i += 1) S.fine(cyl(0.005, 0.006, 0.16, 8), 'uniRoseDeep', [-0.2 + i * 0.1, 0.184, s * 0.074])
+    S.fine(box(0.44, 0.003, 0.003), 'uniRoseDeep', [0, 0.135, s * 0.084])
+    for (let i = 0; i < 15; i += 1) S.fine(box(0.0025, 0.032, 0.0025), 'uniRoseDeep', [-0.217 + i * 0.031, 0.12, s * 0.084])
+    for (let i = 0; i < 12; i += 1) S.fine(box(0.0405, 0.008, 0.12), i % 2 ? 'uniRose' : 'uniRoseDeep', [-0.2255 + i * 0.041, 0.285, s * 0.053], [s * 0.38, 0, 0])
+  }
+  S.fine(box(0.498, 0.01, 0.014), 'uniTrim', [0, 0.311, 0])
+  for (const e of [-1, 1]) S.fine(prismShape(0.19, 0.036, 0.008), 'uniTrim', [e * 0.238, 0.266, 0])
+  for (let i = 0; i < 6; i += 1) for (const s of [-1, 1]) S.fine(ball(0.005, 7, 5), 'lamp', [-0.2 + i * 0.08, 0.258, s * 0.08])
+}
+// 復古餐車餐廳：圓角車身、霓虹飾條與屋頂招牌（正面朝 +z，長 w）
+function studioDiner(L, [x, z], rotY) {
+  const T = placed(L, [x, 0, z], rotY)
+  const [w, d] = [0.32, 0.17]
+  T.fine(rbox(w, 0.12, d, 0.03), 'uniLetter', [0, 0.066, 0])
+  T.fine(rbox(w + 0.004, 0.03, d + 0.004, 0.012), 'uniTeal', [0, 0.03, 0])
+  T.fine(rbox(w + 0.008, 0.006, d + 0.008, 0.003), 'uniSteel', [0, 0.05, 0])
+  T.fine(rbox(w + 0.022, 0.018, d + 0.022, 0.008), 'uniSteel', [0, 0.133, 0])
+  T.fine(rbox(w + 0.026, 0.005, d + 0.026, 0.002), 'neonPink', [0, 0.133, 0])
+  T.fine(rbox(w - 0.03, 0.016, d - 0.03, 0.007), 'uniRose', [0, 0.148, 0])
+  for (const [e, span, reach] of [[0, w, d / 2], [Math.PI, w, d / 2], [HALF, d, w / 2], [-HALF, d, w / 2]]) {
+    const F = placed(placed(T, [0, 0, 0], e), [0, 0, reach])
+    const n = span > 0.2 ? 5 : 2
+    for (let i = 0; i < n; i += 1) {
+      const px = (i - (n - 1) / 2) * ((span - 0.05) / n)
+      if (e === 0 && i === 2) {
+        F.fine(box(0.046, 0.09, 0.008), 'uniSteel', [px, 0.048, 0.001])
+        F.fine(box(0.032, 0.056, 0.012), 'suiteLit', [px, 0.058, 0.001])
+        continue
+      }
+      F.fine(rbox((span - 0.05) / n - 0.004, 0.05, 0.006, 0.003), 'uniSteel', [px, 0.088, 0.001])
+      F.fine(rbox((span - 0.05) / n - 0.012, 0.042, 0.009, 0.003), 'suiteLit', [px, 0.088, 0.001])
+    }
+  }
+  const S = placed(T, [0, 0.156, 0.03])
+  for (const s of [-1, 1]) S.strut([s * 0.08, 0, 0], [s * 0.08, 0.035, 0], 0.003, 'uniSteel', false, 5)
+  S.fine(rbox(0.25, 0.062, 0.012, 0.006), 'uniTeal', [0, 0.062, 0])
+  for (const e of [0, Math.PI]) {
+    const F = placed(S, [0, 0, 0], e)
+    neonText(F, 'DINER', [0, 0.062, 0.009], 0.036, 0.0028, 'neonPink')
+    for (const y of [0.035, 0.089]) F.fine(box(0.235, 0.0034, 0.003), 'neonGreen', [0, y, 0.007])
+  }
+}
+
+// 激流勇進：岩山洞口衝下長坡，落進水池濺起水花（坡道沿 z 往前，出口在 +z）
+function jungleFlume(T, [x, z]) {
+  for (const [dx, dz, w, h, d, seed] of [[0, 0, 0.46, 0.52, 0.36, 3], [-0.19, 0.07, 0.24, 0.3, 0.26, 5], [0.17, 0.09, 0.22, 0.34, 0.24, 8], [0.05, -0.1, 0.3, 0.62, 0.2, 12]]) T.fine(groundRock(w, h, d, seed), seed % 2 ? 'uniRock' : 'uniRockDeep', [x + dx, 0, z + dz], [0, seed, 0])
+  const F = placed(T, [x, 0, z])
+  const line = smoothLine([[0, 0.43, 0.1], [0, 0.43, 0.17], [0, 0.4, 0.22], [0, 0.24, 0.37], [0, 0.09, 0.5], [0, 0.045, 0.57], [0, 0.035, 0.66], [0, 0.035, 0.76]], 5)
+  // 洞口：木框與深色洞穴
+  F.fine(box(0.15, 0.15, 0.04), 'uniTimberDeep', [0, 0.45, 0.165])
+  F.fine(archPane(0.11, 0.115, 0.024), 'uniIron', [0, 0.41, 0.165])
+  F.fine(rbox(0.19, 0.024, 0.06, 0.006), 'uniTimber', [0, 0.532, 0.17])
+  for (const s of [-1, 1]) F.fine(rbox(0.024, 0.17, 0.056, 0.006), 'uniTimber', [s * 0.074, 0.445, 0.17])
+  for (let i = 1; i < line.length; i += 1) {
+    const [p, q] = [line[i - 1], line[i]]
+    const len = p.distanceTo(q)
+    const a = Math.atan2(p.y - q.y, q.z - p.z)
+    const mid = [0, (p.y + q.y) / 2, (p.z + q.z) / 2]
+    F.fine(box(0.092, 0.012, len + 0.006), 'uniTimberDeep', [0, mid[1] - 0.01, mid[2]], [a, 0, 0])
+    F.fine(box(0.076, 0.008, len + 0.006), i % 3 ? 'lagoonDeep' : 'parkFoam', [0, mid[1] - 0.002, mid[2]], [a, 0, 0])
+    for (const s of [-1, 1]) F.fine(box(0.011, 0.034, len + 0.006), 'uniTimber', [s * 0.046, mid[1] + 0.004, mid[2]], [a, 0, 0])
+    if (i % 3 === 0 && q.y > 0.07) for (const s of [-1, 1]) {
+      F.strut([s * 0.046, q.y - 0.01, q.z], [s * 0.058, 0, q.z], 0.006, 'uniTimber', false, 6)
+      if (s > 0 && q.y > 0.14) F.strut([-0.052, q.y * 0.25, q.z], [0.05, q.y * 0.75, q.z], 0.0034, 'uniTimberDeep', false, 5)
+    }
+  }
+  for (let i = 0; i < 40; i += 1) { // 坡道上的白浪
+    const p = line[Math.min(Math.floor(hash2(i, 2) * (line.length - 6)) + 4, line.length - 1)]
+    F.fine(ball(0.0065, 6, 4), 'white', [(hash2(2, i) - 0.5) * 0.064, p.y + 0.004, p.z + (hash2(i, i) - 0.5) * 0.02], [0, 0, 0], [0.7, 0.5, 2])
+  }
+  // 落水處的大水花
+  for (const s of [-1, 1]) {
+    const J = F.rig([s * 0.05, 0.035, 0.6], { type: 'bob', times: 5 + (s > 0 ? 1 : 0), height: 0.018 })
+    // 一道道往外翻的水幕，邊緣散成細小水珠
+    for (let m = 0; m < 5; m += 1) {
+      const [z0, high] = [(m - 2) * 0.026, 0.1 - Math.abs(m - 2) * 0.017]
+      const arc = Array.from({ length: 9 }, (_, i) => v3(s * (0.004 + i * 0.0085), Math.sin((i / 8) * 2.7) * high, z0 * (1 + i * 0.07)))
+      J.fine(taperTube(arc, (t) => 0.0125 * (1 - t * 0.72), { sides: 7 }), m % 2 ? 'white' : 'parkFoam')
+      for (let i = 5; i < 9; i += 1) J.fine(ball(0.0042 - (i - 5) * 0.0005, 6, 4), 'white', [arc[i].x + s * 0.008, arc[i].y + 0.012 - (i % 2) * 0.016, arc[i].z + (hash2(i, m) - 0.5) * 0.02])
+    }
+    J.fine(ball(0.045, 14, 9), 'uniMist', [s * 0.034, 0.028, 0], [0, 0, 0], [0.9, 0.8, 1.5])
+  }
+  const curve = new CatmullRomCurve3(line.map((p) => v3(x, p.y + 0.004, z + p.z)), false, 'centripetal')
+  const at = 0.42
+  const p = curve.getPointAt(at)
+  const B = withTag({ kind: 'vehicle' }, () => T.rig([p.x, p.y, p.z], { type: 'track', curve, at, laps: 1, tilt: true, open: true, ms: 5200 }))
+  B.fine(loft([[-0.05, 0.026, 0.002, 0.024], [0.03, 0.028, 0, 0.026], [0.056, 0.02, 0.008, 0.03]], 3.2, 18), 'uniTeal')
+  B.fine(box(0.09, 0.004, 0.058), 'uniLetter', [-0.004, 0.018, 0])
+  for (let r = 0; r < 3; r += 1) for (const s of [-1, 1]) {
+    B.fine(capsule(0.0066, 0.009), ['parkButter', 'uniRose', 'linen'][(r + (s > 0 ? 1 : 0)) % 3], [0.022 - r * 0.028, 0.035, s * 0.0125])
+    B.fine(ball(0.007, 8, 6), 'cream', [0.022 - r * 0.028, 0.051, s * 0.0125])
+    B.fine(ball(0.0074, 7, 5), ['bark', 'logLight', 'wood'][r], [0.0205 - r * 0.028, 0.0532, s * 0.0125], [0, 0, 0], [1, 0.88, 1])
+  }
+}
+// 圓形石盆裡的棕櫚樹，腳下種滿花
+function palmPlanter(T, [x, z], h, turn, r = 0.062) {
+  T.fine(new LatheGeometry([[0.001, 0], [r * 0.9, 0], [r, 0.008], [r * 0.96, 0.024], [r * 1.06, 0.03], [r * 1.06, 0.037], [r * 0.92, 0.037], [0.001, 0.032]].map(([a, b]) => new Vector2(a, b)), 24), 'uniTrim', [x, 0, z])
+  for (let i = 0; i < 18; i += 1) {
+    const [a, q] = [i * 2.4, Math.sqrt((i + 1.5) / 20) * r * 0.86]
+    T.fine(ball(0.0125, 7, 5), i % 3 ? (i % 2 ? 'parkLeaf' : 'parkLeafDeep') : 'viewBloom', [x + Math.cos(a) * q, 0.038 + (i % 3) * 0.003, z + Math.sin(a) * q])
+  }
+  palmTree(T, [x, z], h, 0.034, 0.03, turn)
+}
+// 排隊動線：黃銅柱與絨繩（stanchion），或金屬隔欄（fence）；points 為 [x, z] 折線
+const queueRope = tagged('prop', function queueRope(T, points, fence = false) {
+  points.forEach(([x, z], i) => {
+    T.fine(cyl(0.0022, 0.0022, 0.044, 6), fence ? 'uniSteel' : 'gilt', [x, 0.022, z])
+    T.fine(cyl(0.008, 0.0095, 0.004, 10), fence ? 'uniSteel' : 'gilt', [x, 0.002, z])
+    if (!fence) T.fine(ball(0.0042, 7, 5), 'gilt', [x, 0.046, z])
+    if (!i) return
+    const [px, pz] = points[i - 1]
+    if (fence) {
+      for (const y of [0.014, 0.043]) T.strut([px, y, pz], [x, y, z], 0.0017, 'uniSteel', false, 4)
+      const n = Math.max(2, Math.round(Math.hypot(x - px, z - pz) / 0.013))
+      for (let k = 1; k < n; k += 1) T.fine(box(0.0014, 0.03, 0.0014), 'uniSteel', [px + ((x - px) * k) / n, 0.0285, pz + ((z - pz) * k) / n])
+    } else T.fine(taperTube([0, 0.25, 0.5, 0.75, 1].map((t) => v3(px + (x - px) * t, 0.041 - 0.014 * 4 * t * (1 - t), pz + (z - pz) * t)), () => 0.0023, { sides: 5 }), 'uniRoseDeep')
+  })
+})
+// 掛布條的旗桿
+const banner = tagged('prop', function banner(T, [x, z], turn, token) {
+  const F = placed(T, [x, 0, z], turn)
+  F.fine(cyl(0.011, 0.014, 0.014, 10), 'uniRoseDeep', [0, 0.007, 0])
+  F.fine(cyl(0.0032, 0.0045, 0.29, 7), 'uniRoseDeep', [0, 0.15, 0])
+  F.fine(ball(0.0066, 8, 6), 'gilt', [0, 0.3, 0])
+  const flag = new Shape().moveTo(0, 0).lineTo(0.05, 0).lineTo(0.05, -0.105).lineTo(0.025, -0.09).lineTo(0, -0.105).closePath()
+  F.fine(new ExtrudeGeometry(flag, { depth: 0.003, bevelEnabled: false }), token, [0.004, 0.278, -0.0015])
+  F.fine(box(0.056, 0.004, 0.005), 'uniRoseDeep', [0.028, 0.28, 0])
+  for (const s of [-1, 1]) {
+    F.fine(cyl(0.0145, 0.0145, 0.0022, 18).rotateX(HALF), 'uniLetter', [0.029, 0.238, s * 0.0026])
+    F.fine(cyl(0.0105, 0.0105, 0.0028, 18).rotateX(HALF), token, [0.029, 0.238, s * 0.0026])
+    F.fine(box(0.034, 0.003, 0.0045), 'uniLetter', [0.029, 0.212, 0])
+  }
+})
+// 搖臂攝影機與打光燈：正在拍片的街角
+const filmCrew = tagged('prop', function filmCrew(T, [x, z], turn) {
+  const F = placed(T, [x, 0, z], turn)
+  for (let i = 0; i < 3; i += 1) F.strut([0, 0.05, 0], [Math.cos(i * 2.094) * 0.03, 0, Math.sin(i * 2.094) * 0.03], 0.0024, 'uniIron', false, 5)
+  F.strut([-0.05, 0.036, 0], [0.12, 0.128, 0], 0.0034, 'uniSteel', false, 6)
+  F.fine(box(0.022, 0.018, 0.018), 'uniIron', [-0.052, 0.036, 0])
+  F.fine(rbox(0.03, 0.02, 0.017, 0.003), 'uniIron', [0.126, 0.118, 0])
+  F.fine(cyl(0.0068, 0.0085, 0.013, 12).rotateZ(HALF), 'uniSteel', [0.147, 0.117, 0])
+  for (const dx of [-0.007, 0.008]) F.fine(cyl(0.0085, 0.0085, 0.006, 14).rotateX(HALF), 'uniIron', [0.124 + dx, 0.136, 0])
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i += 1) F.strut([0.02, 0.04, s * 0.085], [0.02 + Math.cos(i * 2.094) * 0.018, 0, s * 0.085 + Math.sin(i * 2.094) * 0.018], 0.0016, 'uniIron', false, 4)
+    F.fine(cyl(0.0018, 0.0018, 0.1, 5), 'uniIron', [0.02, 0.08, s * 0.085])
+    F.fine(rbox(0.012, 0.03, 0.034, 0.003), 'uniIron', [0.022, 0.138, s * 0.085], [0, 0, -0.2])
+    F.fine(box(0.004, 0.024, 0.028), 'lamp', [0.029, 0.137, s * 0.085], [0, 0, -0.2])
+  }
+})
+// 爆米花餐車：紅白條紋頂棚、玻璃櫃與大輪子
+const popcornCart = tagged('prop', function popcornCart(T, [x, z], turn) {
+  const F = placed(T, [x, 0, z], turn)
+  F.fine(rbox(0.066, 0.034, 0.04, 0.004), 'uniRose', [0, 0.034, 0])
+  F.fine(box(0.054, 0.036, 0.032), 'suiteLit', [0, 0.069, 0])
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) F.fine(box(0.003, 0.05, 0.003), 'gilt', [sx * 0.029, 0.076, sz * 0.018])
+  for (let i = 0; i < 14; i += 1) F.fine(ball(0.0068, 6, 4), 'linen', [(hash2(i, 1) - 0.5) * 0.046, 0.057 + hash2(1, i) * 0.01, (hash2(i, 3) - 0.5) * 0.034])
+  for (let i = 0; i < 6; i += 1) for (const s of [-1, 1]) F.fine(box(0.0125, 0.004, 0.032), i % 2 ? 'linen' : 'uniRoseDeep', [-0.0313 + i * 0.0125, 0.107, s * 0.0135], [s * 0.5, 0, 0])
+  for (const s of [-1, 1]) {
+    F.fine(new TorusGeometry(0.0165, 0.0022, 6, 20), 'gilt', [-0.014, 0.0185, s * 0.0235])
+    for (let k = 0; k < 4; k += 1) F.fine(box(0.032, 0.0015, 0.0015), 'gilt', [-0.014, 0.0185, s * 0.0235], [0, 0, (k * Math.PI) / 4])
+  }
+  F.strut([0.024, 0.02, 0], [0.024, 0, 0], 0.0026, 'gilt', false, 5)
+  F.strut([0.033, 0.046, 0], [0.056, 0.05, 0], 0.0022, 'gilt', false, 5)
+})
+const ROSY = { parkIron: 'uniRoseDeep' } // 路燈與長椅的鐵件用玫瑰色，不用黑色
+const studioTree = (T, [x, z], s) => blushTree(T, [x, z], s)
+
+function universalStudios(b) {
+  const ground = plinth(b, '環球影城', 4.0, 1.4, { ornate: 0 })
+  b.outline = 'soft'
+  const L = { ...ground, add: ground.fine, strut: (from, to, radius, token, _outline, segments) => ground.strut(from, to, radius, token, false, segments) }
+  const G = 0.03
+  const T = retoken(placed(L, [0, G, 0]), ROSY)
+  // ---- 地面：挖出潟湖的園區鋪面 ----
+  const LAGOON = [[-1.4, 0.14], [-1.43, -0.06], [-1.36, -0.24], [-1.1, -0.36], [-0.94, -0.6], [-0.5, -0.74], [-0.05, -0.72], [0.26, -0.56], [0.36, -0.24], [0.26, 0.06], [-0.05, 0.19], [-0.5, 0.23], [-0.92, 0.22], [-1.2, 0.24]]
+  const shore = blobShape([0, 0], LAGOON).getPoints(5)
+  const land = roundedShape(3.9, 0.2)
+  land.holes.push(new Path().setFromPoints([...shore].reverse()))
+  L.fine(slabOf(land, G), 'uniPave')
+  L.fine(gardenSlab(LAGOON, 0.004), 'uniLagoonBed')
+  L.fine(gardenSlab(LAGOON, 0.011), 'uniLake')
+  // 湖岸石緣與欄杆（看台、水上舞台與激流那側留空）
+  const rim = shore.map((p) => [p.x, -p.y])
+  rim.forEach(([x, z], i) => {
+    const [nx, nz] = rim[(i + 1) % rim.length]
+    const w = Math.hypot(nx - x, nz - z)
+    if (w < 0.001) return
+    const turn = -Math.atan2(nz - z, nx - x)
+    T.fine(box(w + 0.008, 0.01, 0.03), 'uniTrim', [(x + nx) / 2, 0.003, (z + nz) / 2], [0, turn, 0])
+    if (x < -1.32 || (z < -0.62 && x > -0.02)) return
+    for (const y of [0.018, 0.036]) T.fine(box(w + 0.002, 0.0026, 0.003), 'uniRoseDeep', [(x + nx) / 2, y, (z + nz) / 2], [0, turn, 0])
+    const n = Math.max(1, Math.round(w / 0.03))
+    for (let k = 0; k < n; k += 1) T.fine(box(0.0028, 0.038, 0.0028), 'uniRoseDeep', [x + ((nx - x) * k) / n, 0.019, z + ((nz - z) * k) / n])
+  })
+  const lawn = (points, y = 0.005) => T.fine(gardenSlab(points, y), 'parkLawn')
+  // ---- 入口廣場的鋪面：以地球儀為中心的同心圓與放射線 ----
+  const [gx, gz] = [1.1, 1.1]
+  const FACE = Math.PI / 4
+  for (const [r0, r1, token] of [[0.42, 0.53, 'uniPaveRose'], [0.53, 0.55, 'uniPaveDeep'], [0.71, 0.73, 'uniPaveDeep']]) for (let i = 0; i < 64; i += 1) {
+    const [a0, a1] = [(i / 64) * Math.PI * 2, ((i + 1) / 64) * Math.PI * 2]
+    const pts = [[r0, a0], [r1, a0], [r1, a1], [r0, a1]].map(([r, a]) => [gx + Math.cos(a) * r, gz + Math.sin(a) * r])
+    if (pts.some(([x, z]) => Math.max(x, z) > 1.86 || Math.min(x, z) < 0.42)) continue
+    T.fine(flatSlab(pts, 0.0035), token)
+  }
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2
+    let reach = 0.73
+    while (reach > 0.56 && (Math.max(gx + Math.cos(a) * reach, gz + Math.sin(a) * reach) > 1.85 || Math.min(gx + Math.cos(a) * reach, gz + Math.sin(a) * reach) < 0.42)) reach -= 0.02
+    if (reach > 0.58) T.fine(box(reach - 0.55, 0.003, 0.016), 'uniPaveDeep', [gx + Math.cos(a) * (0.55 + reach) / 2, 0.0025, gz + Math.sin(a) * (0.55 + reach) / 2], [0, -a, 0])
+  }
+  // 前方的菱形拼花
+  for (const [half, y, token] of [[0.115, 0.005, 'uniPaveDeep'], [0.1, 0.006, 'uniPave'], [0.062, 0.007, 'uniRose'], [0.03, 0.008, 'uniPave']]) T.fine(box(half * 2, 0.003, half * 2), token, [1.655, y, 1.655], [0, 0, 0])
+  // 石板接縫
+  for (let i = 0; i < 6; i += 1) for (const s of [0, 1]) {
+    const t = 1.24 + i * 0.12
+    T.fine(box(s ? 0.003 : 0.2, 0.0016, s ? 0.2 : 0.003), 'uniPaveDeep', s ? [t, 0.001, 0.56] : [0.56, 0.001, t])
+  }
+  studioGlobe(T, [gx, gz], FACE)
+
+  // ---- 大門與兩側驗票拱廊 ----
+  studioPortal(placed(T, [0.5, 0, 0.5], FACE))
+  studioWing(placed(T, [1.01, 0, 0.235]), 0.36)
+  studioWing(placed(T, [0.235, 0, 1.01], HALF), 0.36)
+  studioTheatre(T, [0.1, 1.5], HALF)
+  studioStore(T, [1.5, 0.1], 0)
+
+  // ---- 廣場上的排隊動線、旗桿、棕櫚、花台與路燈 ----
+  const ropes = [0.5, 0.56, 0.62, 0.68]
+  for (const x of ropes) queueRope(T, [0.92, 1.0, 1.08, 1.16].map((z) => [x - 0.06, z]).slice(0, x < 0.6 ? 4 : 3))
+  for (const z of [0.44, 0.5, 0.56]) queueRope(T, [0.92, 1.01, 1.1].map((x) => [x, z]), true)
+  for (const [x, z, a, token] of [[1.79, 1.38, 0.5, 'uniRose'], [1.79, 1.56, 0.5, 'uniTeal'], [1.38, 1.79, 0.9, 'uniTeal'], [1.56, 1.79, 0.9, 'uniRose']]) banner(T, [x, z], a, token)
+  palmPlanter(T, [0.52, 1.24], 0.4, 1.2)
+  palmPlanter(T, [0.52, 1.72], 0.44, 2.4)
+  palmPlanter(T, [1.24, 0.54], 0.4, 4)
+  palmPlanter(T, [1.74, 0.54], 0.44, 5.2)
+  for (const [x, z] of [[0.42, 0.79], [0.79, 0.42]]) tagged('prop', () => { // 大門兩旁的修剪盆栽
+    T.fine(new LatheGeometry([[0.001, 0], [0.016, 0], [0.024, 0.034], [0.027, 0.036], [0.026, 0.042], [0.001, 0.04]].map(([a, c]) => new Vector2(a, c)), 14), 'uniRoseDeep', [x, 0, z])
+    for (const [y, r] of [[0.062, 0.026], [0.098, 0.021], [0.127, 0.015]]) T.fine(ball(r, 14, 10), 'parkLeafDeep', [x, y, z])
+  })()
+  for (const at of [[0.68, 1.4], [1.4, 0.68], [0.86, 1.78], [1.8, 0.84], [1.8, 1.16], [1.16, 1.8]]) parkLamp(T, at, 0.17)
+  for (const [x, z, a] of [[0.72, 1.83, Math.PI], [1.03, 1.83, Math.PI], [1.84, 1.01, -HALF], [1.84, 0.7, -HALF]]) parkBench(T, [x, z], a)
+  hedgeRow(T, [0.6, 1.88], [1.14, 1.88], 0, 0.028, 0.034, 'viewBloom')
+  hedgeRow(T, [1.88, 0.6], [1.88, 1.14], 0, 0.028, 0.034, 'viewBloom')
+  // 小噴水池：四瓣形石池
+  const [px, pz] = [1.52, 0.8]
+  for (const [k, h, token] of [[1, 0.024, 'uniTrim'], [0.86, 0.0255, 'lagoonDeep']]) {
+    for (let i = 0; i < 4; i += 1) T.fine(cyl(0.05 * k, 0.05 * k, h, 24), token, [px + Math.cos(i * HALF) * 0.046, h / 2, pz + Math.sin(i * HALF) * 0.046])
+    T.fine(cyl(0.056 * k, 0.056 * k, h, 24), token, [px, h / 2, pz])
+  }
+  T.fine(new LatheGeometry([[0.001, 0], [0.018, 0], [0.008, 0.02], [0.008, 0.05], [0.04, 0.066], [0.038, 0.071], [0.001, 0.062]].map(([a, c]) => new Vector2(a, c)), 20), 'uniCreamLight', [px, 0.02, pz])
+  T.fine(cyl(0.035, 0.035, 0.003, 20), 'lagoonDeep', [px, 0.0885, pz])
+  T.fine(cyl(0.002, 0.007, 0.05, 8), 'parkFoam', [px, 0.113, pz])
+  const splash = T.rig([px, 0.026, pz], { type: 'bob', times: 6, height: 0.01 })
+  splash.fine(ball(0.008, 8, 6), 'white', [0, 0.112, 0])
+  for (let i = 0; i < 8; i += 1) {
+    const a = i * 0.785
+    T.fine(cyl(0.0016, 0.0045, 0.03, 6), 'parkFoam', [px + Math.cos(a) * 0.066, 0.04, pz + Math.sin(a) * 0.066])
+    splash.fine(ball(0.005, 7, 5), 'white', [Math.cos(a) * 0.066, 0.03, Math.sin(a) * 0.066])
+  }
+  popcornCart(T, [0.86, 1.62], 2.2)
+  popcornCart(T, [1.63, 1.05], -0.5)
+
+  // ---- 攝影棚與水塔 ----
+  soundStage(T, [-0.5, 1.47], [0.5, 0.64], 0, 1)
+  soundStage(T, [-1.53, 1.47], [0.54, 0.64], 0, 2, { h: 0.27 })
+  studioTower(T, [-1.02, 1.42])
+
+  // ---- 紐約街景與繞行的片廠遊園車 ----
+  const track = new CatmullRomCurve3(
+    [[-1.5, 0.375], [-1.1, 0.365], [-0.6, 0.365], [-0.18, 0.37], [-0.02, 0.43], [0.02, 0.58], [0.02, 0.78], [-0.02, 0.93], [-0.18, 0.99], [-0.6, 0.995], [-1.1, 0.995], [-1.52, 0.985], [-1.68, 0.92], [-1.73, 0.76], [-1.73, 0.58], [-1.67, 0.44]].map(([x, z]) => v3(x, 0, z)),
+    true, 'centripetal',
+  )
+  const lane = track.getSpacedPoints(150)
+  const strip = (from, to, y, token) => {
+    const edge = (k) => lane.slice(0, -1).map((p, i) => {
+      const d = lane[(i + 1) % (lane.length - 1)].clone().sub(lane[(i + lane.length - 2) % (lane.length - 1)]).normalize()
+      return new Vector2(p.x - d.z * k, -(p.z + d.x * k))
+    })
+    const [a, c] = [edge(from), edge(to)]
+    const area = (l) => Math.abs(l.reduce((sum, p, i) => sum + p.x * l[(i + 1) % l.length].y - l[(i + 1) % l.length].x * p.y, 0))
+    const [outer, inner] = area(a) > area(c) ? [a, c] : [c, a]
+    const shape = new Shape(outer)
+    shape.holes.push(new Path().setFromPoints([...inner].reverse()))
+    T.fine(slabOf(shape, y), token)
+  }
+  strip(-0.072, 0.072, 0.0035, 'uniStreet')
+  for (const k of [-0.066, 0.066]) strip(k - 0.0025, k + 0.0025, 0.0045, 'uniPave')
+  for (const k of [-0.077, 0.077]) strip(k - 0.006, k + 0.006, 0.009, 'uniTrim')
+  studioTram(T, track, 0.0045)
+  const N = placed(T, [0, 0, 0.68])
+  T.fine(box(1.36, 0.012, 0.36), 'uniPaveRose', [-0.86, 0.006, 0.68])
+  const BLOCK = [[0.22, 0.27, 3, 'shopBrick', 3, { escape: true, ends: [-1] }], [0.19, 0.25, 4, 'uniCream', 6, { tank: true }], [0.21, 0.27, 3, 'uniPink', 4, { arch: true }], [0.2, 0.25, 5, 'shopBrickLight', 7, { escape: true, tank: true }], [0.2, 0.27, 3, 'uniTeal', 8, {}]]
+  let bx = -1.5
+  for (const [w, d, floors, wall, seed, options] of BLOCK) {
+    cityHouse(placed(N, [0, 0.012, 0]), bx + w / 2, w, d, floors, wall, seed, options)
+    bx += w + 0.002
+  }
+  cityHouse(placed(N, [0, 0.012, 0]), bx + 0.09, 0.18, 0.24, 2, 'uniCreamLight', 9, { arch: true })
+  domeCorner(placed(N, [0, 0.012, 0]), bx + 0.21, 0.2)
+  filmCrew(T, [-1.02, 1.18], 0.7)
+  for (const [x, z] of [[-1.24, 0.27], [-0.72, 0.29], [-0.2, 0.26], [0.13, 0.72], [-0.12, 1.1], [-1.2, 1.1], [-1.88, 0.72]]) parkLamp(T, [x, z], 0.16)
+
+  // ---- 水上特技秀與湖上的快艇 ----
+  stuntArena(L, G)
+  jetSki(L, { cx: -0.42, cz: -0.26, rx: 0.42, rz: 0.24, phase: 0, dir: 1, ms: 9000 }, 0.012, 'uniRose', 'uniTeal')
+  jetSki(L, { cx: -0.42, cz: -0.26, rx: 0.42, rz: 0.24, phase: 0.45, dir: 1, ms: 9000 }, 0.012, 'parkButter', 'uniRoseDeep')
+
+  // ---- 岩山、魔法城堡與積雪小村 ----
+  castleCliff(T, [-1.33, -1.33], FACE, 0.52, 0.39, 0.4)
+  for (const [x, z, w, h, d, seed] of [[-1.76, -0.98, 0.24, 0.17, 0.2, 7], [-0.92, -1.1, 0.24, 0.2, 0.2, 9], [-0.8, -1.02, 0.15, 0.11, 0.14, 10], [-0.86, -1.62, 0.26, 0.2, 0.24, 11], [-1.78, -1.66, 0.22, 0.22, 0.26, 13], [-1.66, -1.8, 0.24, 0.14, 0.18, 15], [-0.93, -0.88, 0.15, 0.09, 0.13, 17]]) T.fine(groundRock(w, h, d, seed), ['uniRock', 'uniRockDeep', 'uniRockLight'][seed % 3], [x, 0, z])
+  wizardCastle(placed(T, [-1.33, 0.4, -1.33], FACE))
+  T.fine(flatSlab([[-1.93, -0.76], [-1.02, -0.76], [-0.98, -0.62], [-1.08, -0.48], [-1.93, -0.48]], 0.007), 'snow')
+  const VILLAGE = [[-1.81, 0.16, 0.18, 0.13, 0.16, 1], [-1.64, 0.15, 0.17, 0.11, 0.14, 2], [-1.48, 0.15, 0.18, 0.14, 0.17, 3], [-1.31, 0.16, 0.17, 0.115, 0.15, 4], [-1.14, 0.14, 0.16, 0.13, 0.14, 5]]
+  for (const [x, w, d, h, rise, seed] of VILLAGE) snowShop(T, [x, -0.65], w, d, h, rise, seed)
+  wizardTrain(T, [-1.55, -0.39])
+  for (const [x, z, s] of [[-1.86, -0.86, 0.36], [-1.0, -0.78, 0.34], [-1.88, -1.88, 0.42], [-1.7, -1.89, 0.34], [-0.72, -1.86, 0.44], [-0.84, -1.9, 0.34]]) snowFir(T, [x, z], 0, s)
+
+  // ---- 恐龍叢林 ----
+  lawn([[-0.68, -0.9], [-0.3, -0.84], [0.1, -0.84], [0.5, -0.9], [0.56, -1.3], [0.54, -1.84], [0.2, -1.91], [-0.4, -1.91], [-0.66, -1.84], [-0.72, -1.4]])
+  T.fine(gardenSlab([[-0.2, -0.79], [0.04, -0.79], [-0.02, -1.0], [-0.06, -1.22], [-0.17, -1.34], [-0.24, -1.2], [-0.2, -0.98]], 0.008), 'uniDirt')
+  T.fine(gardenSlab([[0.14, -1.0], [0.24, -1.08], [0.42, -1.08], [0.5, -0.98], [0.46, -0.84], [0.3, -0.78], [0.16, -0.84]], 0.018), 'lagoonDeep')
+  for (let i = 0; i < 22; i += 1) {
+    const a = (i / 22) * Math.PI * 2
+    if (Math.sin(a) < -0.6 && Math.abs(Math.cos(a)) < 0.5) continue
+    T.fine(ball(0.022 + hash2(i, 2) * 0.01, 8, 6), ['uniRock', 'uniRockLight', 'uniRockDeep'][i % 3], [0.32 + Math.cos(a) * 0.195, 0.01, -0.93 + Math.sin(a) * 0.15], [i, a, 0], [1.1, 0.8, 1])
+  }
+  jungleFlume(T, [0.32, -1.68])
+  jungleGate(T, [-0.075, -0.86], 0)
+  rexOf(T, [-0.55, -1.08], -1.2, 1.0)
+  longneck(T, [-0.32, -1.62], -0.35, 0.98)
+  for (const [x, z, h, a] of [[-0.69, -0.86, 0.34, 2.6], [-0.6, -1.76, 0.46, 1], [0.02, -1.2, 0.34, 4], [-0.02, -1.8, 0.4, 5], [0.5, -1.22, 0.32, 2.4]]) palmTree(T, [x, z], h, 0, 0.04, a)
+  for (const [x, z, s, a] of [[-0.36, -1.3, 0.7, 1], [0.03, -1.45, 0.62, 3], [-0.24, -1.86, 0.6, 2], [0.12, -0.8, 0.0, 0]]) if (s) bananaPlant(T, [x, z], s, 0, a)
+  for (const [x, z, s] of [[-0.27, -1.02, 0.8], [0.06, -1.04, 0.8], [-0.54, -1.5, 0.9], [-0.06, -1.34, 0.8], [-0.44, -1.86, 0.9], [-0.03, -1.54, 0.6], [-0.44, -1.42, 0.8]]) fernBush(T, [x, z], s)
+
+  // ---- 雲霄飛車園區 ----
+  lawn([[0.62, -0.46], [0.8, -0.28], [1.2, -0.27], [1.6, -0.27], [1.88, -0.34], [1.92, -0.9], [1.92, -1.6], [1.84, -1.88], [1.3, -1.92], [0.8, -1.91], [0.62, -1.8], [0.6, -1.1]])
+  T.fine(gardenSlab([[0.98, -0.27], [1.14, -0.27], [1.3, -0.44], [1.62, -0.6], [1.66, -0.84], [1.58, -1.08], [1.62, -1.4], [1.5, -1.6], [1.4, -1.5], [1.46, -1.2], [1.44, -0.9], [1.42, -0.72], [1.16, -0.44]], 0.008), 'uniPaveRose')
+  studioCoaster(T)
+  for (const [x, z, s] of [[0.86, -0.76, 0.62], [1.22, -1.06, 0.66], [0.95, -1.34, 0.5], [1.68, -1.0, 0.55], [1.4, -1.9, 0.56], [0.68, -1.86, 0.62]]) studioTree(T, [x, z], s)
+  for (const [x, z, s] of [[1.86, -0.46, 0.85], [0.92, -1.86, 0.9], [1.16, -1.89, 0.85], [1.62, -1.62, 0.7], [0.56, -1.6, 0]]) if (s) parkTree(T, [x, z], s)
+  for (const [x, z, h] of [[1.84, -0.24, 0.42], [1.9, -1.9, 0.38], [1.9, -1.45, 0.38]]) palmTree(T, [x, z], h, 0, 0.03, x * 3)
+  for (const [x, z, s, f] of [[1.12, -1.22, 0.5, 'blossom'], [0.94, -0.64, 0.0, null], [1.56, -1.72, 0.5, 'blossom'], [0.78, -1.62, 0.5, null], [1.3, -0.96, 0.45, 'viewBloom'], [1.72, -0.5, 0.5, 'blossom'], [0.86, -1.02, 0.45, null], [1.56, -0.32, 0.5, 'viewBloom']]) if (s) azalea(T, [x, z], s, f)
+
+  // ---- 餐車餐廳與老爺車 ----
+  studioDiner(T, [0.74, -0.06], -HALF)
+  fifties(T, [0.55, 0.02], HALF, 'convertible', 'uniRose')
+  fifties(T, [0.55, -0.24], HALF, 'coupe', 'uniTeal')
+
+  // ---- 四周的綠帶、樹與花 ----
+  for (const [x0, x1, z0, z1] of [[-0.18, 0.36, 1.84, 1.93], [-1.84, -0.24, 1.84, 1.93], [1.84, 1.93, -0.2, 0.42]]) lawnBed(T, x0, x1, z0, z1, 0, { r: 0.02 })
+  for (let i = 0; i < 9; i += 1) azalea(T, [-1.76 + i * 0.185, 1.885], 0.42, i % 2 ? 'viewBloom' : null)
+  for (const z of [-0.12, 0.06, 0.24]) azalea(T, [1.885, z], 0.42, 'viewBloom')
+  for (const x of [-0.08, 0.1, 0.27]) azalea(T, [x, 1.885], 0.42, 'viewBloom')
+  studioTree(T, [-1.0, 1.72], 0.62)
+  studioTree(T, [-1.87, 1.05], 0.0001 + 0.6)
+  palmPlanter(T, [-0.18, 0.0 + 1.075], 0.3, 1, 0.034)
+  for (const [x, z, h] of [[-1.12, 1.72, 0.0], [-1.9, 0.42, 0.36], [0.6, 0.32, 0]]) if (h) palmTree(T, [x, z], h, 0, 0.03, z * 4)
+
+  // 樞紐廣場：大門後方的圓形拼花與花台，讓四個園區在這裡會合
+  for (const [r, y, token] of [[0.185, 0.0025, 'uniPaveDeep'], [0.17, 0.0035, 'uniPaveRose'], [0.12, 0.0045, 'uniPave']]) T.fine(cyl(r, r, 0.003, 40), token, [0.21, y, 0.2])
+  T.fine(new LatheGeometry([[0.001, 0], [0.07, 0], [0.076, 0.01], [0.074, 0.03], [0.062, 0.03], [0.001, 0.026]].map(([a, c]) => new Vector2(a, c)), 28), 'uniTrim', [0.21, 0.004, 0.2])
+  for (let i = 0; i < 26; i += 1) T.fine(ball(0.011, 7, 5), i % 3 ? (i % 2 ? 'parkLeaf' : 'parkLeafDeep') : ['viewBloom', 'linen'][i % 2], [0.21 + Math.cos(i * 2.4) * Math.sqrt(i / 26) * 0.056, 0.037 + (i % 3) * 0.003, 0.2 + Math.sin(i * 2.4) * Math.sqrt(i / 26) * 0.056])
+  blushTree(T, [0.21, 0.2], 0.7, 0.03)
+  // 後緣與左緣的草坪與樹叢
+  lawn([[-1.93, 0.3], [-1.86, 0.27], [-1.83, 0.4], [-1.83, 1.0], [-1.86, 1.08], [-1.93, 1.06]])
+  for (const [z, f] of [[0.56, 'viewBloom'], [0.86, null], [0.98, 'viewBloom']]) azalea(T, [-1.885, z], 0.4, f)
+  lawn([[-0.7, -1.93], [-0.7, -1.76], [-0.9, -1.74], [-1.3, -1.86], [-1.7, -1.88], [-1.92, -1.78], [-1.93, -1.93]])
+  lawn([[-1.93, -0.8], [-1.88, -0.82], [-1.84, -1.3], [-1.86, -1.7], [-1.93, -1.76]])
+
+  // ---- 遊客 ----
+  const look = (i) => LOOKS[i % 6]
+  const WALKERS = [[0.74, 0.74, 1, [0.7, 0.7], 0.07], [1.56, 1.3, 2, [0, 1], 0.07], [0.9, 1.5, 0, [1, 0], 0.08], [1.3, 0.62, 4, [1, 0], 0.0], [0.3, 0.3, 3, [-0.7, 0.7], 0.06], [0.44, -0.4, 5, [0, 1], 0.07], [-0.62, 0.285, 1, [1, 0], 0.07], [-0.8, 1.1, 2, [1, 0], 0.07], [1.12, -0.2, 4, [1, 0], 0.05]]
+  WALKERS.forEach(([x, z, n, dir, amp], i) => (amp ? passer(T, [x, z], 0.004, i * 1.3, look(n), [dir, amp]) : null))
+  const CROWD = [[0.66, 0.86], [0.7, 0.88], [0.9, 0.7], [1.58, 1.52], [1.61, 1.49], [1.47, 1.62], [0.6, 1.36], [0.63, 1.34], [1.02, 0.64], [1.36, 1.7], [1.2, 1.68], [1.68, 1.28], [0.62, 1.52], [0.64, 1.55], [1.66, 0.68], [1.36, 0.46], [1.39, 0.48], [0.46, 0.42], [0.4, 0.5], [0.24, 0.42], [0.42, 0.2], [0.4, -0.1], [-0.3, 0.27], [-0.34, 0.28], [-1.05, 0.29], [-0.9, 1.12], [-0.92, 1.15], [-0.3, 1.1], [-1.4, -0.47], [-1.62, -0.48], [-1.24, -0.47], [-0.62, -0.8], [-0.36, -0.79], [-0.1, -1.05], [0.5, -0.62], [0.46, -0.72], [1.55, -0.72], [1.52, -1.3], [1.7, 0.47], [0.48, 1.46], [0.5, 1.5]]
+  CROWD.forEach(([x, z], i) => passer(T, [x, z], 0.005, i * 2.1, look(i + 2)))
 }
 
 export const DIORAMAS = {
@@ -29339,6 +30831,7 @@ export const DIORAMAS = {
   hotel_japanese: japaneseHotel,
   cat_park: amusementPark,
   disneyland,
+  universal: universalStudios,
   cat_transit: smallStation,
   cat_transit_modern: modernStation,
   cat_food: cafe,

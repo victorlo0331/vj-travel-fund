@@ -46,6 +46,7 @@ export const FOOTPRINTS = {
   hotel_japanese: 4.5,
   cat_park: 2.53,
   disneyland: 4.5,
+  universal: 5.6,
   cat_transit: 2.4,
   cat_transit_modern: 2.6,
   cat_food: 2.3,
