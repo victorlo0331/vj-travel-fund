@@ -19,12 +19,13 @@ export const MAX_TRANSIT_TEXT = 60
 export const MAX_ADDRESS = 100
 export const MAX_DAYS = 30
 
+// 每種分類一個代表色（色票在 index.css）：card 為卡片底色、外框與左側色條，dot 為時間軸編號，text 為時間與分類文字
 export const STOP_KINDS = {
-  spot: { icon: '📍', label: '景點', tone: 'border-blush-100 from-blush-50' },
-  food: { icon: '🍜', label: '美食', tone: 'border-peach/60 from-peach-soft/60' },
-  transport: { icon: '🚄', label: '交通', tone: 'border-gold-light/60 from-blush-50' },
-  luggage: { icon: '🧳', label: '寄放行李', tone: 'border-dashed border-gold/50 from-amber-soft/80' },
-  stay: { icon: '🏨', label: '住宿', tone: 'border-gold-light/70 from-amber-soft/60' },
+  spot: { icon: '📍', label: '景點', card: 'border-spot-line bg-spot-soft border-l-spot', dot: 'bg-spot', text: 'text-spot' },
+  food: { icon: '🍜', label: '美食', card: 'border-food-line bg-food-soft border-l-food', dot: 'bg-food', text: 'text-food' },
+  transport: { icon: '🚄', label: '交通', card: 'border-ride-line bg-ride-soft border-l-ride', dot: 'bg-ride', text: 'text-ride' },
+  luggage: { icon: '🧳', label: '寄放行李', card: 'border-bag-line bg-bag-soft border-l-bag', dot: 'bg-bag', text: 'text-bag' },
+  stay: { icon: '🏨', label: '住宿', card: 'border-stay-line bg-stay-soft border-l-stay', dot: 'bg-stay', text: 'text-stay' },
 }
 export const PLACE_KINDS = ['spot', 'food', 'transport', 'luggage']
 // 順路私房推薦只會是一般地點

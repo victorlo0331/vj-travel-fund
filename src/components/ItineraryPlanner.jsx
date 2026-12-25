@@ -189,10 +189,14 @@ function withStay(items, day, { name, pending, note, address, lat, lng }) {
 }
 
 // 最佳化只帶回時間、停留與錯峰建議
+// 時間軸上所有卡片共用的外型：分類底色＋左側色條
+const CARD_SHAPE = 'rounded-2xl border border-l-[6px]'
+const KIND_CARD = Object.fromEntries(Object.entries(STOP_KINDS).map(([kind, { card }]) => [kind, `${CARD_SHAPE} ${card}`]))
+
 // ---- 頭尾日的航班卡片 ----
 function FlightStep({ icon, title, children, tone, action }) {
   return (
-    <div className={`flex items-start gap-2.5 rounded-2xl border p-3 shadow-card ${tone}`}>
+    <div className={`flex items-start gap-2.5 p-3 shadow-card ${tone}`}>
       <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white text-xl shadow-card" aria-hidden="true">
         {icon}
       </span>
@@ -235,7 +239,7 @@ function ArrivalCard({ flight, plan, first, mode, panel, onToggle }) {
     <FlightStep
       icon="🛬"
       title={`航班抵達 ${plan.arrive}${flight.to ? ` · ${flight.to}` : ''}${flight.toTerminal ? ` T${flight.toTerminal}` : ''}`}
-      tone="border-blush-200 bg-linear-to-br from-blush-50 to-white"
+      tone={KIND_CARD.transport}
       action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="入境備忘 / 航班" />}
     >
       {brief && <p className="font-medium text-ink tabular-nums">✈️ {brief}</p>}
@@ -259,7 +263,7 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
     <FlightStep
       icon="✈️"
       title={`出發前往 ${target.name}`}
-      tone="border-gold-light/70 bg-linear-to-br from-amber-soft/60 to-white"
+      tone={KIND_CARD.transport}
       action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="航班" />}
     >
       <p>
@@ -308,11 +312,11 @@ function HotelStop({ stay, role, sub, engine, onSetup }) {
   return (
     <div className="relative pl-10">
       <span className={rail} aria-hidden="true" />
-      <span className="absolute top-1/2 left-[5px] flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-linear-to-br from-amber-soft to-white text-base shadow-card ring-2 ring-white" aria-hidden="true">
+      <span className="absolute top-1/2 left-[5px] flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-stay text-base shadow-card ring-2 ring-white" aria-hidden="true">
         🏨
       </span>
-      <div className="rounded-2xl border border-gold-light/60 bg-linear-to-br from-amber-soft/50 to-white px-3 py-2 shadow-soft">
-        <p className="text-[11px] font-medium text-amber-deep">{sub}</p>
+      <div className={`${KIND_CARD.stay} px-3 py-2 shadow-soft`}>
+        <p className="text-[11px] font-medium text-stay">{sub}</p>
         {stay.pending ? (
           <p className="text-sm font-bold break-words text-ink">住宿待確認{stay.note ? `（${stay.note}）` : ''}</p>
         ) : (
@@ -405,6 +409,12 @@ function flightWarning(place, arrival, departure) {
 }
 
 const pick = ({ time, duration, bestTimeTip }) => ({ ...(time && { time }), ...(duration && { duration }), ...(bestTimeTip && { bestTimeTip }) })
+
+// 'YYYY-MM-DD' → '4/16（五）'
+const dateLabel = (date) => {
+  const [year, month, day] = date.split('-').map(Number)
+  return `${month}/${day}（${'日一二三四五六'[new Date(year, month - 1, day).getDay()]}）`
+}
 
 const dayOptions = (count) => Array.from({ length: count }, (_, index) => index + 1)
 
@@ -840,7 +850,7 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null, fix
         <span aria-hidden="true">{estimate?.walk ? TRAVEL_MODES.walking.icon : TRAVEL_MODES[mode].icon}</span>
         {label && <span className="text-[11px] text-gold">{label}</span>}
         {estimate ? (
-          <span className="font-medium text-rose-deeper tabular-nums">
+          <span className="font-bold text-ink tabular-nums">
             {estimate.walk ? '步行' : ''}
             {formatMinutes(estimate.minutes)} · {formatKm(estimate.km)}
           </span>
@@ -861,7 +871,7 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null, fix
           href={routeUrl(engine, from, to, mode)}
           target="_blank"
           rel="noreferrer"
-          className="ml-auto text-[11px] font-medium whitespace-nowrap text-rose-deep underline-offset-2 hover:underline"
+          className="ml-auto text-[11px] whitespace-nowrap text-ink-soft underline-offset-2 hover:text-rose-deep hover:underline"
           aria-label={`${MAP_ENGINES[engine].label}路線：${from.name} 到 ${to.name}`}
         >
           {routeLinkText(engine, mode)}
@@ -1160,7 +1170,7 @@ function PlaceCard({
   day,
   dayCount,
   engine,
-  cities,
+  dayCity,
   active,
   status,
   leg,
@@ -1183,6 +1193,11 @@ function PlaceCard({
   const alerts = timingAlerts(place, date)
   const [menuOpen, setMenuOpen] = useState(false)
   const { itemProps, handle, isDragging } = useSortableItem({ id: place.id, name: place.name, handleClassName: 'size-8 text-blush-300 opacity-60 hover:opacity-100' })
+  const kind = STOP_KINDS[place.kind]
+  // 地址、時段資料與模型款式收在「更多」裡，卡片平常只留幾點、去哪、停多久與提醒
+  const [detail, setDetail] = useState(false)
+  const showCity = place.city && place.city !== dayCity // 和當天城市不同（例如跨城移動）才標示
+  const hasDetail = Boolean(located.at || place.address || located.approx || place.timing || carrying || onStationStyle)
   const nextKind = PLACE_KINDS[(PLACE_KINDS.indexOf(place.kind) + 1) % PLACE_KINDS.length]
   const stop = (event) => event.stopPropagation()
   return (
@@ -1190,99 +1205,43 @@ function PlaceCard({
       {leg}
       <div className="relative pl-10">
         <span className={RAIL} aria-hidden="true" />
-        <span className="absolute top-2.5 left-[7px] flex size-7 items-center justify-center rounded-full bg-linear-to-br from-rose-deep to-blush-300 text-xs font-bold text-white tabular-nums shadow-card ring-2 ring-white">
+        <span className={`absolute top-2.5 left-[7px] flex size-7 items-center justify-center rounded-full ${kind.dot} text-xs font-bold text-white tabular-nums shadow-card ring-2 ring-white`}>
           {number}
         </span>
       <div
         onClick={() => onSelect(place.id)}
-        className={`rounded-2xl border bg-linear-to-br to-white p-2.5 transition-all duration-300 ${STOP_KINDS[place.kind].tone} ${
-          active ? 'shadow-lift ring-2 ring-rose-deep/60' : 'shadow-card'
+        className={`${KIND_CARD[place.kind]} p-2.5 transition-all duration-300 ${
+          active ? 'shadow-lift ring-2 ring-rose-deep' : 'shadow-card'
         } ${isDragging ? 'opacity-90 shadow-lift' : ''}`}
       >
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1 pt-1 pl-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {place.time && <span className="rounded-full bg-ink/80 px-1.5 text-[11px] leading-5 font-bold text-white tabular-nums">{place.time}</span>}
-              <a
-                href={placeUrl(engine, located)}
-                target="_blank"
-                rel="noreferrer"
-                className="min-w-0 font-bold break-words text-ink hover:text-rose-deep"
-                onClick={stop}
-              >
-                {place.name}
-              </a>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {place.time && <span className={`text-lg leading-6 font-bold tabular-nums ${kind.text}`}>{place.time}</span>}
               <button
                 type="button"
-                className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full bg-white/90 px-2 text-[11px] font-medium text-ink-soft ring-1 ring-blush-100 transition-colors hover:text-rose-deep hover:ring-blush-300"
-                aria-label={`${STOP_KINDS[place.kind].label}，點一下改為${STOP_KINDS[nextKind].label}`}
+                className={`inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full bg-white/90 px-2 text-[11px] font-bold ${kind.text}`}
+                aria-label={`${kind.label}，點一下改為${STOP_KINDS[nextKind].label}`}
                 onClick={(event) => {
                   stop(event)
                   onUpdate({ kind: nextKind }).catch(() => {})
                 }}
               >
-                <span aria-hidden="true">{STOP_KINDS[place.kind].icon}</span>
-                {isLuggagePickup(place) ? '領取行李' : STOP_KINDS[place.kind].label}
+                <span aria-hidden="true">{kind.icon}</span>
+                {isLuggagePickup(place) ? '領取行李' : kind.label}
               </button>
-              {carrying && (
-                <span className="inline-flex min-h-6 items-center gap-0.5 rounded-full bg-amber-soft/80 px-2 text-[11px] font-medium text-amber-deep">
-                  🧳 行李隨身
-                </span>
-              )}
-              {isAirportStop(place) ? (
-                <span className="text-[11px] font-medium text-amber-deep">🧳 建議提前 2.5～3 小時抵達辦理登機</span>
-              ) : (
-                place.duration && <span className="text-[11px] text-ink-soft">⌛ 停留 {formatDuration(place.duration)}</span>
-              )}
-              {place.city && cities.length > 1 && <span className="text-[11px] text-gold">· {place.city}</span>}
-              {status === 'miss' && place.kind !== 'luggage' && (
-                <button
-                  type="button"
-                  className="text-[11px] text-amber-deep underline underline-offset-2"
-                  onClick={(event) => {
-                    stop(event)
-                    onRetry()
-                  }}
-                >
-                  找不到位置，重試
-                </button>
-              )}
+              {!isAirportStop(place) && place.duration && <span className="text-xs text-ink-soft">停留 {formatDuration(place.duration)}</span>}
+              {showCity && <span className="text-xs text-ink-soft">{place.city}</span>}
             </div>
-            {located.at ? (
-              <p className="mt-1 text-[11px] break-words text-ink-soft">🏨 位置同 {located.at}</p>
-            ) : (
-              place.address && <p className="mt-1 text-[11px] break-words text-ink-soft">📍 {place.address}</p>
-            )}
-            {located.approx && <ApproxNote />}
-            {place.bestTimeTip && (
-              <p className="mt-1.5 inline-flex max-w-full items-start gap-1 rounded-2xl bg-linear-to-r from-amber-soft to-blush-50 px-2.5 py-1 text-[11px] leading-relaxed font-medium text-amber-deep">
-                <span aria-hidden="true">⏰</span>
-                <span className="min-w-0 break-words">{place.bestTimeTip}</span>
-              </p>
-            )}
-            {place.timing && <TimingLine timing={place.timing} />}
-            {place.note && <p className="mt-1 text-xs break-words text-ink-soft">💬 {place.note}</p>}
-            {warning && <p className="mt-1 text-[11px] font-medium text-expense">⚠️ {warning}</p>}
-            {alerts.closed && <p className="mt-1 text-[11px] font-bold text-expense">🚫 這天公休</p>}
-            {alerts.crowded && (
-              <p className="mt-1 text-[11px] font-medium text-amber-deep">⚠️ 這個時段通常人多（{place.timing.grounded ? '網路評價' : 'AI 推測'}）</p>
-            )}
-            {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
-            {onStationStyle && <StationStylePicker place={place} value={stationStyle} onStyle={onStationStyle} onTrain={onTrainStyle} />}
-            {isPendingStayName(place.name) && (
-              <button
-                type="button"
-                className="mt-1.5 rounded-full bg-amber-soft/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-amber-soft"
-                onClick={(event) => {
-                  stop(event)
-                  onMakeStay()
-                }}
-              >
-                🏨 改為今晚住宿（待確認）
-              </button>
-            )}
+            <a
+              href={placeUrl(engine, located)}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-0.5 inline-block max-w-full text-[17px] leading-snug font-bold break-words text-ink hover:text-rose-deep"
+              onClick={stop}
+            >
+              {place.name}
+            </a>
           </div>
           <div className="flex shrink-0 items-center" onClick={stop}>
             {handle}
@@ -1301,6 +1260,77 @@ function PlaceCard({
               ].filter(Boolean)}
             />
           </div>
+        </div>
+        {/* 名稱以下用整張卡片的寬度 */}
+        <div className="pl-1">
+          <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            {place.note && <p className="mt-0.5 text-xs break-words text-ink">💬 {place.note}</p>}
+            {place.bestTimeTip && <p className="mt-0.5 text-xs leading-relaxed break-words text-ink">⏰ {place.bestTimeTip}</p>}
+            {isAirportStop(place) && <p className="mt-0.5 text-xs font-medium text-ink">🧳 建議提前 2.5～3 小時抵達辦理登機</p>}
+            {warning && <p className="mt-1 text-xs font-bold text-expense">⚠️ {warning}</p>}
+            {alerts.closed && <p className="mt-1 text-xs font-bold text-expense">🚫 這天公休</p>}
+            {alerts.crowded && (
+              <p className="mt-1 text-xs font-medium text-amber-deep">⚠️ 這個時段通常人多（{place.timing.grounded ? '網路評價' : 'AI 推測'}）</p>
+            )}
+            {(carrying || status === 'miss') && (
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {carrying && <span className="inline-flex min-h-6 items-center rounded-full bg-white/80 px-2 text-[11px] font-medium text-amber-deep">🧳 行李隨身</span>}
+                {status === 'miss' && place.kind !== 'luggage' && (
+                  <button
+                    type="button"
+                    className="min-h-7 text-[11px] text-amber-deep underline underline-offset-2"
+                    onClick={(event) => {
+                      stop(event)
+                      onRetry()
+                    }}
+                  >
+                    找不到位置，重試
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+            {hasDetail && (
+                  <button
+                    type="button"
+                    aria-expanded={detail}
+                    aria-label={`${place.name} 的更多資訊`}
+                    className="-mr-1 -mb-1 min-h-8 shrink-0 rounded-full px-2 text-[11px] font-medium text-ink-soft hover:text-rose-deep"
+                    onClick={(event) => {
+                      stop(event)
+                      setDetail((value) => !value)
+                    }}
+                  >
+                    {detail ? '收合 ▴' : '更多 ▾'}
+                  </button>
+                )}
+          </div>
+            {detail && hasDetail && (
+              <div className="animate-tab-in mt-1.5 rounded-xl bg-white/75 px-2.5 pt-1 pb-2">
+                {located.at ? (
+                  <p className="mt-1 text-[11px] break-words text-ink-soft">🏨 位置同 {located.at}</p>
+                ) : (
+                  place.address && <p className="mt-1 text-[11px] break-words text-ink-soft">📍 {place.address}</p>
+                )}
+                {located.approx && <ApproxNote />}
+                {place.timing && <TimingLine timing={place.timing} />}
+                {carrying && <p className="mt-1 text-[11px] leading-relaxed text-amber-deep">⚠️ {LUGGAGE_WARNING}</p>}
+                {onStationStyle && <StationStylePicker place={place} value={stationStyle} onStyle={onStationStyle} onTrain={onTrainStyle} />}
+              </div>
+            )}
+            {isPendingStayName(place.name) && (
+              <button
+                type="button"
+                className="mt-1.5 rounded-full bg-amber-soft/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-amber-soft"
+                onClick={(event) => {
+                  stop(event)
+                  onMakeStay()
+                }}
+              >
+                🏨 改為今晚住宿（待確認）
+              </button>
+            )}
         </div>
         {editing && (
           <div onClick={stop}>
@@ -1571,17 +1601,37 @@ function AddPlace({ goal, items, day, onRun }) {
 }
 
 // ---- AI 一鍵排程 ----
-// 放在航班摘要正下方：還沒排行程時展開，已有行程時收合成一條按鈕
-// 目前使用的地圖（依地區自動）：半透明小標示，放在 AI 排程列標題右側
+// 開關是「行程規劃｜行前任務」那一列最右邊的「✨ AI 排程」按鈕（AiToggle）：還沒排行程時展開，已有行程時收合
+// 目前使用的地圖（依地區自動）：半透明小標示，放在當天標題右側
 function MapBadge({ engine }) {
   return (
     <span className="rounded-full bg-white/60 px-2 py-0.5 text-[10px] font-normal whitespace-nowrap text-ink-soft/80">🗺️ {MAP_ENGINES[engine].label}</span>
   )
 }
 
-function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
+// 由規劃器以 portal 畫進 TripTasks 的分頁列右側
+function AiToggle({ open, onToggle }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      title="用 AI 重新排程、貼上航班或上傳行程截圖"
+      className={`flex min-h-10 items-center gap-1 rounded-full px-3 text-[13px] font-bold whitespace-nowrap transition-colors sm:px-5 sm:text-sm ${
+        open ? 'bg-rose-deeper text-white' : 'bg-rose-deep text-white hover:bg-rose-deeper'
+      }`}
+      onClick={onToggle}
+    >
+      ✨ AI 排程
+      <span aria-hidden="true" className="text-xs">
+        {open ? '▴' : '▾'}
+      </span>
+    </button>
+  )
+}
+
+// open 由規劃器控制；收合時元件仍在，輸入到一半的文字與預覽都保留
+function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onFlights }) {
   const ai = useAiStatus()
-  const [open, setOpen] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
@@ -1613,13 +1663,14 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
   async function run() {
     if (ai.locked || generating.current) return
     generating.current = true
+    onOpen(true)
     setBusy(true)
     setPlan(null)
     setSynced(null)
     try {
       const result = await planSchedule({ text, items }, { goal, engine })
       setPlan(result)
-      // 文字裡有航班：立刻同步到上方的「航班與入境資訊」，Day 1 與最後一天的時間跟著更新
+      // 文字裡有航班：立刻同步到「航班與入境資訊」，Day 1 與最後一天的時間跟著更新
       if (result.flights && (await onFlights(result.flights))) setSynced(result.flights)
     } finally {
       generating.current = false
@@ -1627,24 +1678,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
     }
   }
 
-  const expanded = open ?? (!scheduled || Boolean(plan) || busy)
-  if (!expanded)
-    return (
-      <button
-        type="button"
-        aria-expanded="false"
-        className="flex min-h-11 w-full items-center gap-2 rounded-2xl border border-white/80 bg-linear-to-r from-blush-100/90 via-white/80 to-amber-soft/60 px-3 text-sm font-bold text-rose-deeper shadow-card transition-colors hover:from-blush-200/80"
-        onClick={() => setOpen(true)}
-      >
-        <span className="min-w-0 flex-1 truncate text-left">✨ 用 AI 重新排程 / 貼上航班</span>
-        <span className="flex shrink-0 items-center gap-2">
-          <MapBadge engine={engine} />
-          <span aria-hidden="true" className="text-xs text-rose-deep">
-            ▾
-          </span>
-        </span>
-      </button>
-    )
+  if (!open) return null
 
   return (
     <section
@@ -1660,14 +1694,11 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
             貼上去回程訂票文字或上傳 Trip.com 行程截圖，再用口語寫下想去的景點與天數需求，AI 一次排好分天行程、住宿、交通與錯峰時段 ✈️
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <MapBadge engine={engine} />
-          {scheduled && !plan && (
-            <button type="button" className="text-xs font-medium text-rose-deep hover:underline" onClick={() => setOpen(false)}>
-              收合 ▴
-            </button>
-          )}
-        </div>
+        {scheduled && (
+          <button type="button" className="shrink-0 text-xs font-medium text-rose-deep hover:underline" onClick={() => onOpen(false)}>
+            收合 ▴
+          </button>
+        )}
       </div>
       <textarea
         className="field min-h-36 w-full resize-y text-sm leading-relaxed"
@@ -1738,7 +1769,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
           )}
           {synced && (
             <div className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed text-rose-deeper">
-              <p className="font-bold">✈️ 已偵測到航班，同步到上方「航班與入境資訊」</p>
+              <p className="font-bold">✈️ 已偵測到航班，已同步到航班與入境資訊</p>
               {synced.out && (
                 <p className="break-words">
                   去程 {flightLabel(synced.out)} · {splitDateTime(synced.out.arrive).date.slice(5).replace('-', '/')} {splitDateTime(synced.out.arrive).time}{' '}
@@ -1804,7 +1835,7 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
                   if (!ok) return
                   setPlan(null)
                   setText('')
-                  setOpen(null)
+                  onOpen(null)
                 })
               }
             >
@@ -1821,7 +1852,8 @@ function AiSchedule({ goal, engine, items, scheduled, onApply, onFlights }) {
 const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.address ?? ''}`
 
 // guideSlot：旅行頁在旅程標題下方預留的位置，3D 導覽框以 portal 畫在那裡（行程規劃器卡片外面）
-export default function ItineraryPlanner({ goal, guideSlot }) {
+// guideSlot：導覽框與天數列的位置；aiSlot：分頁列最右邊「✨ AI 排程」按鈕的位置；visible 為 false 代表正在看行前任務，onShow 切回行程規劃
+export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onShow }) {
   const { offline } = useOffline()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -1836,6 +1868,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   // 旅程標題下方的導覽框顯示 🧸 微縮模型或 🗺️ 路線地圖（記在這台裝置）；地圖第一次切過去才載入，之後兩者都保留不卸載
   // 當日的住宿、城市與刪除這天收在工具列的「🏨」按鈕裡
   const [dayPanel, setDayPanel] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [aiPick, setAiPick] = useState(null) // AI 排程面板：null 為預設（還沒排行程時展開）
   const [view, setView] = useState(() => (readGuideView() === 'map' ? 'map' : 'model'))
   const [mapSeen, setMapSeen] = useState(view === 'map')
   function pickView(key) {
@@ -1882,6 +1916,8 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
     setError('')
     setNotice(null)
     setSelected(1)
+    setAiPick(null)
+    setToolsOpen(false)
     setGems(readGems(goal.id))
     setEvidence(readEvidence(goal.id))
     return subscribeItinerary(goal.id, setData, (cause) => {
@@ -1915,6 +1951,9 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
   const hotelCountry = goal.countryCode || countryOfAirport(outFlight?.to) || ''
   const backFlight = flightOf(items, 'back')
   const lastDay = dayCount > 0 && day === dayCount
+  // 已經有排進天數的行程：工具預設收合，時間軸優先
+  const scheduled = items.some((item) => isPlanItem(item) && item.day)
+  const aiOpen = aiPick ?? !scheduled
   // 寄放行李卡片繼承飯店位置後的樣子（畫面、交通與地圖用；編輯仍用原本的項目）
   const shown = useMemo(() => places.map((place) => resolvePlace(items, place)), [items, places])
   // 這一天的日期（判斷公休日用）：去程抵達日或出發日＋(Day−1)，都沒有時為空字串
@@ -2466,6 +2505,20 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
           </div>,
           guideSlot,
         )}
+      {aiSlot &&
+        data &&
+        !failed &&
+        createPortal(
+          <AiToggle
+            open={visible && aiOpen}
+            onToggle={() => {
+              // 正在看行前任務時，先切回行程規劃再打開
+              setAiPick(!(visible && aiOpen))
+              if (!visible) onShow()
+            }}
+          />,
+          aiSlot,
+        )}
       <div className="relative space-y-4">
         <h2 id="itinerary-title" className="sr-only">
           行程規劃
@@ -2482,42 +2535,96 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
           </p>
         ) : (
           <>
-            {/* 第一層：航班摘要條；第二層：AI 智慧排程 */}
-            {flightPanel('top')}
             <AiSchedule
               goal={goal}
               engine={engine}
               items={items}
-              scheduled={items.some((item) => isPlanItem(item) && item.day)}
+              scheduled={scheduled}
+              open={aiOpen}
+              onOpen={setAiPick}
               onApply={applyPlan}
-              onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請在上方手動設定。')}
+              onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請手動設定航班。')}
             />
+            {flightPanel('top')}
 
-            {notice && (
-              <div role="status" className="animate-tab-in space-y-1 rounded-2xl bg-white/80 px-3 py-2.5 text-sm shadow-card">
-                <div className="flex items-start gap-2">
-                  <p className="flex-1 font-bold text-rose-deeper">{notice.title}</p>
-                  <button type="button" className="text-xs text-ink-soft hover:text-rose-deep" onClick={() => setNotice(null)}>
-                    關閉
-                  </button>
+            {/* 當天重點：哪一天、在哪裡、幾個地點、幾點開始、交通多久；工具與住宿設定收在兩顆按鈕裡 */}
+            {dayCount > 0 && (
+              <div className="space-y-2.5">
+                <div className="px-1">
+                  <h3 className="flex flex-wrap items-baseline gap-x-2 text-xl font-bold text-rose-deeper tabular-nums">
+                    Day {day}
+                    {cityOfDay(items, day) && <span>{cityOfDay(items, day)}</span>}
+                    {date && <span className="text-sm font-medium text-ink-soft">{dateLabel(date)}</span>}
+                    <span className="ml-auto self-center">
+                      <MapBadge engine={engine} />
+                    </span>
+                  </h3>
+                  {places.length > 0 && (
+                    <p className="mt-0.5 text-sm text-ink tabular-nums">
+                      {[`${places.length} 個地點`, places[0].time && `${places[0].time} 開始`, total.legs > 0 && `交通${formatMinutes(total.minutes)}`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                 </div>
-                {notice.summary && <p className="text-xs leading-relaxed text-ink-soft">{notice.summary}</p>}
-                <ReasonBox result={notice} />
-              </div>
-            )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    aria-expanded={dayPanel}
+                    className="flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-full border border-stay-line bg-stay-soft px-3 text-xs font-medium text-stay sm:max-w-[22rem] sm:flex-none"
+                    title={stay && !stay.pending ? stay.name : undefined}
+                    onClick={() => setDayPanel((open) => !open)}
+                  >
+                    <span className="truncate">🏨 {stay ? (stay.pending ? '住宿待確認' : stay.name) : '設定住宿'}</span>
+                    <span aria-hidden="true">{dayPanel ? '▴' : '▾'}</span>
+                  </button>
+                  {scheduled && (
+                    <button
+                      type="button"
+                      aria-expanded={toolsOpen}
+                      className="flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-full border border-gold-light bg-white px-3.5 text-xs font-medium text-rose-deep hover:bg-blush-50"
+                      onClick={() => setToolsOpen((open) => !open)}
+                    >
+                      {optimizing ? '最佳化中…' : analyzing ? '查詢中…' : '🪄 調整行程'}
+                      <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
+                    </button>
+                  )}
+                </div>
+                {dayPanel && (
+                  <div className="animate-tab-in space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 shadow-card">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-ink-soft">這天的城市</span>
+                      <CitySelect value={cityOfDay(items, day)} cities={cities} label={`Day ${day} 的城市`} onChange={setDayCity} />
+                      <div className="ml-auto flex items-center gap-1">
+                        {confirmDelete ? (
+                          <>
+                            <button type="button" className="rounded-full bg-expense px-3 py-1.5 text-xs font-bold text-white" onClick={deleteDay}>
+                              確定刪除 Day {day}
+                            </button>
+                            <button type="button" className="rounded-full px-2 py-1.5 text-xs text-ink-soft" onClick={() => setConfirmDelete(false)}>
+                              取消
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="rounded-full px-2.5 py-1.5 text-xs text-ink-soft hover:bg-white hover:text-expense"
+                            onClick={() => setConfirmDelete(true)}
+                          >
+                            刪除這天
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
 
-            {dayCount === 0 ? (
-              <div className="rounded-2xl border border-dashed border-blush-200 bg-white/50 px-4 py-6 text-center">
-                <p className="text-sm text-ink-soft">還沒有安排天數。在上方寫下想去的地方交給 AI 一鍵排程 ✨，或先新增 Day 1 手動安排</p>
-                <button type="button" className="btn btn-primary mt-3 min-h-10 px-4 text-sm" onClick={addDay}>
-                  <PlusIcon /> 新增 Day 1
-                </button>
-              </div>
-            ) : (
-              <div key={day} className="animate-tab-in space-y-3">
-                {/* 當日工具列：交通方式、本日順路最佳化、查網路評價時段與交通合計；住宿、城市與刪除這天收在「🏨」按鈕裡 */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                    <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} onStyle={pickHotelStyle} country={hotelCountry} />
+                    <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
+                  </div>
+                )}
+                {/* 調整行程的工具：交通方式、本日順路最佳化、查網路評價時段 */}
+                {scheduled && toolsOpen && (
+                  <div className="animate-tab-in flex flex-wrap items-center gap-2">
                     <Segmented
                       label="交通方式"
                       name={`mode-${goal.id}`}
@@ -2546,56 +2653,33 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                       {analyzing ? '查詢中…（約 10～20 秒）' : aiWaitLabel(ai, '稍後再查') || '🔎 查網路評價時段'}
                     </button>
                     </div>
-                    {total.legs > 0 && (
-                      <span className="text-xs text-ink-soft tabular-nums">
-                        交通合計 <strong className="text-rose-deeper">{formatMinutes(total.minutes)}</strong>
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      aria-expanded={dayPanel}
-                      className="ml-auto flex max-w-[70%] min-w-0 items-center gap-1 rounded-full border border-gold-light/60 bg-white/80 px-2.5 py-1 text-xs font-medium text-amber-deep hover:bg-white sm:max-w-[22rem]"
-                      title={stay && !stay.pending ? stay.name : undefined}
-                      onClick={() => setDayPanel((open) => !open)}
-                    >
-                      <span className="truncate">🏨 {stay ? (stay.pending ? '住宿待確認' : stay.name) : '設定住宿'}</span>
-                      <span aria-hidden="true">{dayPanel ? '▴' : '▾'}</span>
-                    </button>
                   </div>
-                  {dayPanel && (
-                    <div className="animate-tab-in space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 shadow-card">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-lg font-bold text-rose-deeper tabular-nums">Day {day}</h3>
-                        <CitySelect value={cityOfDay(items, day)} cities={cities} label={`Day ${day} 的城市`} onChange={setDayCity} />
-                        <div className="ml-auto flex items-center gap-1">
-                          {confirmDelete ? (
-                            <>
-                              <button type="button" className="rounded-full bg-expense px-3 py-1.5 text-xs font-bold text-white" onClick={deleteDay}>
-                                確定刪除 Day {day}
-                              </button>
-                              <button type="button" className="rounded-full px-2 py-1.5 text-xs text-ink-soft" onClick={() => setConfirmDelete(false)}>
-                                取消
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="rounded-full px-2.5 py-1.5 text-xs text-ink-soft hover:bg-white hover:text-expense"
-                              onClick={() => setConfirmDelete(true)}
-                            >
-                              刪除這天
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {confirmDelete && <p className="-mt-1 text-xs text-ink-soft">當天的景點與住宿會一起刪除，後面的天數往前補。</p>}
+                )}
+              </div>
+            )}
 
-                      <StayCard items={items} day={day} engine={engine} onRun={run} onUpdate={update} onStyle={pickHotelStyle} country={hotelCountry} />
-                      <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
-                    </div>
-                  )}
+            {notice && (
+              <div role="status" className="animate-tab-in space-y-1 rounded-2xl bg-white/80 px-3 py-2.5 text-sm shadow-card">
+                <div className="flex items-start gap-2">
+                  <p className="flex-1 font-bold text-rose-deeper">{notice.title}</p>
+                  <button type="button" className="text-xs text-ink-soft hover:text-rose-deep" onClick={() => setNotice(null)}>
+                    關閉
+                  </button>
                 </div>
+                {notice.summary && <p className="text-xs leading-relaxed text-ink-soft">{notice.summary}</p>}
+                <ReasonBox result={notice} />
+              </div>
+            )}
 
+            {dayCount === 0 ? (
+              <div className="rounded-2xl border border-dashed border-blush-200 bg-white/50 px-4 py-6 text-center">
+                <p className="text-sm text-ink-soft">還沒有安排天數。在上方寫下想去的地方交給 AI 一鍵排程 ✨，或先新增 Day 1 手動安排</p>
+                <button type="button" className="btn btn-primary mt-3 min-h-10 px-4 text-sm" onClick={addDay}>
+                  <PlusIcon /> 新增 Day 1
+                </button>
+              </div>
+            ) : (
+              <div key={day} className="animate-tab-in space-y-3">
                 {evidence[day] && <TimingEvidence key={evidence[day].at} evidence={evidence[day]} />}
 
                 {arrival && (
@@ -2625,7 +2709,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
 
                 {places.length === 0 ? (
                   <p className="my-3 rounded-2xl bg-white/50 px-4 py-4 text-center text-sm text-ink-soft">
-                    這天還沒有行程，用下面的「＋ 新增行程」加入，或交給上方的 AI 一鍵排程 ✨
+                    這天還沒有行程，用下面的「＋ 新增行程」加入，或打開上方的「✨ AI 排程」一次排好
                   </p>
                 ) : (
                   <div>
@@ -2639,7 +2723,7 @@ export default function ItineraryPlanner({ goal, guideSlot }) {
                           day={day}
                           dayCount={dayCount}
                           engine={engine}
-                          cities={cities}
+                          dayCity={cityOfDay(items, day)}
                           active={activeId === place.id}
                           status={locate[place.id]}
                           warning={flightWarning(place, arrival, departure)}

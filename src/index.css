@@ -27,6 +27,23 @@
   --color-ink: #4a2f36;
   --color-ink-soft: #80616a;
 
+  /* 行程時間軸的分類代表色：主色（色條、編號、時間）、-soft 卡片底色、-line 外框；底色要和奶油色頁面明顯分得開 */
+  --color-spot: #b8325a;
+  --color-spot-soft: #ffe3ea;
+  --color-spot-line: #f0a3b8;
+  --color-food: #b04a0c;
+  --color-food-soft: #ffe8c9;
+  --color-food-line: #f0b36b;
+  --color-ride: #4659a8;
+  --color-ride-soft: #e2e8fb;
+  --color-ride-line: #a3b2e6;
+  --color-bag: #6f5641;
+  --color-bag-soft: #ece2d6;
+  --color-bag-line: #c4ab91;
+  --color-stay: #23766c;
+  --color-stay-soft: #d8f0ea;
+  --color-stay-line: #8accbf;
+
   /* 世界地圖的國家狀態：已出發（莓果紅）與存錢中（暖琥珀金） */
   --color-map-departed: #b83358;
   --color-map-saving: #e09f5a;
