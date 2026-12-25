@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './dayMap.css'
+import { RIDE_TYPES } from '../lib/rides.js'
 import { TRAVEL_MODES, dayRouteUrl, estimateLeg, formatDuration, isSamePlace, navigateUrl } from '../lib/itinerary.js'
 import { curve, pathKm, routeLegs } from '../lib/routes.js'
 import { isShortMapLink, parseCoords } from '../lib/address.js'
@@ -407,7 +408,7 @@ export default function DayMap({ stops, activeId, onActive, engine, mode, unloca
       const estimate = estimateLeg(from, to, mode, loaded && road ? pathKm(path) : undefined)
       if (middle)
         L.marker(middle.latlng, {
-          icon: legLabel(middle.angle, estimate ? `${TRAVEL_MODES[mode].icon} ${shortMinutes(estimate.minutes)}` : ''),
+          icon: legLabel(middle.angle, estimate ? `${estimate.ride ? RIDE_TYPES[estimate.ride.type].icon : TRAVEL_MODES[mode].icon} ${shortMinutes(estimate.minutes)}` : ''),
           interactive: false,
           keyboard: false,
         }).addTo(layer)

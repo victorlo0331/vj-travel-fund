@@ -7,6 +7,7 @@ import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.j
 import { categoryOf, resolveModel } from '../lib/modelRegistry.js'
 import { STATION_STYLES, isSameStation, stationStyleOf } from '../lib/stationStyles.js'
 import { TRAIN_STYLES, linkedStations, trainStyleOf } from '../lib/trainStyles.js'
+import { RIDE_TYPES, rideBetween } from '../lib/rides.js'
 import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
@@ -30,6 +31,7 @@ import {
   formatKm,
   formatMinutes,
   hasPoint,
+  insertByTime,
   LUGGAGE_WARNING,
   isAirportStop,
   isLuggagePickup,
@@ -75,6 +77,7 @@ import { applyChanges, changeItems, removeItem, saveStopPoint, setTravelMode, su
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
+import { AddRide, LegRide, rideChange } from './RideForm.jsx'
 import FoodExplorer from './FoodExplorer.jsx'
 import MiniatureEmpty from './MiniatureEmpty.jsx'
 import { useOffline } from '../lib/offline.js'
@@ -231,9 +234,10 @@ function ArrivalCard({ flight, plan, first, mode, panel, onToggle }) {
 }
 
 // 最後一天時間軸最下方：出發前往回程機場（最晚出發時間＝起飛前提前報到－往機場的估算車程）
-function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit, panel, onToggle }) {
+function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, transit, panel, onToggle, onRide }) {
+  const ride = rideBetween(from, airport)
   const target = airport ?? { name: flight.from || '機場', city: '' }
-  const route = mode === 'transit' && from ? transit : null
+  const route = mode === 'transit' && from && !ride ? transit : null
   return (
     <FlightStep
       icon="✈️"
@@ -245,19 +249,20 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
         建議最晚 <strong className="text-base text-rose-deeper tabular-nums">{plan.leave}</strong> 出發
       </p>
       <p className="tabular-nums">
-        {TRAVEL_MODES[mode].icon} 往機場{estimated ? formatMinutes(plan.transfer) : `約 ${plan.transfer} 分鐘（定位完成後重新估算）`} → 🧳 起飛前 2.5～3
+        {ride ? RIDE_TYPES[ride.type].icon : TRAVEL_MODES[mode].icon} 往機場{estimated ? formatMinutes(plan.transfer) : `約 ${plan.transfer} 分鐘（定位完成後重新估算）`} → 🧳 起飛前 2.5～3
         小時抵達、{plan.checkIn} 前報到 → ✈️ {plan.depart} 起飛
         {flight.no && ` · ${[flight.airline, flight.no].filter(Boolean).join(' ')}`}
       </p>
+      {onRide && <LegRide ride={ride} stale={from?.rideOut} onSave={onRide} />}
       {route?.route && <TransitDetail transit={route} engine={engine} />}
       {from && (
         <a
-          href={routeUrl(engine, from, target, mode)}
+          href={routeUrl(engine, from, target, ride ? RIDE_TYPES[ride.type].mode : mode)}
           target="_blank"
           rel="noreferrer"
           className="mt-1 inline-block font-medium text-rose-deep hover:underline"
         >
-          {routeLinkText(engine, mode)}
+          {routeLinkText(engine, ride ? RIDE_TYPES[ride.type].mode : mode)}
         </a>
       )}
     </FlightStep>
@@ -820,8 +825,12 @@ function ApproxNote() {
 const RAIL = 'absolute top-0 bottom-0 left-[20px] border-l-2 border-dotted border-blush-300'
 
 // 交通連接條：一行顯示交通方式、時間、距離與外部路線；AI 的參考路線另起一行，班距、支付與車資收在展開裡
-function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null, fix = [], waiting = false, onFix }) {
-  const estimate = estimateLeg(from, to, mode, roadKm)
+// 使用者自己安排的火車、地鐵等（ride）優先於 AI 的參考路線
+function Leg({ from, to, mode: dayMode, engine, label, transit: aiTransit, roadKm, extra = null, fix = [], waiting = false, onFix, onRide }) {
+  const estimate = estimateLeg(from, to, dayMode, roadKm)
+  const ride = rideBetween(from, to)
+  const mode = ride ? RIDE_TYPES[ride.type].mode : dayMode
+  const transit = ride ? null : aiTransit
   const [fixing, setFixing] = useState(false)
   const canFix = !estimate && fix.length > 0 && onFix
   if (estimate?.same)
@@ -838,12 +847,13 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null, fix
     <div className="relative py-1.5 pl-10">
       <span className={RAIL} aria-hidden="true" />
       <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1 text-xs text-ink-soft">
-        <span aria-hidden="true">{estimate?.walk ? TRAVEL_MODES.walking.icon : TRAVEL_MODES[mode].icon}</span>
+        <span aria-hidden="true">{ride ? RIDE_TYPES[ride.type].icon : estimate?.walk ? TRAVEL_MODES.walking.icon : TRAVEL_MODES[mode].icon}</span>
         {label && <span className="text-[11px] text-gold">{label}</span>}
         {estimate ? (
           <span className="font-bold text-ink tabular-nums">
             {estimate.walk ? '步行' : ''}
-            {formatMinutes(estimate.minutes)} · {formatKm(estimate.km)}
+            {formatMinutes(estimate.minutes)}
+            {estimate.km !== null && ` · ${formatKm(estimate.km)}`}
           </span>
         ) : canFix ? (
           <button
@@ -868,6 +878,7 @@ function Leg({ from, to, mode, engine, label, transit, roadKm, extra = null, fix
           {routeLinkText(engine, mode)}
         </a>
       </div>
+      {onRide && <LegRide ride={ride} stale={to.ride ?? from.rideOut} onSave={onRide} />}
       {transit?.route && (
         <p className="mt-0.5 px-1 text-[11px] leading-relaxed break-words text-ink-soft">
           🚇 {transit.route} <span className="text-ink-soft/70">（AI 參考）</span>
@@ -1470,11 +1481,64 @@ function Gems({ gems, onAdd }) {
 }
 
 // ---- ＋ 新增行程：直接加到這一天的最後（可一次輸入多個，用「、」或換行分隔） ----
-function AddPlace({ goal, items, day, onRun }) {
+// ＋ 新增行程：先選要加景點、餐廳還是交通（使用者指定同一個入口），再填對應的欄位
+const ADD_KINDS = {
+  spot: { text: '📍 景點', hint: '例如：武康大樓、豫園', tone: 'border-spot-line bg-spot-soft' },
+  food: { text: '🍜 餐廳', hint: '例如：南翔小籠、老吉士酒家', tone: 'border-food-line bg-food-soft' },
+  transport: { text: '🚄 交通', tone: 'border-ride-line bg-ride-soft' },
+}
+function AddPlace({ goal, items, day, places, legs, onRun, onSaveLeg }) {
   const [open, setOpen] = useState(false)
+  const [kind, setKind] = useState('spot')
+  const close = () => setOpen(false)
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="flex min-h-12 w-full items-center justify-center gap-1 rounded-2xl border border-dashed border-blush-300 bg-white/50 text-sm font-medium text-rose-deep transition-colors hover:bg-white"
+        onClick={() => setOpen(true)}
+      >
+        <PlusIcon /> 新增行程<span className="text-xs text-ink-soft">（景點・餐廳・交通）</span>
+      </button>
+    )
+  return (
+    <div className={`animate-tab-in space-y-3 rounded-2xl border p-3 ${ADD_KINDS[kind].tone}`}>
+      <p className="text-sm font-bold text-ink">要加什麼到 Day {day}？</p>
+      <div role="radiogroup" aria-label="要新增的類型" className="grid grid-cols-3 gap-1.5">
+        {Object.entries(ADD_KINDS).map(([key, { text }]) => (
+          <button
+            key={key}
+            type="button"
+            role="radio"
+            aria-checked={kind === key}
+            className={`min-h-11 rounded-2xl text-sm font-bold transition-colors ${
+              kind === key ? `${STOP_KINDS[key].dot} text-white shadow-card` : 'bg-white/90 text-ink ring-1 ring-blush-100 hover:bg-white'
+            }`}
+            onClick={() => setKind(key)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      {kind === 'transport' ? (
+        <AddRide goal={goal} items={items} day={day} places={places} legs={legs} onRun={onRun} onSaveLeg={onSaveLeg} onClose={close} />
+      ) : (
+        <AddByName kind={kind} goal={goal} items={items} day={day} onRun={onRun} onClose={close} />
+      )}
+    </div>
+  )
+}
+
+// 用名稱新增景點或餐廳：可一次輸入多個，只輸入一個時可以填時間（依時間排進時間軸）
+function AddByName({ kind, goal, items, day, onRun, onClose }) {
   const [text, setText] = useState('')
-  const preview = text.trim() ? parsePool(text, { cities: goal.cities ?? [], countryCode: goal.countryCode }) : []
+  const [time, setTime] = useState('')
+  // 選了餐廳就一律當餐廳；選景點時仍辨識得出住宿、車站與寄放行李（例如「蘇州站」）
+  const preview = (text.trim() ? parsePool(text, { cities: goal.cities ?? [], countryCode: goal.countryCode }) : []).map((place) =>
+    kind === 'food' || place.kind === 'food' ? { ...place, kind } : place,
+  )
   const room = Math.max(0, MAX_STOPS - items.length)
+  const single = preview.length === 1 && preview[0].kind !== 'stay'
 
   function add(event) {
     event.preventDefault()
@@ -1486,51 +1550,46 @@ function AddPlace({ goal, items, day, onRun }) {
         const city = place.city || cityOfDay(next, day)
         // 住宿：這天還沒有住宿就設成今晚住宿，否則當成一般行程
         if (place.kind === 'stay' && !stayOfDay(next, day).stay) next = withStay(next, day, place)
-        else next = [...next, { ...place, id: newStopId(), kind: place.kind === 'stay' ? 'spot' : place.kind, day, ...(city && { city }) }]
+        else {
+          const card = { ...place, id: newStopId(), kind: place.kind === 'stay' ? 'spot' : place.kind, day, ...(city && { city }) }
+          next = single && time ? insertByTime(next, day, { ...card, time }) : [...next, card]
+        }
       }
       return next
-    }, '沒有加入成功，請再試一次。').then((ok) => {
-      if (!ok) return
-      setText('')
-      setOpen(false)
-    })
+    }, '沒有加入成功，請再試一次。').then((ok) => ok && onClose())
   }
 
-  if (!open)
-    return (
-      <button
-        type="button"
-        className="flex min-h-11 w-full items-center justify-center gap-1 rounded-2xl border border-dashed border-blush-300 bg-white/50 text-sm font-medium text-rose-deep transition-colors hover:bg-white"
-        onClick={() => setOpen(true)}
-      >
-        <PlusIcon /> 新增行程
-      </button>
-    )
   return (
-    <form className="animate-tab-in space-y-2 rounded-2xl border border-blush-200 bg-white/80 p-3" onSubmit={add}>
-      <label className="block text-xs font-medium text-ink-soft" htmlFor={`add-place-${day}`}>
-        加到 Day {day}（可一次輸入多個，用「、」或換行分隔）
+    <form className="space-y-2.5" onSubmit={add}>
+      <label className="block text-xs text-ink-soft">
+        {kind === 'food' ? '餐廳' : '景點'}名稱（可一次輸入多個，用「、」分隔）
+        <input
+          className="field mt-1 min-h-11 w-full min-w-0 text-sm"
+          value={text}
+          maxLength={300}
+          onChange={(event) => setText(event.target.value)}
+          placeholder={ADD_KINDS[kind].hint}
+        />
       </label>
-      <input
-        id={`add-place-${day}`}
-        className="field min-h-10 w-full min-w-0 text-sm"
-        value={text}
-        maxLength={300}
-        autoFocus
-        onChange={(event) => setText(event.target.value)}
-        placeholder="例如：武康大樓、南翔小籠、上海雲和夜泊飯店"
-      />
-      {preview.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {preview.map((place, index) => (
-            <span key={`${place.name}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-blush-50 px-2 py-0.5 text-xs ring-1 ring-blush-100">
-              {STOP_KINDS[place.kind].icon} {place.name}
-            </span>
-          ))}
-        </div>
+      {single ? (
+        <label className="block text-xs text-ink-soft">
+          幾點去（選填，沒填就放最後）
+          <input type="time" className="field mt-1 min-h-11 w-full min-w-0 text-sm" value={time} onChange={(event) => setTime(event.target.value)} />
+        </label>
+      ) : (
+        preview.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {preview.map((place, index) => (
+              <span key={`${place.name}-${index}`} className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-xs ring-1 ring-blush-100">
+                {STOP_KINDS[place.kind].icon} {place.name}
+              </span>
+            ))}
+          </div>
+        )
       )}
+      {kind === 'food' && !text && <p className="text-[11px] text-ink-soft">還沒決定吃什麼？下面的「🍴 一鍵找美食」可以推薦附近的店。</p>}
       <div className="flex gap-2">
-        <button type="button" className="btn btn-secondary min-h-10 px-4 text-sm" onClick={() => setOpen(false)}>
+        <button type="button" className="btn btn-secondary min-h-10 px-4 text-sm" onClick={onClose}>
           取消
         </button>
         <button type="submit" className="btn btn-primary min-h-10 flex-1 text-sm" disabled={preview.length === 0 || room === 0}>
@@ -2277,11 +2336,30 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
     const start = from(index)
     const place = shown[index]
     const city = cityOfPoint(start)
-    if (!start || place.kind === 'transport' && start.kind === 'transport') return null
+    if (!start || rideBetween(start, place) || (place.kind === 'transport' && start.kind === 'transport')) return null
     const km = estimateLeg(start, place, mode, roadKm(start, place))?.km ?? null
     if (!needsDepartureStation(city, place, km)) return null
     return <StationPrompt city={city} onAdd={(name) => run((latest) => withStationBefore(latest, place.id, name, city), '車站沒有加入成功，請再試一次。')} />
   }
+  // 這一段怎麼搭（火車、地鐵…）存在行程卡片上：ride 為到這張卡片，rideOut 為最後一站回住宿或去機場
+  const saveRide = (place, link, other) => (ride) =>
+    run(
+      (latest) =>
+        latest.map((item) => {
+          if (item.id === place.id) return applyChanges(item, rideChange(link, other.id, ride))
+          // 前一站留著對不上的舊安排（順序改過）時一起清掉
+          return link === 'ride' && item.id === other.id && item.rideOut ? applyChanges(item, { rideOut: undefined }) : item
+        }),
+      '交通沒有儲存成功，請再試一次。',
+    )
+  const lastPlace = places.at(-1)
+  const finish = lastPlace && (airportBack ?? endStay)
+  const rideLegs = [
+    ...shown.map((to, index) => ({ from: from(index), to, save: from(index) && saveRide(places[index], 'ride', from(index)) })),
+    ...(finish ? [{ from: shown.at(-1), to: finish, save: saveRide(lastPlace, 'rideOut', finish) }] : []),
+  ]
+    .filter((leg) => leg.from)
+    .map(({ from: a, to: b, save: onSave }) => ({ key: `${a.id}|${b.id}`, label: `${a.name} → ${b.name}`, ride: rideBetween(a, b), save: onSave }))
   const startLabel = airportOut ? `✈️ 從 ${airportOut.name} 出發` : ''
   // 時間軸最後：最後一站回到今晚住宿的交通
   const endFrom = endStay && shown.at(-1)
@@ -2294,7 +2372,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
             minutes: sum.minutes + leg.minutes,
             legs: sum.legs + 1,
             maxKm: Math.max(sum.maxKm, leg.km),
-            straight: sum.straight || (!leg.road && !leg.walk),
+            straight: sum.straight || (!leg.road && !leg.walk && !leg.planned),
           }
         : sum
     },
@@ -2558,6 +2636,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                                 fix={legFix(from(index), shown[index])}
                                 waiting={waitingShop(from(index), shown[index])}
                                 onFix={fixAddress}
+                                onRide={saveRide(place, 'ride', from(index))}
                               />
                             )
                           }
@@ -2588,6 +2667,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                         fix={legFix(endFrom, endStay)}
                         waiting={waitingShop(endFrom, endStay)}
                         onFix={fixAddress}
+                        onRide={saveRide(lastPlace, 'rideOut', endStay)}
                       />
                     )}
                     <HotelStop
@@ -2601,7 +2681,16 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                 )}
                 </div>
 
-                <AddPlace goal={goal} items={items} day={day} onRun={run} />
+                <AddPlace
+                  key={`add-${day}`}
+                  goal={goal}
+                  items={items}
+                  day={day}
+                  places={places}
+                  legs={rideLegs}
+                  onRun={run}
+                  onSaveLeg={(key, ride) => rideLegs.find((leg) => leg.key === key).save(ride)}
+                />
                 <HotelStopAdder key={`hotel-${day}`} items={items} day={day} stays={[stay, startStay]} onRun={run} />
 
                 <FoodExplorer key={day} goal={goal} engine={engine} items={items} day={day} onRun={run} />
@@ -2617,6 +2706,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                     mode={mode}
                     transit={mode === 'transit' && lastStop && backFlight.transit?.from === lastStop.id ? backFlight.transit : null}
                     panel={flightAt === 'departure'}
+                    onRide={lastPlace && airportBack ? saveRide(lastPlace, 'rideOut', airportBack) : undefined}
                     onToggle={() => setFlightAt((at) => (at === 'departure' ? null : 'departure'))}
                   />
                 )}

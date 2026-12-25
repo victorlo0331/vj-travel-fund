@@ -1,5 +1,6 @@
 import { toSimplified } from './address.js'
 import { cityOptions, sameCity } from './cities.js'
+import { RIDE_TYPES, cleanRide, rideBetween, rideMinutes } from './rides.js'
 
 // 行程規劃器：每個旅遊目標一份分天行程，存在 tripItineraries/{goalId}.items（上限需與 firestore.rules 一致）。
 // items 是一個平面清單，順序就是畫面順序：
@@ -10,6 +11,7 @@ import { cityOptions, sameCity } from './cities.js'
 // - { kind: 'flight' } 與 { kind: 'guide' }：航班與入境備忘錄，見 src/lib/flights.js
 // 共同欄位：id、name、note?、city?、address?（詳細地址，定位與導航優先使用）、lat?、lng?
 // 行程卡片可帶 transit?: { from, route, schedule?, payment?, fare? }：AI 給的「從 from 這一站到這裡」的大眾運輸資訊，from 對不上（順序變了）時不顯示
+// 行程卡片可帶 ride?／rideOut?：使用者自己安排的火車、地鐵等交通，格式見 src/lib/rides.js
 // 行程卡片可帶 timing?: 網路評價時段（最佳、人少、避開、公休、來源），格式見下方「網路評價時段」；名稱或城市改了就清掉
 export const MAX_STOPS = 50
 export const MAX_STOP_NAME = 40
@@ -262,6 +264,44 @@ export function withStationBefore(items, beforeId, name, city) {
   return [...items.slice(0, at), card, ...items.slice(at)]
 }
 
+// 車站所在城市：名稱裡有旅程城市就用，其次查已收錄的主要車站，都沒有時用 fallback
+export function cityOfStation(name, cities, fallback = '') {
+  const known = Object.keys(CITY_STATIONS).find((city) => CITY_STATIONS[city].includes(name.trim()))
+  return guessCity(name, cities) ?? known ?? fallback
+}
+
+// 加一段火車或船：在時間軸加上「上車站、下車站」兩張相連的交通卡片，車次與時間記在下車站的 ride。
+// trip：{ type, board, alight, line?, depart?, arrive? }；after：'auto'（依出發時間，沒填就放最後）、'first' 或某張卡片的 id。
+// 前後已經有同名的車站卡片時直接沿用，不重複新增
+export function withRailTrip(items, day, trip, { after = 'auto', cityOf = (_, fallback) => fallback } = {}) {
+  const [board, alight] = [trip.board, trip.alight].map((name) => name.trim().slice(0, MAX_STOP_NAME))
+  const places = placesOfDay(items, day)
+  const isStation = (place, name) => place?.kind === 'transport' && place.name.trim() === name
+  const pair = places.findIndex((place, index) => isStation(place, board) && isStation(places[index + 1], alight) && !places[index + 1].ride)
+  const later = trip.depart ? places.findIndex((place) => place.time && place.time > trip.depart) : -1
+  const picked = places.findIndex((place) => place.id === after)
+  const index = pair >= 0 ? pair + 1 : after === 'first' ? 0 : picked >= 0 ? picked + 1 : later >= 0 ? later : places.length
+  const previous = places[index - 1]
+  const next = places[index]
+  const today = cityOfDay(items, day)
+  const station = (name, time, fallback) => {
+    const city = cityOf(name, fallback)
+    return { id: newStopId(), kind: 'transport', name, day, ...(time && { time }), ...(city && { city }) }
+  }
+  const start = isStation(previous, board)
+    ? { ...previous, ...(!previous.time && trip.depart && { time: trip.depart }) }
+    : station(board, trip.depart, previous?.city || (index === 0 && cityOfDay(items, day - 1)) || today)
+  const end = {
+    ...(isStation(next, alight) ? next : station(alight, trip.arrive, today)),
+    ride: cleanRide({ ...trip, board: '', alight: '', from: start.id }, 'from'),
+  }
+  if (!end.time && trip.arrive) end.time = trip.arrive
+  const kept = items.map((item) => (item.id === start.id ? start : item.id === end.id ? end : item))
+  const added = [start, end].filter(({ id }) => !items.some((item) => item.id === id))
+  const at = next ? items.indexOf(next) : previous ? items.indexOf(previous) + 1 : items.length
+  return withDays([...kept.slice(0, at), ...added, ...kept.slice(at)], day)
+}
+
 // 手動定位（貼上經緯度或地圖網址）：寫入該項目，並同步給同名、還沒定位的住宿與行程卡片；
 // 寄放行李／辦理入住的卡片會透過 resolvePlace 自動沿用住宿的新座標
 export function locateItems(items, id, point) {
@@ -334,14 +374,25 @@ const WALK_KM = 1.2
 
 // 估算相鄰兩站的路程。roadKm 為真實道路距離（OSRM，可省略，省略時以直線距離 × 繞路倍率估算）。
 // 還沒定位的站點回傳 null，畫面改顯示提示；同一地點回傳 { same: true, minutes: 0 }。
-export function estimateLeg(from, to, modeKey, roadKm) {
+// 使用者安排了這一段的交通（ride）時改用它的交通方式，填了出發與抵達時間就以實際時間為準（還沒定位時 km 為 null）。
+export function estimateLeg(from, to, dayMode, roadKm) {
+  const ride = rideBetween(from, to)
+  if (ride) {
+    const planned = rideMinutes(ride)
+    const guess = estimatePath(from, to, RIDE_TYPES[ride.type].mode, roadKm, true)
+    if (planned === null) return guess && { ...guess, ride, tip: '' }
+    return { km: null, road: false, ...guess, minutes: planned, planned: true, ride, tip: '' }
+  }
+  return estimatePath(from, to, dayMode, roadKm)
+}
+function estimatePath(from, to, modeKey, roadKm, chosen = false) {
   if (!hasPoint(from) || !hasPoint(to)) return null
   const straight = haversine(from, to)
-  if (straight < SAME_PLACE_KM) return { km: straight, minutes: 0, same: true, tip: '' }
+  if (straight < SAME_PLACE_KM && !chosen) return { km: straight, minutes: 0, same: true, tip: '' }
   const mode = TRAVEL_MODES[modeKey] ?? TRAVEL_MODES[DEFAULT_MODE]
   const road = Number.isFinite(roadKm) && roadKm > 0
   const km = road ? roadKm : straight * mode.detour
-  if (modeKey === 'transit' && km < WALK_KM) {
+  if (modeKey === 'transit' && km < WALK_KM && !chosen) {
     const minutes = Math.max(1, Math.round((km / TRAVEL_MODES.walking.speed[0]) * 60))
     return { km, minutes, road, walk: true, tip: '距離很近，建議直接步行 🌸' }
   }

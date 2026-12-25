@@ -50,6 +50,7 @@ import {
   formatRange,
   weekdayOf,
 } from './itinerary.js'
+import { rideText } from './rides.js'
 import {
   alignRequests,
   describeRequests,
@@ -287,7 +288,7 @@ function luggageRules(countryCode) {
 function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }) {
   const list = places.map(
     (place, index) =>
-      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}${timingText(place.timing)}`,
+      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}${timingText(place.timing)}${place.ride ? ` [旅客已安排搭乘抵達：${rideText(place.ride)}，請保留這段交通與時間]` : ''}`,
   )
   const timed = places.some((place) => timingText(place.timing))
   return [
