@@ -72,7 +72,7 @@ export function useSwipeCard(start, onMoving) {
     notify.current = onMoving
   })
 
-  // 前後兩張高度不同時（例如去過的旅程比較多），外框平順地變高變矮
+  // 前後兩張高度不同時（例如解鎖它的旅程比較多），外框平順地變高變矮
   useLayoutEffect(() => {
     if (!trackRef.current.style.transform) place(0)
     const from = height.current
