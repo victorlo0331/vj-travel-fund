@@ -57,24 +57,18 @@ import {
   HOTEL_STOP_ACTIONS,
   stayOfDay,
   withDays,
-  TIMING_KINDS,
   formatRange,
   hasTimingData,
   timingAlerts,
-  timingStale,
-  withTiming,
 } from '../lib/itinerary.js'
 import {
   AI_LOGIC_CONSOLE,
   APP_CHECK_CONSOLE,
   FALLBACK_REASONS,
-  TIMING_REASONS,
-  analyzeTiming,
   applySchedule,
   MAX_TRIP_IMAGES,
   imagePartOf,
   importTripImages,
-  optimizeDay,
   planSchedule,
 } from '../lib/aiPlanner.js'
 import { applyChanges, changeItems, removeItem, saveStopPoint, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
@@ -146,24 +140,6 @@ function writeGems(goalId, gems) {
   }
 }
 
-// ---- 網路評價時段的查詢依據：Google 搜尋建議與來源記在這台裝置（每個旅程、每一天） ----
-const EVIDENCE_KEY = 'vj_timing_evidence'
-function readEvidence(goalId) {
-  try {
-    return JSON.parse(localStorage.getItem(EVIDENCE_KEY))?.[goalId] ?? {}
-  } catch {
-    return {}
-  }
-}
-function writeEvidence(goalId, evidence) {
-  try {
-    const all = JSON.parse(localStorage.getItem(EVIDENCE_KEY)) ?? {}
-    localStorage.setItem(EVIDENCE_KEY, JSON.stringify({ ...all, [goalId]: evidence }))
-  } catch {
-    // 無法儲存時只在這次使用
-  }
-}
-
 // 「住宿待確認（…）」被排成一般行程卡片時，換成當天的待確認住宿
 function promoteToStay(items, id, day) {
   const place = items.find((item) => item.id === id)
@@ -188,7 +164,6 @@ function withStay(items, day, { name, pending, note, address, lat, lng }) {
   return moveToDay([...items, stay], stay.id, day)
 }
 
-// 最佳化只帶回時間、停留與錯峰建議
 // 時間軸上所有卡片共用的外型：分類底色＋左側色條
 const CARD_SHAPE = 'rounded-2xl border border-l-[6px]'
 const KIND_CARD = Object.fromEntries(Object.entries(STOP_KINDS).map(([kind, { card }]) => [kind, `${CARD_SHAPE} ${card}`]))
@@ -408,8 +383,6 @@ function flightWarning(place, arrival, departure) {
   return ''
 }
 
-const pick = ({ time, duration, bestTimeTip }) => ({ ...(time && { time }), ...(duration && { duration }), ...(bestTimeTip && { bestTimeTip }) })
-
 // 'YYYY-MM-DD' → '4/16（五）'
 const dateLabel = (date) => {
   const [year, month, day] = date.split('-').map(Number)
@@ -436,6 +409,24 @@ function Segmented({ label, options, value, onChange, name, stretch = false, wra
         </label>
       ))}
     </div>
+  )
+}
+
+// 交通方式：膠囊顯示目前的方式，點開選擇，不佔一整列
+function ModeSelect({ mode, onChange }) {
+  const text = ({ icon, label }) => `${icon} ${label.split('／')[0]}`
+  return (
+    <label className="relative inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-ride-line bg-ride-soft px-3.5 text-xs font-medium text-ride has-focus-visible:outline-2 has-focus-visible:outline-rose-deep">
+      {text(TRAVEL_MODES[mode])}
+      <span aria-hidden="true">▾</span>
+      <select aria-label="交通方式" className="absolute inset-0 cursor-pointer text-base opacity-0" value={mode} onChange={(event) => onChange(event.target.value)}>
+        {Object.entries(TRAVEL_MODES).map(([key, value]) => (
+          <option key={key} value={key}>
+            {text(value)}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 
@@ -1408,56 +1399,6 @@ function TimingLine({ timing }) {
   )
 }
 
-// Google 搜尋建議：依規定原樣顯示 renderedContent，放在沙盒 iframe 裡隔離（不執行腳本、不接觸本頁），連結開新分頁
-function SearchSuggestions({ html }) {
-  const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>body{margin:0}</style></head><body>${html}</body></html>`
-  return (
-    <iframe
-      title="Google 搜尋建議"
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-      srcDoc={doc}
-      referrerPolicy="no-referrer"
-      className="h-20 w-full rounded-xl border-0 bg-white"
-    />
-  )
-}
-
-// 「🔎 查詢依據」：這一天最近一次查詢的 Google 搜尋建議、搜尋字詞與來源
-function TimingEvidence({ evidence }) {
-  const [open, setOpen] = useState(true)
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-2xl border border-white/80 bg-white/60 px-3 py-2 text-xs shadow-card">
-      <summary className="cursor-pointer font-bold text-rose-deeper">
-        🔎 查詢依據
-        <span className="ml-1 font-normal text-ink-soft">
-          {evidence.date || `Day ${evidence.day}`} · {evidence.grounded ? 'Google 搜尋' : 'AI 推測'}
-        </span>
-      </summary>
-      <div className="mt-2 space-y-2 leading-relaxed text-ink-soft">
-        {evidence.grounded ? (
-          <p>時段依這次 Google 搜尋到的評價、官方網站與旅遊網站整理，實際以現場公告為準。</p>
-        ) : (
-          <p className="text-amber-deep">🤖 AI 推測，未找到網路依據：這次沒有實際搜尋網路，時段僅供參考。</p>
-        )}
-        {evidence.renderedContent && <SearchSuggestions html={evidence.renderedContent} />}
-        {evidence.queries?.length > 0 && <p>搜尋字詞：{evidence.queries.join('、')}</p>}
-        {evidence.sources?.length > 0 && (
-          <ul className="space-y-0.5">
-            {evidence.sources.map((source) => (
-              <li key={source.uri} className="min-w-0 truncate">
-                🔗{' '}
-                <a href={source.uri} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-rose-deep">
-                  {source.title || source.uri}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </details>
-  )
-}
-
 function ReasonBox({ result }) {
   const ai = useAiStatus()
   if (!result?.reason) return null
@@ -1868,7 +1809,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
   // 旅程標題下方的導覽框顯示 🧸 微縮模型或 🗺️ 路線地圖（記在這台裝置）；地圖第一次切過去才載入，之後兩者都保留不卸載
   // 當日的住宿、城市與刪除這天收在工具列的「🏨」按鈕裡
   const [dayPanel, setDayPanel] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
   const [aiPick, setAiPick] = useState(null) // AI 排程面板：null 為預設（還沒排行程時展開）
   const [view, setView] = useState(() => (readGuideView() === 'map' ? 'map' : 'model'))
   const [mapSeen, setMapSeen] = useState(view === 'map')
@@ -1900,12 +1840,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
     setFollow(false)
     setActiveId(id)
   }, [])
-  const [optimizing, setOptimizing] = useState(false)
-  const optimizingRef = useRef(false)
-  const [analyzing, setAnalyzing] = useState(false)
-  const analyzingRef = useRef(false)
-  const [evidence, setEvidence] = useState(() => readEvidence(goal.id))
-  const ai = useAiStatus()
   const [gems, setGems] = useState(() => readGems(goal.id))
   const [confirmDelete, setConfirmDelete] = useState(false)
   const asked = useRef(new Set())
@@ -1917,9 +1851,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
     setNotice(null)
     setSelected(1)
     setAiPick(null)
-    setToolsOpen(false)
     setGems(readGems(goal.id))
-    setEvidence(readEvidence(goal.id))
     return subscribeItinerary(goal.id, setData, (cause) => {
       console.error('[行程規劃器]', cause.code, cause.message)
       setFailed(true)
@@ -1958,10 +1890,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
   const shown = useMemo(() => places.map((place) => resolvePlace(items, place)), [items, places])
   // 這一天的日期（判斷公休日用）：去程抵達日或出發日＋(Day−1)，都沒有時為空字串
   const date = tripDateOf(items, day, goal.departureDate)
-  // 可以查網路評價時段的站點（景點與美食；交通、寄放行李、待選店家不查）
-  const timingTargets = places.filter((place) => TIMING_KINDS.includes(place.kind) && !isAirportStop(place) && !isPlaceholderStop(place))
-  const timingFresh = timingTargets.length > 0 && timingTargets.every((place) => !timingStale(place))
-
   // 去程抵達與回程出發的機場：用名稱定位（結果快取在這台裝置），當作 Day 1 的起點與最後一天的終點
   const [airportPoints, setAirportPoints] = useState({})
   const airportAsked = useRef(new Set())
@@ -2201,78 +2129,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
     if (target < 0 || target >= ids.length) return
     ;[ids[index], ids[target]] = [ids[target], ids[index]]
     run((latest) => reorderDay(latest, day, ids), '新順序沒有儲存成功，請再調整一次。')
-  }
-
-  async function optimize() {
-    if (ai.locked || optimizingRef.current) return
-    optimizingRef.current = true
-    setOptimizing(true)
-    setNotice(null)
-    try {
-      const result = await optimizeDay(items, day, { goal, engine, mode })
-      const ordered = placesOfDay(result.items, day)
-      const byId = Object.fromEntries(ordered.map((place) => [place.id, place]))
-      const ok = await run(
-        (latest) =>
-          reorderDay(
-            latest,
-            day,
-            ordered.map(({ id }) => id),
-          ).map((item) => (item.day === day && byId[item.id] ? { ...item, ...pick(byId[item.id]) } : item)),
-        '最佳化結果沒有儲存成功，請再試一次。',
-      )
-      if (!ok) return
-      if (result.gems.length) saveGems({ ...gems, [day]: result.gems })
-      setNotice({ ...result, title: result.source === 'ai' ? (result.cached ? '♻️ 已沿用相同條件的 AI 建議重排本日順序' : '🪄 已依 AI 建議重排本日順序') : '🧭 已依距離重排本日順序' })
-    } finally {
-      optimizingRef.current = false
-      setOptimizing(false)
-    }
-  }
-
-  // 🔎 查網路評價時段：只查還沒查過或超過 30 天的站點，結果寫回行程（兩人共用）
-  async function analyze() {
-    if (ai.locked || ai.wait || analyzingRef.current) return
-    analyzingRef.current = true
-    setAnalyzing(true)
-    setNotice(null)
-    try {
-      const result = await analyzeTiming(items, day, { goal })
-      const updates = Object.values(result.updates)
-      if (updates.length) {
-        const ok = await run((latest) => withTiming(latest, result.updates), '網路評價時段沒有儲存成功，請再試一次。')
-        if (!ok) return
-      }
-      if (result.evidence) {
-        const next = { ...evidence, [day]: result.evidence }
-        setEvidence(next)
-        writeEvidence(goal.id, next)
-      }
-      const found = updates.filter(({ timing }) => hasTimingData(timing)).length
-      const title = {
-        none: '✅ 這天的站點都查過了',
-        cache: '♻️ 已沿用這台裝置查過的時段資料',
-        grounded: `🔎 已依網路評價整理 ${updates.length} 個站點的時段`,
-        ai: `🤖 已整理 ${updates.length} 個站點的時段（AI 推測，未找到網路依據）`,
-        local: '🔎 這次沒有查成功',
-      }[result.source]
-      const summary =
-        result.source === 'none'
-          ? '30 天內查過的站點不會重複查詢；改了名稱或城市的站點會重新查。'
-          : result.source === 'local'
-            ? result.fromCache
-              ? `已先沿用 ${result.fromCache} 個查過的站點。`
-              : ''
-            : `${found ? `${found} 個站點有時段資料` : '沒有找到明確的時段資料'}，點卡片上的時段看建議與來源；想依時段重排可以按「🪄 本日順路最佳化」。`
-      setNotice({
-        title,
-        summary,
-        ...(result.reason && { reason: result.reason, errorCode: result.errorCode, reasonText: TIMING_REASONS[result.reason] ?? TIMING_REASONS.unavailable }),
-      })
-    } finally {
-      analyzingRef.current = false
-      setAnalyzing(false)
-    }
   }
 
   async function applyPlan(plan) {
@@ -2547,7 +2403,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
             />
             {flightPanel('top')}
 
-            {/* 當天重點：哪一天、在哪裡、幾個地點、幾點開始、交通多久；工具與住宿設定收在兩顆按鈕裡 */}
+            {/* 當天重點：哪一天、在哪裡、幾個地點、幾點開始、交通多久；住宿設定收在「🏨」按鈕裡，右邊切換交通方式 */}
             {dayCount > 0 && (
               <div className="space-y-2.5">
                 <div className="px-1">
@@ -2578,17 +2434,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                     <span className="truncate">🏨 {stay ? (stay.pending ? '住宿待確認' : stay.name) : '設定住宿'}</span>
                     <span aria-hidden="true">{dayPanel ? '▴' : '▾'}</span>
                   </button>
-                  {scheduled && (
-                    <button
-                      type="button"
-                      aria-expanded={toolsOpen}
-                      className="flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-full border border-gold-light bg-white px-3.5 text-xs font-medium text-rose-deep hover:bg-blush-50"
-                      onClick={() => setToolsOpen((open) => !open)}
-                    >
-                      {optimizing ? '最佳化中…' : analyzing ? '查詢中…' : '🪄 調整行程'}
-                      <span aria-hidden="true">{toolsOpen ? '▴' : '▾'}</span>
-                    </button>
-                  )}
+                  <ModeSelect mode={mode} onChange={(key) => save(() => setTravelMode(goal.id, key))} />
                 </div>
                 {dayPanel && (
                   <div className="animate-tab-in space-y-2.5 rounded-2xl border border-white/80 bg-white/60 p-3 shadow-card">
@@ -2622,39 +2468,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                     <TransitNote total={total} mode={mode} engine={engine} countryCode={goal.countryCode} />
                   </div>
                 )}
-                {/* 調整行程的工具：交通方式、本日順路最佳化、查網路評價時段 */}
-                {scheduled && toolsOpen && (
-                  <div className="animate-tab-in flex flex-wrap items-center gap-2">
-                    <Segmented
-                      label="交通方式"
-                      name={`mode-${goal.id}`}
-                      stretch
-                      value={mode}
-                      onChange={(key) => save(() => setTravelMode(goal.id, key))}
-                      options={Object.entries(TRAVEL_MODES).map(([key, { icon, label }]) => ({ key, text: `${icon} ${label.split('／')[0]}` }))}
-                    />
-                    {/* 手機上兩顆按鈕平分整行，與上方交通方式切換同寬 */}
-                    <div className="flex w-full gap-2 sm:contents">
-                    <button
-                      type="button"
-                      className="btn min-h-10 flex-1 bg-linear-to-r from-rose-deep to-gold px-3 text-sm text-white shadow-card disabled:opacity-50 sm:flex-none"
-                      disabled={optimizing || ai.locked || places.length < 2}
-                      onClick={optimize}
-                    >
-                      {optimizing ? '最佳化中…' : aiWaitLabel(ai, '依距離排序') || '🪄 本日順路最佳化'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary min-h-10 flex-1 px-3 text-sm sm:flex-none"
-                      disabled={analyzing || ai.locked || ai.wait > 0 || timingTargets.length === 0}
-                      title={timingFresh ? '這天的站點 30 天內都查過了' : '依網路上的真實評價查詢最佳造訪時段、人少時段與公休日'}
-                      onClick={analyze}
-                    >
-                      {analyzing ? '查詢中…（約 10～20 秒）' : aiWaitLabel(ai, '稍後再查') || '🔎 查網路評價時段'}
-                    </button>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 
@@ -2680,8 +2493,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
               </div>
             ) : (
               <div key={day} className="animate-tab-in space-y-3">
-                {evidence[day] && <TimingEvidence key={evidence[day].at} evidence={evidence[day]} />}
-
                 {arrival && (
                   <ArrivalCard
                     flight={outFlight}
