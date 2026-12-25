@@ -1108,6 +1108,48 @@ export const SWATCHES = {
   gaWicker: ['#B98A62', 'matte'],
   gaWickerLight: ['#CDA27A', 'matte'],
   gaWickerDeep: ['#9A6F4E', 'matte'],
+  // 山林步道
+  trGrass: ['#A5A67C', 'matte'],
+  trGrassLight: ['#B4B28A', 'matte'],
+  trGrassDeep: ['#8F9269', 'matte'],
+  trBlade: ['#9DA073', 'matte'],
+  trBladeLight: ['#B3B488', 'matte'],
+  trBladeDeep: ['#868C60', 'matte'],
+  trBed: ['#8FA79E', 'matte'],
+  trSand: ['#D2BBA6', 'matte'],
+  trEarth: ['#CDB19A', 'matte'],
+  trEarthDeep: ['#B1927D', 'matte'],
+  trWater: ['#649C9C', 'lagoon'],
+  trSoil: ['#DDAEA8', 'matte'],
+  trSoilLight: ['#E6C1B9', 'matte'],
+  trSoilDeep: ['#CF9C98', 'matte'],
+  trFir: ['#7FA088', 'matte'],
+  trFirLight: ['#92B199', 'matte'],
+  trFirDeep: ['#6A8B76', 'matte'],
+  trOlive: ['#A3A878', 'matte'],
+  trOliveLight: ['#B5B98C', 'matte'],
+  trOliveDeep: ['#8C9266', 'matte'],
+  trRoseFir: ['#D29B99', 'matte'],
+  trRoseFirLight: ['#DFB0AC', 'matte'],
+  trRoseFirDeep: ['#BD8586', 'matte'],
+  trLeaf: ['#A0AC80', 'matte'],
+  trLeafLight: ['#B4BD95', 'matte'],
+  trLeafDeep: ['#7F8C63', 'matte'],
+  trTan: ['#C3B08C', 'matte'],
+  trTanLight: ['#D4C4A2', 'matte'],
+  trTanDeep: ['#A8946F', 'matte'],
+  trPlank: ['#B08873', 'matte'],
+  trPlankLight: ['#C6A08A', 'matte'],
+  trPlankDeep: ['#966F5D', 'matte'],
+  trLog: ['#8F6A5A', 'matte'],
+  trRope: ['#C9AE90', 'matte'],
+  trCream: ['#E2CDB8', 'matte'],
+  trCreamLight: ['#EEDDCA', 'matte'],
+  trCreamDeep: ['#C9B09B', 'matte'],
+  trFrame: ['#A97377', 'matte'],
+  trRoof: ['#C5838A', 'matte'],
+  trRoofLight: ['#D3979C', 'matte'],
+  trRoofDeep: ['#AC6C75', 'matte'],
   // 底板風景（scenery.js）：玫瑰色虛線小徑、鼠尾草灰小石、浮雲、路燈燈罩
   trail: ['#DFA0AA', 'matte'],
   pebble: ['#C4C2AD', 'matte'],
@@ -1135,7 +1177,7 @@ const SOFT_OUTLINE_WIDTH = 0.0045
 // 極淡的水波：以模型座標算出細碎波紋，微微提亮波峰、讓波峰的反光較霧（不需要貼圖與 UV，零額外頂點）
 // 所有水面共用的時間（秒）：微縮導覽每幀更新，水波跟著慢慢流動
 export const RIPPLE_TIME = { value: 0 }
-const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'seaTealLight', 'seaTealMid', 'seaTeal', 'seaTealDeep', 'onsenWater', 'gaWater', 'uniLake', 'lagoonDeep'])
+const RIPPLE_TOKENS = new Set(['water', 'canal', 'pool', 'lake', 'jadePond', 'lagoon', 'resortPool', 'seaShallow', 'seaMid', 'seaDeep', 'basin', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'seaTealLight', 'seaTealMid', 'seaTeal', 'seaTealDeep', 'onsenWater', 'gaWater', 'trWater', 'uniLake', 'lagoonDeep'])
 // 水波的樣子：一般水面為零星柔和的光斑；大片河道為順著水流（x）拉長、互相交錯的細波紋
 const RIPPLES = {
   spots: `float ripple() {
@@ -1230,7 +1272,7 @@ export function createKit() {
     if (!materials.has(token)) {
       const [color, finish] = SWATCHES[token] ?? SWATCHES.cream
       const made = new MeshPhysicalMaterial({ color, ...FINISHES[finish] })
-      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'onsenWater' || token === 'gaWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
+      materials.set(token, own(token === 'aurora' ? auroraShader(made) : RIPPLE_TOKENS.has(token) ? rippleShader(made, token === 'resortPool' ? RIPPLES.tiles : token === 'reefWater' ? RIPPLES.reef : token.startsWith('sea') ? RIPPLES.waves : token === 'canal' || token === 'canLake' || token === 'uniLake' || token === 'lagoonDeep' || token === 'viewWater' || token === 'onsenWater' || token === 'gaWater' || token === 'trWater' || token === 'jadePond' ? RIPPLES.canal : RIPPLES.spots) : made))
     }
     return materials.get(token)
   }

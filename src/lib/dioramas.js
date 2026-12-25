@@ -31655,7 +31655,488 @@ function flowerGarden(b) {
   flutter(L, [[0.3, P + 0.28, -0.3], [0.5, P + 0.22, -0.36], [0.58, P + 0.3, -0.16], [0.36, P + 0.25, -0.12]], 'gaLilac', 0.7)
 }
 
+// ---------- 山林步道 ----------
+// 折線的左右側：回傳到折線的距離，沿行進方向的右手邊為正
+function signedEdge(points, n = 60) {
+  const line = smoothLine(points.map(([x, z]) => [x, 0, z]), n)
+  return remember((x, z) => {
+    let [best, sign] = [9, 1]
+    for (let i = 1; i < line.length; i += 1) {
+      const [p, q] = [line[i - 1], line[i]]
+      const [ux, uz] = [q.x - p.x, q.z - p.z]
+      const t = Math.min(1, Math.max(0, ((x - p.x) * ux + (z - p.z) * uz) / (ux * ux + uz * uz || 1)))
+      const [dx, dz] = [x - p.x - ux * t, z - p.z - uz * t]
+      const d = Math.hypot(dx, dz)
+      if (d < best) { best = d; sign = ux * dz - uz * dx > 0 ? 1 : -1 }
+    }
+    return best * sign
+  })
+}
+// 草葉：ok(x, z) 為真的地方才長；依小方格分開合併
+function turf(L, count, M, ok, height, tokens) {
+  const cells = new Map()
+  for (let i = 0; i < count; i += 1) {
+    const [x, z] = [(hash2(i, 1) - 0.5) * M * 2, (hash2(i, 2) - 0.5) * M * 2]
+    if (!ok(x, z)) continue
+    const [y, a, s] = [height(x, z), hash2(i, 3) * 6.28, 0.011 + hash2(i, 4) * 0.011]
+    const n = v3(Math.cos(a) * 0.2, 1, Math.sin(a) * 0.2).normalize()
+    const cell = `${Math.floor(x / 0.2)},${Math.floor(z / 0.2)}`
+    if (!cells.has(cell)) cells.set(cell, petalBins())
+    const bins = cells.get(cell)
+    for (const d of [0, 2.2]) {
+      const [u, w] = [v3(Math.cos(a + d) * 0.0042, 0, Math.sin(a + d) * 0.0042), v3(-Math.sin(a + d) * 0.005, s, Math.cos(a + d) * 0.005)]
+      const o = v3(x, y - 0.002, z)
+      const [p, q, t] = [o.clone().sub(u), o.clone().add(u), o.clone().add(w)]
+      bins.tri(tokens[i % 4], [p, q, t], [n])
+      bins.tri(tokens[i % 4], [q, p, t], [n])
+    }
+  }
+  cells.forEach((bins) => bins.done(L))
+}
+// 一層層裙襬般枝葉的冷杉：每層邊緣是一片片下垂的葉瓣
+const FIRS = { green: ['trFir', 'trFirLight', 'trFirDeep'], olive: ['trOlive', 'trOliveLight', 'trOliveDeep'], rose: ['trRoseFir', 'trRoseFirLight', 'trRoseFirDeep'] }
+const skirtFir = (L, [x, z], y, h, look = 'green', seed = 1) => withTag({ kind: 'prop' }, () => {
+  const T = placed(L, [x, y, z], seed)
+  T.fine(cyl(h * 0.026, h * 0.036, h * 0.3, 11), 'viewTrunk', [0, h * 0.15 - 0.004, 0])
+  const tiers = 7
+  for (let k = 0; k < tiers; k += 1) {
+    const t = k / (tiers - 1)
+    const r = h * (0.225 * (1 - t) ** 0.9 + 0.042)
+    const y0 = h * (0.19 + t * 0.64)
+    const rise = h * (0.21 - t * 0.04)
+    const lobes = Math.round(12 - t * 5)
+    const [nu, nv] = [lobes * 6, 6]
+    const [position, index] = [[], []]
+    const row = (at) => { for (let i = 0; i < nu; i += 1) position.push(...at(i / nu, Math.floor(i / 6))) }
+    for (let j = 0; j <= nv; j += 1) row((u, lobe) => {
+      const v = j / nv
+      const f = Math.abs(Math.sin(u * lobes * Math.PI)) ** 0.7 // 葉瓣：中間飽滿、兩瓣之間凹進去
+      const wild = 1 + (hash2(lobe, k * 7 + seed) - 0.5) * 0.1
+      const q = r * (0.05 + 0.95 * v ** 1.15) * (1 - (1 - f) * 0.2 * v * v) * (1 + (wild - 1) * v)
+      const a = u * Math.PI * 2 + k * 0.8
+      return [Math.cos(a) * q, y0 + rise * (1 - v ** 0.82) + h * (0.026 * (1 - f) * v * v - 0.012 * v ** 4), Math.sin(a) * q]
+    })
+    row((u) => { const a = u * Math.PI * 2 + k * 0.8; return [Math.cos(a) * r * 0.72, y0 + h * 0.014, Math.sin(a) * r * 0.72] })
+    row(() => [0, y0 + h * 0.045, 0])
+    for (let j = 0; j < nv + 2; j += 1) for (let i = 0; i < nu; i += 1) {
+      const [p, q, s, w] = [j * nu + i, j * nu + ((i + 1) % nu), (j + 1) * nu + i, (j + 1) * nu + ((i + 1) % nu)]
+      index.push(p, q, s, q, w, s)
+    }
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(position, 3))
+    g.setIndex(index)
+    g.computeVertexNormals()
+    T.fine(g, FIRS[look][k % 3 === 1 ? 1 : 0])
+  }
+  T.fine(cone(h * 0.02, h * 0.07, 10), FIRS[look][0], [0, h * 1.0, 0])
+})
+// 劈木矮欄：圓樁與兩道橫木，跟著地面起伏
+const trailFence = (L, points, height, h = 0.115) => withTag({ kind: 'prop' }, () => points.forEach(([x, z], i) => {
+  const y = height(x, z) + 0.002
+  L.fine(cyl(0.0112, 0.0128, h, 11), 'trLog', [x, y + h / 2, z])
+  L.fine(cyl(0.0085, 0.0112, 0.006, 11), 'trPlankLight', [x, y + h + 0.003, z])
+  if (!i) return
+  const [px, pz] = points[i - 1]
+  for (const k of [0.42, 0.8]) L.strut([px, height(px, pz) + h * k, pz], [x, y + h * k, z], 0.0075, i % 2 ? 'trPlank' : 'trPlankLight', false, 8)
+}))
+// 垂在岩壁上的藤蔓與崖邊的草叢
+const cliffVine = (bins, [x, y, z], [ox, oz], len, seed) => {
+  const n = Math.round(len / 0.009)
+  for (let i = 0; i < n; i += 1) {
+    const t = i / n
+    const c = v3(x + ox * (0.012 * Math.sin(t * 9 + seed)) - oz * Math.sin(t * 7 + seed) * 0.018 + (hash2(i, seed) - 0.5) * 0.022, y - t * len, z + oz * (0.012 * Math.sin(t * 9 + seed)) + ox * Math.sin(t * 7 + seed) * 0.018 + (hash2(i, seed + 1) - 0.5) * 0.022)
+    const [a, s] = [hash2(i, seed + 2) * 6.28, 0.0085 + hash2(i, seed + 3) * 0.004]
+    const [side, down] = [v3(-oz * Math.cos(a), Math.sin(a), ox * Math.cos(a)), v3(oz * Math.sin(a), Math.cos(a), -ox * Math.sin(a))]
+    const n0 = v3(ox, 0.45, oz).normalize()
+    const out = v3(ox, 0.2, oz)
+    const pts = [c.clone().addScaledVector(side, -s * 0.6).addScaledVector(out, 0.003), c.clone().addScaledVector(down, -s).addScaledVector(out, 0.002), c.clone().addScaledVector(side, s * 0.6).addScaledVector(out, 0.003), c.clone().addScaledVector(down, s).addScaledVector(out, 0.007)]
+    const token = ['trLeaf', 'trLeafDeep', 'trLeafLight'][i % 3]
+    for (const [p, q, r] of [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]]) bins.tri(token, [pts[p], pts[q], pts[r]], [n0])
+  }
+}
+const grassTuft = (bins, [x, y, z], size, seed) => {
+  for (let i = 0; i < 13; i += 1) {
+    const a = i * 2.4 + seed
+    const [s, lean] = [size * (0.65 + hash2(i, seed) * 0.5), 0.25 + hash2(i, seed + 1) * 0.55]
+    const o = v3(x + Math.cos(a) * 0.006, y, z + Math.sin(a) * 0.006)
+    const [d, u] = [v3(Math.cos(a), 0, Math.sin(a)), v3(-Math.sin(a) * 0.0036, 0, Math.cos(a) * 0.0036)]
+    const mid = o.clone().addScaledVector(d, s * lean * 0.4).add(v3(0, s * 0.62, 0))
+    const tip = o.clone().addScaledVector(d, s * lean).add(v3(0, s, 0))
+    const n = d.clone().multiplyScalar(0.3).add(v3(0, 1, 0)).normalize()
+    const [p, q, r, w] = [o.clone().sub(u), o.clone().add(u), mid.clone().add(u), mid.clone().sub(u)]
+    for (const f of [[p, q, r], [p, r, w], [w, r, tip], [r, q, p], [w, r, p], [tip, r, w]]) bins.tri(['trBlade', 'trBladeLight', 'trBladeDeep'][i % 3], f, [n])
+  }
+}
+// 繩索吊橋：一片片木板順著繩索下垂，兩側扶手繩與吊繩、兩端木樁
+function ropeBridge(L, a, c, width, sag) {
+  const w = Math.hypot(c[0] - a[0], c[2] - a[2])
+  const B = placed(L, [a[0], 0, a[2]], -Math.atan2(c[2] - a[2], c[0] - a[0]))
+  const y = (t, k = 1) => a[1] + (c[1] - a[1]) * t - Math.sin(t * Math.PI) * sag * k
+  const n = Math.round(w / 0.036)
+  for (let i = 0; i < n; i += 1) {
+    const [t0, t1] = [i / n, (i + 1) / n]
+    B.fine(rbox(w / n - 0.0055, 0.013, width - 0.024 + (hash2(i, 3) - 0.5) * 0.012, 0.003), ['trPlank', 'trPlankLight', 'trPlankDeep', 'trPlank'][Math.floor(hash2(i, 8) * 4)], [w * (t0 + t1) / 2, (y(t0) + y(t1)) / 2, 0], [0, (hash2(i, 5) - 0.5) * 0.05, Math.atan2(y(t1) - y(t0), w / n)])
+  }
+  for (const s of [-1, 1]) {
+    const z = s * width / 2
+    const rope = (h, k, r) => B.fine(new TubeGeometry(new CatmullRomCurve3(Array.from({ length: 21 }, (_, i) => v3(w * i / 20, y(i / 20, k) + h, z))), 40, r, 6), 'trRope')
+    rope(-0.004, 1, 0.0048)
+    rope(0.135, 1.25, 0.0052)
+    rope(0.068, 1.1, 0.0032)
+    for (let i = 1; i < 11; i += 1) B.strut([w * i / 11, y(i / 11), z], [w * i / 11, y(i / 11, 1.25) + 0.135, z], 0.0026, 'trRope', false, 5)
+    for (const t of [0, 1]) {
+      const px = t ? w + 0.012 : -0.012
+      B.fine(cyl(0.0165, 0.019, 0.236, 12), 'trLog', [px, y(t) + 0.077, z])
+      B.fine(cyl(0.0125, 0.0165, 0.008, 12), 'trPlankLight', [px, y(t) + 0.199, z])
+      for (const q of [0.126, 0.134, 0.142]) B.fine(new TorusGeometry(0.0185, 0.0036, 5, 14).rotateX(HALF), 'trRope', [px, y(t) + q, z])
+    }
+  }
+}
+// 指路牌：原木柱與幾塊箭頭木板
+const trailSign = (L, [x, z], y, turn, boards) => withTag({ kind: 'prop' }, () => {
+  const S = placed(L, [x, y, z], turn)
+  S.fine(cyl(0.0125, 0.0145, 0.3, 11), 'trLog', [0, 0.14, 0])
+  S.fine(cone(0.016, 0.018, 11), 'trPlankLight', [0, 0.298, 0])
+  boards.forEach(([h, dir, yaw], i) => {
+    const B = placed(S, [0, h, 0], yaw)
+    const arrow = new Shape().moveTo(-0.045, -0.018).lineTo(0.052, -0.018).lineTo(0.075, 0).lineTo(0.052, 0.018).lineTo(-0.045, 0.018).closePath()
+    B.fine(new ExtrudeGeometry(arrow, { depth: 0.009, bevelEnabled: true, bevelThickness: 0.0015, bevelSize: 0.0015, bevelSegments: 2 }), i % 2 ? 'trPlank' : 'trPlankLight', [0, 0, dir > 0 ? 0.013 : 0.022], [0, dir > 0 ? 0 : Math.PI, 0])
+    for (const k of [-1, 0, 1]) B.fine(box(k ? 0.05 : 0.062, 0.0032, 0.002), 'trPlankDeep', [dir * 0.004, k * 0.0085, 0.0258])
+  })
+})
+// 林間小木屋：屋脊沿 x；−x 為山牆面與大門，+z 為長門廊，斜屋頂蓋到門廊外
+function forestCabin(L, at, turn) {
+  withTag({ kind: 'building' }, () => {
+    const K0 = 1.18 // 小屋放大倍率
+    const C = sized(placed(L, at, turn), K0)
+    const [w, d, F, h] = [0.5, 0.36, 0.07, 0.2] // 寬、深、地板高、牆高
+    const pale = { logWood: 'trCream', logLight: 'trCreamLight', logDeep: 'trCreamDeep' }
+    const [px, pz] = [0.13, 0.14] // 左側露台、前門廊的深度
+    // 露台：木樁、交叉格柵與一條條木板
+    for (let i = 0; i <= 5; i += 1) for (const z of [-d / 2, d / 2 + pz - 0.02]) C.fine(cyl(0.011, 0.011, F - 0.01, 10), 'trLog', [-w / 2 - px + 0.02 + ((w + px - 0.02) / 5) * i, F / 2 - 0.005, z])
+    const rows = 21
+    for (let i = 0; i < rows; i += 1) C.fine(rbox((w + px) / rows - 0.0022, 0.013, d + pz, 0.002), ['trPlank', 'trPlankLight', 'trPlank', 'trPlankDeep'][Math.floor(hash2(i, 12) * 4)], [-w / 2 - px + ((w + px) / rows) * (i + 0.5), F - 0.0065, pz / 2])
+    for (const [x0, z0, len, r] of [[-px / 2, d / 2 + pz, w + px, 0], [-w / 2 - px, pz / 2, d + pz, -HALF]]) {
+      const S = placed(C, [x0, 0, z0], r)
+      S.fine(rbox(len, 0.022, 0.012, 0.002), 'trPlankDeep', [0, F - 0.012, 0])
+      for (let i = 0, m = Math.round(len / 0.036); i < m; i += 1) for (const e of [-1, 1]) S.strut([-len / 2 + (len / m) * (i + (e > 0 ? 0 : 1)), 0.002, -0.004], [-len / 2 + (len / m) * (i + (e > 0 ? 1 : 0)), F - 0.022, -0.004], 0.0026, 'trPlank', false, 4)
+    }
+    // 四面原木牆與山牆
+    for (const [x0, z0, len, r] of [[0, d / 2, w, 0], [0, -d / 2, w, Math.PI], [w / 2, 0, d, HALF], [-w / 2, 0, d, -HALF]]) logWall(retoken(placed(C, [x0, F, z0], r), pale), len, h)
+    C.fine(box(w - 0.03, h, d - 0.03), 'trCreamDeep', [0, F + h / 2, 0])
+    const [rise, back, front] = [0.235, d / 2 + 0.05, d / 2 + pz + 0.03]
+    const slopeAt = (z) => rise * (1 - Math.abs(z) / (z < 0 ? back + 0.045 : front + 0.02))
+    for (const s of [-1, 1]) {
+      const G = placed(C, [s * (w / 2 - 0.008), F + h, 0], s * HALF)
+      const n = 9
+      for (let i = 0; i < n; i += 1) {
+        const y = (rise * (i + 0.5)) / n
+        const half = (d / 2) * Math.min(1, (1 - y / rise) * 1.16)
+        G.fine(cyl(rise / n / 1.9, rise / n / 1.9, half * 2, 7).rotateZ(HALF), i % 3 === 1 ? 'trCreamLight' : 'trCream', [0, y, 0])
+      }
+    }
+    // 屋頂：玫瑰色木瓦、封簷板與屋脊
+    const rose = { logDeep: 'trRoofDeep', shake: 'trRoof', shakeLight: 'trRoofLight', shakeDeep: 'trRoofDeep', shakeWarm: 'trRoofLight', logWood: 'trRoof', logLight: 'trRoofLight' }
+    const top = F + h + rise + 0.012
+    const over = w / 2 + 0.07
+    const roof = retoken(C, rose)
+    shakeSlope(roof, top, 1, front, rise + 0.004, [-over, over], [-over, over], 3)
+    shakeSlope(roof, top, -1, back, rise * (back / (back + 0.045)), [-over, over], [-over, over], 7)
+    C.fine(rbox(over * 2 + 0.01, 0.014, 0.03, 0.005), 'trRoofDeep', [0, top + 0.012, 0])
+    for (const s of [-1, 1]) {
+      C.strut([s * over, top + 0.002, 0], [s * over, top - rise - 0.002, front], 0.0085, 'trCreamLight', false, 6)
+      C.strut([s * over, top + 0.002, 0], [s * over, top - rise * (back / (back + 0.045)) + 0.002, -back], 0.0085, 'trCreamLight', false, 6)
+    }
+    // 窗與門
+    const pane = (P, x, y, ww, hh) => {
+      P.fine(rbox(ww + 0.02, hh + 0.02, 0.012, 0.003), 'trFrame', [x, y, 0.012])
+      P.fine(box(ww, hh, 0.012), 'shopGlow', [x, y, 0.0135])
+      for (const [bw, bh] of [[0.005, hh], [ww, 0.005]]) P.fine(box(bw, bh, 0.013), 'trFrame', [x, y, 0.0145])
+      P.fine(rbox(ww + 0.03, 0.008, 0.02, 0.002), 'trFrame', [x, y - hh / 2 - 0.012, 0.016])
+    }
+    const door = (P, x) => {
+      P.fine(rbox(0.094, 0.166, 0.012, 0.003), 'trCreamLight', [x, 0.083, 0.012])
+      P.fine(rbox(0.078, 0.156, 0.013, 0.003), 'trFrame', [x, 0.078, 0.014])
+      for (const [dx, dy, a, c] of [[-0.017, 0.045, 0.024, 0.056], [0.017, 0.045, 0.024, 0.056]]) P.fine(rbox(a, c, 0.003, 0.002), 'trRoofLight', [x + dx, dy, 0.0208])
+      P.fine(box(0.052, 0.04, 0.003), 'shopGlow', [x, 0.115, 0.0208])
+      P.fine(box(0.003, 0.04, 0.004), 'trFrame', [x, 0.115, 0.0212])
+      P.fine(ball(0.004, 8, 6), 'gilt', [x + 0.03, 0.078, 0.0235])
+    }
+    const Fr = placed(C, [0, F, d / 2])
+    door(Fr, 0.03); pane(Fr, -0.13, 0.11, 0.07, 0.072); pane(Fr, 0.165, 0.11, 0.07, 0.072)
+    const Lf = placed(C, [-w / 2, F, 0], -HALF)
+    door(Lf, 0.075); pane(Lf, -0.065, 0.11, 0.07, 0.072); pane(Lf, 0, 0.275, 0.056, 0.06)
+    const Rt = placed(C, [w / 2, F, 0], HALF)
+    pane(Rt, -0.08, 0.11, 0.07, 0.072); pane(Rt, 0.08, 0.11, 0.07, 0.072); pane(Rt, 0, 0.275, 0.056, 0.06)
+    const Bk = placed(C, [0, F, -d / 2], Math.PI)
+    pane(Bk, -0.13, 0.11, 0.07, 0.072); pane(Bk, 0.13, 0.11, 0.07, 0.072)
+    // 門廊柱與欄杆
+    const eave = (z) => F + h + slopeAt(z) - 0.012
+    for (const x of [-w / 2 - 0.02, -0.055, 0.115, w / 2 - 0.012]) C.fine(rbox(0.019, eave(d / 2 + pz - 0.022) - F, 0.019, 0.003), 'trCreamLight', [x, (eave(d / 2 + pz - 0.022) + F) / 2, d / 2 + pz - 0.022])
+    C.fine(rbox(w + 0.06, 0.018, 0.016, 0.003), 'trCreamLight', [-0.012, eave(d / 2 + pz - 0.022) - 0.006, d / 2 + pz - 0.022])
+    const rail = (p, q) => balusterRail(C, p, q, F, 0.082, { tokens: ['trCream', 'trCreamLight'], gap: 0.026 })
+    const zf = d / 2 + pz - 0.014
+    rail([-w / 2 - px + 0.014, zf], [-0.055, zf])
+    rail([0.115, zf], [w / 2 - 0.012, zf])
+    rail([-w / 2 - px + 0.014, zf], [-w / 2 - px + 0.014, 0.13])
+    rail([-w / 2 - px + 0.014, 0.02], [-w / 2 - px + 0.014, -d / 2 + 0.014])
+    rail([-w / 2 - px + 0.014, -d / 2 + 0.014], [-w / 2 - 0.014, -d / 2 + 0.014])
+    // 台階
+    for (const [sx, sz, r] of [[0.03, d / 2 + pz, 0], [-w / 2 - px, 0.075, -HALF]]) for (let i = 0; i < 2; i += 1) {
+      const S = placed(C, [sx, 0, sz], r)
+      S.fine(rbox(0.12, 0.013, 0.042, 0.003), i ? 'trPlankLight' : 'trPlank', [0, F - 0.029 - i * 0.022, 0.018 + i * 0.034])
+      for (const s of [-1, 1]) S.fine(rbox(0.012, F - 0.035 - i * 0.022, 0.034, 0.002), 'trPlankDeep', [s * 0.05, (F - 0.035 - i * 0.022) / 2, 0.018 + i * 0.034])
+    }
+    // 老虎窗
+    const D = placed(C, [0.03, F + h + slopeAt(0.17) - 0.012, 0.17])
+    D.fine(box(0.108, 0.1, 0.1), 'trCream', [0, 0.05, -0.05])
+    pane(D, 0, 0.056, 0.056, 0.056)
+    D.fine(new ExtrudeGeometry(new Shape().moveTo(-0.054, 0).lineTo(0.054, 0).lineTo(0, 0.058).closePath(), { depth: 0.14, bevelEnabled: false }), 'trCreamLight', [0, 0.1, -0.14])
+    const Dr = retoken(placed(D, [0, 0, -0.06], HALF), rose)
+    for (const s of [-1, 1]) shakeSlope(Dr, 0.17, s, 0.076, 0.082, [-0.088, 0.1], [-0.088, 0.02], 11 + s)
+    for (const s of [-1, 1]) D.strut([0, 0.172, 0.028], [s * 0.074, 0.092, 0.028], 0.0055, 'trCreamLight', false, 6)
+    // 石煙囪
+    const K = placed(C, [-0.12, F + h + 0.1, -0.09])
+    K.fine(box(0.072, 0.24, 0.06), 'viewStoneDeep', [0, 0.12, 0])
+    for (let j = 0; j < 8; j += 1) for (const [r, half, len] of [[0, 0.03, 0.072], [Math.PI, 0.03, 0.072], [HALF, 0.036, 0.06], [-HALF, 0.036, 0.06]]) for (let i = 0; i < 2; i += 1) placed(K, [0, 0, 0], r).fine(rbox(len * (0.5 + (i ? -1 : 1) * (hash2(j, r) - 0.5) * 0.3) - 0.003, 0.0265, 0.01, 0.004), ['viewStone', 'viewRock', 'viewStoneDeep', 'viewRockLight'][Math.floor(hash2(j * 3 + i, r) * 4)], [(i ? 1 : -1) * len * 0.25, 0.015 + j * 0.03, half])
+    K.fine(rbox(0.09, 0.014, 0.078, 0.003), 'viewStoneLight', [0, 0.246, 0])
+    for (const s of [-1, 1]) K.fine(cyl(0.012, 0.014, 0.03, 12), 'shopClay', [s * 0.018, 0.266, 0])
+    for (const laps of [1, 2]) L.rig([at[0] - 0.12 * K0, at[1] + (F + h + 0.4) * K0, at[2] - 0.09 * K0], { type: 'drift', height: 0.22, laps, grow: 2.4 }).fine(ball(0.014, 9, 7), 'steam')
+    // 門廊下的柴堆與搖椅
+    const stack = (sx, sz, r, m) => { const W = placed(C, [sx, 0, sz], r); for (let j = 0; j < m; j += 1) for (let i = 0; i < m - j; i += 1) { W.fine(cyl(0.0125, 0.0125, 0.075, 9).rotateX(HALF), 'trLog', [(i - (m - j - 1) / 2) * 0.026, 0.0125 + j * 0.0225, 0]); W.fine(cyl(0.0098, 0.0098, 0.0765, 9).rotateX(HALF), 'trPlankLight', [(i - (m - j - 1) / 2) * 0.026, 0.0125 + j * 0.0225, 0]) } }
+    stack(-0.2, d / 2 + pz + 0.05, 0, 4)
+    stack(w / 2 + 0.055, -0.04, HALF, 4)
+  })
+}
+// 兩側帶扶手的木階：由高處 a 走到低處 c（[x, y, z]）
+function logSteps(L, a, c, width, n) {
+  const len = Math.hypot(c[0] - a[0], c[2] - a[2])
+  const S = placed(L, [a[0], 0, a[2]], Math.atan2(c[0] - a[0], c[2] - a[2]))
+  withTag({ kind: 'steps' }, () => {
+    for (let i = 0; i < n; i += 1) {
+      const y = a[1] - ((a[1] - c[1]) * (i + 0.7)) / n
+      S.fine(rbox(width, 0.02, len / n + 0.012, 0.004), i % 2 ? 'trPlank' : 'trPlankLight', [0, y - 0.01, (len / n) * (i + 0.5)])
+      S.fine(rbox(width - 0.012, 0.05, len / n - 0.004, 0.003), 'trEarthDeep', [0, y - 0.044, (len / n) * (i + 0.5)])
+      S.fine(cyl(0.0095, 0.0095, width + 0.012, 9).rotateZ(HALF), 'trLog', [0, y - 0.0145, (len / n) * (i + 1)])
+    }
+    for (const s of [-1, 1]) {
+      const y = (t) => a[1] - (a[1] - c[1]) * t
+      for (const t of [0.02, 0.5, 0.98]) S.fine(rbox(0.021, 0.17, 0.021, 0.004), 'trLog', [s * (width / 2 + 0.012), y(t) + 0.05, len * t])
+      for (const h of [0.07, 0.115]) S.strut([s * (width / 2 + 0.012), y(0.02) + h, len * 0.02], [s * (width / 2 + 0.012), y(0.98) + h, len * 0.98], 0.0068, 'trPlank', false, 7)
+    }
+  })
+}
+
+// 山林步道：岩壁間兩段瀑布落進碧綠水潭，吊橋、木屋、觀景台與繞山的木階步道
+function mountainTrail(b) {
+  const L = unlined(plinth(b, '山林步道', 3.2, 1.3, { ornate: 0 }))
+  b.outline = 'soft'
+  const [M, R] = [1.55, 0.36]
+  const [LOW, MID, TOP] = [0.14, 0.44, 0.86] // 水邊、中層台地、山頂
+  const [W0, W1, W2] = [0.09, 0.42, 0.84] // 水潭、中段水潭、山頂溪流的水面
+  const inset = insetOf(M, R)
+  const flow = smoothLine([[0.46, 0, -1.75], [0.34, 0, -1.3], [0.17, 0, -0.95], [0.02, 0, -0.55], [-0.14, 0, -0.18], [-0.3, 0, 0.2], [-0.5, 0, 0.58], [-0.85, 0, 0.98], [-1.3, 0, 1.4]], 80).map((p) => [p.x, p.z])
+  const toFlow = nearestOf(flow)
+  const half = (x, z) => { const t = z - x * 0.35; return 0.14 + 0.035 * ramp(-1.1, -0.6, t) + 0.09 * ramp(0.05, 0.4, t) + 0.38 * ramp(0.55, 1.35, t) }
+  const water = remember((x, z) => half(x, z) + Math.sin(x * 11 + z * 7) * 0.012 - toFlow(x, z))
+  // 瀑布的兩道崖口（沿水流方向量；正值在下游）
+  const lip1 = (x, z) => (z + 1.0) * 0.92 - (x - 0.19) * 0.39
+  const lip2 = (x, z) => (z + 0.36) * 0.92 - (x + 0.06) * 0.39
+  const level = (x, z) => W2 + (W1 - W2) * ramp(-0.012, 0.012, lip1(x, z)) + (W0 - W1) * ramp(-0.012, 0.012, lip2(x, z))
+  // 岩壁：每一條的右手邊是高處
+  const cliffs = {
+    leftTop: signedEdge([[0.12, -0.9], [-0.2, -0.86], [-0.55, -0.92], [-0.95, -0.95], [-1.12, -1.2], [-1.1, -1.75]]),
+    leftMid: signedEdge([[-0.22, -0.2], [-0.42, 0.02], [-0.72, 0.1], [-1.05, 0.0], [-1.75, -0.04]]),
+    rightTop: signedEdge([[1.75, -0.74], [1.3, -0.72], [0.9, -0.62], [0.52, -0.68], [0.3, -0.86]]),
+    rightMid: signedEdge([[1.24, 1.75], [1.18, 1.18], [1.06, 0.8], [0.74, 0.62], [0.4, 0.56], [0.12, 0.3], [0.06, -0.1], [0.14, -0.6]]),
+  }
+  const leftSide = (x, z) => x < flowX(z)
+  const flowX = (z) => { let best = flow[0]; for (const p of flow) if (Math.abs(p[1] - z) < Math.abs(best[1] - z)) best = p; return best[0] }
+  const stairA = { a: [-1.24, MID, -0.06], c: [-1.32, LOW, 0.36] }
+  const stairB = { a: [1.1, MID, 0.93], c: [0.66, LOW, 1.2] }
+  const along = ({ a, c }, x, z) => {
+    const [ux, uz] = [c[0] - a[0], c[2] - a[2]]
+    const t = Math.min(1, Math.max(0, ((x - a[0]) * ux + (z - a[2]) * uz) / (ux * ux + uz * uz)))
+    return [t, Math.hypot(x - a[0] - ux * t, z - a[2] - uz * t)]
+  }
+  const height = remember((x, z) => {
+    const left = leftSide(x, z)
+    const soft = 0.035 + 0.17 * ramp(0.3, 0.02, inset(x, z)) // 靠近底座邊緣改成緩坡
+    const up = (e) => ramp(-soft, soft, e(x, z))
+    let y = LOW + Math.sin(x * 6 + z * 3) * 0.006 + Math.sin(z * 8 - x * 4) * 0.005
+    y += (MID - LOW) * up(left ? cliffs.leftMid : cliffs.rightMid)
+    y += (left ? TOP - MID : TOP + 0.07 - MID) * up(left ? cliffs.leftTop : cliffs.rightTop)
+    y += 0.05 * ramp(0.25, -0.05, inset(x, z)) * ramp(0.2, -0.6, z - x * 0.3)
+    // 木階兩旁的土坡、木屋與吊橋橋頭的平地
+    for (const s of [stairA, stairB]) {
+      const [t, d] = along(s, x, z)
+      y += (s.a[1] + (s.c[1] - s.a[1]) * t - 0.012 - 0.075 * Math.sin(Math.min(1, t * 1.02) * Math.PI) ** 0.5 * ramp(0.13, 0.09, d) - y) * ramp(0.24, 0.12, d)
+    }
+    y += (MID + 0.004 - y) * ramp(0.05, 0, Math.max(Math.abs(x - 0.9) - 0.43, Math.abs(z + 0.03) - 0.4)) * ramp(-0.02, 0.05, cliffs.rightMid(x, z)) * ramp(0.02, -0.05, cliffs.rightTop(x, z))
+    const k = ramp(-0.04, 0.03, water(x, z))
+    return y + (level(x, z) - 0.055 - y) * k
+  })
+  const paths = [
+    [[-1.32, 0.36], [-1.2, 0.5], [-1.1, 0.42]],
+    [[-1.24, -0.12], [-1.1, -0.32], [-0.9, -0.42], [-0.7, -0.33]],
+    [[-0.9, -0.42], [-1.1, -0.62], [-1.36, -0.72]],
+    [[0.3, 0.23], [0.5, 0.33], [0.78, 0.38], [1.04, 0.45], [1.16, 0.66], [1.12, 0.9]],
+    [[0.66, 1.2], [0.5, 1.14], [0.34, 0.98], [0.1, 0.86]],
+    [[1.0, -1.5], [0.86, -1.2], [0.72, -1.0], [0.62, -0.86]],
+    [[-0.9, -1.3], [-0.5, -1.2], [-0.12, -1.16]],
+  ].map((pts) => nearestOf(smoothLine(pts.map(([x, z]) => [x, 0, z]), 40).map((p) => [p.x, p.z])))
+  const onPath = (x, z) => 0.074 + Math.sin(x * 23 + z * 9) * 0.008 + Math.sin(z * 31 - x * 13) * 0.006 - Math.min(...paths.map((t) => t(x, z)))
+  const steep = (x, z) => { const e = 0.022; return Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / (2 * e) }
+  const slope = remember(steep)
+  const speck = (x, z) => Math.sin(x * 43 + z * 17) * 0.01 + Math.sin(z * 57 - x * 23) * 0.009
+  terrain(L, { M, R, N: 126, height, base: 'trGrass', zones: [
+    ['trBed', (x, z) => water(x, z) - 0.004],
+    ['viewRock', (x, z) => (slope(x, z) - 1.6) * 0.05],
+    ['trSand', (x, z) => water(x, z) + 0.05 + speck(x, z) - (height(x, z) > 0.25 ? 1 : 0)],
+    ['trEarth', (x, z) => onPath(x, z)],
+    ['trGrassLight', (x, z) => Math.sin(x * 5.3 + 0.6) * Math.cos(z * 4.6 + x) - 0.2 + speck(x, z) * 7],
+    ['trGrassDeep', (x, z) => Math.sin(x * 3.9 - 1.2) * Math.sin(z * 5.2 + 0.8) - 0.36 + speck(x, z) * 7],
+  ] })
+  terrainSides(L, { M, R, height, strata: [
+    ['trSoilDeep', (x, z, y, u) => Math.min(y - 0.03, 0.05 + Math.sin(u * 5) * 0.01)],
+    ['trSoil', (x, z, y, u) => y * 0.55 + Math.sin(u * 4 + 1) * 0.012],
+    ['trSoilLight', (x, z, y, u) => (y > 0.12 ? y - 0.035 + Math.sin(u * 17) * 0.007 : 9)],
+    ['trGrassDeep', () => 9],
+  ] })
+  // ---- 水面 ----
+  const sheet = (y, where) => terrain(L, { M: M - 0.004, R, N: 96, height: () => y, base: 'trWater', clip: (x, z) => Math.min(water(x, z) + 0.006, where(x, z)) })
+  sheet(W2, (x, z) => -lip1(x, z) + 0.004)
+  sheet(W1, (x, z) => Math.min(lip1(x, z), -lip2(x, z) + 0.004))
+  sheet(W0, (x, z) => lip2(x, z))
+  yuFall(L, [0.185, W2, -1.0], [-0.39, 0.92], W1 + 0.004, 0.27)
+  yuFall(L, [0.2, W2 - 0.012, -1.015], [-0.39, 0.92], W1 + 0.004, 0.2)
+  yuFall(L, [-0.065, W1, -0.36], [-0.39, 0.92], W0 + 0.004, 0.32)
+  yuFall(L, [-0.05, W1 - 0.012, -0.375], [-0.39, 0.92], W0 + 0.004, 0.24)
+  for (const [i, [x, y, z]] of [[0.1, W1, -0.84], [0.2, W1, -0.82], [0.02, W1, -0.86], [-0.14, W0, -0.2], [-0.24, W0, -0.22], [-0.02, W0, -0.2]].entries()) L.rig([x, y + 0.02, z], { type: 'drift', height: 0.13, laps: 2 + (i % 2), grow: 2.4 }).fine(ball(0.018, 9, 7), 'steam')
+
+  for (const [n, [cx, y, cz, wide]] of [[0.07, W1, -0.78, 0.13], [-0.18, W0, -0.13, 0.17]].entries()) for (let i = 0; i < 46; i += 1) { // 瀑布底下翻滾的水花
+    const [a, q] = [hash2(i, n + 31) * 6.28, Math.sqrt(hash2(i, n + 32))]
+    const k = 0.007 + (1 - q) * 0.017 * (0.5 + hash2(i, n + 33))
+    L.fine(ball(k, 9, 7), 'onsenFall', [cx + Math.cos(a) * q * wide, y + 0.003, cz + Math.sin(a) * q * wide * 0.8], [0, a, 0], [1.4, 0.55, 1])
+  }
+  // ---- 岩壁：沿著崖邊疊起一塊塊大岩石 ----
+  const nearStep = (x, z) => [stairA, stairB].some(({ a, c }) => { const t = Math.min(1, Math.max(0, ((x - a[0]) * (c[0] - a[0]) + (z - a[2]) * (c[2] - a[2])) / ((c[0] - a[0]) ** 2 + (c[2] - a[2]) ** 2))); return Math.hypot(x - a[0] - (c[0] - a[0]) * t, z - a[2] - (c[2] - a[2]) * t) < 0.2 })
+  const boulderAt = (x, z, y, w, h, s) => L.fine(facetRock(w, h, w * 0.86, s, 11, 0.86), viewRock(s), [x, y, z], [0, s * 1.31, 0.05 * Math.sin(s * 2)])
+  const bridge = { a: [-0.68, 0, -0.28], c: [0.27, 0, 0.2] }
+  const rims = []
+  const face = (points, y0, y1, seed, pull = 0.03) => {
+    const curve = new CatmullRomCurve3(points.map(([x, z]) => v3(x, 0, z)), false, 'centripetal')
+    const len = curve.getLength()
+    let [at, i] = [0.03, 0]
+    while (at < len) {
+      const w = 0.17 + hash2(i, seed) * 0.12
+      const [p, t] = [curve.getPointAt(Math.min(1, (at + w * 0.32) / len)), curve.getTangentAt(Math.min(1, (at + w * 0.32) / len))]
+      const [ox, oz] = [t.z, -t.x] // 朝向低處
+      at += w * 0.68
+      i += 1
+      const cut = y1 - y0 > 0.36 ? [[0, 0.5 + hash2(i, seed + 1) * 0.2], [0.45 + hash2(i, seed + 1) * 0.15, 1]] : [[0, 1]]
+      cut.push([-0.05, 0.22 + hash2(i, seed + 5) * 0.2])
+      cut.forEach(([k0, k1], k) => {
+        const skirt = k === cut.length - 1 // 腳邊的落石
+        const [h, off] = [(y1 - y0) * (k1 - k0) * 1.1, pull + (hash2(i, seed + 2 + k) - 0.5) * 0.045 + (skirt ? 0.1 : (1 - k) * 0.02 * (cut.length - 2))]
+        const s = skirt ? (hash2(i, seed + 6) - 0.5) * 0.14 : 0
+        const [x, z] = [p.x + ox * off + t.x * s, p.z + oz * off + t.z * s]
+        const ww = skirt ? w * 0.5 : w * (1.05 + hash2(i, k) * 0.12)
+        if (inset(x, z) < ww * 0.56 || nearStep(x, z) || toFlow(x, z) < half(x, z) * 0.86 || (skirt && hash2(i, seed + 7) < 0.35)) return
+        const [q, d] = along(bridge, x, z)
+        let top = y0 + (y1 - y0) * k1 + (k1 === 1 ? 0.012 + hash2(i, seed + 8) * 0.03 : 0)
+        if (d < 0.2) top = Math.min(top, MID - 0.03 - Math.sin(q * Math.PI) * 0.1)
+        boulderAt(x, z, top - h / 2, ww, h, i * 5 + k + seed)
+        if (k1 === 1) rims.push([x, top, z, ox, oz, y1 - y0, ww])
+      })
+    }
+  }
+  face([[0.08, -0.88], [-0.2, -0.86], [-0.55, -0.92], [-0.95, -0.95], [-1.12, -1.2], [-1.1, -1.52]], MID, TOP, 100)
+  face([[-0.3, -0.14], [-0.42, 0.02], [-0.72, 0.1], [-1.05, 0.0]], LOW - 0.03, MID, 160)
+  face([[1.52, -0.73], [1.3, -0.72], [0.9, -0.62], [0.52, -0.68], [0.36, -0.82]], MID, TOP + 0.07, 220)
+  face([[1.18, 1.2], [1.06, 0.8], [0.74, 0.62], [0.4, 0.56], [0.12, 0.3], [0.08, -0.02]], LOW - 0.03, MID, 280)
+  for (const [i, [t, s, y, w, h]] of [[0.29, -1, 0.62, 0.2, 0.56], [0.29, 1, 0.64, 0.2, 0.6], [0.34, -1, 0.5, 0.17, 0.3], [0.35, 1, 0.5, 0.18, 0.34], [0.41, -1, 0.44, 0.15, 0.2], [0.42, 1, 0.46, 0.16, 0.24], [0.475, -1, 0.3, 0.19, 0.42], [0.475, 1, 0.3, 0.19, 0.44], [0.53, -1, 0.18, 0.16, 0.26], [0.54, 1, 0.2, 0.17, 0.3], [0.21, -1, 0.86, 0.13, 0.13], [0.2, 1, 0.92, 0.14, 0.16]].entries()) { // 瀑布兩側的門石
+    const [x, z] = flow[Math.round(t * 80)]
+    const [ax, az] = flow[Math.round(t * 80) + 1]
+    const l = Math.hypot(ax - x, az - z)
+    const reach = half(x, z) + 0.045
+    boulderAt(x - (s * (az - z) * reach) / l, z + (s * (ax - x) * reach) / l, y, w, h, i + 340)
+  }
+  for (const [i, [x, z, w]] of [[-0.88, 0.5, 0.17], [-0.98, 0.62, 0.12], [-0.76, 0.42, 0.1], [-1.12, 0.74, 0.09], [-1.3, 0.72, 0.13], [0.0, 0.62, 0.17], [0.1, 0.78, 0.0], [-0.06, 0.8, 0.12], [-0.02, 1.02, 0.14], [0.12, 1.22, 0.16], [0.24, 1.32, 0.1], [0.34, 1.42, 0.12], [-0.42, 0.66, 0.08], [-0.34, 0.74, 0.05], [-0.66, 1.04, 0.075], [-0.76, 1.1, 0.045], [-0.2, 0.98, 0.1], [-0.28, 1.1, 0.06], [-0.94, 0.92, 0.1], [-1.06, 0.86, 0.07], [0.0, 1.38, 0.09], [-0.1, 1.44, 0.05], [0.9, 1.4, 0.11], [1.0, 1.32, 0.07], [1.36, 0.94, 0.1], [-1.4, -0.42, 0.13], [-1.3, -0.5, 0.08], [0.78, -1.44, 0.0], [0.5, -1.02, 0.1], [0.1, -1.4, 0.14], [0.0, -1.32, 0.09], [-0.75, -1.42, 0.1]].entries()) if (w) boulderAt(x, z, height(x, z) + w * 0.24, w, w * 0.8, i + 400)
+
+  // ---- 吊橋、木階、觀景台、木屋 ----
+  withTag({ kind: 'bridge' }, () => ropeBridge(L, [-0.68, MID + 0.05, -0.28], [0.27, MID + 0.05, 0.2], 0.17, 0.066))
+  logSteps(L, stairA.a, stairA.c, 0.17, 8)
+  logSteps(L, stairB.a, stairB.c, 0.17, 9)
+  withTag({ kind: 'bridge' }, () => {
+    const D = placed(L, [0.6, TOP + 0.115, -0.78], -0.35)
+    for (let i = 0; i < 9; i += 1) D.fine(rbox(0.0305, 0.014, 0.25, 0.002), ['trPlank', 'trPlankLight', 'trPlankDeep'][i % 3], [-0.128 + i * 0.032, 0, 0])
+    for (const s of [-1, 1]) D.fine(rbox(0.29, 0.022, 0.018, 0.003), 'trLog', [0, -0.018, s * 0.1])
+    for (const a of [-1, 1]) for (const c of [-1, 1]) D.fine(cyl(0.012, 0.013, 0.06, 9), 'trLog', [a * 0.12, -0.03, c * 0.1])
+    const rail = (p, q) => {
+      const n = 2
+      for (let i = 0; i <= n; i += 1) D.fine(rbox(0.02, 0.13, 0.02, 0.003), 'trLog', [p[0] + ((q[0] - p[0]) * i) / n, 0.066, p[1] + ((q[1] - p[1]) * i) / n])
+      for (const h of [0.05, 0.085, 0.124]) D.strut([p[0], h, p[1]], [q[0], h, q[1]], h > 0.1 ? 0.0085 : 0.006, h > 0.1 ? 'trPlankLight' : 'trPlank', false, 7)
+    }
+    rail([-0.135, 0.115], [0.135, 0.115]); rail([-0.135, 0.115], [-0.135, -0.115]); rail([0.135, 0.115], [0.135, -0.115])
+  })
+  forestCabin(L, [0.93, MID + 0.012, -0.13], 0)
+
+  // ---- 圍欄、指路牌、長椅 ----
+  const wood = retoken(L, { hanokDark: 'trLog', hanokWood: 'trPlank', logLight: 'trPlankLight', viewSeat: 'trPlank', viewSeatLight: 'trPlankLight', viewScopeDeep: 'trLog', viewLamp: 'trLog', viewScope: 'trLog' })
+  const fence = (points) => trailFence(L, points, height)
+  fence([[0.4, 0.44], [0.54, 0.5], [0.68, 0.53], [0.82, 0.57], [0.94, 0.66]])
+  fence([[1.44, 0.24], [1.45, 0.4], [1.44, 0.56]])
+  fence([[-1.5, -0.12], [-1.38, -0.14]])
+  fence([[-1.04, -0.12], [-0.9, -0.05], [-0.76, -0.03]])
+  fence([[-0.86, -1.03], [-0.73, -1.01], [-0.6, -1.0]])
+  trailSign(L, [-1.05, 0.28], LOW, -0.7, [[0.255, 1, 0], [0.205, -1, 0.25], [0.155, 1, -0.2]])
+  trailSign(L, [0.34, 0.76], LOW, -0.7, [[0.255, 1, 0.15], [0.205, -1, -0.15]])
+  slattedBench(wood, [0.6, 0.93], Math.max(...[-0.11, 0.11].flatMap((a) => [-0.05, 0.05].map((c) => height(0.6 + a, 0.93 + c)))) + 0.002, -0.2)
+
+  // ---- 樹 ----
+  const fir = (x, z, h, look, seed) => skirtFir(L, [x, z], height(x, z) + 0.004, h, look, seed)
+  for (const [i, [x, z, h, look]] of [[-1.42, -0.52, 0.56, 'green'], [-0.92, -0.58, 0.5, 'rose'], [-0.62, -0.62, 0.58, 'green'], [-0.96, -1.42, 0.48, 'rose'], [-0.6, -1.36, 0.7, 'green'], [0.62, -1.38, 0.54, 'olive'], [1.14, -1.38, 0.74, 'green'], [1.42, -1.38, 0.56, 'rose'], [1.44, -1.04, 0.62, 'green'], [0.35, -0.36, 0.5, 'green'], [1.45, -0.39, 0.52, 'green'], [1.45, -0.1, 0.48, 'olive'], [1.4, 1.16, 0.6, 'green'], [-1.4, -1.36, 0.0, 'green']].entries()) if (h) fir(x, z, h, look, i + 1)
+  const sage = ['trLeaf', 'trLeafLight', 'trLeaf', 'trLeafDeep']
+  const tan = ['trTan', 'trTanLight', 'trTan', 'trTanDeep']
+  puffTree(L, [-1.39, -0.86], height(-1.39, -0.86) + 0.012, 0.8, sage, 'trLeafDeep', 0.5)
+  puffTree(L, [-0.3, -1.36], height(-0.3, -1.36) + 0.012, 0.56, tan, 'trTanDeep', 1.6)
+  puffTree(L, [0.84, -1.44], height(0.84, -1.44) + 0.012, 0.66, sage, 'trLeafDeep', 2.6)
+  puffTree(L, [1.16, -1.02], height(1.16, -1.02) + 0.012, 0.5, tan, 'trTanDeep', 0.9)
+  puffTree(L, [1.42, 0.82], height(1.42, 0.82) + 0.012, 0.5, tan, 'trTanDeep', 2)
+  // ---- 灌木、野花與草 ----
+  const shrub = (x, z, r, t, i) => withTag({ kind: 'prop' }, () => puffBush(L, [x, z], height(x, z) + 0.002, r, t, i))
+  for (const [i, [x, z, r, t]] of [[-1.42, -1.2, 0.05, sage], [-0.5, -0.5, 0.05, sage], [-0.42, -1.42, 0.05, sage], [-0.78, -1.08, 0.042, tan], [0.94, -1.0, 0.045, sage], [0.98, -1.18, 0.04, tan], [0.56, -1.2, 0.05, sage], [0.28, -0.3, 0.05, ['gaPink', 'viewBloomPale', 'gaCream', 'trLeafDeep']], [0.3, 0.02, 0.045, sage], [1.4, 0.44, 0.0, sage], [0.2, 1.02, 0.045, sage], [0.52, 1.4, 0.045, ['gaCream', 'linen', 'gaCream', 'trLeafDeep']], [-0.98, 0.46, 0.0, sage], [-1.42, 0.66, 0.045, sage], [-0.86, 0.3, 0.045, ['gaCream', 'viewBloomPale', 'linen', 'trLeafDeep']], [0.44, 0.7, 0.0, sage], [1.44, 1.38, 0.0, sage], [0.72, 1.44, 0.045, tan], [1.42, -1.46, 0.0, sage], [0.22, 0.74, 0.04, sage]].entries()) if (r) shrub(x, z, r, t, i + 5)
+  const wild = new Map()
+  const cellOf = (x, z) => { const key = `${Math.floor(x / 0.2)},${Math.floor(z / 0.2)}`; if (!wild.has(key)) wild.set(key, petalBins()); return wild.get(key) }
+  for (let i = 0; i < 620; i += 1) {
+    const [x, z] = [(hash2(i, 51) - 0.5) * 3.0, (hash2(i, 52) - 0.5) * 3.0]
+    if (inset(x, z) < 0.04 || onPath(x, z) > -0.03 || water(x, z) > -0.09 || slope(x, z) > 0.35 || Math.sin(x * 4.4 + 1) * Math.cos(z * 5.2) < 0.12 || (Math.abs(x - 0.88) < 0.5 && Math.abs(z + 0.05) < 0.45) || nearStep(x, z)) continue
+    bedPlant(cellOf(x, z), 'mound', x, height(x, z) - 0.001, z, 0.8 + hash2(i, 53) * 0.3, ['gaCream', 'linen', 'gaPink', 'gaYellow'][i % 4], i)
+  }
+  for (let i = 0; i < 420; i += 1) {
+    const [x, z] = [(hash2(i, 61) - 0.5) * 3.0, (hash2(i, 62) - 0.5) * 3.0]
+    if (inset(x, z) < 0.03 || onPath(x, z) > -0.02 || water(x, z) > -0.05 || slope(x, z) > 0.8 || nearStep(x, z) || (Math.abs(x - 0.88) < 0.5 && Math.abs(z + 0.05) < 0.45)) continue
+    grassTuft(cellOf(x, z), [x, height(x, z) - 0.001, z], 0.034 + hash2(i, 63) * 0.022, i)
+  }
+  wild.forEach((bins) => bins.done(L))
+  rims.forEach(([x, y, z, ox, oz, tall, w], i) => {
+    const bins = petalBins()
+    grassTuft(bins, [x - ox * 0.03, y - 0.008, z - oz * 0.03], 0.04, i)
+    if (i % 3 === 0) for (const e of [-1, 0, 1]) cliffVine(bins, [x + ox * w * 0.4 - oz * e * 0.022, y - 0.004 - Math.abs(e) * 0.012, z + oz * w * 0.4 + ox * e * 0.022], [ox, oz], tall * (0.35 + hash2(i, e + 4) * 0.35), i * 3 + e)
+    bins.done(L)
+  })
+  turf(L, 15000, 1.54, (x, z) => inset(x, z) > 0.012 && onPath(x, z) < -0.006 && water(x, z) < -0.06 && slope(x, z) < 0.6 && !nearStep(x, z) && !(Math.abs(x - 0.88) < 0.46 && Math.abs(z + 0.08) < 0.4), height, ['trBlade', 'trBladeLight', 'trBlade', 'trBladeDeep'])
+
+  // ---- 登山客 ----
+  const hiker = (x, z, y, turn, look, walk) => trekker(sized(placed(L, [x, y, z]), 1.6), [0, 0], 0, turn, look, walk)
+  hiker(-1.06, -0.36, height(-1.06, -0.36) + 0.006, 1.6, ['guestTeal', 'guestSand', 'gaCoral'], [[0.95, -0.2], 0.05])
+  hiker(-0.86, -0.4, height(-0.86, -0.4) + 0.006, -0.6, ['viewRoseLight', 'guestNavy', 'gaViolet'])
+  hiker(-0.14, -1.14, height(-0.14, -1.14) + 0.006, 0.4, ['viewRose', 'guestSand', 'guestTeal'])
+  hiker(0.98, 0.42, height(0.98, 0.42) + 0.006, -1.6, ['gaYellow', 'guestNavy', 'viewRose'], [[1, 0.12], 0.06])
+}
+
 export const DIORAMAS = {
+  cat_trail: mountainTrail,
   cat_garden: flowerGarden,
   cat_onsen: hotSpring,
   cat_beach: sunnyBeach,
