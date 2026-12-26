@@ -21,12 +21,13 @@ export const TABS = [
     ),
   },
   {
-    key: 'tasks',
-    label: '旅行',
+    key: 'collection',
+    label: '收藏',
     icon: (
       <NavIcon>
-        <rect x="5" y="4" width="14" height="17" rx="3" />
-        <path d="M9 4.5V3h6v1.5M8.5 11l1.8 1.8L14 9.2M8.5 16.5h7" />
+        <rect x="4.5" y="3" width="15" height="16.5" rx="2.2" />
+        <path d="M4.5 11.2h15M7 19.5V21M17 19.5V21M8 11.2V8.6l2.2-1.9 2.2 1.9v2.6M14.6 11.2V7.6h2v3.6" />
+        <path d="M9 17v-2.6a3 3 0 0 1 6 0V17z" />
       </NavIcon>
     ),
   },
@@ -41,13 +42,12 @@ export const TABS = [
     ),
   },
   {
-    key: 'collection',
-    label: '收藏',
+    key: 'tasks',
+    label: '旅行',
     icon: (
       <NavIcon>
-        <rect x="4.5" y="3" width="15" height="16.5" rx="2.2" />
-        <path d="M4.5 11.2h15M7 19.5V21M17 19.5V21M8 11.2V8.6l2.2-1.9 2.2 1.9v2.6M14.6 11.2V7.6h2v3.6" />
-        <path d="M9 17v-2.6a3 3 0 0 1 6 0V17z" />
+        <rect x="5" y="4" width="14" height="17" rx="3" />
+        <path d="M9 4.5V3h6v1.5M8.5 11l1.8 1.8L14 9.2M8.5 16.5h7" />
       </NavIcon>
     ),
   },
