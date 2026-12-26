@@ -18,6 +18,8 @@ function postmarkDate({ completedAt, departureDate }) {
 export default function PostcardItem({ goal, role, settledAmount, debts, finished, day, focus, onOpenTrip, onNotes, onDelete, onCountry, children }) {
   const [expanded, setOpen] = useState(false)
   const open = expanded && finished === true
+  // 完成旅行後地點就定下來，不能再更換；從沒標記過國家的才可以補上
+  const canSetPlace = Boolean(onCountry) && (finished === false || (finished === true && !goal.countryCode))
   const detailsId = useId()
   const cardRef = useRef(null)
 
@@ -42,10 +44,10 @@ export default function PostcardItem({ goal, role, settledAmount, debts, finishe
           <div className="min-w-0 flex-1 pt-2">
             <p className="text-xs tracking-widest text-gold">POSTCARD</p>
             <h2 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h2>
-            {(goal.countryCode || onCountry) && (
+            {(goal.countryCode || canSetPlace) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
                 <CountryTag code={goal.countryCode} cities={goal.cities} />
-                {onCountry && (
+                {canSetPlace && (
                   <button
                     type="button"
                     className="min-h-8 rounded-full px-2 text-xs text-ink-soft transition-colors hover:bg-blush-50 hover:text-rose-deep"
