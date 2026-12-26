@@ -14,24 +14,14 @@ import CountryModal from './CountryModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import ExpenseBook from './ExpenseBook.jsx'
 import { FinishModal } from './FinishTrip.jsx'
+import Fold from './Fold.jsx'
+import { BudgetRows } from './GoalProgress.jsx'
 import JourneyGuide from './JourneyGuide.jsx'
 import NotesModal from './NotesModal.jsx'
 import PostcardItem from './PostcardItem.jsx'
 import ShareRecapModal from './ShareRecapModal.jsx'
 
 const slashed = (date) => date.replaceAll('-', '/')
-
-function Section({ title, aside, children }) {
-  return (
-    <section className="mt-6 border-t border-dashed border-gold-light pt-5">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h3 className="font-display text-lg font-bold text-rose-deeper">{title}</h3>
-        {aside && <span className="shrink-0 text-sm text-ink-soft tabular-nums">{aside}</span>}
-      </div>
-      {children}
-    </section>
-  )
-}
 
 function Hero({ recap, onShare }) {
   const stats = recapStats(recap)
@@ -42,7 +32,7 @@ function Hero({ recap, onShare }) {
       {stats.length > 0 && (
         <dl className="mt-3 flex gap-2">
           {stats.map(({ icon, value, label }) => (
-            <div key={label} className="flex min-w-0 flex-1 flex-col-reverse justify-end rounded-2xl border border-blush-100 bg-white/85 px-1 py-3">
+            <div key={label} className="flex min-w-0 flex-1 flex-col-reverse justify-end rounded-2xl border border-blush-100 bg-white/85 px-1 py-2">
               <dt className="text-xs text-balance text-ink-soft">
                 <span aria-hidden="true" className="block sm:inline">
                   {icon}{' '}
@@ -54,7 +44,7 @@ function Hero({ recap, onShare }) {
           ))}
         </dl>
       )}
-      <button type="button" className="btn btn-primary mt-4 min-h-12 w-full" onClick={onShare}>
+      <button type="button" className="btn btn-primary mt-3 min-h-11 w-full" onClick={onShare}>
         📤 做成分享圖
       </button>
     </section>
@@ -64,22 +54,18 @@ function Hero({ recap, onShare }) {
 const iconOf = ({ kind }) => (kind === 'flight' ? '✈️' : STOP_KINDS[kind].icon)
 const toneOf = ({ kind }) => (kind === 'flight' ? 'text-ride' : STOP_KINDS[kind].text)
 
-// 回看行程：只能看，要修改就先改回旅行中
-function Journey({ goal, plan, days }) {
+// 回看行程：只能看，每天一列、點了才看那天去了哪裡；要修改就先改回旅行中
+function Journey({ goal, plan, days, onResume, offline }) {
   return (
-    <Section title="回看行程">
+    <Fold icon="🗺️" title="回看行程" summary={days.length > 0 ? `${days.length} 天` : '沒有排行程'}>
       <JourneyGuide goal={goal} items={plan.items} mode={plan.mode} />
       {days.length === 0 ? (
-        <p className="text-sm text-pretty text-ink-soft">這趟旅行沒有排行程。想補上去過的地方，可以按最下方的「改回旅行中」。</p>
+        <p className="text-sm text-pretty text-ink-soft">這趟旅行沒有排行程。想補上去過的地方，可以先改回旅行中。</p>
       ) : (
-        <ol className="space-y-6">
+        <div className="divide-y divide-blush-100 border-y border-blush-100">
           {days.map(({ day, date, city, stops, stay }) => (
-            <li key={day}>
-              <h4 className="flex flex-wrap items-baseline gap-x-2 border-b border-blush-100 pb-1.5">
-                <span className="font-bold text-rose-deep">Day {day}</span>
-                <span className="text-sm text-ink-soft tabular-nums">{[city, slashed(date)].filter(Boolean).join(' · ')}</span>
-              </h4>
-              <ul className="mt-1">
+            <Fold key={day} compact title={`Day ${day}`} summary={[city, slashed(date).slice(5), stops.length > 0 && `${stops.length} 站`].filter(Boolean).join(' · ')}>
+              <ul>
                 {stops.map((stop) => (
                   <li key={stop.id} className="flex gap-3 py-1.5 text-sm">
                     <span className={`w-11 shrink-0 font-bold tabular-nums ${toneOf(stop)}`}>{stop.time}</span>
@@ -102,11 +88,14 @@ function Journey({ goal, plan, days }) {
                   </li>
                 )}
               </ul>
-            </li>
+            </Fold>
           ))}
-        </ol>
+        </div>
       )}
-    </Section>
+      <button type="button" className="btn mt-2 w-full px-4 text-sm text-rose-deep hover:bg-blush-50" disabled={offline} onClick={onResume}>
+        要修改行程？改回旅行中
+      </button>
+    </Fold>
   )
 }
 
@@ -138,17 +127,27 @@ function Spending({ spending, span, children }) {
   const empty = !spending ? '目前讀不到旅費，連上網路後再打開一次。' : spending.count === 0 ? '這趟旅行沒有記下當地花費，想起來的話可以在這裡補記。' : ''
   if (empty)
     return (
-      <Section title="當地花費">
+      <Fold icon="💵" title="當地花費" summary={spending ? '沒有記' : '讀不到'}>
         <p className="text-sm text-pretty text-ink-soft">{empty}</p>
         {children}
-      </Section>
+      </Fold>
     )
   const { count, total, paid, settle, categories, biggest, topDay } = spending
   const { day, text } = dayLabel(topDay.date, span)
   return (
-    <Section title="當地花費" aside={`${count} 筆`}>
-      <p className="text-3xl font-bold tracking-tight text-rose-deeper tabular-nums">{formatMoney(total)}</p>
-      <ul className="mt-4 space-y-3">
+    <Fold
+      icon="💵"
+      title="當地花費"
+      summary={`${formatMoney(total)} · ${count} 筆`}
+      hint={
+        settle && (
+          <p className="mb-3 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
+            {settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}
+          </p>
+        )
+      }
+    >
+      <ul className="space-y-3">
         {categories.map(({ key, icon, label, amount }) => (
           <li key={key}>
             <div className="flex justify-between gap-3 text-sm tabular-nums">
@@ -175,32 +174,28 @@ function Spending({ spending, span, children }) {
           V {formatMoney(paid.V)}・J {formatMoney(paid.J)}
         </Fact>
       </dl>
-      {settle && (
-        <p className="mt-2 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
-          {settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}
-        </p>
-      )}
       {children}
-    </Section>
+    </Fold>
   )
 }
 
-function Saving({ saving }) {
+// 為這趟旅行存的錢與出發當時的內項進度
+function Saving({ saving, items, repayments }) {
   const { total, deposits, count } = saving
   return (
-    <Section title="為這趟旅行存的錢" aside={`存了 ${count} 次`}>
-      <p className="text-3xl font-bold tracking-tight text-rose-deeper tabular-nums">{formatMoney(total)}</p>
-      <dl className="mt-3 divide-y divide-blush-100 border-t border-blush-100 text-sm">
+    <Fold icon="💰" title="存款與預算" summary={`${formatMoney(total)} · 存 ${count} 次`}>
+      <dl className="divide-y divide-blush-100 text-sm">
         <Fact label="V 存入">{formatMoney(deposits.V)}</Fact>
         <Fact label="J 存入">{formatMoney(deposits.J)}</Fact>
       </dl>
-    </Section>
+      <BudgetRows items={items} repayments={repayments} />
+    </Fold>
   )
 }
 
 function Models({ models }) {
   return (
-    <Section title="點亮的微縮模型" aside={`${models.length} 款`}>
+    <Fold icon="🧸" title="點亮的模型" summary={`${models.length} 款`}>
       <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
         {models.map(({ key, title, icon }) => (
           <li key={key} className="min-w-0 rounded-2xl border border-blush-100 bg-blush-50/60 px-1.5 pt-1.5 pb-2.5 text-center">
@@ -215,7 +210,7 @@ function Models({ models }) {
           </li>
         ))}
       </ul>
-    </Section>
+    </Fold>
   )
 }
 
@@ -261,7 +256,8 @@ function Empty({ onGoHome }) {
   )
 }
 
-function Recap({ goal, span, transactions, role, can }) {
+// 一打開只有數字與分享圖，其他每項一列，點了才展開
+function Recap({ goal, span, transactions, items, repayments, role, can }) {
   const { offline } = useOffline()
   const version = useCopyVersion()
   const [sharing, setSharing] = useState(false)
@@ -275,17 +271,18 @@ function Recap({ goal, span, transactions, role, can }) {
   return (
     <>
       <Hero recap={recap} onShare={() => setSharing(true)} />
-      <Journey goal={goal} plan={plan} days={recap.days} />
-      <Spending spending={recap.spending} span={span}>
-        <ExpenseDetails goal={goal} span={span} role={role} can={can} />
-      </Spending>
-      {(recap.saving.total > 0 || recap.saving.count > 0) && <Saving saving={recap.saving} />}
-      {recap.models.length > 0 && <Models models={recap.models} />}
-      <div className="mt-6 text-center">
-        <p className="text-xs text-pretty text-ink-soft">依你們排的行程與記下的帳整理。</p>
-        <button type="button" className="btn mt-1 px-4 text-sm text-rose-deep hover:bg-blush-50" disabled={offline} onClick={() => setResuming(true)}>
-          要修改行程？改回旅行中
-        </button>
+      <div className="mt-4 divide-y divide-dashed divide-gold-light border-y border-dashed border-gold-light">
+        <Journey goal={goal} plan={plan} days={recap.days} offline={offline} onResume={() => setResuming(true)} />
+        <Spending spending={recap.spending} span={span}>
+          <ExpenseDetails goal={goal} span={span} role={role} can={can} />
+        </Spending>
+        {(recap.saving.total > 0 || recap.saving.count > 0 || items.length > 0 || repayments.length > 0) && <Saving saving={recap.saving} items={items} repayments={repayments} />}
+        {recap.models.length > 0 && <Models models={recap.models} />}
+        {goal.notes && (
+          <Fold icon="📝" title="旅遊筆記" summary={goal.notes}>
+            <p className="text-sm leading-loose break-words whitespace-pre-wrap">{goal.notes}</p>
+          </Fold>
+        )}
       </div>
       {resuming && <FinishModal goal={goal} span={span} finished onClose={() => setResuming(false)} />}
       {sharing && <ShareRecapModal recap={recap} onClose={() => setSharing(false)} />}
@@ -319,8 +316,6 @@ export default function TripMemories({ goals, transactions, summary, spans, fini
             goal={goal}
             role={role}
             settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
-            items={departedItems(goal)}
-            repayments={repaymentsOf(goal.id, transactions)}
             debts={debtsOf(goal)}
             finished={finished && goal.id in finished}
             day={travelDay(spans[goal.id])}
@@ -330,7 +325,15 @@ export default function TripMemories({ goals, transactions, summary, spans, fini
             onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
             onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
           >
-            <Recap goal={goal} span={spans[goal.id]} transactions={transactions} role={role} can={can} />
+            <Recap
+              goal={goal}
+              span={spans[goal.id]}
+              transactions={transactions}
+              items={departedItems(goal)}
+              repayments={repaymentsOf(goal.id, transactions)}
+              role={role}
+              can={can}
+            />
           </PostcardItem>
         ))}
       </div>

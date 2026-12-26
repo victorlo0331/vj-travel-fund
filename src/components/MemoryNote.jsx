@@ -6,6 +6,8 @@ import { PencilIcon } from './Icons.jsx'
 
 // 上限需與 firestore.rules 一致
 const MAX_MEMORY = 500
+// 手機上超過約 4 行就先收起來
+const isLong = (note) => note.length > 70 || note.split('\n').length > 4
 
 // 便籤的橫線，間距與 leading-8 相同
 const paper = 'bg-[repeating-linear-gradient(transparent_0_calc(2rem-1px),var(--color-blush-100)_calc(2rem-1px)_2rem)] bg-local font-hand text-[1.0625rem] leading-8'
@@ -49,6 +51,7 @@ function MemoryForm({ goal, role, onClose }) {
 // 明信片上的手寫便籤。只有本人可以寫自己那一格。
 export default function MemoryNote({ goal, person, editable }) {
   const [editing, setEditing] = useState(false)
+  const [full, setFull] = useState(false)
   const note = goal.memoryNotes[person]
   const Box = editable ? 'button' : 'div'
 
@@ -61,19 +64,26 @@ export default function MemoryNote({ goal, person, editable }) {
       {editable && editing ? (
         <MemoryForm goal={goal} role={person} onClose={() => setEditing(false)} />
       ) : (
-        <Box
-          {...(editable && { type: 'button', onClick: () => setEditing(true), 'aria-label': `${note ? '修改' : '寫下'}我的旅行小語${note ? `：${note}` : ''}` })}
-          className={`relative block w-full rounded-lg text-left ${editable ? 'transition-colors hover:bg-blush-50' : ''}`}
-        >
-          <span className={`${paper} block min-h-24 px-1 break-words whitespace-pre-wrap ${note ? '' : 'text-ink-soft/80'}`}>
-            {note || (editable ? '點擊寫下這趟旅行最難忘的事...' : `等 ${person} 寫下這趟旅行最難忘的事...`)}
-          </span>
-          {editable && (
-            <span className="absolute right-0 bottom-1 text-gold [&_svg]:size-4">
-              <PencilIcon />
+        <>
+          <Box
+            {...(editable && { type: 'button', onClick: () => setEditing(true), 'aria-label': `${note ? '修改' : '寫下'}我的旅行小語${note ? `：${note}` : ''}` })}
+            className={`relative block w-full rounded-lg text-left ${editable ? 'transition-colors hover:bg-blush-50' : ''}`}
+          >
+            <span className={`${paper} ${isLong(note) && !full ? 'line-clamp-4' : 'block'} min-h-8 px-1 break-words whitespace-pre-wrap ${editable ? 'pr-6' : ''} ${note ? '' : 'text-ink-soft/80'}`}>
+              {note || (editable ? '點擊寫下這趟旅行最難忘的事...' : `等 ${person} 寫下這趟旅行最難忘的事...`)}
             </span>
+            {editable && (
+              <span className="absolute right-0 bottom-1 text-gold [&_svg]:size-4">
+                <PencilIcon />
+              </span>
+            )}
+          </Box>
+          {isLong(note) && (
+            <button type="button" aria-expanded={full} className="min-h-9 rounded-full px-1 text-sm font-medium text-gold hover:text-rose-deep" onClick={() => setFull(!full)}>
+              {full ? '收起 ▴' : '看全文 ▾'}
+            </button>
           )}
-        </Box>
+        </>
       )}
     </section>
   )

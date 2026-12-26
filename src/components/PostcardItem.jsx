@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { formatDate, formatMoney } from '../lib/format.js'
 import CountryFlagBadge, { CountryTag } from './CountryFlagBadge.jsx'
-import { BudgetRows } from './GoalProgress.jsx'
 import { TrashIcon } from './Icons.jsx'
 import MemoryNote from './MemoryNote.jsx'
 import Postmark from './Postmark.jsx'
@@ -14,9 +13,9 @@ function postmarkDate({ completedAt, departureDate }) {
 
 // finished：按過「完成旅行」才能展開；還沒按時同一個位置顯示「旅行中」（day 為旅行第幾天，不在旅程期間為 0），null 代表還沒讀到。
 // onOpenTrip 打開旅行頁的這趟旅程；筆記只有這裡看得到，所以旅行中另外放按鈕。
-// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才在卡片裡看小語、明細與 children（回看行程與回顧），
-// 旅程再多頁面也不會變長。items 是出發當時的內項進度；focus 改變代表從別的地方指定看這一張：直接展開並捲到這裡
-export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, finished, day, focus, onOpenTrip, onNotes, onDelete, onCountry, children }) {
+// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才在卡片裡看小語與 children（回顧，細節再各自點開），
+// 旅程再多頁面也不會變長。focus 改變代表從別的地方指定看這一張：直接展開並捲到這裡
+export default function PostcardItem({ goal, role, settledAmount, debts, finished, day, focus, onOpenTrip, onNotes, onDelete, onCountry, children }) {
   const [expanded, setOpen] = useState(false)
   const open = expanded && finished === true
   const detailsId = useId()
@@ -117,15 +116,8 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
                 <MemoryNote key={person} goal={goal} person={person} editable={person === role} />
               ))}
             </div>
-            <BudgetRows items={items} repayments={repayments} />
-            {goal.notes && (
-              <section className="mt-3 rounded-2xl bg-blush-50/80 px-4 py-3">
-                <h4 className="text-sm font-medium text-gold">旅遊小筆記 📝</h4>
-                <p className="mt-1 text-sm leading-loose break-words whitespace-pre-wrap">{goal.notes}</p>
-              </section>
-            )}
             {children}
-            <button type="button" className="btn mt-4 w-full text-sm text-gold hover:bg-blush-50" onClick={close}>
+            <button type="button" className="btn mt-1 w-full text-sm text-gold hover:bg-blush-50" onClick={close}>
               收合 ▴
             </button>
           </div>
