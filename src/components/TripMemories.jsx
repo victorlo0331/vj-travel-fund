@@ -1,5 +1,5 @@
-// 出發回憶：按過「完成出發」的旅程都在這裡，每趟一張明信片，平常收合，點開才在卡片裡看小語、明細與回顧。
-// 還沒按「完成旅行」時明信片上標示「正在旅行中」，按了才出現回看行程、花費、模型與分享圖（lib/tripRecap.js 即時計算）
+// 出發回憶：按過「完成出發」的旅程都在這裡，每趟一張明信片。還沒按「完成旅行」時只標示「旅行中」、不能展開，
+// 按了才能在卡片裡展開小語、明細、回看行程、花費、模型與分享圖（lib/tripRecap.js 即時計算），平常收合
 import { useMemo, useState } from 'react'
 import { imageOf } from '../lib/collectionImages.js'
 import { travelDay } from '../lib/departure.js'
@@ -15,6 +15,7 @@ import DeleteGoalModal from './DeleteGoalModal.jsx'
 import ExpenseBook from './ExpenseBook.jsx'
 import { FinishModal } from './FinishTrip.jsx'
 import JourneyGuide from './JourneyGuide.jsx'
+import NotesModal from './NotesModal.jsx'
 import PostcardItem from './PostcardItem.jsx'
 import ShareRecapModal from './ShareRecapModal.jsx'
 
@@ -294,7 +295,7 @@ function Recap({ goal, span, transactions, role, can }) {
 
 // finished：按過「完成旅行」的旅程，還沒讀到時為 null；focus：從主頁或旅行頁指定要看的 { goalId, count }
 export default function TripMemories({ goals, transactions, summary, spans, finished, role, can, focus, onOpenTrip, onGoHome }) {
-  const [modal, setModal] = useState(null) // { kind: 'delete' | 'country', goal }
+  const [modal, setModal] = useState(null) // { kind: 'delete' | 'country' | 'notes', goal }
   const close = () => setModal(null)
   const trips = goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
   const debtsOf = ({ id }) => Object.values(summary.debts).filter(({ goalId, left }) => goalId === id && left > 0)
@@ -312,36 +313,28 @@ export default function TripMemories({ goals, transactions, summary, spans, fini
       </header>
       {trips.length === 0 && <Empty onGoHome={onGoHome} />}
       <div className="space-y-4">
-        {trips.map((goal) => {
-          const traveling = finished && !(goal.id in finished)
-          return (
-            <PostcardItem
-              key={goal.id}
-              goal={goal}
-              role={role}
-              settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
-              items={departedItems(goal)}
-              repayments={repaymentsOf(goal.id, transactions)}
-              debts={debtsOf(goal)}
-              traveling={traveling ? { day: travelDay(spans[goal.id]) } : undefined}
-              focus={focus?.goalId === goal.id ? focus.count : 0}
-              onOpenTrip={() => onOpenTrip(goal.id)}
-              onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
-              onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
-            >
-              {!finished ? (
-                <p role="status" className="py-6 text-center text-sm text-ink-soft">
-                  讀取中…
-                </p>
-              ) : traveling ? (
-                <p className="mt-4 text-center text-sm text-pretty text-ink-soft">回來後，到「旅行」最下方按「完成旅行」，就能在這裡回看行程。</p>
-              ) : (
-                <Recap goal={goal} span={spans[goal.id]} transactions={transactions} role={role} can={can} />
-              )}
-            </PostcardItem>
-          )
-        })}
+        {trips.map((goal) => (
+          <PostcardItem
+            key={goal.id}
+            goal={goal}
+            role={role}
+            settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
+            items={departedItems(goal)}
+            repayments={repaymentsOf(goal.id, transactions)}
+            debts={debtsOf(goal)}
+            finished={finished && goal.id in finished}
+            day={travelDay(spans[goal.id])}
+            focus={focus?.goalId === goal.id ? focus.count : 0}
+            onOpenTrip={() => onOpenTrip(goal.id)}
+            onNotes={() => setModal({ kind: 'notes', goal })}
+            onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
+            onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
+          >
+            <Recap goal={goal} span={spans[goal.id]} transactions={transactions} role={role} can={can} />
+          </PostcardItem>
+        ))}
       </div>
+      {modal?.kind === 'notes' && <NotesModal goal={modal.goal} canEdit={false} onClose={close} />}
       {can.editGoals && modal?.kind === 'country' && <CountryModal goal={modal.goal} onClose={close} />}
       {can.deleteGoals && modal?.kind === 'delete' && (
         <DeleteGoalModal
