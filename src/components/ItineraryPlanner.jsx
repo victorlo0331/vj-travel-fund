@@ -1687,7 +1687,7 @@ function AddByName({ kind, goal, items, day, onRun, onClose }) {
 }
 
 // ---- AI 一鍵排程 ----
-// 開關是「行程規劃｜行前任務」那一列最右邊的「✨ AI 排程」按鈕（AiToggle）：還沒排行程時展開，已有行程時收合
+// 開關是分頁列最右邊的「✨ AI 排程」按鈕（AiToggle），面板展開在分頁列正下方：還沒排行程時展開，已有行程時收合
 // 目前使用的地圖（依地區自動）：半透明小標示，放在當天標題右側
 function MapBadge({ engine }) {
   return (
@@ -2034,8 +2034,8 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
 const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.address ?? ''}`
 
 // guideSlot：旅行頁在旅程標題下方預留的位置，3D 導覽框以 portal 畫在那裡（行程規劃器卡片外面）
-// guideSlot：導覽框與天數列的位置；aiSlot：分頁列最右邊「✨ AI 排程」按鈕的位置；visible 為 false 代表正在看行前任務，onShow 切回行程規劃
-export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onShow }) {
+// guideSlot：導覽框與天數列的位置；aiSlot：分頁列最右邊「✨ AI 排程」按鈕的位置；aiPanelSlot：分頁列正下方，AI 排程面板展開的位置；visible 為 false 代表正在看其他分頁，onShow 切回行程規劃
+export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot, visible, onShow }) {
   const { offline } = useOffline()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -2390,6 +2390,8 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
       // 原本有行程才需要復原
       ...(before.items.some((item) => isPlanItem(item) || item.kind === 'day') && { undo: { ...before, signature: planSignature(result.items) } }),
     })
+    // AI 面板在導覽框上方，收合後把結果（含復原按鈕）捲到看得見的地方
+    setTimeout(() => document.getElementById('plan-notice')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150)
     return true
   }
 
@@ -2651,12 +2653,28 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
           <AiToggle
             open={visible && aiOpen}
             onToggle={() => {
-              // 正在看行前任務時，先切回行程規劃再打開
+              // 正在看其他分頁時，先切回行程規劃再打開
               setAiPick(!(visible && aiOpen))
               if (!visible) onShow()
             }}
           />,
           aiSlot,
+        )}
+      {aiPanelSlot &&
+        data &&
+        !failed &&
+        createPortal(
+          <AiSchedule
+            goal={goal}
+            engine={engine}
+            items={items}
+            scheduled={scheduled}
+            open={aiOpen}
+            onOpen={setAiPick}
+            onApply={applyPlan}
+            onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請手動設定航班。')}
+          />,
+          aiPanelSlot,
         )}
       <div className="relative space-y-4">
         <h2 id="itinerary-title" className="sr-only">
@@ -2674,16 +2692,6 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
           </p>
         ) : (
           <>
-            <AiSchedule
-              goal={goal}
-              engine={engine}
-              items={items}
-              scheduled={scheduled}
-              open={aiOpen}
-              onOpen={setAiPick}
-              onApply={applyPlan}
-              onFlights={(flights) => run((latest) => withFlights(latest, flights), '航班沒有同步成功，請手動設定航班。')}
-            />
             {flightPanel('top')}
 
             {/* 當天重點：哪一天、在哪裡、幾個地點、幾點開始、交通多久；住宿設定收在「🏨」按鈕裡，右邊切換交通方式 */}
@@ -2765,7 +2773,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
             )}
 
             {notice && (
-              <div role="status" className="animate-tab-in space-y-1 rounded-2xl bg-white/80 px-3 py-2.5 text-sm shadow-card">
+              <div id="plan-notice" role="status" className="animate-tab-in space-y-1 rounded-2xl bg-white/80 px-3 py-2.5 text-sm shadow-card">
                 <div className="flex items-start gap-2">
                   <p className="flex-1 font-bold text-rose-deeper">{notice.title}</p>
                   <button type="button" className="text-xs text-ink-soft hover:text-rose-deep" onClick={() => setNotice(null)}>
