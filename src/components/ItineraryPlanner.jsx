@@ -73,6 +73,7 @@ import {
   imagePartOf,
   importTripImages,
   planSchedule,
+  scheduleChanges,
 } from '../lib/aiPlanner.js'
 import { applyChanges, changeItems, removeItem, saveStopPoint, setTravelMode, subscribeItinerary, updateItem } from '../services/itinerary.js'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
@@ -1714,6 +1715,52 @@ function AiToggle({ open, onToggle }) {
   )
 }
 
+// 套用前列出對原本行程的影響：會移除的、日期或時間會變的、超過上限放不下的
+function ScheduleChanges({ items, plan }) {
+  const { removed, changed, dropped } = useMemo(() => scheduleChanges(items, plan), [items, plan])
+  if (!removed.length && !changed.length && !dropped) return null
+  const when = ({ day, time }) => [`Day ${day}`, time].filter(Boolean).join(' ')
+  return (
+    <div className="space-y-2 rounded-xl border border-expense/40 bg-white px-3 py-2.5 text-xs leading-relaxed text-ink">
+      <p className="text-sm font-bold text-expense">⚠️ 套用後，原本的行程會有這些變動</p>
+      {removed.length > 0 && (
+        <div>
+          <p className="font-bold">🗑️ 會移除 {removed.length} 個</p>
+          <ul>
+            {removed.map((item) => (
+              <li key={item.id} className="break-words tabular-nums">
+                {when(item)} {STOP_KINDS[item.kind]?.icon ?? '🏨'} {item.name}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {changed.length > 0 && (
+        <div>
+          <p className="font-bold">🕒 會改時間 {changed.length} 個</p>
+          <ul>
+            {changed.map(({ before, after }) => (
+              <li key={before.id} className="break-words tabular-nums">
+                {before.name}：{when(before)} → {when(after)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {dropped > 0 && (
+        <p className="font-bold">
+          📦 行程最多 {MAX_STOPS} 個項目，最後 {dropped} 個放不下
+        </p>
+      )}
+      <p className="text-ink-soft">想保留的話，可以在輸入框寫明後重新排程；套用後也能按「復原」。</p>
+    </div>
+  )
+}
+
+// 比對行程內容有沒有再改過（不看經緯度與 id：定位會自動寫回，套用時 id 會重新產生）
+const planSignature = (items) =>
+  JSON.stringify(items.map(({ kind, name, day, time, duration, note, address, city, nights, no, depart, arrive, sections }) => [kind, name, day, time, duration, note, address, city, nights, no, depart, arrive, sections?.map((section) => section.items.map(({ text, done }) => [text, Boolean(done)]))]))
+
 // open 由規劃器控制；收合時元件仍在，輸入到一半的文字與預覽都保留
 function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onFlights }) {
   const ai = useAiStatus()
@@ -1903,6 +1950,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
               </li>
             ))}
           </ol>
+          <ScheduleChanges items={items} plan={plan} />
           <p className="text-[11px] font-medium text-amber-deep">👀 這是預覽，還沒有改動時間軸；按「套用到行程」後才會依這份規劃重新安排所有天數。</p>
           {/* 固定在懸浮導覽列上方，不會被擋住 */}
           <div
@@ -2278,15 +2326,34 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
 
   async function applyPlan(plan) {
     const result = applySchedule(items, plan)
+    const before = { items, gems, day }
     const ok = await run((latest) => applySchedule(latest, plan).items, '排程沒有儲存成功，請再試一次。')
-    if (!ok) return false
+    if (!ok) {
+      // 沒有存成功：畫面恢復成原本的行程，才不會以為已經套用
+      setData((current) => (current ? { ...current, items: before.items } : current))
+      return false
+    }
     saveGems(result.gems)
     setSelected(1)
     setNotice({
       title: `✨ 已排好 ${plan.days.length} 天的行程`,
       summary: result.dropped ? `行程最多 ${MAX_STOPS} 個項目，有 ${result.dropped} 個沒有放進去。` : '每張卡片都可以再調整順序、移到其他天或補上備註。',
+      // 原本有行程才需要復原
+      ...(before.items.some((item) => isPlanItem(item) || item.kind === 'day') && { undo: { ...before, signature: planSignature(result.items) } }),
     })
     return true
+  }
+
+  // 復原 AI 排程：換回套用前的整份行程；套用後又改過時先提醒，再按一次才執行
+  async function undoPlan() {
+    const { undo } = notice
+    if (!notice.confirmUndo && planSignature(items) !== undo.signature) return setNotice({ ...notice, confirmUndo: true })
+    const applied = items
+    const ok = await run(() => undo.items, '沒有復原成功，請再試一次。')
+    if (!ok) return setData((current) => (current ? { ...current, items: applied } : current))
+    saveGems(undo.gems)
+    setSelected(undo.day)
+    setNotice({ title: '↩️ 已復原成套用前的行程' })
   }
 
   function addGem(gem) {
@@ -2658,6 +2725,14 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                 </div>
                 {notice.summary && <p className="text-xs leading-relaxed text-ink-soft">{notice.summary}</p>}
                 <ReasonBox result={notice} />
+                {notice.undo && (
+                  <div className="pt-1">
+                    {notice.confirmUndo && <p className="mb-1.5 text-xs font-medium text-expense">套用後又改過行程，復原會連那些修改一起取消。</p>}
+                    <button type="button" className="btn btn-secondary min-h-10 px-4 text-sm" onClick={undoPlan}>
+                      {notice.confirmUndo ? '仍要復原' : '↩️ 復原成原本的行程'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

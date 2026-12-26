@@ -34,9 +34,9 @@ function GoalItem({ goal, span, balance, shares, earmarks, repayments, onEdit, o
         {handle}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <h3 className="max-w-full truncate text-lg font-bold">{goal.name}</h3>
-          {/* 國旗與出發倒數一起換行，不會被拆成上下兩行 */}
+          {/* 國旗與出發倒數放得下就同一行，放不下時倒數換到下一行，國家與城市不會被擠掉 */}
           {(goal.countryCode || goal.departureDate || span) && (
-            <span className="inline-flex max-w-full min-w-0 flex-nowrap items-center gap-1.5">
+            <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
               <CountryTag code={goal.countryCode} cities={goal.cities} />
               <CountdownTag goal={goal} span={span} />
             </span>

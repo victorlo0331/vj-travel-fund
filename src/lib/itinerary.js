@@ -13,7 +13,7 @@ import { RIDE_TYPES, cleanRide, rideBetween, rideMinutes } from './rides.js'
 // 行程卡片可帶 transit?: { from, route, schedule?, payment?, fare? }：AI 給的「從 from 這一站到這裡」的大眾運輸資訊，from 對不上（順序變了）時不顯示
 // 行程卡片可帶 ride?／rideOut?：使用者自己安排的火車、地鐵等交通，格式見 src/lib/rides.js
 // 行程卡片可帶 timing?: 網路評價時段（最佳、人少、避開、公休、來源），格式見下方「網路評價時段」；名稱或城市改了就清掉
-export const MAX_STOPS = 50
+export const MAX_STOPS = 150
 export const MAX_STOP_NAME = 40
 export const MAX_STOP_NOTE = 60
 export const MAX_TIP = 60

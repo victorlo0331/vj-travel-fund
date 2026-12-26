@@ -65,7 +65,7 @@ function listen(onData, onError) {
       cached.transactions = snapshot.metadata.fromCache
       transactions = snapshot.docs.map((item) => {
         const data = item.data({ serverTimestamps: 'estimate' })
-        return { id: item.id, ...data, createdAt: data.createdAt.toMillis() }
+        return { id: item.id, ...data, createdAt: data.createdAt.toMillis(), ...(data.editedAt && { editedAt: data.editedAt.toMillis() }) }
       })
       emit()
     },
@@ -99,6 +99,10 @@ export function addTransaction({ type, by, amount, goalId, goalName, note, advan
     }),
   )
 }
+
+// 修改自己那筆的金額與備註；目標、V／J 與總金額都由明細加總，會自動重算。
+export const editTransaction = (id, { amount, note }) =>
+  commit((transaction) => transaction.update(doc(transactionsRef, id), { amount, note, editedAt: serverTimestamp() }))
 
 // 刪除出發結算時會一併恢復的目標。
 export const findReopenedGoals = (ids, goals) => goals.filter((goal) => isCompleted(goal) && ids.includes(tripIdOf(goal.id)))

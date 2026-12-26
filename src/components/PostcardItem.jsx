@@ -12,11 +12,10 @@ function postmarkDate({ completedAt, departureDate }) {
   return departureDate.replaceAll('-', '.')
 }
 
-// 已出發的旅程：旅遊紀念明信片。items 是出發當時的內項進度。
+// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才看小語與明細。items 是出發當時的內項進度。
 export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onOpenTrip, onDelete, onCountry }) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
-  const hasDetails = items.length > 0 || repayments.length > 0 || goal.notes
 
   return (
     <li className="rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-2 shadow-card">
@@ -48,12 +47,6 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
           <Postmark date={postmarkDate(goal)} stamp={goal.countryCode && <CountryFlagBadge code={goal.countryCode} size="stamp" />} />
         </div>
 
-        <div className="mt-4 grid items-start gap-3 sm:grid-cols-2">
-          {['V', 'J'].map((person) => (
-            <MemoryNote key={person} goal={goal} person={person} editable={person === role} />
-          ))}
-        </div>
-
         {debts.map(({ debtor, creditor, left }) => (
           <p key={debtor} className="mt-3 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
             {debtor} 還有 {formatMoney(left)} 代墊款沒還給 {creditor}
@@ -61,7 +54,12 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
         ))}
 
         {open && (
-          <div id={detailsId} className="mt-3">
+          <div id={detailsId} className="mt-4">
+            <div className="mt-4 grid items-start gap-3 sm:grid-cols-2">
+              {['V', 'J'].map((person) => (
+                <MemoryNote key={person} goal={goal} person={person} editable={person === role} />
+              ))}
+            </div>
             <BudgetRows items={items} repayments={repayments} />
             {goal.notes && (
               <section className="mt-3 rounded-2xl bg-blush-50/80 px-4 py-3">
@@ -72,24 +70,19 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
           </div>
         )}
 
-        <button type="button" className="btn btn-secondary mt-3 w-full text-sm" onClick={onOpenTrip}>
-          🗺️ 回看行程
-        </button>
-
-        <div className="mt-1 flex min-h-11 items-center justify-between">
-          {hasDetails ? (
-            <button
-              type="button"
-              aria-expanded={open}
-              aria-controls={open ? detailsId : undefined}
-              className="-ml-2 min-h-9 rounded-full px-2 text-xs font-medium text-gold transition-colors hover:bg-blush-50 sm:text-sm"
-              onClick={() => setOpen(!open)}
-            >
-              {open ? '收合旅程明細與筆記 ▴' : '展開旅程明細與筆記 ▾'}
-            </button>
-          ) : (
-            <span />
-          )}
+        <div className="mt-2 flex min-h-11 items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? detailsId : undefined}
+            className="-ml-2 min-h-11 rounded-full px-2 text-sm font-medium text-gold transition-colors hover:bg-blush-50"
+            onClick={() => setOpen(!open)}
+          >
+            {open ? '收合 ▴' : '小語與明細 ▾'}
+          </button>
+          <button type="button" className="btn ml-auto min-h-11 px-3 text-sm text-rose-deep hover:bg-blush-50" onClick={onOpenTrip}>
+            🗺️ 回看行程
+          </button>
           {onDelete && (
             <button type="button" className="btn-icon -mr-2 [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
               <TrashIcon />
