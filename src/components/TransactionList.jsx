@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { downloadCsv } from '../lib/exportCsv.js'
 import { formatDateTime, formatMoney } from '../lib/format.js'
 import { TRANSACTION_TYPES, canEditRecord } from '../lib/fund.js'
-import { useOffline } from '../lib/offline.js'
+import { readCopy, useOffline } from '../lib/offline.js'
+import { storeExpenses } from '../services/expenses.js'
 import Avatar from './Avatar.jsx'
 import Checkbox from './Checkbox.jsx'
 import DeleteTransactionsModal from './DeleteTransactionsModal.jsx'
@@ -88,6 +89,8 @@ export default function TransactionList({ goals, transactions, role, can, canDel
   const [movingIds, setMovingIds] = useState(null)
   const [editingId, setEditingId] = useState(null)
   const { offline } = useOffline()
+  const [exporting, setExporting] = useState(false)
+  const [exportNote, setExportNote] = useState('')
   const editing = transactions.find(({ id }) => id === editingId)
 
   // 權限可能在管理途中被管理員關閉
@@ -98,6 +101,28 @@ export default function TransactionList({ goals, transactions, role, can, canDel
   const allSelected = filtered.length > 0 && selectedIds.length === filtered.length
   // 管理模式列出全部符合的明細，避免「全選」選到畫面上看不到的紀錄
   const visible = managing ? filtered : filtered.slice(0, limit)
+
+  // 旅費先讀最新的，讀不到（離線、太慢）就用這台裝置上次存下的
+  async function exportAll() {
+    setExporting(true)
+    setExportNote('')
+    let fresh = false
+    if (!offline) {
+      const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))
+      fresh = await Promise.race([storeExpenses(), timeout]).then(
+        () => true,
+        (cause) => {
+          console.error('[匯出備份] 旅費', cause.code, cause.message)
+          return false
+        },
+      )
+    }
+    const copy = readCopy('expenses')
+    downloadCsv(transactions, copy?.data ?? [], goals)
+    if (!copy) setExportNote('這份備份沒有旅費：目前讀不到旅費紀錄。')
+    else if (!fresh) setExportNote(`旅費是 ${formatDateTime(copy.savedAt)} 存下的內容，之後新增的沒有包含在內。`)
+    setExporting(false)
+  }
 
   function changeFilter(next) {
     setFilter(next)
@@ -138,8 +163,9 @@ export default function TransactionList({ goals, transactions, role, can, canDel
             <button
               type="button"
               className={headerButton}
-              title="下載全部明細（CSV，可用 Excel 開啟）"
-              onClick={() => downloadCsv(transactions)}
+              title="下載全部明細與旅費（CSV，可用 Excel 開啟）"
+              disabled={exporting}
+              onClick={exportAll}
             >
               <DownloadIcon />
               匯出備份
@@ -152,6 +178,9 @@ export default function TransactionList({ goals, transactions, role, can, canDel
           </div>
         )}
       </div>
+      <p role="status" className="-mt-2 mb-3 text-xs text-ink-soft empty:hidden">
+        {exportNote}
+      </p>
 
       {managing && (
         <div

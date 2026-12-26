@@ -145,12 +145,21 @@ export const isLuggagePickup = (place) => place?.kind === 'luggage' && PICKUP_WO
 export const CHECKOUT_TIME = '11:00'
 export const LUGGAGE_WARNING = '此時段可能隨身攜帶大件行李，建議先安排飯店或車站寄放'
 
+// 是不是同一家住宿：每晚分開設定時 id 不同，名稱相同就算同一家；城市不同（例如兩地都叫「民宿」）或還沒確認時不算
+export function isSameStay(a, b) {
+  if (!a || !b) return false
+  if (a.id === b.id) return true
+  if (a.pending || b.pending || (a.city && b.city && !sameCity(a.city, b.city))) return false
+  const name = plainName(a.name)
+  return Boolean(name) && name === plainName(b.name)
+}
+
 // 這天要換住宿：前一晚與今晚的住宿不同（兩晚都還沒確認時不算）
 export function stayChanges(items, day) {
   if (day <= 1) return false
   const before = stayOfDay(items, day - 1).stay
   const tonight = stayOfDay(items, day).stay
-  return Boolean(before && tonight && before.id !== tonight.id && !(before.pending && tonight.pending))
+  return Boolean(before && tonight && !isSameStay(before, tonight) && !(before.pending && tonight.pending))
 }
 
 // 一天之中哪些卡片可能還帶著大件行李（回傳卡片 id 的 Set）：

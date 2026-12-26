@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { CURRENCIES, cleanDecimal, convert, describeRates, inverseRateOf, loadCustomRates, rateOf, saveCustomRates } from '../lib/currency.js'
+import { COMMON_COUNT, CURRENCIES, cleanDecimal, convert, describeRates, inverseRateOf, loadCustomRates, rateOf, saveCustomRates } from '../lib/currency.js'
+import { currencyLabel } from '../lib/expenses.js'
 import { useDailyRates } from '../lib/useDailyRates.js'
 import Modal from './Modal.jsx'
 
@@ -22,6 +23,8 @@ function MoneyField({ label, code, value, onChange }) {
     </label>
   )
 }
+
+const others = CURRENCIES.slice(COMMON_COUNT)
 
 export default function CurrencyModal({ onClose }) {
   const [code, setCode] = useState(CURRENCIES[0].code)
@@ -64,7 +67,7 @@ export default function CurrencyModal({ onClose }) {
     <Modal title="匯率換算 💱" onClose={onClose}>
       <div className="space-y-4">
         <div role="group" aria-label="選擇幣別" className="flex flex-wrap gap-1.5">
-          {CURRENCIES.map((item) => (
+          {CURRENCIES.slice(0, COMMON_COUNT).map((item) => (
             <button
               key={item.code}
               type="button"
@@ -77,6 +80,23 @@ export default function CurrencyModal({ onClose }) {
               {item.name}
             </button>
           ))}
+          <select
+            aria-label="其他幣別"
+            className={`min-h-9 max-w-44 rounded-full border px-3 text-sm ${
+              others.some((item) => item.code === code) ? 'border-rose-deep bg-blush-100 font-medium text-rose-deeper' : 'border-blush-200 bg-white text-ink-soft'
+            }`}
+            value={others.some((item) => item.code === code) ? code : ''}
+            onChange={(event) => changeCurrency(event.target.value)}
+          >
+            <option value="" disabled>
+              其他幣別
+            </option>
+            {others.map((item) => (
+              <option key={item.code} value={item.code}>
+                {currencyLabel(item)}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="space-y-3 rounded-2xl bg-linear-to-br from-blush-50 to-blush-100 p-4">
           <MoneyField label={currency.name} code={code} value={foreign} onChange={(text) => setInput({ side: 'foreign', text })} />
@@ -115,7 +135,7 @@ export default function CurrencyModal({ onClose }) {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-blush-100 pt-3 text-xs text-ink-soft">
           <p role="status" className="leading-relaxed tabular-nums">
-            1 TWD ≈ {inverseRateOf(currency, daily)} {code}・{describeRates(daily, status)}
+            1 TWD ≈ {inverseRateOf(currency, daily)} {code}・{describeRates(daily, status, code)}
           </p>
           <button
             type="button"

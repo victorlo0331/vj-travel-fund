@@ -56,6 +56,7 @@ import {
   needsDepartureStation,
   withStationBefore,
   stayChanges,
+  isSameStay,
   withHotelStop,
   HOTEL_STOP_ACTIONS,
   stayOfDay,
@@ -82,6 +83,7 @@ import FlightPanel from './FlightPanel.jsx'
 import { AddRide, LegRide, rideChange } from './RideForm.jsx'
 import FoodExplorer from './FoodExplorer.jsx'
 import DayWeather from './DayWeather.jsx'
+import NextStop from './NextStop.jsx'
 import MiniatureEmpty from './MiniatureEmpty.jsx'
 import { useOffline } from '../lib/offline.js'
 import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
@@ -317,7 +319,7 @@ function HotelStopAdder({ items, day, stays, onRun }) {
   const [open, setOpen] = useState(false)
   const [stayId, setStayId] = useState('')
   const [action, setAction] = useState('luggage')
-  const choices = stays.filter((stay, index) => stay && !stay.pending && stays.findIndex((other) => other?.id === stay.id) === index)
+  const choices = stays.filter((stay, index) => stay && !stay.pending && stays.findIndex((other) => isSameStay(other, stay)) === index)
   const picked = choices.find((stay) => stay.id === stayId) ?? choices[0]
   const changing = stayChanges(items, day)
 
@@ -1741,7 +1743,7 @@ function ScheduleChanges({ changes, declined, onDecline, dropped }) {
   return (
     <section aria-label="選擇要套用的變動" className="space-y-2 rounded-xl border border-blush-300 bg-white px-3 py-2.5 text-xs leading-relaxed text-ink">
       <p className="text-sm font-bold text-rose-deeper">✅ 選擇要套用的變動</p>
-      <p className="text-ink-soft">取消勾選的會維持原樣。</p>
+      <p className="text-ink-soft">沒勾的會維持原樣。{changes.removed.length > 0 && '「移除」預設不勾，要拿掉的再自己勾。'}</p>
       {groups.map(({ key, title, text }) => {
         const keys = changes[key].map((change) => change.key)
         const picked = keys.filter((id) => !declined.has(id)).length
@@ -1792,13 +1794,19 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
-  const [declined, setDeclined] = useState(() => new Set()) // 使用者不要套用的變動
+  const [picks, setPicks] = useState({}) // 使用者勾過或取消過的變動 { key: 要不要套用 }
   const [synced, setSynced] = useState(null)
   const [imported, setImported] = useState(null) // 截圖讀取結果
   const hasInput = text.trim() || items.some(isPlanItem)
   const generating = useRef(false)
   // 原本有行程時逐項選擇要套用的變動；第一次排程沒有東西可比，直接全部套用
   const changes = useMemo(() => (plan && scheduled ? scheduleChanges(items, plan) : null), [plan, scheduled, items])
+  // 沒動過的照預設：會讓原本安排消失的（移除、把住宿改成沒有住宿）不勾，其他都勾
+  const declined = useMemo(() => {
+    const risky = changes ? [...changes.removed, ...changes.stays.filter(({ after }) => !after)].map(({ key }) => key) : []
+    const start = Object.fromEntries(risky.map((key) => [key, false]))
+    return new Set(Object.entries({ ...start, ...picks }).flatMap(([key, on]) => (on ? [] : [key])))
+  }, [changes, picks])
   const accepted = useMemo(
     () => changes && new Set(Object.values(changes).flatMap((list) => list.map(({ key }) => key)).filter((key) => !declined.has(key))),
     [changes, declined],
@@ -1806,13 +1814,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
   const dropped = useMemo(() => (plan ? applySchedule(items, plan, accepted).dropped : 0), [items, plan, accepted])
   const total = changes ? Object.values(changes).reduce((sum, list) => sum + list.length, 0) : 0
 
-  function decline(keys, off) {
-    setDeclined((current) => {
-      const next = new Set(current)
-      keys.forEach((key) => (off ? next.add(key) : next.delete(key)))
-      return next
-    })
-  }
+  const decline = (keys, off) => setPicks((current) => ({ ...current, ...Object.fromEntries(keys.map((key) => [key, !off])) }))
 
   // 上傳行程截圖：AI 看圖整理每天的景點與住宿，接在輸入框後面，確認後再按 AI 一鍵排程
   async function readShots(files) {
@@ -1840,7 +1842,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
     onOpen(true)
     setBusy(true)
     setPlan(null)
-    setDeclined(new Set())
+    setPicks({})
     setSynced(null)
     try {
       const result = await planSchedule({ text, items }, { goal, engine })
@@ -1929,6 +1931,8 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
             </p>
           )}
           <ReasonBox result={plan} />
+          {/* 會改到什麼最重要，放在完整行程前面 */}
+          {changes && <ScheduleChanges changes={changes} declined={declined} onDecline={decline} dropped={dropped} />}
           {plan.highlights?.length > 0 && (
             <div className="rounded-xl border border-blush-200 bg-linear-to-br from-blush-50 to-white px-3 py-2">
               <p className="text-xs font-bold text-rose-deeper">📌 本次排程重點</p>
@@ -1962,6 +1966,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
             </div>
           )}
           {plan.summary && <p className="text-xs leading-relaxed text-ink-soft">{plan.summary}</p>}
+          {changes && <p className="pt-1 text-xs font-bold text-rose-deeper">🗓️ AI 排好的完整行程</p>}
           <ol className="space-y-2">
             {plan.days.map((day) => (
               <li key={day.day} className="rounded-xl bg-blush-50/60 p-2.5">
@@ -1993,11 +1998,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
               </li>
             ))}
           </ol>
-          {changes ? (
-            <ScheduleChanges changes={changes} declined={declined} onDecline={decline} dropped={dropped} />
-          ) : (
-            dropped > 0 && <p className="text-xs font-bold text-expense">📦 行程最多 {MAX_STOPS} 個項目，最後 {dropped} 個放不下</p>
-          )}
+          {!changes && dropped > 0 && <p className="text-xs font-bold text-expense">📦 行程最多 {MAX_STOPS} 個項目，最後 {dropped} 個放不下</p>}
           <p className="text-[11px] font-medium text-amber-deep">
             👀 這是預覽，還沒有改動時間軸。{total > 0 && '套用後時間有衝突的卡片會標紅提醒，也可以按「復原」。'}
           </p>
@@ -2035,7 +2036,7 @@ const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.addr
 
 // guideSlot：旅行頁在旅程標題下方預留的位置，3D 導覽框以 portal 畫在那裡（行程規劃器卡片外面）
 // guideSlot：導覽框與天數列的位置；aiSlot：分頁列最右邊「✨ AI 排程」按鈕的位置；aiPanelSlot：分頁列正下方，AI 排程面板展開的位置；visible 為 false 代表正在看其他分頁，onShow 切回行程規劃
-export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot, visible, onShow }) {
+export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, aiPanelSlot, visible, onShow }) {
   const { offline } = useOffline()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -2426,7 +2427,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot,
     const morning = !airportOut && home && hasPoint(home) ? home : null
     const night = stay && hasPoint(stay) ? stay : null
     const stays =
-      morning && night && morning.id === night.id
+      isSameStay(morning, night)
         ? [{ ...point(night), label: '🏨', stay: 'both' }]
         : [...(morning ? [{ ...point(morning), label: '🏨', stay: 'start' }] : []), ...(night ? [{ ...point(night), label: '🏨', stay: 'end' }] : [])]
     return [
@@ -2474,6 +2475,43 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot,
   useEffect(() => {
     if (follow && followId) setActiveId(followId)
   }, [follow, followId])
+
+  // 旅行當天的「下一站」：一律看今天的行程，不受目前選的是哪一天影響
+  const nextStops = useMemo(() => {
+    if (!todayDay) return []
+    const list = placesOfDay(items, todayDay)
+    if (!list.length) return []
+    const todayPlaces = list.map((place) => resolvePlace(items, place))
+    const airport = (flight, name, terminal, air) => ({ id: flight.id, name: airportLabel(name, terminal), at: airportQuery(name), air, ...airportPoints[airportQuery(name)] })
+    const start =
+      todayDay === 1 && outFlight?.to ? airport(outFlight, outFlight.to, outFlight.toTerminal, 'out') : [startStayOf(items, todayDay)].find((item) => item && !item.pending)
+    const legOf = (a, b) => (a ? estimateLeg(a, b, mode, roads[pairKey(a, b)]) : null)
+    const stops = todayPlaces.map((place, index) => {
+      const previous = index ? todayPlaces[index - 1] : start
+      return { id: place.id, place, from: previous, leg: legOf(previous, place), time: place.time }
+    })
+    const last = todayPlaces.at(-1)
+    const tonight = stayOfDay(items, todayDay).stay
+    if (todayDay === dayCount && backFlight?.from) {
+      // 最後一站已經是機場時不再加一次
+      if (!isAirportStop(last)) {
+        const place = airport(backFlight, backFlight.from, backFlight.fromTerminal, 'back')
+        const leg = legOf(last, place)
+        const leave = departurePlan(backFlight, leg?.minutes ?? DEPARTURE_BUFFER.transfer)?.leave
+        stops.push({ id: place.id, place, from: last, leg, fixed: true, note: leave && `最晚 ${leave} 出發往機場` })
+      }
+    } else if (tonight && !tonight.pending && !endsAtStayOn(items, list, tonight))
+      stops.push({ id: `${tonight.id}#end`, place: tonight, from: last, leg: legOf(last, tonight), fixed: true, note: '回今晚的住宿' })
+    return stops
+  }, [items, todayDay, dayCount, outFlight, backFlight, airportPoints, mode, roads])
+
+  // 打開下一站的卡片：先切到今天，再捲過去
+  function openStop(stop) {
+    setSelected(todayDay)
+    if (stop.fixed) return
+    pickStation(stop.id)
+    setTimeout(() => document.getElementById(`stop-${stop.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), day === todayDay ? 0 : 150)
+  }
 
   // 3D 微縮導覽框：常駐在旅程標題下方；這天沒有行程時顯示「尚未規劃」與國旗（不載入 3D）
   // 高度固定（含邊框），讀取中、有行程、未規劃三種畫面切換時下面的頁籤不會跳動
@@ -2645,6 +2683,14 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot,
             )}
           </div>,
           guideSlot,
+        )}
+      {nextSlot &&
+        data &&
+        !failed &&
+        nextStops.length > 0 &&
+        createPortal(
+          <NextStop key={goal.id} goalId={goal.id} date={now.date} now={now.minutes} stops={nextStops} mode={mode} engine={engine} onOpen={openStop} />,
+          nextSlot,
         )}
       {aiSlot &&
         data &&
@@ -2822,7 +2868,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot,
                     stay={startStay}
                     role="start"
                     engine={engine}
-                    sub={day > 1 && stay && startStay && startStay.id !== stay.id ? '🧳 退房出發 · 今晚換到新的飯店' : '☀️ 早上從住宿出發'}
+                    sub={day > 1 && stay && startStay && !isSameStay(startStay, stay) ? '🧳 退房出發 · 今晚換到新的飯店' : '☀️ 早上從住宿出發'}
                     onSetup={() => setDayPanel(true)}
                   />
                 )}
@@ -2919,7 +2965,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, aiPanelSlot,
                       stay={stay}
                       role="end"
                       engine={engine}
-                      sub={stay && startStay && stay.id === startStay.id && day > 1 ? '🌙 晚上回到住宿（續住）' : '🌙 晚上回到今晚住宿'}
+                      sub={isSameStay(stay, startStay) && day > 1 ? '🌙 晚上回到住宿（續住）' : '🌙 晚上回到今晚住宿'}
                       onSetup={() => setDayPanel(true)}
                     />
                   </div>

@@ -244,6 +244,7 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
   const [error, setError] = useState('')
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務 | 'expenses' 旅費
   useEffect(() => setView('plan'), [opens])
+  const [nextSlot, setNextSlot] = useState(null) // 分頁列正下方，旅行當天「下一站」的位置
   const [aiSlot, setAiSlot] = useState(null) // 分頁列最右邊「✨ AI 排程」按鈕的位置
   const [aiPanelSlot, setAiPanelSlot] = useState(null) // 分頁列正下方，AI 排程面板展開的位置
   const [guideSlot, setGuideSlot] = useState(null) // 3D 導覽框的位置（行程規劃器以 portal 畫進來）
@@ -369,12 +370,13 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
           </div>
 
           {/* 只有行程規劃顯示 AI 排程面板、3D 微縮導覽框與天數列；切到其他分頁時只隱藏不卸載 */}
+          <div ref={setNextSlot} hidden={view !== 'plan'} className="min-w-0 px-2 empty:hidden" />
           <div ref={setAiPanelSlot} hidden={view !== 'plan'} className="min-w-0 px-2 empty:hidden" />
           <div ref={setGuideSlot} hidden={view !== 'plan'} className="min-w-0" />
 
           {/* 行程規劃器切到其他分頁時只隱藏不卸載：天數、選中的站與上方的導覽框都保留 */}
           <div id="trip-panel-plan" role="tabpanel" aria-labelledby="trip-tab-plan" hidden={view !== 'plan'} className="animate-tab-in">
-            <ItineraryPlanner goal={goal} guideSlot={guideSlot} aiSlot={aiSlot} aiPanelSlot={aiPanelSlot} visible={view === 'plan'} onShow={() => setView('plan')} />
+            <ItineraryPlanner goal={goal} nextSlot={nextSlot} guideSlot={guideSlot} aiSlot={aiSlot} aiPanelSlot={aiPanelSlot} visible={view === 'plan'} onShow={() => setView('plan')} />
           </div>
           {view === 'expenses' && (
             <div key="expenses" id="trip-panel-expenses" role="tabpanel" aria-labelledby="trip-tab-expenses" className="animate-tab-in">

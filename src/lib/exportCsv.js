@@ -1,3 +1,4 @@
+import { EXPENSE_CATEGORIES, isCash, isSettle, other, twdOf } from './expenses.js'
 import { TRANSACTION_TYPES } from './fund.js'
 
 const pad = (number) => String(number).padStart(2, '0')
@@ -24,12 +25,40 @@ export function toCsv(transactions) {
       toText(toNote(item)),
     ]
   })
-  return [['日期時間', '操作人', '類型', '金額', '目標', '備註'], ...rows].map((row) => row.map(toCell).join(',')).join('\r\n')
+  return toLines([['日期時間', '操作人', '類型', '金額', '目標', '備註'], ...rows])
+}
+const toLines = (rows) => rows.map((row) => row.map(toCell).join(',')).join('\r\n')
+
+// 旅費和存款分開計算，所以排成另一張表，不混進上面的金額欄
+function expensesToCsv(expenses, goals) {
+  const nameOf = (goalId) => goals.find(({ id }) => id === goalId)?.name ?? '已刪除的旅程'
+  const rows = [...expenses]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((item) => {
+      const kind = isCash(item) ? '帶去的現金' : isSettle(item) ? `結清（補給 ${other(item.paidBy)}）` : '當地花費'
+      const spend = !isCash(item) && !isSettle(item)
+      return [
+        spend ? item.date : toDay(new Date(item.createdAt)),
+        toText(nameOf(item.goalId)),
+        kind,
+        item.paidBy,
+        spend ? EXPENSE_CATEGORIES[item.category].label : '',
+        spend ? (item.method === 'cash' ? '現金' : '刷卡或其他') : '',
+        spend ? (item.split === 'shared' ? '兩人平分' : `只算 ${item.split} 的`) : '',
+        item.currency,
+        item.amount,
+        item.rate,
+        twdOf(item),
+        toText(item.note),
+      ]
+    })
+  return toLines([['旅費明細（和存款分開計算）'], ['日期', '旅程', '類型', '付款人', '類別', '付款方式', '分攤', '幣別', '金額', '匯率', '折合台幣', '備註'], ...rows])
 }
 
-export function downloadCsv(transactions) {
+export function downloadCsv(transactions, expenses, goals) {
+  const text = [toCsv(transactions), expenses.length > 0 && expensesToCsv(expenses, goals)].filter(Boolean).join('\r\n\r\n')
   // 開頭的 BOM 讓 Excel 以 UTF-8 開啟，中文才不會亂碼
-  const url = URL.createObjectURL(new Blob(['﻿', toCsv(transactions)], { type: 'text/csv;charset=utf-8' }))
+  const url = URL.createObjectURL(new Blob(['﻿', text], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
   link.download = `VJ旅遊基金明細_${toDay(new Date())}.csv`

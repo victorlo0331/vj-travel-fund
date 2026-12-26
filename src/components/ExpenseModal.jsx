@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CURRENCIES, cleanDecimal, describeRates, loadCustomRates, rateOf } from '../lib/currency.js'
-import { EXPENSE_CATEGORIES, EXPENSE_CURRENCIES, MAX_EXPENSE, MAX_EXPENSE_NOTE, MAX_RATE, toDay, twdOf } from '../lib/expenses.js'
+import { EXPENSE_CATEGORIES, EXPENSE_CURRENCIES, currencyLabel, localCurrencyOf, MAX_EXPENSE, MAX_EXPENSE_NOTE, MAX_RATE, toDay, twdOf } from '../lib/expenses.js'
 import { formatMoney } from '../lib/format.js'
 import { useDailyRates } from '../lib/useDailyRates.js'
 import { useSubmit } from '../lib/useSubmit.js'
@@ -59,13 +59,15 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
   const { daily, status } = useDailyRates()
   const { busy, error, setError, run } = useSubmit(onClose)
 
+  // 幣別很多，把這趟用得到的排在選單最前面
+  const [usual] = useState(() => new Set(['TWD', localCurrencyOf(goal.countryCode), initialCurrency, before?.currency, ...wallets.map((wallet) => wallet.currency)]))
   const foreign = CURRENCIES.find(({ code }) => code === currency)
   // 付現金時用當初換這些現金的匯率，最接近實際花掉的台幣
   const cashRate = !cash && method === 'cash' ? wallets.find((wallet) => wallet.currency === currency)?.rate : null
   const customRate = loadCustomRates()[currency]
   const rateText = foreign ? (rateDraft ?? String(cashRate ?? customRate ?? rateOf(foreign, daily))) : '1'
   const rateSource =
-    rateDraft !== null ? '這筆使用的匯率' : cashRate ? '你們帶去的現金的匯率' : customRate ? '你在「匯率換算」自訂的匯率' : `參考匯率（${describeRates(daily, status)}）`
+    rateDraft !== null ? '這筆使用的匯率' : cashRate ? '你們帶去的現金的匯率' : customRate ? '你在「匯率換算」自訂的匯率' : `參考匯率（${describeRates(daily, status, currency)}）`
   const rate = Number(rateText)
   const value = Number(amount)
   const twd = value > 0 && rate > 0 ? twdOf({ amount: value, rate }) : null
@@ -100,27 +102,34 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
   return (
     <Modal title={cash ? (before ? '修改帶去的現金' : '帶多少現金去？💵') : before ? '修改花費' : '記一筆花費 🧾'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
-        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-          <Field label="幣別">
-            <select className="field px-3" value={currency} onChange={(event) => changeCurrency(event.target.value)}>
-              {EXPENSE_CURRENCIES.map(({ code, name }) => (
-                <option key={code} value={code}>
-                  {name} {code}
-                </option>
-              ))}
-            </select>
-          </Field>
+        {/* 金額排第一個：對話框打開時會自動對焦第一個欄位，直接就能輸入 */}
+        <div className="grid grid-cols-2 gap-2">
           <Field label="金額">
             <input
-              className="field text-xl font-medium tabular-nums"
+              className="field px-3 text-xl font-medium tabular-nums"
               inputMode={foreign ? 'decimal' : 'numeric'}
               autoComplete="off"
-              autoFocus={!before}
               placeholder="0"
               maxLength={12}
               value={amount}
               onChange={(event) => setAmount(foreign ? cleanDecimal(event.target.value) : event.target.value.replace(/\D/g, ''))}
             />
+          </Field>
+          <Field label="幣別">
+            <select className="field px-3" value={currency} onChange={(event) => changeCurrency(event.target.value)}>
+              {[
+                ['這趟常用', EXPENSE_CURRENCIES.filter(({ code }) => usual.has(code))],
+                ['其他幣別', EXPENSE_CURRENCIES.filter(({ code }) => !usual.has(code))],
+              ].map(([label, list]) => (
+                <optgroup key={label} label={label}>
+                  {list.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {currencyLabel(item)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
           </Field>
         </div>
 
