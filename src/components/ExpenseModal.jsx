@@ -28,20 +28,26 @@ function Choices({ label, name, options, value, onChange, className }) {
 }
 
 const CATEGORY_OPTIONS = Object.entries(EXPENSE_CATEGORIES).map(([key, { icon, label }]) => ({ key, label: `${icon} ${label}` }))
-const PAYERS = ['V', 'J'].map((key) => ({ key, label: `${key} 付` }))
+const payers = (verb) => ['V', 'J'].map((key) => ({ key, label: `${key} ${verb}` }))
+const METHODS = [
+  { key: 'cash', label: '💵 現金' },
+  { key: 'card', label: '💳 刷卡或其他' },
+]
 const SPLITS = [
   { key: 'shared', label: '兩人平分' },
   { key: 'V', label: '只算 V 的' },
   { key: 'J', label: '只算 J 的' },
 ]
 
-// expense 為 undefined 時是新增；currency 為新增時預設的幣別
-export default function ExpenseModal({ goal, role, expense, currency: initialCurrency, onClose }) {
+// kind 為 'cash' 是帶去的現金、'spend' 是當地花費。expense 為 undefined 時是新增；currency 為新增時預設的幣別
+export default function ExpenseModal({ goal, role, kind, expense, currency: initialCurrency, wallets, onClose }) {
+  const cash = kind === 'cash'
   const [before] = useState(expense)
   const [amount, setAmount] = useState(before ? String(before.amount) : '')
   const [currency, setCurrency] = useState(before?.currency ?? initialCurrency)
-  // 使用者改過的匯率；null 代表用每日匯率。編輯時沿用記下的匯率，換了幣別才重新帶入
+  // 使用者改過的匯率；null 代表自動帶入。編輯時沿用記下的匯率，換了幣別才重新帶入
   const [rateDraft, setRateDraft] = useState(before ? String(before.rate) : null)
+  const [method, setMethod] = useState(before?.method ?? 'cash')
   const [category, setCategory] = useState(before?.category ?? 'food')
   const [paidBy, setPaidBy] = useState(before?.paidBy ?? role)
   const [split, setSplit] = useState(before?.split ?? 'shared')
@@ -52,7 +58,12 @@ export default function ExpenseModal({ goal, role, expense, currency: initialCur
   const { busy, error, setError, run } = useSubmit(onClose)
 
   const foreign = CURRENCIES.find(({ code }) => code === currency)
-  const rateText = foreign ? (rateDraft ?? String(loadCustomRates()[currency] ?? rateOf(foreign, daily))) : '1'
+  // 付現金時用當初換這些現金的匯率，最接近實際花掉的台幣
+  const cashRate = !cash && method === 'cash' ? wallets.find((wallet) => wallet.currency === currency)?.rate : null
+  const customRate = loadCustomRates()[currency]
+  const rateText = foreign ? (rateDraft ?? String(cashRate ?? customRate ?? rateOf(foreign, daily))) : '1'
+  const rateSource =
+    rateDraft !== null ? '這筆使用的匯率' : cashRate ? '你們帶去的現金的匯率' : customRate ? '你在「匯率換算」自訂的匯率' : `參考匯率（${describeRates(daily, status)}）`
   const rate = Number(rateText)
   const value = Number(amount)
   const twd = value > 0 && rate > 0 ? twdOf({ amount: value, rate }) : null
@@ -68,13 +79,14 @@ export default function ExpenseModal({ goal, role, expense, currency: initialCur
     if (!(value > 0)) return setError('請輸入金額。')
     if (value > MAX_EXPENSE) return setError('金額太大了，請再確認一次。')
     if (!(rate > 0 && rate <= MAX_RATE)) return setError('請輸入正確的匯率。')
-    if (!date) return setError('請選擇日期。')
-    const next = { amount: value, currency, rate, category, paidBy, split, date, note: note.trim() }
+    if (!cash && !date) return setError('請選擇日期。')
+    const base = { kind, amount: value, currency, rate, paidBy, note: note.trim() }
+    const next = cash ? base : { ...base, method, category, split, date }
     run(() => (before ? updateExpense(before, next) : addExpense(goal.id, role, next)))
   }
 
   return (
-    <Modal title={before ? '編輯花費' : '記一筆花費 🧾'} onClose={onClose}>
+    <Modal title={cash ? (before ? '編輯帶去的現金' : '帶多少現金去？💵') : before ? '編輯花費' : '記一筆當地花費 🧾'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
           <Field label="幣別">
@@ -119,12 +131,7 @@ export default function ExpenseModal({ goal, role, expense, currency: initialCur
               <strong className="ml-auto text-base text-rose-deeper">{twd === null ? '—' : `≈ ${formatMoney(twd)}`}</strong>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-              {rateDraft === null
-                ? loadCustomRates()[currency]
-                  ? '使用你在「匯率換算」自訂的匯率'
-                  : `參考匯率（${describeRates(daily, status)}）`
-                : '這筆花費使用的匯率'}
-              ，可改成刷卡或換錢的實際匯率。來源：
+              {rateSource}，可改成{cash ? '換錢' : '刷卡或換錢'}的實際匯率。參考匯率來源：
               <a className="underline hover:text-rose-deep" href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">
                 Exchange Rate API
               </a>
@@ -132,14 +139,17 @@ export default function ExpenseModal({ goal, role, expense, currency: initialCur
           </div>
         )}
 
-        <Choices label="類別" name="expense-category" options={CATEGORY_OPTIONS} value={category} onChange={setCategory} className="grid-cols-3" />
-        <Choices label="誰付的" name="expense-payer" options={PAYERS} value={paidBy} onChange={setPaidBy} className="grid-cols-2" />
-        <Choices label="怎麼分" name="expense-split" options={SPLITS} value={split} onChange={setSplit} className="grid-cols-3" />
-        <Field label="日期">
-          <input type="date" className="field" value={date} onChange={(event) => setDate(event.target.value)} />
-        </Field>
+        {!cash && <Choices label="怎麼付" name="expense-method" options={METHODS} value={method} onChange={setMethod} className="grid-cols-2" />}
+        {!cash && <Choices label="類別" name="expense-category" options={CATEGORY_OPTIONS} value={category} onChange={setCategory} className="grid-cols-3" />}
+        <Choices label={cash ? '誰帶的' : '誰付的'} name="expense-payer" options={payers(cash ? '帶' : '付')} value={paidBy} onChange={setPaidBy} className="grid-cols-2" />
+        {!cash && <Choices label="怎麼分" name="expense-split" options={SPLITS} value={split} onChange={setSplit} className="grid-cols-3" />}
+        {!cash && (
+          <Field label="日期">
+            <input type="date" className="field" value={date} onChange={(event) => setDate(event.target.value)} />
+          </Field>
+        )}
         <Field label="備註（選填）">
-          <input className="field" maxLength={MAX_EXPENSE_NOTE} placeholder="例如：晚餐拉麵" value={note} onChange={(event) => setNote(event.target.value)} />
+          <input className="field" maxLength={MAX_EXPENSE_NOTE} placeholder={cash ? '例如：在銀行換的' : '例如：晚餐拉麵'} value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
 
         <FormFooter error={error} busy={busy} submitLabel="儲存" onCancel={onClose} />
@@ -150,7 +160,7 @@ export default function ExpenseModal({ goal, role, expense, currency: initialCur
             disabled={busy}
             onClick={() => (confirming ? run(() => deleteExpense(before.id)) : setConfirming(true))}
           >
-            {confirming ? '確定刪除？刪除後無法復原' : '刪除這筆花費'}
+            {confirming ? '確定刪除？刪除後無法復原' : '刪除這筆紀錄'}
           </button>
         )}
       </form>

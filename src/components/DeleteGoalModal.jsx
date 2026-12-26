@@ -30,7 +30,7 @@ export default function DeleteGoalModal({ goal, balance, debts, linkedCount, can
           <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這張明信片上寫下的旅行小語，也會一起刪除。</p>
         )}
         {expenseCount > 0 && (
-          <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這趟旅程記了 {expenseCount} 筆旅途花費，刪除目標後就看不到了。</p>
+          <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這趟旅程有 {expenseCount} 筆旅費紀錄，刪除目標後就看不到了。</p>
         )}
         {linkedCount === 0 ? (
           <p className="rounded-2xl bg-blush-50 px-4 py-3 leading-relaxed">

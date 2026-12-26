@@ -114,24 +114,35 @@ service cloud.firestore {
       allow create, update: if isMember() && validItinerary();
     }
 
-    // 旅途記帳：tripExpenses/{id}，兩人都可以新增、修改與刪除，已出發的旅程也能記。和共同基金分開，不影響 transactions。
+    // 旅費：tripExpenses/{id}，kind 為 'cash' 是帶去的現金、'spend' 是當地的花費。兩人都可以新增、修改與刪除，已出發的旅程也能記。
+    // 和共同基金分開，不影響 transactions。
     // 上限與選項需與 src/lib/expenses.js 一致。
     match /tripExpenses/{expenseId} {
       function validExpense() {
         let data = request.resource.data;
-        let fields = ['goalId', 'amount', 'currency', 'rate', 'category', 'paidBy', 'split', 'date', 'note', 'createdBy', 'createdAt'];
-        return data.keys().hasOnly(fields) && data.keys().hasAll(fields)
+        return (validCash() || validSpend())
           && data.goalId is string && data.goalId.size() > 0 && data.goalId.size() <= 100
           && data.amount is number && data.amount > 0 && data.amount <= 999999999
           && data.currency in ['TWD', 'JPY', 'CNY', 'THB', 'KRW', 'USD']
           // 1 單位外幣可換多少台幣，記下後固定不變
           && data.rate is number && data.rate > 0 && data.rate <= 100000
           && (data.currency != 'TWD' || data.rate == 1)
-          && data.category in ['food', 'transport', 'stay', 'shop', 'ticket', 'other']
           && data.paidBy in ['V', 'J']
-          && data.split in ['shared', 'V', 'J']
-          && data.date is string && data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
           && data.note is string && data.note.size() <= 60;
+      }
+      function validCash() {
+        let data = request.resource.data;
+        let fields = ['kind', 'goalId', 'amount', 'currency', 'rate', 'paidBy', 'note', 'createdBy', 'createdAt'];
+        return data.keys().hasOnly(fields) && data.keys().hasAll(fields) && data.kind == 'cash';
+      }
+      function validSpend() {
+        let data = request.resource.data;
+        let fields = ['kind', 'goalId', 'amount', 'currency', 'rate', 'method', 'category', 'paidBy', 'split', 'date', 'note', 'createdBy', 'createdAt'];
+        return data.keys().hasOnly(fields) && data.keys().hasAll(fields) && data.kind == 'spend'
+          && data.method in ['cash', 'card']
+          && data.category in ['food', 'transport', 'stay', 'shop', 'ticket', 'other']
+          && data.split in ['shared', 'V', 'J']
+          && data.date is string && data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
       }
 
       allow read, delete: if isMember();
