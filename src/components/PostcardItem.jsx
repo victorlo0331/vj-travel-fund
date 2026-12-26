@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { formatDate, formatMoney } from '../lib/format.js'
 import CountryFlagBadge, { CountryTag } from './CountryFlagBadge.jsx'
 import { BudgetRows } from './GoalProgress.jsx'
@@ -12,18 +12,41 @@ function postmarkDate({ completedAt, departureDate }) {
   return departureDate.replaceAll('-', '.')
 }
 
-// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才看小語與明細。items 是出發當時的內項進度。
-export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onDelete, onCountry }) {
+// traveling：還沒按「完成旅行」時為 { day }，「正在旅行中」直接寫在明信片上；onOpenTrip 打開旅行頁的這趟旅程。
+// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才在卡片裡看小語、明細與 children（回看行程與回顧），
+// 旅程再多頁面也不會變長。items 是出發當時的內項進度；focus 改變代表從別的地方指定看這一張：直接展開並捲到這裡
+export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, traveling, focus, onOpenTrip, onDelete, onCountry, children }) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
+  const cardRef = useRef(null)
+
+  useEffect(() => {
+    if (!focus) return
+    setOpen(true)
+    // 等分頁滑進來、平滑捲回頂端之後再捲到這張
+    const timer = setTimeout(() => cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 900)
+    return () => clearTimeout(timer)
+  }, [focus])
+
+  // 內容很長，從最下面收合時回到這張卡片的開頭
+  function close() {
+    setOpen(false)
+    cardRef.current?.scrollIntoView({ block: 'start' })
+  }
 
   return (
-    <section aria-label={`${goal.name}的明信片`} className="rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-2 shadow-card">
+    <section ref={cardRef} aria-label={`${goal.name}的明信片`} className="scroll-mt-4 rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-2 shadow-card">
       <div className="rounded-2xl border border-dashed border-gold-light px-3 pt-3 pb-1 sm:px-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1 pt-2">
             <p className="text-xs tracking-widest text-gold">POSTCARD</p>
             <h2 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h2>
+            {traveling && (
+              <p className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-full bg-rose-deep px-3 text-sm font-bold whitespace-nowrap text-white tabular-nums">
+                <span aria-hidden="true">🧳</span>
+                正在旅行中{traveling.day > 0 && ` · Day ${traveling.day}`}
+              </p>
+            )}
             {(goal.countryCode || onCountry) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
                 <CountryTag code={goal.countryCode} cities={goal.cities} />
@@ -53,9 +76,31 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
           </p>
         ))}
 
+        <div className="mt-2 flex min-h-11 items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? detailsId : undefined}
+            className="-ml-2 min-h-11 rounded-full px-2 text-sm font-medium text-gold transition-colors hover:bg-blush-50"
+            onClick={() => setOpen(!open)}
+          >
+            {open ? '收合 ▴' : '展開回憶 ▾'}
+          </button>
+          {traveling && (
+            <button type="button" className="min-h-11 rounded-full px-2 text-sm font-medium text-rose-deep transition-colors hover:bg-blush-50" onClick={onOpenTrip}>
+              看行程 ›
+            </button>
+          )}
+          {onDelete && (
+            <button type="button" className="btn-icon -mr-2 ml-auto [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
+              <TrashIcon />
+            </button>
+          )}
+        </div>
+
         {open && (
-          <div id={detailsId} className="mt-4">
-            <div className="mt-4 grid items-start gap-3 sm:grid-cols-2">
+          <div id={detailsId} className="border-t border-dashed border-gold-light pt-4 pb-2">
+            <div className="grid items-start gap-3 sm:grid-cols-2">
               {['V', 'J'].map((person) => (
                 <MemoryNote key={person} goal={goal} person={person} editable={person === role} />
               ))}
@@ -67,25 +112,12 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
                 <p className="mt-1 text-sm leading-loose break-words whitespace-pre-wrap">{goal.notes}</p>
               </section>
             )}
+            {children}
+            <button type="button" className="btn mt-4 w-full text-sm text-gold hover:bg-blush-50" onClick={close}>
+              收合 ▴
+            </button>
           </div>
         )}
-
-        <div className="mt-2 flex min-h-11 items-center gap-1">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? detailsId : undefined}
-            className="-ml-2 min-h-11 rounded-full px-2 text-sm font-medium text-gold transition-colors hover:bg-blush-50"
-            onClick={() => setOpen(!open)}
-          >
-            {open ? '收合 ▴' : '小語與明細 ▾'}
-          </button>
-          {onDelete && (
-            <button type="button" className="btn-icon -mr-2 ml-auto [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
-              <TrashIcon />
-            </button>
-          )}
-        </div>
       </div>
     </section>
   )

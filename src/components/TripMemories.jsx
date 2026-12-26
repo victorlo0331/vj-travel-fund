@@ -1,5 +1,5 @@
-// 出發回憶：按過「完成出發」的旅程都在這裡。上方是明信片（小語、明細、代墊），
-// 還沒按「完成旅行」時顯示「正在旅行中」，按了才出現回看行程、花費、模型與分享圖（lib/tripRecap.js 即時計算）
+// 出發回憶：按過「完成出發」的旅程都在這裡，每趟一張明信片，平常收合，點開才在卡片裡看小語、明細與回顧。
+// 還沒按「完成旅行」時明信片上標示「正在旅行中」，按了才出現回看行程、花費、模型與分享圖（lib/tripRecap.js 即時計算）
 import { useMemo, useState } from 'react'
 import { imageOf } from '../lib/collectionImages.js'
 import { travelDay } from '../lib/departure.js'
@@ -7,12 +7,14 @@ import { EXPENSE_CATEGORIES, dayLabel, twdOf } from '../lib/expenses.js'
 import { formatMoney } from '../lib/format.js'
 import { budgetProgress, earmarksOf, goalShares, isCompleted, repaymentsOf, tripIdOf } from '../lib/fund.js'
 import { STOP_KINDS } from '../lib/itinerary.js'
-import { readCopy, useCopyVersion } from '../lib/offline.js'
+import { readCopy, useCopyVersion, useOffline } from '../lib/offline.js'
 import { isAdmin } from '../lib/permissions.js'
 import { recapOf, recapStats } from '../lib/tripRecap.js'
-import CountryFlagBadge from './CountryFlagBadge.jsx'
 import CountryModal from './CountryModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
+import ExpenseBook from './ExpenseBook.jsx'
+import { FinishModal } from './FinishTrip.jsx'
+import JourneyGuide from './JourneyGuide.jsx'
 import PostcardItem from './PostcardItem.jsx'
 import ShareRecapModal from './ShareRecapModal.jsx'
 
@@ -20,7 +22,7 @@ const slashed = (date) => date.replaceAll('-', '/')
 
 function Section({ title, aside, children }) {
   return (
-    <section className="card px-4 py-5 sm:px-6">
+    <section className="mt-6 border-t border-dashed border-gold-light pt-5">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h3 className="font-display text-lg font-bold text-rose-deeper">{title}</h3>
         {aside && <span className="shrink-0 text-sm text-ink-soft tabular-nums">{aside}</span>}
@@ -34,7 +36,7 @@ function Hero({ recap, onShare }) {
   const stats = recapStats(recap)
   const { dates, length } = recap
   return (
-    <section aria-label="這趟旅行的回顧" className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-4 py-5 text-center shadow-card sm:px-6">
+    <section aria-label="這趟旅行的回顧" className="mt-5 text-center">
       <p className="text-sm text-ink-soft tabular-nums">{[dates, length].filter(Boolean).join('　')}</p>
       {stats.length > 0 && (
         <dl className="mt-3 flex gap-2">
@@ -61,12 +63,13 @@ function Hero({ recap, onShare }) {
 const iconOf = ({ kind }) => (kind === 'flight' ? '✈️' : STOP_KINDS[kind].icon)
 const toneOf = ({ kind }) => (kind === 'flight' ? 'text-ride' : STOP_KINDS[kind].text)
 
-// 回看行程：只能看，要修改就到旅行頁
-function Journey({ days, onOpenTrip }) {
+// 回看行程：只能看，要修改就先改回旅行中
+function Journey({ goal, plan, days }) {
   return (
     <Section title="回看行程">
+      <JourneyGuide goal={goal} items={plan.items} mode={plan.mode} />
       {days.length === 0 ? (
-        <p className="text-sm text-pretty text-ink-soft">這趟旅行沒有排行程。到「旅行」補上去過的地方，這裡就會出現。</p>
+        <p className="text-sm text-pretty text-ink-soft">這趟旅行沒有排行程。想補上去過的地方，可以按最下方的「改回旅行中」。</p>
       ) : (
         <ol className="space-y-6">
           {days.map(({ day, date, city, stops, stay }) => (
@@ -102,9 +105,6 @@ function Journey({ days, onOpenTrip }) {
           ))}
         </ol>
       )}
-      <button type="button" className="btn btn-secondary mt-4 w-full text-sm" onClick={onOpenTrip}>
-        到「旅行」看地圖或修改
-      </button>
     </Section>
   )
 }
@@ -116,12 +116,30 @@ const Fact = ({ label, children }) => (
   </div>
 )
 
-function Spending({ spending, span }) {
-  const empty = !spending ? '目前讀不到旅費，連上網路後再打開一次。' : spending.count === 0 ? '這趟旅行沒有記下當地花費。想起來的話，可以到「旅行」的旅費補記。' : ''
+// 旅費明細：完成後仍可補記、修改與結清，和旅行頁的旅費是同一份
+function ExpenseDetails({ goal, span, role, can }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" aria-expanded={open} className="btn btn-secondary mt-4 w-full text-sm" onClick={() => setOpen(!open)}>
+        {open ? '收合旅費明細 ▴' : '旅費明細・補記・結清 ▾'}
+      </button>
+      {open && (
+        <div className="mt-4">
+          <ExpenseBook goal={goal} span={span} role={role} can={can} />
+        </div>
+      )}
+    </>
+  )
+}
+
+function Spending({ spending, span, children }) {
+  const empty = !spending ? '目前讀不到旅費，連上網路後再打開一次。' : spending.count === 0 ? '這趟旅行沒有記下當地花費，想起來的話可以在這裡補記。' : ''
   if (empty)
     return (
       <Section title="當地花費">
         <p className="text-sm text-pretty text-ink-soft">{empty}</p>
+        {children}
       </Section>
     )
   const { count, total, paid, settle, categories, biggest, topDay } = spending
@@ -161,6 +179,7 @@ function Spending({ spending, span }) {
           {settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}
         </p>
       )}
+      {children}
     </Section>
   )
 }
@@ -241,51 +260,43 @@ function Empty({ onGoHome }) {
   )
 }
 
-// 還沒按「完成旅行」
-function Traveling({ span, onOpenTrip }) {
-  const day = travelDay(span)
-  return (
-    <section className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-amber-soft/60 px-5 py-7 text-center shadow-card">
-      <p aria-hidden="true" className="text-4xl">
-        🧳
-      </p>
-      <p className="mt-2 font-display text-2xl text-rose-deeper">正在旅行中</p>
-      {day > 0 && <p className="mt-1 text-sm font-medium text-rose-deep tabular-nums">Day {day}</p>}
-      <p className="mt-2 text-sm leading-relaxed text-pretty text-ink-soft">回來後，到「旅行」最下方按「完成旅行」，這裡就會出現回看行程和回顧。</p>
-      <button type="button" className="btn btn-primary mt-4 min-h-12 w-full" onClick={onOpenTrip}>
-        前往這趟旅行
-      </button>
-    </section>
-  )
-}
-
-function Recap({ goal, span, transactions, onOpenTrip }) {
+function Recap({ goal, span, transactions, role, can }) {
+  const { offline } = useOffline()
   const version = useCopyVersion()
   const [sharing, setSharing] = useState(false)
+  const [resuming, setResuming] = useState(false)
+  // version 改變代表這台裝置存的行程或旅費有更新
+  const plan = useMemo(() => readCopy(`trip_${goal.id}`)?.data ?? { items: [] }, [goal.id, version])
   const recap = useMemo(
-    () => recapOf({ goal, span, transactions, items: readCopy(`trip_${goal.id}`)?.data.items ?? [], expenses: readCopy('expenses')?.data ?? null }),
-    // version 改變代表這台裝置存的行程或旅費有更新
-    [goal, span, transactions, version],
+    () => recapOf({ goal, span, transactions, items: plan.items, expenses: readCopy('expenses')?.data ?? null }),
+    [goal, span, transactions, plan, version],
   )
   return (
     <>
       <Hero recap={recap} onShare={() => setSharing(true)} />
-      <Journey days={recap.days} onOpenTrip={onOpenTrip} />
-      <Spending spending={recap.spending} span={span} />
+      <Journey goal={goal} plan={plan} days={recap.days} />
+      <Spending spending={recap.spending} span={span}>
+        <ExpenseDetails goal={goal} span={span} role={role} can={can} />
+      </Spending>
       {(recap.saving.total > 0 || recap.saving.count > 0) && <Saving saving={recap.saving} />}
       {recap.models.length > 0 && <Models models={recap.models} />}
-      <p className="px-2 text-center text-xs text-pretty text-ink-soft">依你們排的行程與記下的帳整理，行程有改這裡也會更新。</p>
+      <div className="mt-6 text-center">
+        <p className="text-xs text-pretty text-ink-soft">依你們排的行程與記下的帳整理。</p>
+        <button type="button" className="btn mt-1 px-4 text-sm text-rose-deep hover:bg-blush-50" disabled={offline} onClick={() => setResuming(true)}>
+          要修改行程？改回旅行中
+        </button>
+      </div>
+      {resuming && <FinishModal goal={goal} span={span} finished onClose={() => setResuming(false)} />}
       {sharing && <ShareRecapModal recap={recap} onClose={() => setSharing(false)} />}
     </>
   )
 }
 
-// finished：按過「完成旅行」的旅程，還沒讀到時為 null；chosenGoalId 是使用者選的旅程（存在 Dashboard）
-export default function TripMemories({ goals, transactions, summary, spans, finished, role, can, chosenGoalId, onChoose, onOpenTrip, onGoHome }) {
+// finished：按過「完成旅行」的旅程，還沒讀到時為 null；focus：從主頁或旅行頁指定要看的 { goalId, count }
+export default function TripMemories({ goals, transactions, summary, spans, finished, role, can, focus, onOpenTrip, onGoHome }) {
   const [modal, setModal] = useState(null) // { kind: 'delete' | 'country', goal }
   const close = () => setModal(null)
   const trips = goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
-  const goal = trips.find(({ id }) => id === chosenGoalId) ?? trips[0]
   const debtsOf = ({ id }) => Object.values(summary.debts).filter(({ goalId, left }) => goalId === id && left > 0)
   // 出發當時的內項進度：先不計結算，否則累積金額會是 0
   function departedItems({ id, subItems }) {
@@ -297,52 +308,40 @@ export default function TripMemories({ goals, transactions, summary, spans, fini
     <div className="mx-auto max-w-2xl">
       <header className="px-2 pt-4 pb-5 text-center">
         <h1 className="font-display text-3xl text-rose-deeper sm:text-4xl">出發回憶</h1>
-        {goal && <p className="mt-2 text-sm text-ink-soft tabular-nums">一起出發的 {trips.length} 趟旅程</p>}
+        {trips.length > 0 && <p className="mt-2 text-sm text-ink-soft tabular-nums">一起出發的 {trips.length} 趟旅程</p>}
       </header>
-      {trips.length > 1 && (
-        <div role="group" aria-label="選擇旅程" className="-mx-4 -mt-3 mb-2 flex gap-2 overflow-x-auto px-4 py-3 [scrollbar-width:none]">
-          {trips.map(({ id, name, countryCode }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={id === goal.id}
-              onClick={() => onChoose(id)}
-              className={`flex min-h-10 max-w-60 shrink-0 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors ${
-                id === goal.id ? 'border-rose-deep bg-rose-deep text-white shadow-glow' : 'border-blush-200 bg-white text-ink-soft shadow-soft hover:text-rose-deep'
-              }`}
+      {trips.length === 0 && <Empty onGoHome={onGoHome} />}
+      <div className="space-y-4">
+        {trips.map((goal) => {
+          const traveling = finished && !(goal.id in finished)
+          return (
+            <PostcardItem
+              key={goal.id}
+              goal={goal}
+              role={role}
+              settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
+              items={departedItems(goal)}
+              repayments={repaymentsOf(goal.id, transactions)}
+              debts={debtsOf(goal)}
+              traveling={traveling ? { day: travelDay(spans[goal.id]) } : undefined}
+              focus={focus?.goalId === goal.id ? focus.count : 0}
+              onOpenTrip={() => onOpenTrip(goal.id)}
+              onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
+              onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
             >
-              <CountryFlagBadge code={countryCode} size="sm" />
-              <span className="truncate">{name}</span>
-              {finished && !(id in finished) && <span aria-label="旅行中">🧳</span>}
-            </button>
-          ))}
-        </div>
-      )}
-      {goal ? (
-        <div key={goal.id} className="space-y-4">
-          <PostcardItem
-            goal={goal}
-            role={role}
-            settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
-            items={departedItems(goal)}
-            repayments={repaymentsOf(goal.id, transactions)}
-            debts={debtsOf(goal)}
-            onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
-            onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
-          />
-          {!finished ? (
-            <p role="status" className="py-6 text-center text-sm text-ink-soft">
-              讀取中…
-            </p>
-          ) : goal.id in finished ? (
-            <Recap goal={goal} span={spans[goal.id]} transactions={transactions} onOpenTrip={() => onOpenTrip(goal.id)} />
-          ) : (
-            <Traveling span={spans[goal.id]} onOpenTrip={() => onOpenTrip(goal.id)} />
-          )}
-        </div>
-      ) : (
-        <Empty onGoHome={onGoHome} />
-      )}
+              {!finished ? (
+                <p role="status" className="py-6 text-center text-sm text-ink-soft">
+                  讀取中…
+                </p>
+              ) : traveling ? (
+                <p className="mt-4 text-center text-sm text-pretty text-ink-soft">回來後，到「旅行」最下方按「完成旅行」，就能在這裡回看行程。</p>
+              ) : (
+                <Recap goal={goal} span={spans[goal.id]} transactions={transactions} role={role} can={can} />
+              )}
+            </PostcardItem>
+          )
+        })}
+      </div>
       {can.editGoals && modal?.kind === 'country' && <CountryModal goal={modal.goal} onClose={close} />}
       {can.deleteGoals && modal?.kind === 'delete' && (
         <DeleteGoalModal

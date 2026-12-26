@@ -2,7 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
-import { endsAtStayOn, stationsOfTripDay } from '../lib/tripStations.js'
+import { airportsOfTripDay, endsAtStayOn, mapStopsOfTripDay, stationsOfTripDay } from '../lib/tripStations.js'
+import { useAirportPoints } from '../lib/useAirportPoints.js'
 import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
 import { categoryOf, resolveModel } from '../lib/modelRegistry.js'
 import { STATION_STYLES, isSameStation, stationStyleOf } from '../lib/stationStyles.js'
@@ -2129,43 +2130,9 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
   // 這一天的日期（判斷公休日用）：去程抵達日或出發日＋(Day−1)，都沒有時為空字串
   const date = tripDateOf(items, day, goal.departureDate)
   // 去程抵達與回程出發的機場：用名稱定位（結果快取在這台裝置），當作 Day 1 的起點與最後一天的終點
-  const [airportPoints, setAirportPoints] = useState({})
-  const airportAsked = useRef(new Set())
-  const outQuery = airportQuery(outFlight?.to)
+  const airportPoints = useAirportPoints(items)
   const backQuery = airportQuery(backFlight?.from)
-  useEffect(() => {
-    for (const [query, name] of [
-      [outQuery, outFlight?.to],
-      [backQuery, backFlight?.from],
-    ]) {
-      if (!query || airportAsked.current.has(query)) continue
-      airportAsked.current.add(query)
-      geocode({ name: query, countryCode: countryOfAirport(name) || undefined })
-        .then((point) => setAirportPoints((current) => ({ ...current, [query]: point })))
-        .catch((cause) => console.error('[機場定位]', cause))
-    }
-  }, [outQuery, backQuery, outFlight?.to, backFlight?.from])
-  const airportOut = useMemo(
-    () =>
-      day === 1 && outFlight && outQuery
-        ? {
-            id: outFlight.id,
-            name: airportLabel(outFlight.to, outFlight.toTerminal),
-            at: outQuery,
-            air: 'out',
-            time: splitDateTime(outFlight.arrive).time,
-            ...airportPoints[outQuery],
-          }
-        : null,
-    [day, outFlight, outQuery, airportPoints],
-  )
-  const airportBack = useMemo(
-    () =>
-      lastDay && backFlight && backQuery
-        ? { id: backFlight.id, name: airportLabel(backFlight.from, backFlight.fromTerminal), at: backQuery, air: 'back', ...airportPoints[backQuery] }
-        : null,
-    [lastDay, backFlight, backQuery, airportPoints],
-  )
+  const { airportOut, airportBack } = useMemo(() => airportsOfTripDay(items, day, airportPoints), [items, day, airportPoints])
   // 當天最後一張卡片已經是今晚的飯店（到飯店辦理入住／寄放行李，或名稱就是這家飯店）：時間軸與微縮導覽不再重複畫一次回飯店
   const endsAtStay = endsAtStayOn(items, places, stay)
   // 晚上回到的住宿（時間軸最後一張）：回程搭飛機的最後一天改成前往機場
@@ -2420,24 +2387,7 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
     saveGems({ ...gems, [day]: (gems[day] ?? []).filter((entry) => entry.name !== gem.name) })
   }
 
-  // 地圖：去程機場（Day 1）或前一晚住宿 → 各站 → 當晚住宿或回程機場（最後一天）
-  // 住宿標記的 stay：'start' 早上出發（前一晚住宿）、'end' 晚上回去（當晚住宿）、'both' 同一家
-  const mapStops = useMemo(() => {
-    const point = (stop) => ({ id: stop.id, name: stop.name, at: stop.at, address: stop.address, lat: stop.lat, lng: stop.lng })
-    const list = shown.map((place, index) => ({ ...point(place), label: String(index + 1), time: place.time, duration: place.duration })).filter(hasPoint)
-    const morning = !airportOut && home && hasPoint(home) ? home : null
-    const night = stay && hasPoint(stay) ? stay : null
-    const stays =
-      isSameStay(morning, night)
-        ? [{ ...point(night), label: '🏨', stay: 'both' }]
-        : [...(morning ? [{ ...point(morning), label: '🏨', stay: 'start' }] : []), ...(night ? [{ ...point(night), label: '🏨', stay: 'end' }] : [])]
-    return [
-      ...(airportOut && hasPoint(airportOut) ? [{ ...point(airportOut), label: '✈️', air: 'out' }] : []),
-      ...stays,
-      ...list,
-      ...(airportBack && hasPoint(airportBack) ? [{ ...point(airportBack), label: '✈️', air: 'back' }] : []),
-    ]
-  }, [shown, stay, home, airportOut, airportBack])
+  const mapStops = useMemo(() => mapStopsOfTripDay(items, day, { airportOut, airportBack }), [items, day, airportOut, airportBack])
   // 還沒定位的住宿與行程卡片（地圖左上角可重新搜尋、改名稱或填地址）；跟著飯店的寄放行李卡片不算
   const unlocated = useMemo(
     () =>
