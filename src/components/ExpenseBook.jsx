@@ -3,7 +3,8 @@ import { EXPENSE_CATEGORIES, EXPENSE_CURRENCIES, cashWallets, dayLabel, formatFo
 import { formatMoney } from '../lib/format.js'
 import { useOffline } from '../lib/offline.js'
 import { subscribeExpenses } from '../services/expenses.js'
-import DeleteExpenseModal from './DeleteExpenseModal.jsx'
+import Checkbox from './Checkbox.jsx'
+import DeleteExpensesModal from './DeleteExpensesModal.jsx'
 import ExpenseModal from './ExpenseModal.jsx'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 
@@ -52,29 +53,57 @@ function Wallet({ wallet }) {
   )
 }
 
-// onEdit、onDelete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
-function RowActions({ name, item, disabled, onEdit, onDelete }) {
-  if (!onEdit && !onDelete) return null
-  const style = 'inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-sm font-medium transition-colors enabled:hover:bg-blush-100 disabled:opacity-50 [&_svg]:size-4'
+// 一筆紀錄；管理模式下整列都可以點選。selection 為 undefined 時是一般模式
+function Row({ item, selection, className, children }) {
+  const checked = selection?.ids.includes(item.id)
   return (
-    <div className="-mr-2 flex justify-end gap-1">
-      {onEdit && (
-        <button type="button" aria-label={`修改${name}`} className={`${style} text-rose-deeper`} disabled={disabled} onClick={() => onEdit(item)}>
-          <PencilIcon />
-          修改
+    <li>
+      {selection ? (
+        <label className={`flex cursor-pointer items-center gap-3 rounded-2xl px-2 transition-colors hover:bg-blush-50 ${checked ? 'bg-blush-50' : ''} ${className}`}>
+          <Checkbox checked={checked} onChange={() => selection.toggle(item.id)} />
+          {children}
+        </label>
+      ) : (
+        <div className={`flex items-center gap-3 px-2 ${className}`}>{children}</div>
+      )}
+    </li>
+  )
+}
+
+function ManageBar({ selection, total, canEdit, canDelete, onSelectAll, onEdit, onDelete, onExit }) {
+  const count = selection.ids.length
+  return (
+    <div role="toolbar" aria-label="管理旅費" className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-3xl border border-gold-light bg-white p-2 shadow-lift">
+      {canDelete && (
+        <button type="button" className="btn px-4 text-sm text-rose-deep hover:bg-blush-50" onClick={onSelectAll}>
+          {count === total ? '取消全選' : '全選'}
         </button>
       )}
-      {onDelete && (
-        <button type="button" aria-label={`刪除${name}`} className={`${style} text-expense`} disabled={disabled} onClick={() => onDelete(item)}>
-          <TrashIcon />
-          刪除
-        </button>
-      )}
+      <p role="status" className="flex-1 pl-2 text-sm whitespace-nowrap text-ink-soft tabular-nums">
+        {count === 0 ? '勾選要處理的紀錄' : `已選取 ${count} 筆`}
+      </p>
+      <button type="button" className="btn btn-secondary px-4 text-sm" onClick={onExit}>
+        完成
+      </button>
+      <div className="flex w-full gap-2">
+        {canEdit && (
+          <button type="button" className="btn btn-secondary flex-1 gap-1.5 px-2 text-sm whitespace-nowrap" disabled={count !== 1} onClick={onEdit}>
+            <PencilIcon />
+            {count > 1 ? '一次修改一筆' : '修改'}
+          </button>
+        )}
+        {canDelete && (
+          <button type="button" className="btn btn-primary flex-1 gap-1.5 px-2 text-sm whitespace-nowrap" disabled={count === 0} onClick={onDelete}>
+            <TrashIcon />
+            刪除選取項目
+          </button>
+        )}
+      </div>
     </div>
   )
 }
 
-function CashCard({ goal, wallets, cash, offline, actions, onAdd }) {
+function CashCard({ goal, wallets, cash, offline, selection, onAdd }) {
   return (
     <section aria-label={`${goal.name}的現金`} className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-5 shadow-card sm:px-7">
       {wallets.length === 0 ? (
@@ -92,15 +121,12 @@ function CashCard({ goal, wallets, cash, offline, actions, onAdd }) {
       {cash.length > 0 && (
         <ul aria-label="帶去的現金" className="mt-4 divide-y divide-blush-100 rounded-2xl bg-white/80 px-2 py-1">
           {cash.map((item) => (
-            <li key={item.id} className="px-2 py-2">
-              <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="min-w-0 break-words">
-                  {item.paidBy} 帶的{item.note && `・${item.note}`}
-                </span>
-                <span className="shrink-0 font-bold tabular-nums">{formatForeign(item)}</span>
-              </div>
-              <RowActions name={item.note || `${item.paidBy} 帶的現金`} item={item} {...actions} />
-            </li>
+            <Row key={item.id} item={item} selection={selection} className="min-h-11 py-1.5 text-sm">
+              <span className="min-w-0 flex-1 break-words">
+                {item.paidBy} 帶的{item.note && `・${item.note}`}
+              </span>
+              <span className="shrink-0 font-bold tabular-nums">{formatForeign(item)}</span>
+            </Row>
           ))}
         </ul>
       )}
@@ -128,28 +154,25 @@ function SpendSummary({ spending }) {
   )
 }
 
-function ExpenseRow({ expense, actions }) {
+function ExpenseRow({ expense, selection }) {
   const { icon, label } = EXPENSE_CATEGORIES[expense.category]
   return (
-    <li className="px-2 py-2.5">
-      <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-blush-50 text-lg">
-          {icon}
+    <Row item={expense} selection={selection} className="py-2.5">
+      <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-blush-50 text-lg">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium break-words">{expense.note || label}</span>
+        <span className="block text-xs text-ink-soft">
+          {expense.note && `${label}・`}
+          {expense.paidBy} 付{expense.method === 'cash' ? '現金' : '（刷卡）'}・{splitLabel(expense)}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium break-words">{expense.note || label}</span>
-          <span className="block text-xs text-ink-soft">
-            {expense.note && `${label}・`}
-            {expense.paidBy} 付{expense.method === 'cash' ? '現金' : '（刷卡）'}・{splitLabel(expense)}
-          </span>
-        </span>
-        <span className="shrink-0 text-right tabular-nums">
-          <span className="block font-bold">{formatMoney(twdOf(expense))}</span>
-          {expense.currency !== 'TWD' && <span className="block text-xs text-ink-soft">{formatForeign(expense)}</span>}
-        </span>
-      </div>
-      <RowActions name={expense.note || label} item={expense} {...actions} />
-    </li>
+      </span>
+      <span className="shrink-0 text-right tabular-nums">
+        <span className="block font-bold">{formatMoney(twdOf(expense))}</span>
+        {expense.currency !== 'TWD' && <span className="block text-xs text-ink-soft">{formatForeign(expense)}</span>}
+      </span>
+    </Row>
   )
 }
 
@@ -170,7 +193,10 @@ export default function ExpenseBook({ goal, span, role, can }) {
   const [all, setAll] = useState(null)
   const [failure, setFailure] = useState(null) // 讀取失敗的錯誤代碼
   const [attempt, setAttempt] = useState(0)
-  const [modal, setModal] = useState(null) // { kind, id?, deleting? }，沒有 id 時是新增
+  const [modal, setModal] = useState(null) // { kind, id? }，沒有 id 時是新增
+  const [manageMode, setManageMode] = useState(false)
+  const [checkedIds, setCheckedIds] = useState([])
+  const [deleting, setDeleting] = useState(null) // 確認刪除中的紀錄
 
   // 監聽出錯後不會自己恢復，按「再試一次」重新監聽
   useEffect(() => {
@@ -208,21 +234,63 @@ export default function ExpenseBook({ goal, span, role, can }) {
   const spending = records.filter((item) => !isCash(item))
   const wallets = cashWallets(records)
   const days = groupByDay(spending)
-  // 處理中的紀錄被對方刪掉時自動關閉
+  // 修改中的紀錄被對方刪掉時自動關閉
   const target = modal?.id && records.find(({ id }) => id === modal.id)
   // 花費沿用自己上一筆的幣別，第一筆用帶去的現金或當地幣別
   const latest = spending.filter(({ createdBy }) => createdBy === role).sort((a, b) => b.createdAt - a.createdAt)[0]
   const local = localCurrencyOf(goal.countryCode)
   const currency = modal?.kind === 'cash' ? local : (latest?.currency ?? wallets[0]?.currency ?? local)
-  const actions = {
-    disabled: offline,
-    onEdit: can.editExpenses ? ({ kind, id }) => setModal({ kind, id }) : undefined,
-    onDelete: can.deleteExpenses ? ({ kind, id }) => setModal({ kind, id, deleting: true }) : undefined,
+  // 權限可能在管理途中被 V 關閉；對方剛刪掉的紀錄自動排除
+  const canManage = can.editExpenses || can.deleteExpenses
+  const managing = manageMode && canManage && !offline && records.length > 0
+  const selected = records.filter(({ id }) => checkedIds.includes(id))
+  const selection = managing
+    ? {
+        ids: selected.map(({ id }) => id),
+        toggle: (id) => setCheckedIds((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])),
+      }
+    : undefined
+
+  function exit() {
+    setManageMode(false)
+    setCheckedIds([])
+  }
+
+  function closeModal() {
+    if (modal.id) setCheckedIds([])
+    setModal(null)
+  }
+
+  function handleDeleted() {
+    setDeleting(null)
+    if (deleting.length === records.length) setManageMode(false)
+    setCheckedIds([])
   }
 
   return (
     <div className="space-y-5">
-      <CashCard goal={goal} wallets={wallets} cash={cash} offline={offline} actions={actions} onAdd={() => setModal({ kind: 'cash' })} />
+      {managing ? (
+        <ManageBar
+          selection={selection}
+          total={records.length}
+          canEdit={can.editExpenses}
+          canDelete={can.deleteExpenses}
+          onSelectAll={() => setCheckedIds(selected.length === records.length ? [] : records.map(({ id }) => id))}
+          onEdit={() => setModal({ kind: selected[0].kind, id: selected[0].id })}
+          onDelete={() => setDeleting(selected)}
+          onExit={exit}
+        />
+      ) : (
+        canManage &&
+        records.length > 0 && (
+          <div className="-mt-2 mb-2 flex justify-end">
+            <button type="button" className="btn px-3 text-sm text-rose-deep hover:bg-blush-50" disabled={offline} onClick={() => setManageMode(true)}>
+              管理旅費
+            </button>
+          </div>
+        )
+      )}
+      <CashCard goal={goal} wallets={wallets} cash={cash} offline={offline} selection={selection} onAdd={() => setModal({ kind: 'cash' })} />
       <button type="button" className="btn btn-primary min-h-12 w-full" disabled={offline} onClick={() => setModal({ kind: 'spend' })}>
         <PlusIcon />
         {offline ? '離線時不能記' : '記一筆當地花費'}
@@ -247,7 +315,7 @@ export default function ExpenseBook({ goal, span, role, can }) {
               </div>
               <ul className="mt-2 divide-y divide-blush-100">
                 {items.map((expense) => (
-                  <ExpenseRow key={expense.id} expense={expense} actions={actions} />
+                  <ExpenseRow key={expense.id} expense={expense} selection={selection} />
                 ))}
               </ul>
             </section>
@@ -256,8 +324,8 @@ export default function ExpenseBook({ goal, span, role, can }) {
       )}
       <p className="px-2 text-center text-xs leading-relaxed text-ink-soft">旅費和共同基金分開計算，不會動到你們的存款。</p>
 
-      {modal?.deleting && target && <DeleteExpenseModal expense={target} onClose={() => setModal(null)} />}
-      {modal && !modal.deleting && (!modal.id || target) && (
+      {can.deleteExpenses && deleting && <DeleteExpensesModal expenses={deleting} onDone={handleDeleted} onClose={() => setDeleting(null)} />}
+      {modal && (!modal.id || (target && can.editExpenses)) && (
         <ExpenseModal
           goal={goal}
           role={role}
@@ -265,7 +333,7 @@ export default function ExpenseBook({ goal, span, role, can }) {
           expense={target || undefined}
           currency={currency}
           wallets={wallets}
-          onClose={() => setModal(null)}
+          onClose={closeModal}
         />
       )}
     </div>
