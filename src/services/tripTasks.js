@@ -1,10 +1,12 @@
 import { collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { requireOnline, saveCopy, withCopy } from '../lib/offline.js'
-import { suggestedCardId } from '../lib/taskSuggestions.js'
-import { MAX_TASK_ITEMS } from '../lib/tripTasks.js'
+import { ENTRY_KEY, ENTRY_TITLE, mergeGuide } from '../lib/entryTasks.js'
+import { guideOf } from '../lib/flights.js'
+import { KEPT, suggestedCardId } from '../lib/taskSuggestions.js'
+import { MAX_TASK_ITEMS, signatureOf } from '../lib/tripTasks.js'
 
-// tripTaskCards/{id} = { goalId, title, order, items: [{ id, name, address?, owner, note?, done }] }
+// tripTaskCards/{id} = { goalId, title, order, items: [{ id, name, address?, owner, note?, done, auto? }] }
 // 細項與目標內項一樣存在卡片裡，修改時用 transaction 讀取最新內容再寫入，兩人同時編輯也不會互相覆蓋。
 const cardsRef = collection(db, 'tripTaskCards')
 
@@ -30,13 +32,14 @@ export function subscribeTaskCards(onData, onError) {
 export const storeTaskCards = async () => saveCopy('tasks', toCards(await getDocsFromServer(cardsQuery)))
 
 // 細項只存有填的欄位
-const cleanItem = ({ id, name, address, owner, note, done }) => ({
+const cleanItem = ({ id, name, address, owner, note, done, auto }) => ({
   id,
   name,
   owner,
   done: Boolean(done),
   ...(address && { address }),
   ...(note && { note }),
+  ...(auto && { auto }),
 })
 
 export function addTaskCard({ goalId, title, items }) {
@@ -45,20 +48,58 @@ export function addTaskCard({ goalId, title, items }) {
   return commit((transaction) => transaction.set(ref, { goalId, title, order: Date.now(), items: items.map(cleanItem) }))
 }
 
-// 依行程一鍵建立：一次寫入所有卡片。卡片已存在時（之前建立過，或對方剛按過）只補上還沒有的細項，不動原本的內容。
-export function addSuggestedCards(goalId, suggestions) {
+// 依行程建立與更新：一次寫入所有卡片。
+// cards 為要加入的 [{ key, title, items }]：卡片已存在時（之前建立過，或對方剛按過）只補上還沒有的細項。
+// stale 為和行程對不上的細項 [{ key, item, next?, accepted }]：accepted 時更新成 next（沒有 next 就移除），否則原樣保留並記下來，下次改行程前不再詢問。
+// 勾選與負責對象一律不動；預覽之後才被改過的細項不碰。
+export function applyTaskSuggestions(goalId, cards, stale = []) {
+  const keys = [...new Set([...cards, ...stale].map(({ key }) => key))]
   return commit(async (transaction) => {
-    const refs = suggestions.map(({ key }) => doc(cardsRef, suggestedCardId(goalId, key)))
+    const refs = keys.map((key) => doc(cardsRef, suggestedCardId(goalId, key)))
     // transaction 必須先讀完才能寫
     const saved = await Promise.all(refs.map((ref) => transaction.get(ref)))
     const order = Date.now()
-    suggestions.forEach(({ title, items }, index) => {
+    keys.forEach((key, index) => {
+      const card = cards.find((item) => item.key === key)
       const old = saved[index].data()
-      if (!old) return transaction.set(refs[index], { goalId, title, order: order + index, items: items.map(cleanItem) })
+      if (!old) {
+        if (card) transaction.set(refs[index], { goalId, title: card.title, order: order + index, items: card.items.map(cleanItem) })
+        return
+      }
       const existing = old.items ?? []
-      const added = items.filter(({ id }) => !existing.some((item) => item.id === id))
-      if (added.length) transaction.update(refs[index], { items: [...existing, ...added.map(cleanItem)].slice(0, MAX_TASK_ITEMS) })
+      const checked = existing.flatMap((item) => {
+        const change = stale.find((entry) => entry.key === key && entry.item.id === item.id)
+        if (!change || signatureOf(change.item) !== signatureOf(item)) return [item]
+        const { next, accepted } = change
+        if (!accepted) return [{ ...item, auto: next ? signatureOf(next) : KEPT }]
+        if (!next) return item.done === change.item.done ? [] : [item]
+        const { name, note, address, auto } = next
+        return [cleanItem({ ...item, name, note, address, auto })]
+      })
+      const added = (card?.items ?? []).filter(({ id }) => !existing.some((item) => item.id === id))
+      transaction.update(refs[index], { items: [...checked, ...added.map(cleanItem)].slice(0, MAX_TASK_ITEMS) })
     })
+  })
+}
+
+// 把舊的入境備忘錄（存在行程裡）併進行前任務，再從行程移除；同一個 transaction，不會只做一半，兩人同時打開也只搬一次。
+export function moveGuideToTasks(goalId) {
+  const planRef = doc(db, 'tripItineraries', goalId)
+  return commit(async (transaction) => {
+    const plan = (await transaction.get(planRef)).data()
+    const guide = guideOf(plan?.items ?? [])
+    if (!guide) return
+    const keys = ['documents', 'essentials', 'luggage', ENTRY_KEY]
+    const refs = keys.map((key) => doc(cardsRef, suggestedCardId(goalId, key)))
+    const saved = (await Promise.all(refs.map((ref) => transaction.get(ref)))).map((snapshot) => snapshot.data())
+    const merged = mergeGuide(guide.sections ?? [], (key) => saved[keys.indexOf(key)]?.items ?? [])
+    if (!merged) return
+    for (const [key, items] of Object.entries(merged)) {
+      const index = keys.indexOf(key)
+      if (saved[index]) transaction.update(refs[index], { items: items.map(cleanItem) })
+      else transaction.set(refs[index], { goalId, title: ENTRY_TITLE, order: Date.now(), items: items.map(cleanItem) })
+    }
+    transaction.update(planRef, { items: plan.items.filter((item) => item.kind !== 'guide') })
   })
 }
 

@@ -14,4 +14,14 @@ export function taskProgress(items) {
   return { done, total, percent: total > 0 ? Math.round((done / total) * 100) : 0 }
 }
 
+// 短雜湊：分辨文字有沒有變過
+export function hashOf(text) {
+  let hash = 5381
+  for (const char of text) hash = (hash * 33 + char.codePointAt(0)) >>> 0
+  return hash.toString(36)
+}
+
+// 細項的 auto：依行程產生（或上次決定保留）時的文字雜湊。和現在的文字相同，代表使用者沒有改過
+export const signatureOf = ({ name, address, note }) => hashOf([name, address ?? '', note ?? ''].join('\n'))
+
 export const mapSearchUrl = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`

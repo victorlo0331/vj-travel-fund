@@ -1,6 +1,7 @@
 import { deleteGoal } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { isCompleted } from '../lib/fund.js'
+import { dayCountOf } from '../lib/itinerary.js'
 import { readCopy } from '../lib/offline.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { FormFooter } from './FormParts.jsx'
@@ -9,6 +10,15 @@ import Modal from './Modal.jsx'
 export default function DeleteGoalModal({ goal, balance, debts, linkedCount, canMove, onClose }) {
   const { busy, error, run } = useSubmit(onClose)
   const expenseCount = (readCopy('expenses')?.data ?? []).filter(({ goalId }) => goalId === goal.id).length
+
+  // 行程與任務依這台裝置存下的副本計算（連線時會自動更新）
+  const plan = readCopy(`trip_${goal.id}`)?.data.items ?? []
+  const lost = [
+    [dayCountOf(plan), '天的行程'],
+    [plan.filter((item) => item.kind === 'flight').length, '個航班'],
+    [(readCopy('tasks')?.data ?? []).filter(({ goalId }) => goalId === goal.id).reduce((sum, { items }) => sum + items.length, 0), '項行前任務'],
+    [expenseCount, '筆旅費紀錄'],
+  ].filter(([count]) => count > 0)
 
   function submit(event) {
     event.preventDefault()
@@ -29,12 +39,15 @@ export default function DeleteGoalModal({ goal, balance, debts, linkedCount, can
         {(goal.memoryNotes.V || goal.memoryNotes.J) && (
           <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這張明信片上寫下的旅行小語，也會一起刪除。</p>
         )}
-        {expenseCount > 0 && (
-          <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這趟旅程有 {expenseCount} 筆旅費紀錄，刪除目標後就看不到了。</p>
+        {lost.length > 0 && (
+          <p role="alert" className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">
+            <strong>這趟旅程已經排好 {lost.map(([count, label]) => `${count} ${label}`).join('、')}</strong>，刪除目標後就再也看不到了。
+          </p>
         )}
         {linkedCount === 0 ? (
           <p className="rounded-2xl bg-blush-50 px-4 py-3 leading-relaxed">
-            <strong className="text-rose-deep">這個目標下已經沒有任何存提款紀錄</strong>，可以放心刪除 🌷
+            <strong className="text-rose-deep">這個目標下已經沒有任何存提款紀錄</strong>
+            {lost.length === 0 && !goal.memoryNotes.V && !goal.memoryNotes.J && '，可以放心刪除 🌷'}
           </p>
         ) : (
           <div className="space-y-1 rounded-2xl border border-gold-light bg-blush-50 px-4 py-3 leading-relaxed">

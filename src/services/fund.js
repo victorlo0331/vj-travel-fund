@@ -213,6 +213,10 @@ export const updateGoal = (goal, { name, targetAmount, subItems, ...details }) =
     ...changedDetails(goal, saved, details),
   }))
 
+// 只改出發日（改成和去程航班同一天）
+export const setDepartureDate = (goal, departureDate) =>
+  changeGoal(goal.id, (latest, saved) => ({ subItems: latest, ...changedDetails(goal, saved, { departureDate }) }))
+
 export const updateNotes = (goal, notes) =>
   changeGoal(goal.id, (latest, saved) => ({ subItems: latest, ...changedDetails(goal, saved, { notes }) }))
 

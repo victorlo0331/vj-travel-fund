@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
-import { isCompleted } from '../lib/fund.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { isCompleted, ownerOf } from '../lib/fund.js'
 import { travelDay } from '../lib/departure.js'
-import { useOffline } from '../lib/offline.js'
+import { flightDateOf, guideOf } from '../lib/flights.js'
+import { readCopy, useCopyVersion, useOffline } from '../lib/offline.js'
+import { staleTasks, suggestTaskCards } from '../lib/taskSuggestions.js'
 import { mapSearchUrl, taskProgress } from '../lib/tripTasks.js'
-import { deleteTaskCard, reorderTaskCards, reorderTaskItems, subscribeTaskCards, toggleTaskItem } from '../services/tripTasks.js'
+import { setDepartureDate } from '../services/fund.js'
+import { deleteTaskCard, moveGuideToTasks, reorderTaskCards, reorderTaskItems, subscribeTaskCards, toggleTaskItem } from '../services/tripTasks.js'
 import CountryFlagBadge from './CountryFlagBadge.jsx'
 import ExpenseBook from './ExpenseBook.jsx'
 import ItineraryPlanner from './ItineraryPlanner.jsx'
@@ -71,8 +74,8 @@ function Address({ address }) {
   )
 }
 
-function TaskItem({ item, onToggle }) {
-  const { itemProps, handle, isDragging } = useSortableItem({ id: item.id, name: item.name, handleClassName: 'h-9 w-7 hover:bg-white [&_svg]:size-4' })
+function TaskItem({ item, onToggle, fixed }) {
+  const { itemProps, handle, isDragging } = useSortableItem({ id: item.id, name: item.name, disabled: fixed, handleClassName: 'h-9 w-7 hover:bg-white [&_svg]:size-4' })
 
   return (
     <li {...itemProps} className={`relative flex items-start gap-1 rounded-2xl py-1.5 pr-2 ${isDragging ? 'z-10 bg-white shadow-lift' : ''}`}>
@@ -111,8 +114,11 @@ function TaskItem({ item, onToggle }) {
   )
 }
 
-function TaskCard({ card, onEdit, onDelete, onError }) {
-  const { itemProps, handle, isDragging } = useSortableItem({ id: card.id, name: card.title })
+// matches：目前的篩選；null 為沒有篩選。篩選時只看得到部分細項，不能排序，以免弄亂看不到的
+function TaskCard({ card, matches, onEdit, onDelete, onError }) {
+  const { itemProps, handle, isDragging } = useSortableItem({ id: card.id, name: card.title, disabled: Boolean(matches) })
+  // 收合：全部完成時自動收起，手動開合過就照使用者的
+  const [folded, setFolded] = useState(null)
   // 等伺服器確認前先套用排序與勾選，畫面才不會跳回去
   const [pendingOrder, setPendingOrder] = useState(null)
   const [pendingDone, setPendingDone] = useState({})
@@ -150,14 +156,24 @@ function TaskCard({ card, onEdit, onDelete, onError }) {
   }
 
   const complete = progress.total > 0 && progress.done === progress.total
+  const shown = matches ? items.filter(matches) : items
+  const open = matches ? true : !(folded ?? complete)
+  if (matches && shown.length === 0) return null
 
   return (
     <li {...itemProps} className={`card relative py-4 pr-5 pl-2 ${isDragging ? 'z-10 shadow-lift' : ''}`}>
       <div className="flex items-center">
         {handle}
-        <h3 className="min-w-0 flex-1 truncate text-lg font-bold">
-          {card.title}
-          {complete && <span className="ml-2 align-middle text-sm">🎉</span>}
+        <h3 className={`min-w-0 flex-1 text-lg font-bold ${matches ? 'pl-3' : ''}`}>
+          <button type="button" className="flex min-h-11 w-full min-w-0 items-center gap-2 text-left" aria-expanded={open} disabled={Boolean(matches)} onClick={() => setFolded(open)}>
+            <span className="truncate">{card.title}</span>
+            {complete && <span className="text-sm">🎉</span>}
+            {!matches && (
+              <span aria-hidden="true" className="text-xs text-gold">
+                {open ? '▴' : '▾'}
+              </span>
+            )}
+          </button>
         </h3>
         <div className="-mr-3 flex shrink-0">
           <button type="button" className="btn-icon" aria-label={`編輯${card.title}`} onClick={onEdit}>
@@ -178,7 +194,7 @@ function TaskCard({ card, onEdit, onDelete, onError }) {
         <div className="mt-2">
           <ProgressBar label={`${card.title}完成進度`} percent={progress.percent} />
         </div>
-        {items.length === 0 ? (
+        {!open ? null : items.length === 0 ? (
           <button
             type="button"
             className="mt-3 w-full rounded-2xl border border-dashed border-blush-200 py-3 text-sm text-ink-soft transition-colors hover:bg-blush-50"
@@ -187,9 +203,9 @@ function TaskCard({ card, onEdit, onDelete, onError }) {
             ＋ 新增第一個細項
           </button>
         ) : (
-          <SortableList ids={items.map((item) => item.id)} onReorder={reorder} className="mt-3 -ml-3 space-y-0.5">
-            {items.map((item) => (
-              <TaskItem key={item.id} item={item} onToggle={() => toggle(item)} />
+          <SortableList ids={shown.map((item) => item.id)} onReorder={reorder} className={`mt-3 space-y-0.5 ${matches ? '' : '-ml-3'}`}>
+            {shown.map((item) => (
+              <TaskItem key={item.id} item={item} fixed={Boolean(matches)} onToggle={() => toggle(item)} />
             ))}
           </SortableList>
         )}
@@ -234,6 +250,54 @@ function DeleteCardModal({ card, onClose }) {
   )
 }
 
+// 目標填的出發日和去程航班不同天：倒數看出發日、Day 1 看航班，會對不起來
+function DateMismatch({ goal, flightDate, canEdit }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const text = (date) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
+
+  async function fix() {
+    setBusy(true)
+    setError('')
+    try {
+      await setDepartureDate(goal, flightDate)
+    } catch (cause) {
+      console.error(cause)
+      setError(cause.userMessage ?? '沒有儲存成功，請確認網路後再試一次。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div role="status" className="mx-2 flex flex-wrap items-center gap-2 rounded-2xl bg-amber-soft/70 px-4 py-2.5 text-sm leading-relaxed text-amber-deep">
+      <p className="min-w-0 flex-1 basis-52">
+        🗓️ 出發日填 {text(goal.departureDate)}，去程航班是 {text(flightDate)}，兩個日期不同。航班填錯的話，請到 Day 1 的航班修改。
+      </p>
+      {canEdit && (
+        <button type="button" className="btn min-h-10 bg-white px-3 text-sm text-amber-deep" disabled={busy} onClick={fix}>
+          出發日改成 {text(flightDate)}
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="w-full font-medium text-rose-deep">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+const WHO = [
+  { key: 'all', label: '全部' },
+  { key: 'V', label: 'V 的' },
+  { key: 'J', label: 'J 的' },
+]
+const chip = (on) =>
+  `min-h-10 rounded-full border px-3.5 text-sm font-medium whitespace-nowrap transition-colors ${
+    on ? 'border-rose-deep bg-rose-deep text-white' : 'border-blush-200 bg-white text-ink-soft hover:text-rose-deep'
+  }`
+
 // chosenGoalId 是使用者選的旅程（存在 Dashboard，切換分頁後保留），沒選時自動決定
 // opens 改變代表從回憶區按了「回看行程」，切回行程規劃
 export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens, onChoose, onGoHome }) {
@@ -242,6 +306,9 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
   const [failed, setFailed] = useState(false)
   const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete' | 'suggest', card? }
   const [error, setError] = useState('')
+  const [todoOnly, setTodoOnly] = useState(false)
+  const [who, setWho] = useState('all')
+  const version = useCopyVersion()
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務 | 'expenses' 旅費
   useEffect(() => setView('plan'), [opens])
   const [nextSlot, setNextSlot] = useState(null) // 分頁列正下方，旅行當天「下一站」的位置
@@ -266,7 +333,27 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
   const goalCards = cards && goal ? cards.filter((card) => card.goalId === goal.id) : []
   // 編輯中的卡片以最新資料為準；對方刪掉時自動關閉
   const editingCard = modal?.card && goalCards.find((card) => card.id === modal.card.id)
-  const overall = taskProgress(goalCards.flatMap((card) => card.items))
+  const allItems = goalCards.flatMap((card) => card.items)
+  const overall = taskProgress(allItems)
+  // V／J 的任務包含共同的，兩個人都要做
+  const filtering = todoOnly || who !== 'all'
+  const matches = filtering ? (item) => (!todoOnly || !item.done) && (who === 'all' || ownerOf(item) === who || ownerOf(item) === 'shared') : null
+
+  // 行程取自這台裝置的副本，行程規劃器收到新內容時會更新（version 改變）
+  const plan = useMemo(() => (goal && readCopy(`trip_${goal.id}`)?.data.items) || [], [goal?.id, version])
+  const flightDate = flightDateOf(plan)
+  const staleCount = useMemo(() => (goal ? staleTasks(goal.id, suggestTaskCards(goal, plan), goalCards, plan).length : 0), [goal, plan, cards])
+
+  // 以前的入境備忘錄自動併進行前任務；每趟旅程只試一次，失敗時下次打開再試
+  const moving = useRef(new Set())
+  useEffect(() => {
+    if (offline || !cards) return
+    for (const { id } of goals) {
+      if (moving.current.has(id) || !guideOf(readCopy(`trip_${id}`)?.data.items ?? [])) continue
+      moving.current.add(id)
+      moveGuideToTasks(id).catch((cause) => console.error('[入境備忘錄]', cause.code, cause.message))
+    }
+  }, [offline, cards, goals, version])
 
   function reorder(ids) {
     setError('')
@@ -369,6 +456,10 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
             <div ref={setAiSlot} className="shrink-0" />
           </div>
 
+          {goal.departureDate && flightDate && flightDate !== goal.departureDate && !isCompleted(goal) && (
+            <DateMismatch key={goal.id} goal={goal} flightDate={flightDate} canEdit={can.editGoals && !offline} />
+          )}
+
           {/* 只有行程規劃顯示 AI 排程面板、3D 微縮導覽框與天數列；切到其他分頁時只隱藏不卸載 */}
           <div ref={setNextSlot} hidden={view !== 'plan'} className="min-w-0 px-2 empty:hidden" />
           <div ref={setAiPanelSlot} hidden={view !== 'plan'} className="min-w-0 px-2 empty:hidden" />
@@ -376,7 +467,7 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
 
           {/* 行程規劃器切到其他分頁時只隱藏不卸載：天數、選中的站與上方的導覽框都保留 */}
           <div id="trip-panel-plan" role="tabpanel" aria-labelledby="trip-tab-plan" hidden={view !== 'plan'} className="animate-tab-in">
-            <ItineraryPlanner goal={goal} nextSlot={nextSlot} guideSlot={guideSlot} aiSlot={aiSlot} aiPanelSlot={aiPanelSlot} visible={view === 'plan'} onShow={() => setView('plan')} />
+            <ItineraryPlanner goal={goal} nextSlot={nextSlot} guideSlot={guideSlot} aiSlot={aiSlot} aiPanelSlot={aiPanelSlot} visible={view === 'plan'} onShow={() => setView('plan')} onShowTasks={() => setView('tasks')} />
           </div>
           {view === 'expenses' && (
             <div key="expenses" id="trip-panel-expenses" role="tabpanel" aria-labelledby="trip-tab-expenses" className="animate-tab-in">
@@ -424,18 +515,42 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
                     <span aria-hidden="true" className="block text-3xl">
                       📝
                     </span>
-                    <p className="mt-2 text-ink-soft">還沒有任務卡片。可以依你們排好的行程，一次建立證件、訂票、行李和必吃清單。</p>
+                    <p className="mt-2 text-ink-soft">還沒有任務卡片。可以依你們排好的行程，一次建立證件、入境準備、訂票、行李和必吃清單。</p>
                     <button type="button" className="btn btn-primary mt-5 w-full sm:w-auto" onClick={() => setModal({ kind: 'suggest' })}>
                       ✨ 依行程一鍵建立
                     </button>
                   </div>
                 ) : (
                   <>
+                    <div role="group" aria-label="篩選任務" className="mb-3 flex flex-wrap items-center gap-2">
+                      <button type="button" aria-pressed={todoOnly} className={chip(todoOnly)} onClick={() => setTodoOnly(!todoOnly)}>
+                        只看未完成
+                      </button>
+                      <span aria-hidden="true" className="h-5 w-px bg-blush-200" />
+                      {WHO.map(({ key, label }) => (
+                        <button key={key} type="button" aria-pressed={who === key} className={chip(who === key)} onClick={() => setWho(key)}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {who !== 'all' && <p className="mb-3 px-1 text-xs text-ink-soft">包含標示「共同」的任務</p>}
+                    {staleCount > 0 && (
+                      <button
+                        type="button"
+                        className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-2xl bg-amber-soft/70 px-4 py-2 text-left text-sm font-medium text-amber-deep"
+                        onClick={() => setModal({ kind: 'suggest' })}
+                      >
+                        <span className="flex-1">🔄 有 {staleCount} 項任務和現在的行程不一樣，點此更新</span>
+                        <span aria-hidden="true">›</span>
+                      </button>
+                    )}
+                    {filtering && !allItems.some(matches) && <p className="card px-6 py-8 text-center text-ink-soft">{todoOnly ? '都完成了，可以安心出發 🎉' : '沒有符合的任務。'}</p>}
                     <SortableList ids={goalCards.map((card) => card.id)} onReorder={reorder} className="space-y-3">
                       {goalCards.map((card) => (
                         <TaskCard
                           key={card.id}
                           card={card}
+                          matches={matches}
                           onEdit={() => setModal({ kind: 'edit', card })}
                           onDelete={() => setModal({ kind: 'delete', card })}
                           onError={setError}
@@ -443,7 +558,7 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
                       ))}
                     </SortableList>
                     <button type="button" className="btn btn-secondary mt-4 w-full border-dashed" onClick={() => setModal({ kind: 'suggest' })}>
-                      ✨ 依行程補上任務
+                      ✨ 依行程更新任務
                     </button>
                   </>
                 )}

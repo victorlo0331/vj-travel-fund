@@ -1,5 +1,5 @@
 // 航班與入境管家：去回程航班存在行程清單裡的 { kind: 'flight', dir: 'out' | 'back', ... }，
-// 入境與通關備忘錄存在 { kind: 'guide', sections: [{ title, icon, items: [{ id, text, done }] }] }。
+// 舊版的入境與通關備忘錄存在 { kind: 'guide', sections: [{ title, icon, items: [{ id, text, done }] }] }，現在改成行前任務（src/lib/entryTasks.js），打開旅行頁時自動搬過去。
 // 都不屬於任何一天，也不會出現在待排靈感池。
 export const FLIGHT_FIELDS = ['no', 'airline', 'from', 'fromTerminal', 'to', 'toTerminal', 'depart', 'arrive']
 export const MAX_GUIDE_ITEMS = 8
@@ -37,12 +37,15 @@ export function arrivalPlan(flight, transfer = ARRIVAL_BUFFER.transfer) {
   const { time } = splitDateTime(flight?.arrive)
   if (!time) return null
   const landed = addMinutes(time, ARRIVAL_BUFFER.immigration)
+  // 從抵達那天午夜起算的分鐘數，超過 1440 就是隔天
+  const readyAt = toMinutes(time) + ARRIVAL_BUFFER.immigration + transfer
   return {
     arrive: time,
     landed,
     transfer,
     ready: addMinutes(landed, transfer),
-    overnight: toMinutes(time) + ARRIVAL_BUFFER.immigration + transfer >= 1440,
+    readyAt,
+    overnight: readyAt >= 1440,
   }
 }
 
@@ -51,7 +54,48 @@ export function departurePlan(flight, transfer = DEPARTURE_BUFFER.transfer) {
   const { time } = splitDateTime(flight?.depart)
   if (!time) return null
   const checkIn = addMinutes(time, -DEPARTURE_BUFFER.checkIn)
-  return { depart: time, checkIn, transfer, leave: addMinutes(checkIn, -transfer) }
+  // 從起飛那天午夜起算的分鐘數，負數就是前一天（凌晨起飛的航班）
+  const checkInAt = toMinutes(time) - DEPARTURE_BUFFER.checkIn
+  const leaveAt = checkInAt - transfer
+  const leave = addMinutes(checkIn, -transfer)
+  return {
+    depart: time,
+    checkIn,
+    transfer,
+    leave,
+    checkInAt,
+    leaveAt,
+    previousDay: leaveAt < 0,
+    checkInText: `${checkInAt < 0 ? '前一天 ' : ''}${checkIn}`,
+    leaveText: `${leaveAt < 0 ? '前一天 ' : ''}${leave}`,
+  }
+}
+
+// 凌晨的時間（例如 00:30）排在晚上班機那天時，算成隔天
+const EARLY_MORNING = 360
+
+// 行程時間和頭尾航班衝突時的提醒，沒有衝突時為空字串。
+// arrival：這天抵達的 arrivalPlan；departure：這天起飛的 departurePlan；eve：隔天凌晨起飛、今晚就要去機場的 departurePlan
+// airport 為 true 代表這張卡片就是前往機場，只看趕不趕得上報到
+export function flightConflict({ time, duration, airport = false }, { arrival, departure, eve }) {
+  const start = time ? toMinutes(time) : null
+  if (start === null) return ''
+  const night = start < EARLY_MORNING ? start + 1440 : start
+  if (arrival && !airport) {
+    if ((arrival.overnight ? night : start) < arrival.readyAt)
+      return arrival.overnight ? `航班 ${arrival.arrive} 才抵達，進市區已經是隔天 ${arrival.ready}，這天來不及` : `早於 ${arrival.ready} 可開始行程的時間`
+  }
+  const late = (at, plan, offset) => (airport ? at > plan.checkInAt + offset : at + (duration ?? 0) > plan.leaveAt + offset)
+  if (departure && late(start, departure, 0))
+    return departure.previousDay ? `飛機 ${departure.depart} 就起飛，${departure.leaveText} 前要出發往機場` : `可能趕不上飛機，${departure.leave} 前要出發往機場`
+  if (eve && late(night, eve, 1440)) return `可能趕不上飛機，今晚 ${eve.leave} 前要出發往機場`
+  return ''
+}
+
+// 去程航班的出發日；和目標填的出發日不同時，倒數與行程日期會對不起來
+export function flightDateOf(items) {
+  const out = flightOf(items, 'out')
+  return splitDateTime(out?.depart).date || splitDateTime(out?.arrive).date
 }
 
 // 機場的定位用名稱：去掉三碼代號與航廈（「PVG 上海浦東國際機場 T2」→「上海浦東國際機場」），只有代號時查「PVG Airport」
@@ -356,3 +400,6 @@ export const toGuideSections = (sections) =>
     .filter((section) => section.title && section.items.length)
 
 export const defaultGuide = (countryCode) => toGuideSections(GUIDES[countryCode] ?? GENERIC_GUIDE)
+// 內建範本的提醒文字；用來分辨舊備忘錄裡哪些是範本、哪些是 AI 整理的
+export const guideTexts = (countryCode) => (GUIDES[countryCode] ?? GENERIC_GUIDE).flatMap(({ items }) => items)
+export const isBuiltInGuide = (text) => [...Object.values(GUIDES), GENERIC_GUIDE].some((guide) => guide.some(({ items }) => items.includes(text)))
