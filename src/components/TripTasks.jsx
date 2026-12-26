@@ -236,7 +236,7 @@ function DeleteCardModal({ card, onClose }) {
 
 // chosenGoalId 是使用者選的旅程（存在 Dashboard，切換分頁後保留），沒選時自動決定
 // opens 改變代表從回憶區按了「回看行程」，切回行程規劃
-export default function TripTasks({ role, goals, spans, chosenGoalId, opens, onChoose, onGoHome }) {
+export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens, onChoose, onGoHome }) {
   const { offline } = useOffline()
   const [cards, setCards] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -376,7 +376,7 @@ export default function TripTasks({ role, goals, spans, chosenGoalId, opens, onC
           </div>
           {view === 'expenses' && (
             <div key="expenses" id="trip-panel-expenses" role="tabpanel" aria-labelledby="trip-tab-expenses" className="animate-tab-in">
-              <ExpenseBook key={goal.id} goal={goal} span={spans[goal.id]} role={role} />
+              <ExpenseBook key={goal.id} goal={goal} span={spans[goal.id]} role={role} can={can} />
             </div>
           )}
           {view === 'tasks' && (

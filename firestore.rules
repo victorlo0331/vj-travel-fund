@@ -59,7 +59,9 @@ service cloud.firestore {
       function validPermissions() {
         let data = request.resource.data;
         let features = ['deposit', 'withdraw', 'editGoals', 'deleteGoals', 'deleteTransactions'];
-        return data.keys().hasOnly(features) && data.keys().hasAll(features)
+        // 旅費的開關是後來加的，沒存時視為開啟
+        return data.keys().hasOnly(features.concat(['editExpenses', 'deleteExpenses'])) && data.keys().hasAll(features)
+          && data.get('editExpenses', true) is bool && data.get('deleteExpenses', true) is bool
           && data.deposit is bool && data.withdraw is bool && data.editGoals is bool
           && data.deleteGoals is bool && data.deleteTransactions is bool;
       }
@@ -114,7 +116,7 @@ service cloud.firestore {
       allow create, update: if isMember() && validItinerary();
     }
 
-    // 旅費：tripExpenses/{id}，kind 為 'cash' 是帶去的現金、'spend' 是當地的花費。兩人都可以新增、修改與刪除，已出發的旅程也能記。
+    // 旅費：tripExpenses/{id}，kind 為 'cash' 是帶去的現金、'spend' 是當地的花費。兩人都可以新增，已出發的旅程也能記；J 能不能修改與刪除由 V 決定。
     // 和共同基金分開，不影響 transactions。
     // 上限與選項需與 src/lib/expenses.js 一致。
     match /tripExpenses/{expenseId} {
@@ -145,12 +147,13 @@ service cloud.firestore {
           && data.date is string && data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
       }
 
-      allow read, delete: if isMember();
+      allow read: if isMember();
+      allow delete: if can('deleteExpenses', true);
       allow create: if isMember() && validExpense()
         && request.resource.data.createdBy == memberRole()
         && request.resource.data.createdAt == request.time;
       // 屬於哪趟旅程、誰記的與記錄時間不能改
-      allow update: if isMember() && validExpense()
+      allow update: if can('editExpenses', true) && validExpense()
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['goalId', 'createdBy', 'createdAt']);
     }
 

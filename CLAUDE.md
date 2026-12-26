@@ -62,8 +62,8 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 
 ### 功能權限
 
-- V 是管理員，永遠可以使用全部功能；右上角「權限設定」可開關 J 的功能：存入、取出、編輯目標（含新增與排序）、刪除目標、刪除明細。
-- 預設 J 不能刪除明細，其他功能皆可使用。設定存在 `settings/permissions`，變更後 J 的畫面即時更新。
+- V 是管理員，永遠可以使用全部功能；右上角「權限設定」可開關 J 的功能：存入、取出、編輯目標（含新增與排序）、刪除目標、刪除明細、修改旅費、刪除旅費。
+- 預設 J 不能刪除明細，其他功能皆可使用。後來新增的開關標為 `optional`：和預設值相同時不寫進 `settings/permissions`（`toSaved`），後台還沒發布新規則時其他開關才不會存不了。設定存在 `settings/permissions`，變更後 J 的畫面即時更新。
 - 前端隱藏與 `firestore.rules` 必須同時限制；新增功能開關時，兩邊的預設值要一致。
 
 ### 管理明細
@@ -214,7 +214,7 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 #### 旅費
 
 - 「💵 旅費」分頁（`ExpenseBook`、`ExpenseModal`，邏輯在 `src/lib/expenses.js`）：記錄帶多少現金去、在當地花了多少（使用者指定：機票、住宿等預算已經在主頁的目標內項，這裡不重複記，也不顯示總預算）。和共同基金完全分開，不影響存款、代墊、「目前餘額」與「完成出發」。已出發的旅程仍可使用。
-- 資料存在 `tripExpenses/{id}`，以 `kind` 區分：帶去的現金 `{ kind: 'cash', goalId, amount, currency, rate, paidBy, note, createdBy, createdAt }`（`paidBy` 為誰帶的）；當地花費 `{ kind: 'spend', …同上, method: 'cash' | 'card', category, split, date }`。`rate` 為 1 單位外幣可換多少台幣，記下後固定不變（台幣為 1），台幣金額一律以 `twdOf` 計算、不另外存；`split` 為 `'shared'`（平分）、`'V'` 或 `'J'`（只算那個人的）。兩人都可以新增、修改與刪除；所屬旅程、`createdBy` 與 `createdAt` 不能改。上限與選項要和 `firestore.rules` 一致。
+- 資料存在 `tripExpenses/{id}`，以 `kind` 區分：帶去的現金 `{ kind: 'cash', goalId, amount, currency, rate, paidBy, note, createdBy, createdAt }`（`paidBy` 為誰帶的）；當地花費 `{ kind: 'spend', …同上, method: 'cash' | 'card', category, split, date }`。`rate` 為 1 單位外幣可換多少台幣，記下後固定不變（台幣為 1），台幣金額一律以 `twdOf` 計算、不另外存；`split` 為 `'shared'`（平分）、`'V'` 或 `'J'`（只算那個人的）。兩人都可以新增；每一筆下方都有看得到的「修改」「刪除」按鈕（使用者指定），J 能不能用由 V 在「權限設定」決定（`editExpenses`、`deleteExpenses`，預設開啟，關閉後連自己記的也不能改或刪）；所屬旅程、`createdBy` 與 `createdAt` 不能改。上限與選項要和 `firestore.rules` 一致。
 - 上方是每種幣別還剩多少現金與兩人各剩多少（`cashWallets`：帶去的 − 付現的花費，刷卡不扣），花的比帶的多時標紅並提醒可能漏記；下方是當地花費合計、「誰該補給誰多少」（`summarizeExpenses`，加總後才四捨五入）與依日期分組的明細（Day N 取自 `useTripSpans` 的期間）。
 - 匯率預設：付現金時用帶去現金的平均匯率，其他依序為使用者自訂、每日匯率、內建參考匯率（同「匯率換算」）；表單裡可以改，只影響這一筆。
 - 監聽以 `withCopy` 的 `optional` 執行：安全規則還沒發布時（`permission-denied`）只有旅費顯示「還沒開通」，不可清掉其他功能的離線副本。離線副本名稱為 `expenses`。

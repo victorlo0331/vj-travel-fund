@@ -4,7 +4,7 @@ import { EXPENSE_CATEGORIES, EXPENSE_CURRENCIES, MAX_EXPENSE, MAX_EXPENSE_NOTE, 
 import { formatMoney } from '../lib/format.js'
 import { useDailyRates } from '../lib/useDailyRates.js'
 import { useSubmit } from '../lib/useSubmit.js'
-import { addExpense, deleteExpense, updateExpense } from '../services/expenses.js'
+import { addExpense, updateExpense } from '../services/expenses.js'
 import { Field, FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
@@ -53,7 +53,6 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
   const [split, setSplit] = useState(before?.split ?? 'shared')
   const [date, setDate] = useState(before?.date ?? toDay())
   const [note, setNote] = useState(before?.note ?? '')
-  const [confirming, setConfirming] = useState(false)
   const { daily, status } = useDailyRates()
   const { busy, error, setError, run } = useSubmit(onClose)
 
@@ -86,7 +85,7 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
   }
 
   return (
-    <Modal title={cash ? (before ? '編輯帶去的現金' : '帶多少現金去？💵') : before ? '編輯花費' : '記一筆當地花費 🧾'} onClose={onClose}>
+    <Modal title={cash ? (before ? '修改帶去的現金' : '帶多少現金去？💵') : before ? '修改花費' : '記一筆當地花費 🧾'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
           <Field label="幣別">
@@ -153,16 +152,6 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
         </Field>
 
         <FormFooter error={error} busy={busy} submitLabel="儲存" onCancel={onClose} />
-        {before && (
-          <button
-            type="button"
-            className={`btn w-full text-sm ${confirming ? 'bg-expense text-white hover:opacity-90' : 'text-expense hover:bg-blush-50'}`}
-            disabled={busy}
-            onClick={() => (confirming ? run(() => deleteExpense(before.id)) : setConfirming(true))}
-          >
-            {confirming ? '確定刪除？刪除後無法復原' : '刪除這筆紀錄'}
-          </button>
-        )}
       </form>
     </Modal>
   )
