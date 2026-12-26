@@ -1757,9 +1757,9 @@ function ScheduleChanges({ items, plan }) {
   )
 }
 
-// 比對行程內容有沒有再改過（不看經緯度與 id：定位會自動寫回，套用時 id 會重新產生）
+// 比對行程內容有沒有再改過（空字串和沒填視為相同；不看經緯度與 id：定位會自動寫回，套用時 id 會重新產生）
 const planSignature = (items) =>
-  JSON.stringify(items.map(({ kind, name, day, time, duration, note, address, city, nights, no, depart, arrive, sections }) => [kind, name, day, time, duration, note, address, city, nights, no, depart, arrive, sections?.map((section) => section.items.map(({ text, done }) => [text, Boolean(done)]))]))
+  JSON.stringify(items.map(({ kind, name, day, time, duration, note, address, city, nights, no, depart, arrive, sections }) => [kind, name, day, time, duration, note, address, city, nights, no, depart, arrive, sections?.map((section) => section.items.map(({ text, done }) => [text, Boolean(done)]))].map((value) => value || null)))
 
 // open 由規劃器控制；收合時元件仍在，輸入到一半的文字與預覽都保留
 function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onFlights }) {
