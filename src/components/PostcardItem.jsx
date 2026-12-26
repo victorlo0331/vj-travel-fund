@@ -13,17 +13,17 @@ function postmarkDate({ completedAt, departureDate }) {
 }
 
 // 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才看小語與明細。items 是出發當時的內項進度。
-export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onOpenTrip, onDelete, onCountry }) {
+export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, onDelete, onCountry }) {
   const [open, setOpen] = useState(false)
   const detailsId = useId()
 
   return (
-    <li className="rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-2 shadow-card">
+    <section aria-label={`${goal.name}的明信片`} className="rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-2 shadow-card">
       <div className="rounded-2xl border border-dashed border-gold-light px-3 pt-3 pb-1 sm:px-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1 pt-2">
             <p className="text-xs tracking-widest text-gold">POSTCARD</p>
-            <h3 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h3>
+            <h2 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h2>
             {(goal.countryCode || onCountry) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
                 <CountryTag code={goal.countryCode} cities={goal.cities} />
@@ -80,16 +80,13 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
           >
             {open ? '收合 ▴' : '小語與明細 ▾'}
           </button>
-          <button type="button" className="btn ml-auto min-h-11 px-3 text-sm text-rose-deep hover:bg-blush-50" onClick={onOpenTrip}>
-            🗺️ 回看行程
-          </button>
           {onDelete && (
-            <button type="button" className="btn-icon -mr-2 [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
+            <button type="button" className="btn-icon -mr-2 ml-auto [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
               <TrashIcon />
             </button>
           )}
         </div>
       </div>
-    </li>
+    </section>
   )
 }

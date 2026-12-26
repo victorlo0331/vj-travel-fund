@@ -1,4 +1,4 @@
-import { collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDocsFromServer, onSnapshot, orderBy, query, runTransaction, where, writeBatch } from 'firebase/firestore'
 import { db } from '../firebase.js'
 import { requireOnline, saveCopy, withCopy } from '../lib/offline.js'
 import { ENTRY_KEY, ENTRY_TITLE, mergeGuide } from '../lib/entryTasks.js'
@@ -17,7 +17,15 @@ const commit = async (write) => {
 }
 
 const cardsQuery = query(cardsRef, orderBy('order'))
-const toCards = (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data(), items: item.data().items ?? [] }))
+
+// 「完成旅行」的記號也存在這個集合：文件 id 為 {goalId}_finished，內容和任務卡片同格式（order 是按下的時間）。
+// 不是任務，一律從卡片清單濾掉；復原時刪除。放在這裡不必改安全規則，AI 排程重建行程時也不會弄丟
+const FINISH_TITLE = '完成旅行'
+const FINISH_SUFFIX = '_finished'
+const finishRef = (goalId) => doc(cardsRef, `${goalId}${FINISH_SUFFIX}`)
+const isFinishMark = ({ id }) => id.endsWith(FINISH_SUFFIX)
+
+const toCards = (snapshot) => snapshot.docs.filter((item) => !isFinishMark(item)).map((item) => ({ id: item.id, ...item.data(), items: item.data().items ?? [] }))
 
 export function subscribeTaskCards(onData, onError) {
   return withCopy(
@@ -30,6 +38,27 @@ export function subscribeTaskCards(onData, onError) {
 
 // 先把所有任務卡片存在這台裝置，沒打開過旅行頁也能離線看
 export const storeTaskCards = async () => saveCopy('tasks', toCards(await getDocsFromServer(cardsQuery)))
+
+export const subscribeFinishedTrips = (onData, onError) =>
+  withCopy(
+    'finished',
+    (next, fail) =>
+      onSnapshot(
+        query(cardsRef, where('title', '==', FINISH_TITLE)),
+        { includeMetadataChanges: true },
+        // 使用者自己也可能取同名的任務卡片，所以再看 id
+        ({ docs, metadata }) => next(Object.fromEntries(docs.filter(isFinishMark).map((item) => [item.data().goalId, item.data().order])), metadata.fromCache),
+        fail,
+      ),
+    onData,
+    onError,
+    { optional: true },
+  )
+
+export const finishTrip = (goalId) => commit((transaction) => transaction.set(finishRef(goalId), { goalId, title: FINISH_TITLE, order: Date.now(), items: [] }))
+export const resumeTrip = (goalId) => commit((transaction) => transaction.delete(finishRef(goalId)))
+// 目標恢復成未完成時，在同一個 batch 一併清掉
+export const clearFinishMark = (batch, goalId) => batch.delete(finishRef(goalId))
 
 // 細項只存有填的欄位
 const cleanItem = ({ id, name, address, owner, note, done, auto }) => ({

@@ -48,7 +48,7 @@ export default function DeleteTransactionsModal({ ids, onDone, onClose, ...curre
             {hasTrip && (
               <p role="alert" className="rounded-2xl border border-expense/30 px-4 py-3 leading-relaxed text-expense">
                 <strong>注意：選取的紀錄包含「完成出發」的結算。</strong>刪除後旅費會加回總金額
-                {reopened.length > 0 && `，${reopened.map((goal) => `「${goal.name}」`).join('、')}也會離開回憶區、恢復成未完成`}
+                {reopened.length > 0 && `，${reopened.map((goal) => `「${goal.name}」`).join('、')}也會離開「出發回憶」、恢復成未完成`}
                 。如果只是想清理明細，請取消並改為不勾選它。
               </p>
             )}

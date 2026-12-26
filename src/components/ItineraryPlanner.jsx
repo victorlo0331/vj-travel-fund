@@ -2653,7 +2653,7 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
   return (
     <section
       aria-labelledby="itinerary-title"
-      className="relative max-w-full min-w-0 px-2 pb-[calc(6rem+env(safe-area-inset-bottom))]"
+      className="relative max-w-full min-w-0 px-2 pb-4"
     >
       {/* 導覽框與天數列畫在卡片外面（旅程標題下方的位置），天數列緊接在微縮導覽下方 */}
       {guideSlot &&

@@ -11,14 +11,12 @@ function NavIcon({ children }) {
 // 由左至右的順序就是畫面順序；main 為正中間的主頁，常駐一顆同材質的玻璃水珠，和其他分頁區分
 export const TABS = [
   {
-    key: 'dev1',
-    label: '美食靈感',
-    building: true,
+    key: 'memories',
+    label: '出發回憶',
     icon: (
       <NavIcon>
-        <path d="M7 8h10l-1.4 12a1 1 0 0 1-1 .9H9.4a1 1 0 0 1-1-.9zM6 8h12M13 8l2-5" />
-        <circle cx="10.5" cy="17" r=".6" fill="currentColor" />
-        <circle cx="13.5" cy="17" r=".6" fill="currentColor" />
+        <path d="M12 6.5C9.6 5 6.5 4.6 3.5 5.2v13c3-.6 6.1-.2 8.5 1.3 2.4-1.5 5.5-1.9 8.5-1.3v-13C17.5 4.6 14.4 5 12 6.5zM12 6.5v13" />
+        <path d="M16.3 13.6c-1.6-1-2.2-1.8-2-2.6.3-.9 1.4-1 2-.2.6-.8 1.7-.7 2 .2.2.8-.4 1.6-2 2.6z" fill="currentColor" stroke="none" />
       </NavIcon>
     ),
   },

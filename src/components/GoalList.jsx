@@ -2,20 +2,18 @@ import { useState } from 'react'
 import { reorderGoals, setSubItemPaid } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { usePaidHint } from '../lib/usePaidHint.js'
-import { budgetProgress, earmarksOf, goalShares, isCompleted, repaymentsOf, tripIdOf } from '../lib/fund.js'
+import { budgetProgress, earmarksOf, goalShares, isCompleted, repaymentsOf } from '../lib/fund.js'
 import { isAdmin } from '../lib/permissions.js'
 import { PencilIcon, PlusIcon, SlidersIcon, TrashIcon } from './Icons.jsx'
 import BudgetModal from './BudgetModal.jsx'
 import CompleteGoalModal from './CompleteGoalModal.jsx'
 import { CountryTag } from './CountryFlagBadge.jsx'
-import CountryModal from './CountryModal.jsx'
 import CurrencyModal from './CurrencyModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import GoalModal from './GoalModal.jsx'
 import { BudgetRows, StageMessage } from './GoalProgress.jsx'
 import { CountdownTag, NotesButton } from './GoalTags.jsx'
 import NotesModal from './NotesModal.jsx'
-import PostcardItem from './PostcardItem.jsx'
 import SortableList, { useSortableItem } from './SortableList.jsx'
 
 // onEdit、onBudget、onTogglePaid、onDelete、onComplete 為 undefined 時，代表沒有該權限，不顯示對應按鈕
@@ -107,12 +105,11 @@ function GoalItem({ goal, span, balance, shares, earmarks, repayments, onEdit, o
   )
 }
 
-export default function GoalList({ goals, transactions, summary, role, can, spans, onOpenTrip }) {
+export default function GoalList({ goals, transactions, summary, role, can, spans }) {
   const { goalBalances, total } = summary
   const canEdit = can.editGoals
   const canDelete = can.deleteGoals
   const active = goals.filter((goal) => !isCompleted(goal))
-  const completed = goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
   const [modal, setModal] = useState(null)
   const [error, setError] = useState('')
   const paidHint = usePaidHint()
@@ -121,11 +118,6 @@ export default function GoalList({ goals, transactions, summary, role, can, span
   const ids = active.map((goal) => goal.id)
   const close = () => setModal(null)
   const debtsOf = (goal) => Object.values(summary.debts).filter(({ goalId, left }) => goalId === goal.id && left > 0)
-  // 出發當時的內項進度：先不計結算，否則累積金額會是 0
-  function departedItems(goal) {
-    const saved = transactions.filter((item) => item.type !== 'trip')
-    return budgetProgress(goal.subItems, goalShares(goal.id, saved), earmarksOf(goal.id, saved)).items
-  }
   // 查看筆記時顯示最新內容，對方剛儲存的也看得到
   const notesGoal = modal?.kind === 'notes' && goals.find((goal) => goal.id === modal.goal.id)
 
@@ -201,38 +193,13 @@ export default function GoalList({ goals, transactions, summary, role, can, span
           ))}
         </SortableList>
       )}
-      {completed.length > 0 && (
-        <section aria-labelledby="memories-title" className="mt-8 rounded-3xl bg-blush-50/70 p-3 sm:p-4">
-          <h3 id="memories-title" className="px-2 font-medium text-gold">
-            已出發回憶區
-          </h3>
-          <p className="mb-3 px-2 text-sm text-ink-soft">一起走過的 {completed.length} 趟旅程</p>
-          <ul className="space-y-3">
-            {completed.map((goal) => (
-              <PostcardItem
-                key={goal.id}
-                goal={goal}
-                role={role}
-                settledAmount={transactions.find((item) => item.id === tripIdOf(goal.id))?.amount}
-                items={departedItems(goal)}
-                repayments={repaymentsOf(goal.id, transactions)}
-                debts={debtsOf(goal)}
-                onOpenTrip={() => onOpenTrip(goal.id)}
-                onDelete={canDelete ? () => setModal({ kind: 'delete', goal }) : undefined}
-                onCountry={canEdit ? () => setModal({ kind: 'country', goal }) : undefined}
-              />
-            ))}
-          </ul>
-        </section>
-      )}
       {modal?.kind === 'currency' && <CurrencyModal onClose={close} />}
-      {notesGoal && <NotesModal goal={notesGoal} canEdit={canEdit && !isCompleted(notesGoal)} onClose={close} />}
+      {notesGoal && <NotesModal goal={notesGoal} canEdit={canEdit} onClose={close} />}
       {can.withdraw && modal?.kind === 'complete' && (
         <CompleteGoalModal goal={modal.goal} debts={debtsOf(modal.goal)} balance={goalBalances[modal.goal.id] ?? 0} total={total} role={role} onClose={close} />
       )}
       {canEdit && modal?.kind === 'edit' && <GoalModal goal={modal.goal} repayments={modal.goal && repaymentsOf(modal.goal.id, transactions)} onClose={close} />}
       {canEdit && modal?.kind === 'budget' && <BudgetModal goal={modal.goal} repayments={repaymentsOf(modal.goal.id, transactions)} onClose={close} />}
-      {canEdit && modal?.kind === 'country' && <CountryModal goal={modal.goal} onClose={close} />}
       {canDelete && modal?.kind === 'delete' && (
         <DeleteGoalModal
           goal={modal.goal}

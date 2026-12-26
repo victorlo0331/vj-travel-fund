@@ -10,6 +10,7 @@ import { deleteTaskCard, moveGuideToTasks, reorderTaskCards, reorderTaskItems, s
 import CountryFlagBadge from './CountryFlagBadge.jsx'
 import ExpenseBook from './ExpenseBook.jsx'
 import ItineraryPlanner from './ItineraryPlanner.jsx'
+import FinishTrip from './FinishTrip.jsx'
 import { CountdownTag } from './GoalTags.jsx'
 import { CheckIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 import Modal from './Modal.jsx'
@@ -299,8 +300,8 @@ const chip = (on) =>
   }`
 
 // chosenGoalId 是使用者選的旅程（存在 Dashboard，切換分頁後保留），沒選時自動決定
-// opens 改變代表從回憶區按了「回看行程」，切回行程規劃
-export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens, onChoose, onGoHome }) {
+// opens 改變代表從「出發回憶」打開這趟旅程，切回行程規劃
+export default function TripTasks({ role, can, goals, spans, finished, chosenGoalId, opens, onChoose, onOpenMemory, onGoHome }) {
   const { offline } = useOffline()
   const [cards, setCards] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -565,6 +566,7 @@ export default function TripTasks({ role, can, goals, spans, chosenGoalId, opens
               </section>
             </div>
           )}
+          <FinishTrip key={`finish-${goal.id}`} goal={goal} span={spans[goal.id]} finished={finished} onOpenMemory={() => onOpenMemory(goal.id)} />
         </>
       )}
 

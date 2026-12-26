@@ -2,6 +2,7 @@ import { collection, deleteField, doc, onSnapshot, orderBy, query, runTransactio
 import { db } from '../firebase.js'
 import { requireOnline, withCopy } from '../lib/offline.js'
 import { isCompleted, mergeSubItems, movedRecord, sumSubItems, tripIdOf } from '../lib/fund.js'
+import { clearFinishMark } from './tripTasks.js'
 
 const goalsRef = collection(db, 'goals')
 const transactionsRef = collection(db, 'transactions')
@@ -112,9 +113,10 @@ export const findReopenedGoals = (ids, goals) => goals.filter((goal) => isComple
 export function deleteTransactions(ids, goals) {
   return commitBatch((batch) => {
     ids.forEach((id) => batch.delete(doc(transactionsRef, id)))
-    findReopenedGoals(ids, goals).forEach((goal) =>
-      batch.update(doc(goalsRef, goal.id), { status: deleteField(), completedAt: deleteField() }),
-    )
+    findReopenedGoals(ids, goals).forEach((goal) => {
+      batch.update(doc(goalsRef, goal.id), { status: deleteField(), completedAt: deleteField() })
+      clearFinishMark(batch, goal.id)
+    })
   })
 }
 
@@ -237,7 +239,11 @@ export const updateSubItems = (goal, subItems) =>
 export const setSubItemPaid = (goal, itemId, isPaid) =>
   changeGoal(goal.id, (latest) => ({ subItems: latest.map((item) => (item.id === itemId ? { ...item, isPaid } : item)) }))
 
-export const deleteGoal = (id) => commit((transaction) => transaction.delete(doc(goalsRef, id)))
+export const deleteGoal = (id) =>
+  commit((transaction) => {
+    transaction.delete(doc(goalsRef, id))
+    clearFinishMark(transaction, id)
+  })
 
 // 用 batch 讓畫面立即套用新順序，寫入失敗時 Firestore 會自動還原。
 export async function reorderGoals(ids) {

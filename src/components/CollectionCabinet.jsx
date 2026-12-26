@@ -1,15 +1,14 @@
 // 收藏：把所有微縮模型擺在收藏櫃上，依分類分櫃、住宿依各洲分成獨立的櫃位；行程有安排的上色，還沒安排的反灰，都可以點開看 3D
 import { useMemo, useState } from 'react'
 import { CABINETS, COLLECTION, visitedModels } from '../lib/collection.js'
+import { imageOf } from '../lib/collectionImages.js'
 import { readCopy, useCopyVersion } from '../lib/offline.js'
 import CollectionPreview from './CollectionPreview.jsx'
 import './collection.css'
 
 // 展示圖由 npm run thumbs 產生；還沒有圖的模型先用圖示代替
-const IMAGES = import.meta.glob('../assets/collection/*.webp', { eager: true, query: '?url', import: 'default' })
 const DAY_POSTERS = import.meta.glob('../assets/collection-day/*.webp', { eager: true, query: '?url', import: 'default' })
 const NIGHT_POSTERS = import.meta.glob('../assets/collection-night/*.webp', { eager: true, query: '?url', import: 'default' })
-const imageOf = (key) => IMAGES[`../assets/collection/${key}.webp`]
 const posterOf = (key, night) => (night ? NIGHT_POSTERS[`../assets/collection-night/${key}.webp`] : DAY_POSTERS[`../assets/collection-day/${key}.webp`])
 
 const itemsOf = (goalId) => readCopy(`trip_${goalId}`)?.data.items ?? []

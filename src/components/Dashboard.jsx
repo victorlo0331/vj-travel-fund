@@ -12,6 +12,7 @@ import { nextQuip, quipContext } from '../lib/quips.js'
 import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
 import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
 import { isStandalone } from '../lib/useInstallPrompt.js'
+import { useFinishedTrips } from '../lib/useFinishedTrips.js'
 import { useTripSpans } from '../lib/useTripSpans.js'
 import { storeExpenses } from '../services/expenses.js'
 import { followItineraries, storeItineraries } from '../services/itinerary.js'
@@ -19,6 +20,7 @@ import { storeTaskCards } from '../services/tripTasks.js'
 import { usePermissions } from '../lib/usePermissions.js'
 import { usePresence } from '../lib/usePresence.js'
 import { LoadingScreen } from './AuthScreens.jsx'
+import AdvancePanel from './AdvancePanel.jsx'
 import Avatar from './Avatar.jsx'
 import BottomNav, { TABS } from './BottomNav.jsx'
 import LazyPage from './LazyPage.jsx'
@@ -43,6 +45,7 @@ import WithdrawTeaseModal from './WithdrawTeaseModal.jsx'
 // 主頁以外的分頁另外下載，打開網站時不用等；開場動畫收起後由 TabPager 在背景準備好
 const TripTasks = lazy(() => import('./TripTasks.jsx'))
 const CollectionCabinet = lazy(() => import('./CollectionCabinet.jsx'))
+const TripMemories = lazy(() => import('./TripMemories.jsx'))
 const ComingSoon = lazy(() => import('./ComingSoon.jsx'))
 
 // 切回網站時，距離上次超過這麼久就重新存一次離線用的行程
@@ -74,7 +77,11 @@ export default function Dashboard({ user, role }) {
   const [direction, setDirection] = useState(0)
   // 旅行頁選中的旅程；離開分頁再回來時保留
   const [tripGoalId, setTripGoalId] = useState(null)
-  // 每次按「回看行程」加一，讓旅行頁切回行程規劃（旅行頁不會卸載，可能停在行前任務）
+  // 出發回憶選中的旅程
+  const [memoryGoalId, setMemoryGoalId] = useState(null)
+  // 從主頁的代墊提示按「還款」時，存入表單直接選好的目標
+  const [repayGoalId, setRepayGoalId] = useState(null)
+  // 從出發回憶打開旅程時加一，讓旅行頁切回行程規劃（旅行頁不會卸載，可能停在行前任務）
   const [tripOpens, setTripOpens] = useState(0)
   const indicatorRef = useRef(null)
   const pagerRef = useRef(null)
@@ -119,11 +126,17 @@ export default function Dashboard({ user, role }) {
     document.addEventListener('visibilitychange', store)
     return () => document.removeEventListener('visibilitychange', store)
   }, [ready])
-  // 收藏櫃是兩人一起解鎖的：打開收藏分頁時即時跟上對方改的行程
-  const collecting = ready && tab === 'collection'
+  // 收藏櫃是兩人一起解鎖的，出發回憶也由行程整理：打開這兩個分頁時即時跟上對方改的行程
+  const following = ready && (tab === 'collection' || tab === 'memories')
   useEffect(() => {
-    if (collecting) return followItineraries((cause) => console.error('[收藏櫃]', cause.code, cause.message))
-  }, [collecting])
+    if (following) return followItineraries((cause) => console.error('[行程副本]', cause.code, cause.message))
+  }, [following])
+  // 打開出發回憶時先讀一次最新的旅費
+  const remembering = ready && tab === 'memories'
+  useEffect(() => {
+    if (remembering) storeExpenses().catch((cause) => console.error('[出發回憶] 旅費', cause.code, cause.message))
+  }, [remembering])
+  const finished = useFinishedTrips()
   const spans = useTripSpans(fund?.goals)
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
 
@@ -190,11 +203,16 @@ export default function Dashboard({ user, role }) {
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // 從回憶區的明信片打開那趟旅程的行程
+  // 從出發回憶打開那趟旅程的行程
   function openTrip(goalId) {
     setTripGoalId(goalId)
     setTripOpens((count) => count + 1)
     changeTab('tasks')
+  }
+
+  function openMemory(goalId) {
+    setMemoryGoalId(goalId)
+    changeTab('memories')
   }
 
   const goHome = () => changeTab('home')
@@ -230,9 +248,23 @@ export default function Dashboard({ user, role }) {
     key !== 'home' ? (
       <LazyPage>
         {key === 'tasks' ? (
-          <TripTasks role={role} can={can} goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
+          <TripTasks role={role} can={can} goals={fund.goals} spans={spans} finished={finished} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onOpenMemory={openMemory} onGoHome={goHome} />
         ) : key === 'collection' ? (
           <CollectionCabinet goals={fund.goals} />
+        ) : key === 'memories' ? (
+          <TripMemories
+            goals={fund.goals}
+            transactions={fund.transactions}
+            summary={summary}
+            spans={spans}
+            finished={finished}
+            role={role}
+            can={can}
+            chosenGoalId={memoryGoalId}
+            onChoose={setMemoryGoalId}
+            onOpenTrip={openTrip}
+            onGoHome={goHome}
+          />
         ) : (
           <ComingSoon tab={key} onGoHome={goHome} />
         )}
@@ -283,8 +315,20 @@ export default function Dashboard({ user, role }) {
 
           <div className="min-w-0">
             <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
+            <AdvancePanel
+              goals={fund.goals}
+              transactions={fund.transactions}
+              debts={summary.debts}
+              role={role}
+              canRepay={can.deposit && !offline}
+              onRepay={(goalId) => {
+                setRepayGoalId(goalId)
+                setTransactionType('deposit')
+              }}
+              onOpenMemory={openMemory}
+            />
             <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
-              <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} spans={spans} onOpenTrip={openTrip} />
+              <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} spans={spans} />
               <TransactionList goals={fund.goals} transactions={fund.transactions} role={role} can={can} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
             </div>
           </div>
@@ -360,10 +404,14 @@ export default function Dashboard({ user, role }) {
           goals={fund.goals}
           summary={summary}
           templates={quickSettings.templates}
-          initialGoalId={transactionType === 'deposit' ? lastGoalId(fund.goals, fund.transactions, role) : ''}
+          initialGoalId={repayGoalId ?? (transactionType === 'deposit' ? lastGoalId(fund.goals, fund.transactions, role) : '')}
+          initialMode={repayGoalId ? 'repay' : 'normal'}
           onEditTemplates={() => setEditingQuick(true)}
           onSaved={celebrate}
-          onClose={() => setTransactionType(null)}
+          onClose={() => {
+            setTransactionType(null)
+            setRepayGoalId(null)
+          }}
         />
       )}
     </div>
