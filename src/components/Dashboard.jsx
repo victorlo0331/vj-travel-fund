@@ -77,8 +77,8 @@ export default function Dashboard({ user, role }) {
   const [direction, setDirection] = useState(0)
   // 旅行頁選中的旅程；離開分頁再回來時保留
   const [tripGoalId, setTripGoalId] = useState(null)
-  // 出發回憶選中的旅程
-  const [memoryGoalId, setMemoryGoalId] = useState(null)
+  // 從主頁或旅行頁指定要看的明信片 { goalId, count }，count 改變時展開那一張
+  const [memoryFocus, setMemoryFocus] = useState(null)
   // 從主頁的代墊提示按「還款」時，存入表單直接選好的目標
   const [repayGoalId, setRepayGoalId] = useState(null)
   // 從出發回憶打開旅程時加一，讓旅行頁切回行程規劃（旅行頁不會卸載，可能停在行前任務）
@@ -211,7 +211,7 @@ export default function Dashboard({ user, role }) {
   }
 
   function openMemory(goalId) {
-    setMemoryGoalId(goalId)
+    setMemoryFocus((current) => (goalId ? { goalId, count: (current?.count ?? 0) + 1 } : null))
     changeTab('memories')
   }
 
@@ -260,8 +260,7 @@ export default function Dashboard({ user, role }) {
             finished={finished}
             role={role}
             can={can}
-            chosenGoalId={memoryGoalId}
-            onChoose={setMemoryGoalId}
+            focus={memoryFocus}
             onOpenTrip={openTrip}
             onGoHome={goHome}
           />

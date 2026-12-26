@@ -326,9 +326,11 @@ export default function TripTasks({ role, can, goals, spans, finished, chosenGoa
     [],
   )
 
-  const active = goals.filter((goal) => !isCompleted(goal))
+  // 按過「完成旅行」的旅程只留在「出發回憶」，不列在這裡（使用者指定）
+  const listed = goals.filter(({ id }) => !finished || !(id in finished))
+  const active = listed.filter((goal) => !isCompleted(goal))
   // 已出發的旅程仍可查看與調整行程（旅途中也需要），排在進行中的後面，最近出發的在前
-  const trips = [...active, ...goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))]
+  const trips = [...active, ...listed.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))]
   // 沒選過時，優先打開正在旅行的那一趟
   const goal = trips.find((item) => item.id === chosenGoalId) ?? trips.find((item) => travelDay(spans[item.id])) ?? trips[0]
   const goalCards = cards && goal ? cards.filter((card) => card.goalId === goal.id) : []
@@ -372,10 +374,15 @@ export default function TripTasks({ role, can, goals, spans, finished, chosenGoa
 
       {trips.length === 0 ? (
         <div className="card px-6 py-10 text-center">
-          <p className="text-ink-soft">還沒有進行中的旅遊目標，先到主頁新增一個想一起去的地方吧。</p>
+          <p className="text-ink-soft">{goals.length > 0 ? '旅行都完成了，行程收在「出發回憶」。下一趟想去哪裡呢？' : '還沒有進行中的旅遊目標，先到主頁新增一個想一起去的地方吧。'}</p>
           <button type="button" className="btn btn-primary mt-5" onClick={onGoHome}>
             回主頁新增目標 💕
           </button>
+          {goals.length > 0 && (
+            <button type="button" className="btn btn-secondary mt-3" onClick={() => onOpenMemory(null)}>
+              看出發回憶
+            </button>
+          )}
         </div>
       ) : (
         <>

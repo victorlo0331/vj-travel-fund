@@ -7,7 +7,8 @@ import { finishTrip, resumeTrip } from '../services/tripTasks.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
-function FinishModal({ goal, span, finished, onClose, onDone }) {
+// 「完成旅行」與復原（在出發回憶按）共用的確認視窗
+export function FinishModal({ goal, span, finished, onClose, onDone }) {
   const { busy, error, run } = useSubmit(onClose)
   const early = !finished && span && daysUntil(span.end) > 0
 
@@ -15,7 +16,7 @@ function FinishModal({ goal, span, finished, onClose, onDone }) {
     event.preventDefault()
     run(async () => {
       await (finished ? resumeTrip(goal.id) : finishTrip(goal.id))
-      if (!finished) onDone()
+      onDone?.()
     })
   }
 
@@ -25,8 +26,8 @@ function FinishModal({ goal, span, finished, onClose, onDone }) {
         {early && <p className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">行程排到 {span.end.replaceAll('-', '/')} 才結束，確定要提早完成嗎？</p>}
         <p className="leading-relaxed">
           {finished
-            ? '「出發回憶」會先收起這趟的行程與回顧，改顯示「正在旅行中」。行程、旅費和小語都不會刪除。'
-            : '完成後，「出發回憶」就能回看整趟行程、花費和點亮的模型。之後想改，也可以復原。'}
+            ? '這趟旅程會回到「旅行」頁，可以修改行程和任務；「出發回憶」先收起回顧，明信片標示「正在旅行中」。資料都不會刪除，改好再按一次「完成旅行」就好。'
+            : '完成後，這趟旅程會從「旅行」頁收起來，移到「出發回憶」回看行程、花費和點亮的模型。之後想修改，可以在那裡改回旅行中。'}
         </p>
         <FormFooter error={error} busy={busy} submitLabel={finished ? '改回旅行中' : '完成旅行 🏁'} onCancel={onClose} />
       </form>
@@ -34,13 +35,12 @@ function FinishModal({ goal, span, finished, onClose, onDone }) {
   )
 }
 
-// 旅行頁最下方：按過「完成出發」的旅程才能「完成旅行」，按下後「出發回憶」才會顯示回看行程。
+// 旅行頁最下方：按過「完成出發」的旅程才能「完成旅行」，按下後旅程從旅行頁消失，只留在「出發回憶」。
 // finished 為 null 代表還沒讀到，先不顯示按鈕，避免誤按
 export default function FinishTrip({ goal, span, finished, onOpenMemory }) {
   const { offline } = useOffline()
   const [asking, setAsking] = useState(false)
   if (!finished) return null
-  const done = goal.id in finished
 
   if (!isCompleted(goal)) {
     const started = travelDay(span) > 0 || (span && daysUntil(span.end) < 0)
@@ -52,22 +52,11 @@ export default function FinishTrip({ goal, span, finished, onOpenMemory }) {
   }
   return (
     <section aria-label="完成旅行" className="mx-2 rounded-3xl border border-gold-light/70 bg-linear-to-br from-blush-100 to-amber-soft/60 px-5 py-5 text-center shadow-card">
-      <p className="text-sm leading-relaxed text-pretty text-ink-soft">{done ? '這趟旅行已經完成，回憶都整理好了 💌' : '旅行回來了嗎？完成後就能在「出發回憶」回看整趟行程。'}</p>
-      {done ? (
-        <div className="mt-3 flex gap-2">
-          <button type="button" className="btn btn-primary min-h-12 flex-1 px-3 whitespace-nowrap" onClick={onOpenMemory}>
-            看出發回憶
-          </button>
-          <button type="button" className="btn btn-secondary min-h-12 px-4 whitespace-nowrap" disabled={offline} onClick={() => setAsking(true)}>
-            復原
-          </button>
-        </div>
-      ) : (
-        <button type="button" className="btn btn-primary mt-3 min-h-12 w-full" disabled={offline} onClick={() => setAsking(true)}>
-          完成旅行 🏁
-        </button>
-      )}
-      {asking && <FinishModal goal={goal} span={span} finished={done} onClose={() => setAsking(false)} onDone={onOpenMemory} />}
+      <p className="text-sm leading-relaxed text-pretty text-ink-soft">旅行回來了嗎？完成後，這趟旅程會移到「出發回憶」。</p>
+      <button type="button" className="btn btn-primary mt-3 min-h-12 w-full" disabled={offline} onClick={() => setAsking(true)}>
+        完成旅行 🏁
+      </button>
+      {asking && <FinishModal goal={goal} span={span} finished={false} onClose={() => setAsking(false)} onDone={onOpenMemory} />}
     </section>
   )
 }
