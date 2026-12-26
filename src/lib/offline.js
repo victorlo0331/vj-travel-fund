@@ -78,7 +78,8 @@ export function clearCopies(start = '', keep = []) {
 // start(onSnapshot, onError) 開始監聽，onSnapshot(data, fromCache) 的 fromCache 代表還沒跟伺服器確認過。
 // 有副本時馬上給副本，不用等網路；收到伺服器的內容後自動換成最新的。
 // onData(data, confirmed) 的 confirmed 代表已經是伺服器的最新內容，false 為這台裝置的副本。
-export function withCopy(name, start, onData, onError) {
+// 讀取被拒絕代表失去權限，會清掉全部副本；optional 為 true 的附加功能只清掉自己的那一份。
+export function withCopy(name, start, onData, onError, { optional = false } = {}) {
   let live = false // 這次開啟後曾經拿到最新內容
   let timer = null
   const copy = readCopy(name)
@@ -120,7 +121,7 @@ export function withCopy(name, start, onData, onError) {
     },
     (cause) => {
       fresh()
-      if (cause.code === 'permission-denied') clearCopies()
+      if (cause.code === 'permission-denied') clearCopies(optional ? name : '')
       onError(cause)
     },
   )

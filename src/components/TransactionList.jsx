@@ -52,7 +52,7 @@ function TransactionItem({ item, place, managing, checked, onToggle, onEdit }) {
   return (
     <li>
       <Row
-        className={`flex items-start gap-3 px-5 py-4 transition-colors ${managing ? 'cursor-pointer hover:bg-blush-50' : ''} ${checked ? 'bg-blush-50' : ''}`}
+        className={`relative flex items-start gap-3 px-5 py-4 transition-colors ${managing ? 'cursor-pointer hover:bg-blush-50' : ''} ${checked ? 'bg-blush-50' : ''}`}
       >
         {managing && <Checkbox checked={checked} onChange={onToggle} />}
         <Avatar role={item.by} />
@@ -84,7 +84,7 @@ function TransactionItem({ item, place, managing, checked, onToggle, onEdit }) {
           </time>
         </div>
         {onEdit && (
-          <button type="button" className="btn-icon -my-1 -mr-3 shrink-0 self-end [&_svg]:size-4" aria-label={`修改這筆 ${formatMoney(item.amount)} 的紀錄`} onClick={onEdit}>
+          <button type="button" className="btn-icon absolute right-2 bottom-1 [&_svg]:size-4" aria-label={`修改這筆 ${formatMoney(item.amount)} 的紀錄`} onClick={onEdit}>
             <PencilIcon />
           </button>
         )}

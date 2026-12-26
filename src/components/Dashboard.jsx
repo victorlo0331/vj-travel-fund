@@ -13,6 +13,7 @@ import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
 import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
 import { isStandalone } from '../lib/useInstallPrompt.js'
 import { useTripSpans } from '../lib/useTripSpans.js'
+import { storeExpenses } from '../services/expenses.js'
 import { followItineraries, storeItineraries } from '../services/itinerary.js'
 import { storeTaskCards } from '../services/tripTasks.js'
 import { usePermissions } from '../lib/usePermissions.js'
@@ -111,6 +112,8 @@ export default function Dashboard({ user, role }) {
         last = 0
         console.error('[離線副本]', cause.code, cause.message)
       })
+      // 分開存：記帳還沒開通時，不影響行程與任務
+      storeExpenses().catch((cause) => console.error('[離線副本] 記帳', cause.code, cause.message))
     }
     store()
     document.addEventListener('visibilitychange', store)
@@ -227,7 +230,7 @@ export default function Dashboard({ user, role }) {
     key !== 'home' ? (
       <LazyPage>
         {key === 'tasks' ? (
-          <TripTasks goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
+          <TripTasks role={role} goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
         ) : key === 'collection' ? (
           <CollectionCabinet goals={fund.goals} />
         ) : (

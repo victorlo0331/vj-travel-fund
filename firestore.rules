@@ -114,6 +114,35 @@ service cloud.firestore {
       allow create, update: if isMember() && validItinerary();
     }
 
+    // 旅途記帳：tripExpenses/{id}，兩人都可以新增、修改與刪除，已出發的旅程也能記。和共同基金分開，不影響 transactions。
+    // 上限與選項需與 src/lib/expenses.js 一致。
+    match /tripExpenses/{expenseId} {
+      function validExpense() {
+        let data = request.resource.data;
+        let fields = ['goalId', 'amount', 'currency', 'rate', 'category', 'paidBy', 'split', 'date', 'note', 'createdBy', 'createdAt'];
+        return data.keys().hasOnly(fields) && data.keys().hasAll(fields)
+          && data.goalId is string && data.goalId.size() > 0 && data.goalId.size() <= 100
+          && data.amount is number && data.amount > 0 && data.amount <= 999999999
+          && data.currency in ['TWD', 'JPY', 'CNY', 'THB', 'KRW', 'USD']
+          // 1 單位外幣可換多少台幣，記下後固定不變
+          && data.rate is number && data.rate > 0 && data.rate <= 100000
+          && (data.currency != 'TWD' || data.rate == 1)
+          && data.category in ['food', 'transport', 'stay', 'shop', 'ticket', 'other']
+          && data.paidBy in ['V', 'J']
+          && data.split in ['shared', 'V', 'J']
+          && data.date is string && data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && data.note is string && data.note.size() <= 60;
+      }
+
+      allow read, delete: if isMember();
+      allow create: if isMember() && validExpense()
+        && request.resource.data.createdBy == memberRole()
+        && request.resource.data.createdAt == request.time;
+      // 屬於哪趟旅程、誰記的與記錄時間不能改
+      allow update: if isMember() && validExpense()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['goalId', 'createdBy', 'createdAt']);
+    }
+
     match /goals/{goalId} {
       // 預算內項（選填）：[{ id, name, amount, isPaid, owner }]。規則無法逐項加總，
       // 只檢查數量，加總與 targetAmount 一致由前端負責。

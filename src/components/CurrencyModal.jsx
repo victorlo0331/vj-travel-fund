@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { CURRENCIES, FALLBACK_DATE, cleanDecimal, convert, inverseRateOf, isToday, loadCustomRates, rateOf, saveCustomRates } from '../lib/currency.js'
-import { formatDate } from '../lib/format.js'
+import { CURRENCIES, cleanDecimal, convert, describeRates, inverseRateOf, loadCustomRates, rateOf, saveCustomRates } from '../lib/currency.js'
 import { useDailyRates } from '../lib/useDailyRates.js'
 import Modal from './Modal.jsx'
 
@@ -22,14 +21,6 @@ function MoneyField({ label, code, value, onChange }) {
       </span>
     </label>
   )
-}
-
-function describe(daily, status) {
-  if (status === 'loading') return '更新中…'
-  const failed = status === 'failed' ? '暫時無法更新，' : ''
-  if (!daily) return `${failed}使用 ${FALLBACK_DATE} 參考匯率`
-  if (isToday(daily.fetchedAt)) return failed ? `${failed}沿用今日匯率` : '今日已自動更新'
-  return `${failed}使用 ${formatDate(daily.fetchedAt)} 的匯率`
 }
 
 export default function CurrencyModal({ onClose }) {
@@ -124,7 +115,7 @@ export default function CurrencyModal({ onClose }) {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-blush-100 pt-3 text-xs text-ink-soft">
           <p role="status" className="leading-relaxed tabular-nums">
-            1 TWD ≈ {inverseRateOf(currency, daily)} {code}・{describe(daily, status)}
+            1 TWD ≈ {inverseRateOf(currency, daily)} {code}・{describeRates(daily, status)}
           </p>
           <button
             type="button"

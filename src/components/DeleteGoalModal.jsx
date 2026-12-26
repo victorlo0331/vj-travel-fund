@@ -1,12 +1,14 @@
 import { deleteGoal } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
 import { isCompleted } from '../lib/fund.js'
+import { readCopy } from '../lib/offline.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
 export default function DeleteGoalModal({ goal, balance, debts, linkedCount, canMove, onClose }) {
   const { busy, error, run } = useSubmit(onClose)
+  const expenseCount = (readCopy('expenses')?.data ?? []).filter(({ goalId }) => goalId === goal.id).length
 
   function submit(event) {
     event.preventDefault()
@@ -26,6 +28,9 @@ export default function DeleteGoalModal({ goal, balance, debts, linkedCount, can
         ))}
         {(goal.memoryNotes.V || goal.memoryNotes.J) && (
           <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這張明信片上寫下的旅行小語，也會一起刪除。</p>
+        )}
+        {expenseCount > 0 && (
+          <p className="rounded-2xl bg-blush-100 px-4 py-3 leading-relaxed text-rose-deeper">這趟旅程記了 {expenseCount} 筆旅途花費，刪除目標後就看不到了。</p>
         )}
         {linkedCount === 0 ? (
           <p className="rounded-2xl bg-blush-50 px-4 py-3 leading-relaxed">
