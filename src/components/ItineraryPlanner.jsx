@@ -80,6 +80,7 @@ import SortableList, { useSortableItem } from './SortableList.jsx'
 import FlightPanel from './FlightPanel.jsx'
 import { AddRide, LegRide, rideChange } from './RideForm.jsx'
 import FoodExplorer from './FoodExplorer.jsx'
+import DayWeather from './DayWeather.jsx'
 import MiniatureEmpty from './MiniatureEmpty.jsx'
 import { useOffline } from '../lib/offline.js'
 import useAiStatus, { aiWaitLabel, formatWait } from '../lib/useAiStatus.js'
@@ -2031,6 +2032,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
   const aiOpen = aiPick ?? !scheduled
   // 寄放行李卡片繼承飯店位置後的樣子（畫面、交通與地圖用；編輯仍用原本的項目）
   const shown = useMemo(() => places.map((place) => resolvePlace(items, place)), [items, places])
+  const dayStays = useMemo(() => [stay, startStay].filter(Boolean), [stay, startStay])
   // 這一天的日期（判斷公休日用）：去程抵達日或出發日＋(Day−1)，都沒有時為空字串
   const date = tripDateOf(items, day, goal.departureDate)
   // 去程抵達與回程出發的機場：用名稱定位（結果快取在這台裝置），當作 Day 1 的起點與最後一天的終點
@@ -2597,6 +2599,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
                     </button>
                   )}
                 </div>
+                <DayWeather key={`weather-${day}`} date={date} now={now} city={cityOfDay(items, day)} places={shown} stays={dayStays} countryCode={hotelCountry} />
                 <div className="flex gap-2">
                   <button
                     type="button"
