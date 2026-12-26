@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react'
-import { EXPENSE_CATEGORIES, EXPENSE_CURRENCIES, cashWallets, dayLabel, formatForeign, groupByDay, isCash, localCurrencyOf, summarizeExpenses, twdOf } from '../lib/expenses.js'
+import { EXPENSE_CATEGORIES, cashWallets, currencyName as nameOf, dayLabel, formatForeign, groupByDay, isCash, isSettle, isSpend, localCurrencyOf, other, summarizeExpenses, toDay, twdOf } from '../lib/expenses.js'
 import { formatMoney } from '../lib/format.js'
 import { useOffline } from '../lib/offline.js'
 import { subscribeExpenses } from '../services/expenses.js'
 import Checkbox from './Checkbox.jsx'
 import DeleteExpensesModal from './DeleteExpensesModal.jsx'
 import ExpenseModal from './ExpenseModal.jsx'
+import SettleModal from './SettleModal.jsx'
 import { PencilIcon, PlusIcon, TrashIcon } from './Icons.jsx'
 
 const splitLabel = ({ split }) => (split === 'shared' ? '平分' : `算 ${split} 的`)
-
-const nameOf = (currency) => EXPENSE_CURRENCIES.find(({ code }) => code === currency).name
 
 // 一種幣別的現金：還剩多少、花了幾成、誰身上剩多少
 function Wallet({ wallet }) {
@@ -109,8 +108,8 @@ function ManageBar({ selection, total, canEdit, canDelete, onSelectAll, onEdit, 
 }
 
 // 最上面的總覽：現金還剩多少、花了多少、誰該補給誰
-function Overview({ goal, wallets, spending }) {
-  const { total, paid, settle } = summarizeExpenses(spending)
+function Overview({ goal, wallets, summary, spending, settled, onSettle }) {
+  const { total, paid, settle } = summary
   return (
     <section aria-label={`${goal.name}的旅費總覽`} className="rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-5 shadow-card sm:px-7">
       {wallets.length > 0 && (
@@ -120,16 +119,27 @@ function Overview({ goal, wallets, spending }) {
           ))}
         </ul>
       )}
-      {spending.length > 0 && (
+      {(spending || settle || settled) && (
         <div className={`tabular-nums ${wallets.length > 0 ? 'mt-4 border-t border-blush-200 pt-4' : ''}`}>
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="text-sm text-ink-soft">當地總共花了</h3>
             <p className="text-xl font-bold text-rose-deeper">{formatMoney(total)}</p>
           </div>
-          <p className="mt-1 font-medium text-rose-deeper">{settle ? `${settle.debtor} 該補給 ${settle.creditor} ${formatMoney(settle.amount)}` : '目前互不相欠 💕'}</p>
-          <p className="mt-0.5 text-xs text-ink-soft">
-            V 付了 {formatMoney(paid.V)}・J 付了 {formatMoney(paid.J)}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div>
+              <p className="font-medium text-rose-deeper">
+                {settle ? `${settle.debtor} 該補給 ${settle.creditor} ${formatMoney(settle.amount)}` : settled ? '已經結清，互不相欠 💕' : '目前互不相欠 💕'}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                V 付了 {formatMoney(paid.V)}・J 付了 {formatMoney(paid.J)}
+              </p>
+            </div>
+            {settle && onSettle && (
+              <button type="button" className="btn btn-secondary min-h-10 px-4 text-sm whitespace-nowrap" onClick={onSettle}>
+                已結清 ✓
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>
@@ -213,7 +223,9 @@ export default function ExpenseBook({ goal, span, role, can }) {
   // 先記的在前，幣別的順序才不會一直變
   const records = all.filter(({ goalId }) => goalId === goal.id).sort((a, b) => a.createdAt - b.createdAt)
   const cash = records.filter(isCash)
-  const spending = records.filter((item) => !isCash(item))
+  const spending = records.filter(isSpend)
+  const settles = records.filter(isSettle)
+  const summary = summarizeExpenses(records)
   const wallets = cashWallets(records)
   const days = groupByDay(spending)
   // 修改中的紀錄被對方刪掉時自動關閉
@@ -229,7 +241,7 @@ export default function ExpenseBook({ goal, span, role, can }) {
   const selection = managing
     ? {
         ids: selected.map(({ id }) => id),
-        toggle: (id) => setCheckedIds((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])),
+        toggle: (id) => setCheckedIds((ids) => (ids.includes(id) ? ids.filter((checked) => checked !== id) : [...ids, id])),
       }
     : undefined
 
@@ -267,7 +279,14 @@ export default function ExpenseBook({ goal, span, role, can }) {
         </Notice>
       ) : (
         <>
-          <Overview goal={goal} wallets={wallets} spending={spending} />
+          <Overview
+            goal={goal}
+            wallets={wallets}
+            summary={summary}
+            spending={spending.length > 0}
+            settled={settles.length > 0}
+            onSettle={offline ? undefined : () => setModal({ kind: 'settle' })}
+          />
           <div className="flex gap-2">
             <button type="button" className="btn btn-primary min-h-12 flex-[2] px-3 whitespace-nowrap" disabled={offline} onClick={() => setModal({ kind: 'spend' })}>
               <PlusIcon />
@@ -323,6 +342,25 @@ export default function ExpenseBook({ goal, span, role, can }) {
                   </section>
                 )
               })}
+              {settles.length > 0 && (
+                <section aria-label="結清紀錄" className="card px-3 py-4 sm:px-5">
+                  <h4 className="px-2 font-bold">結清紀錄</h4>
+                  <ul className="mt-2 divide-y divide-blush-100">
+                    {settles.map((item) => (
+                      <Row key={item.id} item={item} selection={selection} onEdit={onEdit} className="min-h-12 py-2">
+                        <span className="min-w-0 flex-1 break-words">
+                          {item.paidBy} 已補給 {other(item.paidBy)}
+                          <span className="block text-xs text-ink-soft">
+                            {dayLabel(toDay(new Date(item.createdAt))).text}
+                            {item.note && `・${item.note}`}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-bold tabular-nums">{formatMoney(item.amount)}</span>
+                      </Row>
+                    ))}
+                  </ul>
+                </section>
+              )}
               {cash.length > 0 && (
                 <section aria-label="帶去的現金" className="card px-3 py-4 sm:px-5">
                   <h4 className="px-2 font-bold">帶去的現金</h4>
@@ -345,7 +383,16 @@ export default function ExpenseBook({ goal, span, role, can }) {
       <p className="px-2 text-center text-xs leading-relaxed text-ink-soft">機票、住宿等出發前付的記在主頁就好；旅費分開計算，不會動到你們的存款。</p>
 
       {can.deleteExpenses && deleting && <DeleteExpensesModal expenses={deleting} onDone={handleDeleted} onClose={() => setDeleting(null)} />}
-      {modal && (!modal.id || (target && can.editExpenses)) && (
+      {modal?.kind === 'settle' && (!modal.id || (target && can.editExpenses)) && (
+        <SettleModal
+          goal={goal}
+          role={role}
+          record={target || undefined}
+          settle={target ? summarizeExpenses(records.filter(({ id }) => id !== target.id)).settle : summary.settle}
+          onClose={closeModal}
+        />
+      )}
+      {modal && modal.kind !== 'settle' && (!modal.id || (target && can.editExpenses)) && (
         <ExpenseModal
           goal={goal}
           role={role}

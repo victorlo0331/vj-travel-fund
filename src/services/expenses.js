@@ -4,6 +4,7 @@ import { requireOnline, saveCopy, withCopy } from '../lib/offline.js'
 
 // tripExpenses/{id}：帶去的現金 { kind: 'cash', goalId, amount, currency, rate, paidBy, note, createdBy, createdAt }
 // 當地的花費 { kind: 'spend', …同上, method, category, split, date }
+// 結清 { kind: 'settle', …同帶去的現金 }：paidBy 已補給對方 amount 台幣（currency 固定 TWD、rate 為 1）
 const expensesRef = collection(db, 'tripExpenses')
 const expensesQuery = query(expensesRef, orderBy('createdAt', 'desc'))
 
@@ -32,9 +33,18 @@ const commit = async (write) => {
   return runTransaction(db, async (transaction) => write(transaction))
 }
 
+// 結清與後來新增的幣別要等後台發布新規則才存得進去，被拒絕時說明原因，其他紀錄照常可用
+const FIRST_CURRENCIES = ['TWD', 'JPY', 'CNY', 'THB', 'KRW', 'USD']
+const explain = (expense) => (cause) => {
+  const what = expense.kind === 'settle' ? '結清' : !FIRST_CURRENCIES.includes(expense.currency) && expense.currency
+  if (cause.code !== 'permission-denied' || !what) throw cause
+  const tip = expense.kind === 'settle' ? '' : '還沒發布前可以先改用台幣記。'
+  throw Object.assign(new Error('安全規則還沒更新'), { code: 'rules-outdated', userMessage: `「${what}」還沒開通：請 V 先到 Firebase 後台發布新的安全規則。${tip}` })
+}
+
 export function addExpense(goalId, role, expense) {
   const ref = doc(expensesRef)
-  return commit((transaction) => transaction.set(ref, { goalId, ...expense, createdBy: role, createdAt: serverTimestamp() }))
+  return commit((transaction) => transaction.set(ref, { goalId, ...expense, createdBy: role, createdAt: serverTimestamp() })).catch(explain(expense))
 }
 
 // before 是開始編輯時的內容：只寫入使用者改到的欄位，不會蓋掉對方同時改的其他欄位
@@ -49,7 +59,7 @@ export function updateExpense(before, expense) {
   return commit(async (transaction) => {
     if (!(await transaction.get(ref)).exists()) throw Object.assign(new Error('紀錄已被刪除'), { userMessage: '這筆紀錄剛剛被刪除了。' })
     transaction.update(ref, changes)
-  })
+  }).catch(explain(expense))
 }
 
 export const deleteExpenses = (ids) => commit((transaction) => ids.forEach((id) => transaction.delete(doc(expensesRef, id))))

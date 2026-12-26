@@ -116,16 +116,17 @@ service cloud.firestore {
       allow create, update: if isMember() && validItinerary();
     }
 
-    // 旅費：tripExpenses/{id}，kind 為 'cash' 是帶去的現金、'spend' 是當地的花費。兩人都可以新增，已出發的旅程也能記；J 能不能修改與刪除由 V 決定。
+    // 旅費：tripExpenses/{id}，kind 為 'cash' 是帶去的現金、'spend' 是當地的花費、'settle' 是結清（paidBy 已補給對方多少台幣）。兩人都可以新增，已出發的旅程也能記；J 能不能修改與刪除由 V 決定。
     // 和共同基金分開，不影響 transactions。
     // 上限與選項需與 src/lib/expenses.js 一致。
     match /tripExpenses/{expenseId} {
       function validExpense() {
         let data = request.resource.data;
-        return (validCash() || validSpend())
+        return (validCash() || validSpend() || validSettle())
           && data.goalId is string && data.goalId.size() > 0 && data.goalId.size() <= 100
           && data.amount is number && data.amount > 0 && data.amount <= 999999999
-          && data.currency in ['TWD', 'JPY', 'CNY', 'THB', 'KRW', 'USD']
+          // 三碼幣別代號；可選的清單在 src/lib/currency.js，新增幣別不用改規則
+          && data.currency is string && data.currency.matches('[A-Z]{3}')
           // 1 單位外幣可換多少台幣，記下後固定不變
           && data.rate is number && data.rate > 0 && data.rate <= 100000
           && (data.currency != 'TWD' || data.rate == 1)
@@ -136,6 +137,12 @@ service cloud.firestore {
         let data = request.resource.data;
         let fields = ['kind', 'goalId', 'amount', 'currency', 'rate', 'paidBy', 'note', 'createdBy', 'createdAt'];
         return data.keys().hasOnly(fields) && data.keys().hasAll(fields) && data.kind == 'cash';
+      }
+      function validSettle() {
+        let data = request.resource.data;
+        let fields = ['kind', 'goalId', 'amount', 'currency', 'rate', 'paidBy', 'note', 'createdBy', 'createdAt'];
+        return data.keys().hasOnly(fields) && data.keys().hasAll(fields) && data.kind == 'settle'
+          && data.currency == 'TWD' && data.amount is int;
       }
       function validSpend() {
         let data = request.resource.data;

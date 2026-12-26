@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { EXPENSE_CATEGORIES, formatForeign, isCash } from '../lib/expenses.js'
+import { EXPENSE_CATEGORIES, formatForeign, isCash, isSettle, other } from '../lib/expenses.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { deleteExpenses } from '../services/expenses.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
 
-const nameOf = (item) => item.note || (isCash(item) ? `${item.paidBy} 帶的現金` : EXPENSE_CATEGORIES[item.category].label)
+const nameOf = (item) =>
+  isSettle(item) ? `${item.paidBy} 已補給 ${other(item.paidBy)}` : item.note || (isCash(item) ? `${item.paidBy} 帶的現金` : EXPENSE_CATEGORIES[item.category].label)
 
 export default function DeleteExpensesModal({ expenses: current, onDone, onClose }) {
   // 送出後即時資料會先變動，固定顯示打開當下的內容
@@ -28,7 +29,7 @@ export default function DeleteExpensesModal({ expenses: current, onDone, onClose
             </li>
           ))}
         </ul>
-        <p className="leading-relaxed text-ink-soft">剩下的現金與花費合計會跟著重算，刪除後無法復原。</p>
+        <p className="leading-relaxed text-ink-soft">剩下的現金、花費合計與誰該補給誰會跟著重算，刪除後無法復原。</p>
         <FormFooter error={error} busy={busy} submitLabel="刪除紀錄" onCancel={onClose} />
       </form>
     </Modal>
