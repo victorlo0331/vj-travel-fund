@@ -242,7 +242,7 @@ export default function TripTasks({ role, goals, spans, chosenGoalId, opens, onC
   const [failed, setFailed] = useState(false)
   const [modal, setModal] = useState(null) // { kind: 'edit' | 'delete' | 'suggest', card? }
   const [error, setError] = useState('')
-  const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務 | 'expenses' 記帳
+  const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務 | 'expenses' 旅費
   useEffect(() => setView('plan'), [opens])
   const [aiSlot, setAiSlot] = useState(null) // 分頁列最右邊「✨ AI 排程」按鈕的位置
   const [guideSlot, setGuideSlot] = useState(null) // 3D 導覽框的位置（行程規劃器以 portal 畫進來）
@@ -332,7 +332,7 @@ export default function TripTasks({ role, goals, spans, chosenGoalId, opens, onC
           {/* 3D 微縮導覽框：旅程標題正下方、切換列上方，三個分頁都顯示 */}
           <div ref={setGuideSlot} className="min-w-0" />
 
-          {/* 切換：行程規劃／行前任務／記帳，最右邊是「✨ AI 排程」（由行程規劃器以 portal 畫進 aiSlot） */}
+          {/* 切換：行程規劃／行前任務／旅費，最右邊是「✨ AI 排程」（由行程規劃器以 portal 畫進 aiSlot） */}
           <div className="mx-2 flex items-center gap-1 rounded-full bg-white p-1 shadow-card ring-1 ring-blush-200">
             <div role="tablist" aria-label="旅行工作區" className="relative grid min-w-0 flex-1 grid-cols-3">
               <span
@@ -344,7 +344,7 @@ export default function TripTasks({ role, goals, spans, chosenGoalId, opens, onC
               {[
                 { key: 'plan', icon: '🗺️', label: '行程規劃' },
                 { key: 'tasks', icon: '✅', label: '行前任務', count: `${overall.done}/${overall.total}` },
-                { key: 'expenses', icon: '💰', label: '記帳' },
+                { key: 'expenses', icon: '💵', label: '旅費' },
               ].map((tab) => (
                 <button
                   key={tab.key}

@@ -112,8 +112,8 @@ export default function Dashboard({ user, role }) {
         last = 0
         console.error('[離線副本]', cause.code, cause.message)
       })
-      // 分開存：記帳還沒開通時，不影響行程與任務
-      storeExpenses().catch((cause) => console.error('[離線副本] 記帳', cause.code, cause.message))
+      // 分開存：旅費還沒開通時，不影響行程與任務
+      storeExpenses().catch((cause) => console.error('[離線副本] 旅費', cause.code, cause.message))
     }
     store()
     document.addEventListener('visibilitychange', store)

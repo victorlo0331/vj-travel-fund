@@ -1,6 +1,8 @@
 import { CURRENCIES } from './currency.js'
 
-// 旅途記帳：tripExpenses/{id}，每筆花費屬於一個旅遊目標。和共同基金分開計算，不影響存款、代墊與出發結算。
+// 旅費：tripExpenses/{id}，每筆屬於一個旅遊目標，和共同基金分開計算，不影響存款、代墊與出發結算。
+// kind 為 'cash' 是帶去的現金（paidBy 是誰帶的）；為 'spend' 是當地的花費，method 為 'cash' 時從現金扣、'card' 不扣。
+// 機票、住宿等出發前的花費在主頁目標的預算內項，不記在這裡。
 // 上限與選項需與 firestore.rules 一致。
 export const MAX_EXPENSE = 999_999_999
 export const MAX_RATE = 100_000
@@ -14,6 +16,8 @@ export const EXPENSE_CATEGORIES = {
   ticket: { icon: '🎟️', label: '門票娛樂' },
   other: { icon: '📦', label: '其他' },
 }
+
+export const isCash = ({ kind }) => kind === 'cash'
 
 export const EXPENSE_CURRENCIES = [{ code: 'TWD', name: '台幣' }, ...CURRENCIES]
 
@@ -33,7 +37,34 @@ export const toDay = (date = new Date()) => `${date.getFullYear()}-${pad(date.ge
 
 const other = (person) => (person === 'V' ? 'J' : 'V')
 
-// 總花費、各自付了多少，以及誰該補誰多少。
+// 各幣別的現金：帶了多少、花掉多少、還剩多少，以及每個人身上各剩多少。
+// 帶去的現金排前面；left 小於 0 代表花的比記下的多。rate 是換這些現金的平均匯率，沒有記帶多少時為 null。
+export function cashWallets(records) {
+  const wallets = new Map()
+  const spending = records.filter((item) => !isCash(item) && item.method === 'cash')
+  for (const item of [...records.filter(isCash), ...spending]) {
+    if (!wallets.has(item.currency)) wallets.set(item.currency, { currency: item.currency, brought: 0, spent: 0, twd: 0, left: { V: 0, J: 0 } })
+    const wallet = wallets.get(item.currency)
+    if (isCash(item)) {
+      wallet.brought += item.amount
+      wallet.twd += item.amount * item.rate
+      wallet.left[item.paidBy] += item.amount
+    } else {
+      wallet.spent += item.amount
+      wallet.left[item.paidBy] -= item.amount
+    }
+  }
+  // 小數相減會有誤差，統一到小數兩位
+  return [...wallets.values()].map(({ twd, left, ...wallet }) => ({
+    ...wallet,
+    rate: wallet.brought > 0 ? Number((twd / wallet.brought).toPrecision(5)) : null,
+    total: cents(wallet.brought - wallet.spent),
+    left: { V: cents(left.V), J: cents(left.J) },
+  }))
+}
+const cents = (value) => Math.round(value * 100) / 100
+
+// 當地總花費、各自付了多少，以及誰該補誰多少。
 // split 為 'shared' 時兩人平分；為 'V' 或 'J' 時是只算在那個人身上的花費。
 export function summarizeExpenses(expenses) {
   const paid = { V: 0, J: 0 }
