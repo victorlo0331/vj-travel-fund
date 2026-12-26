@@ -26,7 +26,7 @@ export function FinishModal({ goal, span, finished, onClose, onDone }) {
         {early && <p className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">行程排到 {span.end.replaceAll('-', '/')} 才結束，確定要提早完成嗎？</p>}
         <p className="leading-relaxed">
           {finished
-            ? '這趟旅程會回到「旅行」頁，可以修改行程和任務；「出發回憶」先收起回顧，明信片標示「正在旅行中」。資料都不會刪除，改好再按一次「完成旅行」就好。'
+            ? '這趟旅程會回到「旅行」頁，可以修改行程和任務；「出發回憶」的明信片會標示「旅行中」，先不能展開。資料都不會刪除，改好再按一次「完成旅行」就好。'
             : '完成後，這趟旅程會從「旅行」頁收起來，移到「出發回憶」回看行程、花費和點亮的模型。之後想修改，可以在那裡改回旅行中。'}
         </p>
         <FormFooter error={error} busy={busy} submitLabel={finished ? '改回旅行中' : '完成旅行 🏁'} onCancel={onClose} />

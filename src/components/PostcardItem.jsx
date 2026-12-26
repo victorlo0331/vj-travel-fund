@@ -12,11 +12,13 @@ function postmarkDate({ completedAt, departureDate }) {
   return departureDate.replaceAll('-', '.')
 }
 
-// traveling：還沒按「完成旅行」時為 { day }，「正在旅行中」直接寫在明信片上；onOpenTrip 打開旅行頁的這趟旅程。
+// finished：按過「完成旅行」才能展開；還沒按時同一個位置顯示「旅行中」（day 為旅行第幾天，不在旅程期間為 0），null 代表還沒讀到。
+// onOpenTrip 打開旅行頁的這趟旅程；筆記只有這裡看得到，所以旅行中另外放按鈕。
 // 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才在卡片裡看小語、明細與 children（回看行程與回顧），
 // 旅程再多頁面也不會變長。items 是出發當時的內項進度；focus 改變代表從別的地方指定看這一張：直接展開並捲到這裡
-export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, traveling, focus, onOpenTrip, onDelete, onCountry, children }) {
-  const [open, setOpen] = useState(false)
+export default function PostcardItem({ goal, role, settledAmount, items, repayments, debts, finished, day, focus, onOpenTrip, onNotes, onDelete, onCountry, children }) {
+  const [expanded, setOpen] = useState(false)
+  const open = expanded && finished === true
   const detailsId = useId()
   const cardRef = useRef(null)
 
@@ -41,12 +43,6 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
           <div className="min-w-0 flex-1 pt-2">
             <p className="text-xs tracking-widest text-gold">POSTCARD</p>
             <h2 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h2>
-            {traveling && (
-              <p className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-full bg-rose-deep px-3 text-sm font-bold whitespace-nowrap text-white tabular-nums">
-                <span aria-hidden="true">🧳</span>
-                正在旅行中{traveling.day > 0 && ` · Day ${traveling.day}`}
-              </p>
-            )}
             {(goal.countryCode || onCountry) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
                 <CountryTag code={goal.countryCode} cities={goal.cities} />
@@ -77,19 +73,35 @@ export default function PostcardItem({ goal, role, settledAmount, items, repayme
         ))}
 
         <div className="mt-2 flex min-h-11 items-center gap-1">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={open ? detailsId : undefined}
-            className="-ml-2 min-h-11 rounded-full px-2 text-sm font-medium text-gold transition-colors hover:bg-blush-50"
-            onClick={() => setOpen(!open)}
-          >
-            {open ? '收合 ▴' : '展開回憶 ▾'}
-          </button>
-          {traveling && (
-            <button type="button" className="min-h-11 rounded-full px-2 text-sm font-medium text-rose-deep transition-colors hover:bg-blush-50" onClick={onOpenTrip}>
-              看行程 ›
+          {finished ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={open ? detailsId : undefined}
+              className="-ml-2 min-h-11 rounded-full px-2 text-sm font-medium text-gold transition-colors hover:bg-blush-50"
+              onClick={() => setOpen(!open)}
+            >
+              {open ? '收合 ▴' : '展開回憶 ▾'}
             </button>
+          ) : finished === null ? (
+            <p role="status" className="text-sm text-ink-soft">
+              讀取中…
+            </p>
+          ) : (
+            <>
+              <p className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-rose-deep px-3 text-sm font-bold whitespace-nowrap text-white tabular-nums">
+                <span aria-hidden="true">🧳</span>
+                旅行中{day > 0 && ` · Day ${day}`}
+              </p>
+              <button type="button" className="min-h-11 rounded-full px-2 text-sm font-medium whitespace-nowrap text-rose-deep transition-colors hover:bg-blush-50" onClick={onOpenTrip}>
+                看行程 ›
+              </button>
+              {goal.notes && (
+                <button type="button" className="min-h-11 rounded-full px-2 text-sm font-medium whitespace-nowrap text-gold transition-colors hover:bg-blush-50" onClick={onNotes}>
+                  筆記 📝
+                </button>
+              )}
+            </>
           )}
           {onDelete && (
             <button type="button" className="btn-icon -mr-2 ml-auto [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
