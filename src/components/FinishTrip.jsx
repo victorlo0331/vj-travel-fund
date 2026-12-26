@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { daysUntil, travelDay } from '../lib/departure.js'
+import { formatMoney } from '../lib/format.js'
 import { isCompleted } from '../lib/fund.js'
 import { useOffline } from '../lib/offline.js'
 import { useSubmit } from '../lib/useSubmit.js'
+import { useTripSettles } from '../lib/useTripSettles.js'
 import { finishTrip, resumeTrip } from '../services/tripTasks.js'
 import { FormFooter } from './FormParts.jsx'
 import Modal from './Modal.jsx'
@@ -10,6 +12,7 @@ import Modal from './Modal.jsx'
 // 「完成旅行」與復原（在出發回憶按）共用的確認視窗
 export function FinishModal({ goal, span, finished, onClose, onDone }) {
   const { busy, error, run } = useSubmit(onClose)
+  const settle = useTripSettles()[goal.id]
   const early = !finished && span && daysUntil(span.end) > 0
 
   function submit(event) {
@@ -24,6 +27,11 @@ export function FinishModal({ goal, span, finished, onClose, onDone }) {
     <Modal title={finished ? '改回正在旅行中？' : `完成「${goal.name}」？`} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
         {early && <p className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">行程排到 {span.end.replaceAll('-', '/')} 才結束，確定要提早完成嗎？</p>}
+        {!finished && settle && (
+          <p className="rounded-2xl bg-amber-soft/60 px-4 py-3 text-sm leading-relaxed text-amber-deep">
+            旅費還沒補清：{settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}。可以先完成，之後在明信片的「當地花費」記為已結清。
+          </p>
+        )}
         <p className="leading-relaxed">
           {finished
             ? '這趟旅程會回到「旅行」頁，可以修改行程和任務；「出發回憶」的明信片會標示「旅行中」，先不能展開。資料都不會刪除，改好再按一次「完成旅行」就好。'

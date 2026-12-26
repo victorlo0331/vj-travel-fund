@@ -12,6 +12,7 @@ import { RIDE_TYPES, cleanRide, rideBetween, rideMinutes } from './rides.js'
 // 共同欄位：id、name、note?、city?、address?（詳細地址，定位與導航優先使用）、lat?、lng?
 // 行程卡片可帶 transit?: { from, route, schedule?, payment?, fare? }：AI 給的「從 from 這一站到這裡」的大眾運輸資訊，from 對不上（順序變了）時不顯示
 // 行程卡片可帶 ride?／rideOut?：使用者自己安排的火車、地鐵等交通，格式見 src/lib/rides.js
+// 行程卡片可帶 skipped?: true：旅行回來後在「出發回憶」標的「沒去」，回顧不計算，行程與收藏櫃的解鎖不受影響
 // 行程卡片可帶 timing?: 網路評價時段（最佳、人少、避開、公休、來源），格式見下方「網路評價時段」；名稱或城市改了就清掉
 export const MAX_STOPS = 150
 export const MAX_STOP_NAME = 40
@@ -813,4 +814,10 @@ export function parsePool(text, { cities = [], countryCode } = {}) {
     }
   }
   return result
+}
+
+// 當天最後一張卡片已經是今晚的飯店（到飯店辦理入住／寄放行李，或名稱就是這家飯店）：不再重複畫一次回飯店
+export function endsAtStayOn(items, places, stay) {
+  const last = places.at(-1)
+  return Boolean(stay && last && (isSameStay(luggageHome(items, last), stay) || last.name?.trim() === stay.name?.trim()))
 }

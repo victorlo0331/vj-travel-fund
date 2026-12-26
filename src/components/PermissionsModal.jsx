@@ -17,7 +17,7 @@ export default function PermissionsModal({ permissions, onClose }) {
   return (
     <Modal title="J 可以使用的功能" onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
-        <p className="text-sm leading-relaxed text-ink-soft">你是管理員，可以使用全部功能。關閉的功能會從 J 的畫面上消失，也無法執行。</p>
+        <p className="text-sm leading-relaxed text-ink-soft">你是管理員，可以使用全部功能。關閉的功能會從 J 的畫面上消失，也無法執行；「存入」關閉時，J 仍可以還代墊款。</p>
         <ul className="divide-y divide-blush-100">
           {FEATURES.map(({ key, label }) => (
             <li key={key}>

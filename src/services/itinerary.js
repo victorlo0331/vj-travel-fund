@@ -90,6 +90,7 @@ function cleanItem(item) {
     ...(item.kind === 'stay' && HOTEL_STYLES[item.hotelStyle] && { hotelStyle: item.hotelStyle }),
     ...(item.kind !== 'stay' && STATION_STYLES[item.stationStyle] && { stationStyle: item.stationStyle }),
     ...(item.kind !== 'stay' && TRAIN_STYLES[item.trainStyle] && { trainStyle: item.trainStyle }),
+    ...(item.kind !== 'stay' && item.skipped === true && { skipped: true }),
     ...(item.time && { time: item.time }),
     ...(Number.isInteger(item.duration) && item.duration > 0 && { duration: item.duration }),
     ...(item.bestTimeTip && { bestTimeTip: item.bestTimeTip }),

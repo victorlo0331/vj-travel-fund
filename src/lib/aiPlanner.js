@@ -865,7 +865,7 @@ function draftOf(items, plan) {
     const matches = sources.filter((item) => !used.has(item.id) && same(item.name, name) && (!item.day || (item.kind === 'stay') === (kind === 'stay')))
     const found = matches.find((item) => item.day === day) ?? matches.find((item) => kind === 'stay' || !reserved(item))
     if (found) used.add(found.id)
-    const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, transit: _______, ...base } = found ?? {}
+    const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, transit: _______, skipped: ________, ...base } = found ?? {}
     // 使用者自己標成購物或娛樂的，AI 改回一般景點時照使用者的
     const chosen = kind === 'spot' && ['shop', 'fun'].includes(found?.kind)
     return { id: newStopId(), ...base, name, kind: chosen ? found.kind : kind }

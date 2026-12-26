@@ -13,6 +13,8 @@ import { paydayReminder, templateRecord } from '../lib/quickDeposits.js'
 import { useQuickSettings, useToday } from '../lib/useQuickSettings.js'
 import { isStandalone } from '../lib/useInstallPrompt.js'
 import { useFinishedTrips } from '../lib/useFinishedTrips.js'
+import { isTripOver } from '../lib/departure.js'
+import { useTripSettles } from '../lib/useTripSettles.js'
 import { useTripSpans } from '../lib/useTripSpans.js'
 import { storeExpenses } from '../services/expenses.js'
 import { followItineraries, storeItineraries } from '../services/itinerary.js'
@@ -37,8 +39,10 @@ import PraiseCard from './PraiseCard.jsx'
 import PresenceBar from './PresenceBar.jsx'
 import QuickSettingsModal from './QuickSettingsModal.jsx'
 import RepayReminderModal from './RepayReminderModal.jsx'
+import SettlePanel from './SettlePanel.jsx'
 import TransactionList from './TransactionList.jsx'
 import TransactionModal from './TransactionModal.jsx'
+import TravelNow from './TravelNow.jsx'
 import WhatsNewModal from './WhatsNewModal.jsx'
 import WithdrawTeaseModal from './WithdrawTeaseModal.jsx'
 
@@ -81,8 +85,8 @@ export default function Dashboard({ user, role }) {
   const [memoryFocus, setMemoryFocus] = useState(null)
   // 從主頁的代墊提示按「還款」時，存入表單直接選好的目標
   const [repayGoalId, setRepayGoalId] = useState(null)
-  // 從出發回憶打開旅程時加一，讓旅行頁切回行程規劃（旅行頁不會卸載，可能停在行前任務）
-  const [tripOpens, setTripOpens] = useState(0)
+  // 從主頁或出發回憶打開旅程時換一個新的物件，讓旅行頁切到 view 那個分頁（旅行頁不會卸載，可能停在別的分頁）
+  const [tripOpens, setTripOpens] = useState({ view: 'plan' })
   const indicatorRef = useRef(null)
   const pagerRef = useRef(null)
   const [installed] = useState(isStandalone)
@@ -138,6 +142,7 @@ export default function Dashboard({ user, role }) {
   }, [remembering])
   const finished = useFinishedTrips()
   const spans = useTripSpans(fund?.goals)
+  const settles = useTripSettles()
   const summary = useMemo(() => fund && summarize(fund.goals, fund.transactions), [fund])
 
   const balances = useMemo(() => fund && personalBalances(fund.goals, fund.transactions), [fund])
@@ -203,10 +208,10 @@ export default function Dashboard({ user, role }) {
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // 從出發回憶打開那趟旅程的行程
-  function openTrip(goalId) {
+  // 從主頁或出發回憶打開那趟旅程，view 為要看的分頁
+  function openTrip(goalId, view = 'plan') {
     setTripGoalId(goalId)
-    setTripOpens((count) => count + 1)
+    setTripOpens({ view })
     changeTab('tasks')
   }
 
@@ -274,6 +279,8 @@ export default function Dashboard({ user, role }) {
           <h1 className="font-display text-4xl text-rose-deeper sm:text-6xl">V&J的旅遊基金</h1>
         </header>
 
+        <TravelNow goals={fund.goals} spans={spans} finished={finished} onOpen={openTrip} />
+
         <div className="space-y-10">
           <section aria-label="基金總覽" className="space-y-3 sm:space-y-4">
             <div className="mx-auto w-full rounded-3xl border border-gold-light/60 bg-linear-to-br from-blush-100 to-blush-50 px-5 py-8 text-center shadow-card sm:py-10">
@@ -319,12 +326,16 @@ export default function Dashboard({ user, role }) {
               transactions={fund.transactions}
               debts={summary.debts}
               role={role}
-              canRepay={can.deposit && !offline}
+              canRepay={!offline}
               onRepay={(goalId) => {
                 setRepayGoalId(goalId)
                 setTransactionType('deposit')
               }}
               onOpenMemory={openMemory}
+            />
+            <SettlePanel
+              trips={fund.goals.filter(({ id }) => settles[id] && isTripOver(spans[id], finished && id in finished)).map((goal) => ({ goal, settle: settles[goal.id] }))}
+              onOpen={(goalId) => (finished && goalId in finished ? openMemory(goalId) : openTrip(goalId, 'expenses'))}
             />
             <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
               <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} spans={spans} />
@@ -396,9 +407,11 @@ export default function Dashboard({ user, role }) {
           }}
         />
       )}
-      {can[transactionType] && (
+      {/* 還款不受「存入」開關限制：關閉時從代墊區打開只能還款的表單 */}
+      {(can[transactionType] || (transactionType === 'deposit' && repayGoalId)) && (
         <TransactionModal
           type={transactionType}
+          repayOnly={!can[transactionType]}
           role={role}
           goals={fund.goals}
           summary={summary}

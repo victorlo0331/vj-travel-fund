@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isCompleted, ownerOf } from '../lib/fund.js'
-import { travelDay } from '../lib/departure.js'
+import { byStartDate, travelDay } from '../lib/departure.js'
 import { flightDateOf, guideOf } from '../lib/flights.js'
 import { readCopy, useCopyVersion, useOffline } from '../lib/offline.js'
 import { staleTasks, suggestTaskCards } from '../lib/taskSuggestions.js'
@@ -300,7 +300,7 @@ const chip = (on) =>
   }`
 
 // chosenGoalId 是使用者選的旅程（存在 Dashboard，切換分頁後保留），沒選時自動決定
-// opens 改變代表從「出發回憶」打開這趟旅程，切回行程規劃
+// opens 改變代表從主頁或「出發回憶」打開這趟旅程：{ view } 為要看的分頁，平常是行程規劃
 export default function TripTasks({ role, can, goals, spans, finished, chosenGoalId, opens, onChoose, onOpenMemory, onGoHome }) {
   const { offline } = useOffline()
   const [cards, setCards] = useState(null)
@@ -311,7 +311,7 @@ export default function TripTasks({ role, can, goals, spans, finished, chosenGoa
   const [who, setWho] = useState('all')
   const version = useCopyVersion()
   const [view, setView] = useState('plan') // 'plan' 行程規劃 | 'tasks' 行前任務 | 'expenses' 旅費
-  useEffect(() => setView('plan'), [opens])
+  useEffect(() => setView(opens.view), [opens])
   const [nextSlot, setNextSlot] = useState(null) // 分頁列正下方，旅行當天「下一站」的位置
   const [aiSlot, setAiSlot] = useState(null) // 分頁列最右邊「✨ AI 排程」按鈕的位置
   const [aiPanelSlot, setAiPanelSlot] = useState(null) // 分頁列正下方，AI 排程面板展開的位置
@@ -330,7 +330,7 @@ export default function TripTasks({ role, can, goals, spans, finished, chosenGoa
   const listed = goals.filter(({ id }) => !finished || !(id in finished))
   const active = listed.filter((goal) => !isCompleted(goal))
   // 已出發的旅程仍可查看與調整行程（旅途中也需要），排在進行中的後面，最近出發的在前
-  const trips = [...active, ...listed.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))]
+  const trips = [...active, ...listed.filter(isCompleted).sort(byStartDate(spans))]
   // 沒選過時，優先打開正在旅行的那一趟
   const goal = trips.find((item) => item.id === chosenGoalId) ?? trips.find((item) => travelDay(spans[item.id])) ?? trips[0]
   const goalCards = cards && goal ? cards.filter((card) => card.goalId === goal.id) : []

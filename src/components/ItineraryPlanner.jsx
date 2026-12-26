@@ -2,7 +2,9 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { isShortMapLink, parseCoords } from '../lib/address.js'
 import { pairKey, roadDistances } from '../lib/routes.js'
-import { airportsOfTripDay, endsAtStayOn, mapStopsOfTripDay, stationsOfTripDay } from '../lib/tripStations.js'
+import { airportsOfTripDay, mapStopsOfTripDay, stationsOfTripDay } from '../lib/tripStations.js'
+import { stopsOfToday } from '../lib/nextStop.js'
+import { useNowClock } from '../lib/useNowClock.js'
 import { useAirportPoints } from '../lib/useAirportPoints.js'
 import { HOTEL_STYLES, hotelStyleOf, hotelStylesFor } from '../lib/hotelStyles.js'
 import { categoryOf, resolveModel } from '../lib/modelRegistry.js'
@@ -10,7 +12,7 @@ import { STATION_STYLES, isSameStation, stationStyleOf } from '../lib/stationSty
 import { TRAIN_STYLES, linkedStations, trainStyleOf } from '../lib/trainStyles.js'
 import { RIDE_TYPES, rideBetween } from '../lib/rides.js'
 import { timeConflicts } from '../lib/conflicts.js'
-import { nowClock, stationAtClock, stationClocks } from '../lib/daylight.js'
+import { stationAtClock, stationClocks } from '../lib/daylight.js'
 import { forgetGeocode, geocode } from '../lib/geocode.js'
 import {
   DEFAULT_MODE,
@@ -26,6 +28,7 @@ import {
   autoEngine,
   cityOfDay,
   dayCountOf,
+  endsAtStayOn,
   estimateLeg,
   transitPayment,
   routeLinkText,
@@ -1289,6 +1292,7 @@ function PlaceCard({
         <div className="pl-1">
           <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
+            {place.skipped && <p className="mt-0.5 text-xs font-medium text-ink-soft">🙅 在出發回憶標了「沒去」</p>}
             {place.note && <p className="mt-0.5 text-xs break-words text-ink">💬 {place.note}</p>}
             {place.bestTimeTip && <p className="mt-0.5 text-xs leading-relaxed break-words text-ink">⏰ {place.bestTimeTip}</p>}
             {isAirportStop(place) && <p className="mt-0.5 text-xs font-medium text-ink">🧳 建議提前 2.5～3 小時抵達辦理登機</p>}
@@ -2059,21 +2063,7 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
   // 跟隨現在時間（只在旅程日期內）：預設開啟，旅程中的今天自動切到那一天、依真實時間選站；
   // 手動點站點、地圖標記或行程卡片時暫停跟隨，按「🕒 回到現在」再恢復；旅程日期以外維持原本的預設
   const [follow, setFollow] = useState(true)
-  const [now, setNow] = useState(() => nowClock())
-  useEffect(() => {
-    const tick = () => setNow((previous) => {
-      const next = nowClock()
-      return next.minutes === previous.minutes && next.date === previous.date ? previous : next
-    })
-    const timer = setInterval(tick, 30000)
-    document.addEventListener('visibilitychange', tick)
-    window.addEventListener('focus', tick)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-      window.removeEventListener('focus', tick)
-    }
-  }, [])
+  const now = useNowClock()
   const pickStation = useCallback((id) => {
     setFollow(false)
     setActiveId(id)
@@ -2428,41 +2418,10 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
   }, [follow, followId])
 
   // 旅行當天的「下一站」：一律看今天的行程，不受目前選的是哪一天影響
-  const nextStops = useMemo(() => {
-    if (!todayDay) return []
-    const list = placesOfDay(items, todayDay)
-    if (!list.length) return []
-    const todayPlaces = list.map((place) => resolvePlace(items, place))
-    const airport = (flight, name, terminal, air) => ({ id: flight.id, name: airportLabel(name, terminal), at: airportQuery(name), air, ...airportPoints[airportQuery(name)] })
-    const start =
-      todayDay === 1 && outFlight?.to ? airport(outFlight, outFlight.to, outFlight.toTerminal, 'out') : [startStayOf(items, todayDay)].find((item) => item && !item.pending)
-    const legOf = (a, b) => (a ? estimateLeg(a, b, mode, roads[pairKey(a, b)]) : null)
-    const stops = todayPlaces.map((place, index) => {
-      const previous = index ? todayPlaces[index - 1] : start
-      return { id: place.id, place, from: previous, leg: legOf(previous, place), time: place.time }
-    })
-    const last = todayPlaces.at(-1)
-    const tonight = stayOfDay(items, todayDay).stay
-    if (todayDay === dayCount && backFlight?.from) {
-      // 最後一站已經是機場時不再加一次
-      if (!isAirportStop(last)) {
-        const place = airport(backFlight, backFlight.from, backFlight.fromTerminal, 'back')
-        const leg = legOf(last, place)
-        const leave = departurePlan(backFlight, leg?.minutes ?? DEPARTURE_BUFFER.transfer)?.leaveText
-        stops.push({ id: place.id, place, from: last, leg, fixed: true, note: leave && `最晚 ${leave} 出發往機場` })
-      }
-    } else if (tonight && !tonight.pending && !endsAtStayOn(items, list, tonight))
-      stops.push({ id: `${tonight.id}#end`, place: tonight, from: last, leg: legOf(last, tonight), fixed: true, note: '回今晚的住宿' })
-    // 隔天凌晨起飛：今晚就要去機場
-    if (todayDay === dayCount - 1 && backFlight?.from) {
-      const place = airport(backFlight, backFlight.from, backFlight.fromTerminal, 'back')
-      const from = stops.at(-1).place
-      const leg = legOf(from, place)
-      const plan = departurePlan(backFlight, leg?.minutes ?? DEPARTURE_BUFFER.transfer)
-      if (plan?.previousDay && !isAirportStop(last)) stops.push({ id: place.id, place, from, leg, fixed: true, note: `今晚 ${plan.leave} 前出發往機場，${plan.depart} 起飛` })
-    }
-    return stops
-  }, [items, todayDay, dayCount, outFlight, backFlight, airportPoints, mode, roads])
+  const nextStops = useMemo(
+    () => (todayDay ? stopsOfToday(items, todayDay, { airportPoints, legOf: (a, b) => (a ? estimateLeg(a, b, mode, roads[pairKey(a, b)]) : null) }) : []),
+    [items, todayDay, airportPoints, mode, roads],
+  )
 
   // 打開下一站的卡片：先切到今天，再捲過去
   function openStop(stop) {
