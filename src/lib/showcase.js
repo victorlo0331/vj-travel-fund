@@ -1,6 +1,6 @@
 // 收藏櫃的單一模型展示：3D 預覽（可旋轉、縮放、切換白天夜晚）與展示圖（scripts/render-thumbnails.mjs）共用同一套打光
 import { AmbientLight, Box3, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, Vector3 } from 'three'
-import { applyGlow, daylightAt, fireworksAt } from './daylight.js'
+import { applyGlow, daylightAt, nightShowAt } from './daylight.js'
 import { loadModel } from './modelLoader.js'
 import { RIPPLE_TIME, createKit } from './modelParts.js'
 import { loopMotion, startPlane } from './motions.js'
@@ -89,7 +89,7 @@ async function createScene(environment, key, gate = async () => true) {
   function play(clock) {
     RIPPLE_TIME.value = (clock / 1000) % 10000
     for (const { node, motion } of model.userData.motions ?? []) loopMotion(node, motion, clock)
-    model.userData.fireworks?.update(clock)
+    model.userData.nightShow?.update(clock)
   }
   return {
     scene,
@@ -154,7 +154,7 @@ export function createShowcase(host, { reduced, onFail, onReady, onDrag }) {
   }
   function applyLight() {
     const sun = current.light(minutes)
-    current.model.userData.fireworks?.setStrength(reduced ? 0 : fireworksAt(sun.glow))
+    current.model.userData.nightShow?.setStrength(nightShowAt(sun.glow), reduced)
     host.style.background = `linear-gradient(165deg, ${sun.skyTop}, ${sun.skyBottom})`
   }
   function frame(now) {
@@ -362,7 +362,7 @@ export async function renderThumbnails(host, keys, { width, height, quality, nig
     const sun = light(night ? NIGHT : DAY)
     if (poster) {
       play(0)
-      model.userData.fireworks?.setStrength(fireworksAt(sun.glow))
+      model.userData.nightShow?.setStrength(nightShowAt(sun.glow))
     }
     look(camera, { ...VIEW, distance: poster ? distance : fit(camera) * 1.05 })
     renderer.render(scene, camera)

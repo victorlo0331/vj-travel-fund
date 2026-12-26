@@ -3,11 +3,12 @@
 // - 每個模型依材質合併成少數幾個網格（手機繪製次數少），再加一層反面外擴的細描邊
 // - 每個模型底部在 y = 0；同一種模型在同一個 kit 只建立一次幾何（kit.baked），卸載時一次釋放
 import { CanvasTexture, CatmullRomCurve3, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
+import { createClubLights } from './clubLights.js'
 import { createFireworks } from './fireworks.js'
 import { FOOTPRINTS } from './footprints.js'
 import { loadModel } from './modelLoader.js'
 import { geometryOf } from './modelParts.js'
-import { restYaw } from './motions.js'
+import { fade, restYaw } from './motions.js'
 export { createKit, puck } from './modelParts.js'
 
 // 微縮場景的名牌：把文字畫成貼圖貼在底座前方的名牌上（同一個名稱只畫一次）
@@ -83,7 +84,7 @@ export async function prepareModel(kit, key, urgent = false) {
 // 建立一個模型（要先 prepareModel；同一種共用幾何）
 const FLAT_GROUND = new Set(['steam', 'pvgLawn', 'pvgApron', 'pvgRunway', 'pvgRoad', 'pvgLine', 'pvgLineSoft', 'pvgDash', 'tarmac', 'grass', 'lawn', 'joint', 'shade', 'parkLawn', 'parkStreet', 'reefWater', 'canLake', 'viewWater', 'seaShore', 'beachFoam', 'onsenWater', 'gaWater', 'trWater', 'aurora'])
 export function buildPlaceholder(kit, key) {
-  const { meshes, outline, rigs, plate, ownBase, fit, soft, fireworks } = kit.baked.get(key)
+  const { meshes, outline, rigs, plate, ownBase, fit, soft, fireworks, club } = kit.baked.get(key)
   const group = new Group()
   const fill = (target, list, line) => {
     for (const { geometry, material, token } of list) {
@@ -106,17 +107,40 @@ export function buildPlaceholder(kit, key) {
     node.position.set(...pivot)
     node.userData.pivot = pivot
     node.rotation.y = restYaw(motion)
+    if (motion.night) node.visible = false // 只在晚上出現（夜景酒吧的 DJ），由 nightShow 打開
     if (motion.hidden) node.visible = false // 平常不出現的列車：有鐵軌相連時才由微縮導覽打開（車站場景）
     fill(node, parts, line)
     group.add(node)
     return { node, motion }
   })
-  // 夜間煙火：由微縮導覽依天色開關
-  if (fireworks) {
-    const show = createFireworks(kit, fireworks.key, fireworks)
-    show.points.position.y = fireworks.lift
-    group.add(show.points)
-    group.userData.fireworks = show
+  // 只在天黑後出現的表演：煙火、夜店燈光與標了 night 的零件，由微縮導覽與收藏櫃依天色開關
+  const nightNodes = group.userData.motions.filter(({ motion }) => motion.night).map(({ node }) => node)
+  const sky = fireworks && createFireworks(kit, fireworks.key, fireworks)
+  if (sky) {
+    sky.points.position.y = fireworks.lift
+    group.add(sky.points)
+  }
+  const lights = club && createClubLights(kit, club)
+  if (lights) {
+    lights.object.position.y = club.lift
+    group.add(lights.object)
+  }
+  if (sky || lights || nightNodes.length) {
+    group.userData.nightShow = {
+      update(now) {
+        sky?.update(now)
+        lights?.update(now)
+      },
+      // still：減少動態效果時不放煙火，夜店燈光停在同一個畫面
+      setStrength(strength, still = false) {
+        sky?.setStrength(still ? 0 : strength)
+        lights?.setStrength(strength)
+        for (const node of nightNodes) {
+          node.visible = strength > 0.01
+          if (node.visible) fade(node, strength)
+        }
+      },
+    }
   }
   if (plate) {
     const label = new Mesh(plate.geometry, plate.material)

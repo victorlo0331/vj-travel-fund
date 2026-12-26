@@ -1,6 +1,6 @@
 // 微縮模型穿模檢查：npm run check:models（npm run build 會先跑這支，有穿模就中止建置）
 // 逐一組裝 modelShapes.js 的每個模型（含 dioramas.js 的微縮場景），用每個零件的方向包圍盒（OBB）互相比對：
-// 1. 會動的小人與車船（walk／drive）沿整段移動路徑取樣，不可碰到建築、立體地面（抬高的廣場、草地、水池）、固定小物件與其他小人車船
+// 1. 會動的小人與車船（walk／groove／drive）沿整段移動路徑取樣，不可碰到建築、立體地面（抬高的廣場、草地、水池）、固定小物件與其他小人車船
 // 2. 停著的車（標記 vehicle、沒有動作）同上，只檢查原地
 // 3. 固定小物件（路燈、樹、盆栽，標記 prop）、獨立大樓（building）與天橋高架（bridge）不可插進建築或彼此；比自己底部高不到 PROP_GROUND 的地面不算（標記 steps 的階梯與低平台一律要算）
 // 列車、飛機、摩天輪、雲霄飛車等有自己軌道的動作不檢查，只當作障礙物（停在原位的姿勢）
@@ -73,7 +73,7 @@ const fmt = (v) => `(${v.x.toFixed(2)}, ${v.z.toFixed(2)})`
 
 function positionsOf(motion) {
   if (!motion) return [0]
-  if (motion.type === 'walk') {
+  if (motion.type === 'walk' || motion.type === 'groove') {
     const list = []
     for (let t = -motion.amp; t <= motion.amp + 1e-9; t += STEP) list.push(t)
     return list.concat(motion.amp)
@@ -107,7 +107,7 @@ function check(key) {
   }
   actors.push(...parked.values())
   b.rigs.forEach((rig, index) => {
-    const moving = rig.motion && (rig.motion.type === 'walk' || rig.motion.type === 'drive' || rig.motion.type === 'swim')
+    const moving = rig.motion && (rig.motion.type === 'walk' || rig.motion.type === 'groove' || rig.motion.type === 'drive' || rig.motion.type === 'swim')
     const toWorld = new Matrix4().makeTranslation(...rig.pivot)
     if (moving) {
       actors.push({ parts: rig.parts, motion: rig.motion, pivot: rig.pivot, label: `${rig.tag?.kind ?? rig.motion.type}#rig${index}`, tag: rig.tag })

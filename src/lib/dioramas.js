@@ -27215,7 +27215,7 @@ function cornerShop(b) {
 
 // ---------- 咖啡甜點店 ----------
 // 依插畫比例畫的客人（h 為站立時的身高）：sit 為椅面高度、reach 為真時雙手往前伸；面向 +z
-function cafeGuest(T, { top, pants, hair, skirt, long, skin = 'guestSkin' }, h, { sit = 0, reach = false, stride = 0 } = {}) {
+function cafeGuest(T, { top, pants, hair, skirt, long, skin = 'guestSkin' }, h, { sit = 0, reach = false, stride = 0, up = [] } = {}) { // up：舉起來的手（-1、1）
   const P = sized(T, h)
   const hip = sit ? sit / h + 0.035 : 0.5
   for (const s of [-1, 1]) {
@@ -27226,8 +27226,9 @@ function cafeGuest(T, { top, pants, hair, skirt, long, skin = 'guestSkin' }, h, 
     P.fine(taperTube(smoothLine(leg, 14), (t) => 0.045 - 0.017 * t, { sides: 9 }), skirt && !sit ? skin : pants)
     const [, fy, fz] = leg[leg.length - 1]
     P.fine(ball(1, 10, 7), 'guestShoe', [s * 0.05, fy - 0.022, fz + 0.022], [0, 0, 0], [0.032, 0.026, 0.06])
-    const hand = reach ? [s * 0.058, hip + 0.19, 0.205] : sit ? [s * 0.075, hip + 0.07, 0.15] : [s * 0.128, hip + 0.0, 0.03 - step * 0.5]
-    const elbow = reach ? [s * 0.128, hip + 0.15, 0.06] : [s * 0.128, hip + 0.13, sit ? 0.02 : -0.012 - step * 0.2]
+    const raised = up.includes(s)
+    const hand = raised ? [s * 0.15, hip + 0.57, 0.05] : reach ? [s * 0.058, hip + 0.19, 0.205] : sit ? [s * 0.075, hip + 0.07, 0.15] : [s * 0.128, hip + 0.0, 0.03 - step * 0.5]
+    const elbow = raised ? [s * 0.165, hip + 0.38, 0.03] : reach ? [s * 0.128, hip + 0.15, 0.06] : [s * 0.128, hip + 0.13, sit ? 0.02 : -0.012 - step * 0.2]
     P.fine(taperTube(smoothLine([[s * 0.075, hip + 0.29, 0], [s * 0.108, hip + 0.255, 0.004], elbow, hand], 12), (t) => 0.033 - 0.011 * t, { sides: 8 }), top)
     P.fine(ball(0.024, 8, 6), skin, hand)
   }
@@ -32337,6 +32338,7 @@ const loungeSash = (F, x, y, w, h, lit) => {
 const neonLine = (F, points, token, r = 0.0052, closed = false) => F.fine(new TubeGeometry(new CatmullRomCurve3(points.map((p) => v3(...p)), closed, 'catmullrom', 0.12), points.length * 6, r, 7, closed), token)
 
 // 夜景酒吧：石造轉角樓頂上的露天酒吧，霓虹吧台、玻璃護欄、串燈與樓上的 DJ 花棚
+const SPEAKER = [[0.052, 0.031], [0.133, 0.031], [0.212, 0.019]] // DJ 喇叭的單體：[高度, 半徑]
 function rooftopBar(b) {
   const L = unlined(plinth(b, '夜景酒吧', 3.2, 1.25, { ornate: 0 }))
   b.outline = 'soft'
@@ -32569,35 +32571,114 @@ function rooftopBar(b) {
   vine([[0.59, T3, -1.21], [0.548, F3 + 0.4, -1.248], [0.594, F3 + 0.2, -1.21], [0.55, F3 + 0.03, -1.25]], 11, 0.8)
   vine([[1.25, T3, -0.49], [1.206, F3 + 0.42, -0.53], [1.252, F3 + 0.26, -0.488]], 13, 0.8)
   vine([[0.55, T3, -0.49], [0.594, F3 + 0.46, -0.53], [0.55, F3 + 0.34, -0.488]], 15, 0.8)
-  withTag({ kind: 'prop' }, () => { // DJ 台：兩座唱盤、混音器與喇叭
+  // 白天只是花棚下的木吧台；天黑後才擺出器材，DJ 上場、客人跳舞、燈光亮起（使用者指定：白天不能有 DJ）
+  // 音樂每秒兩拍：一輪 4 秒 8 拍，和 clubLights.js 的燈光同節奏
+  const NIGHT = { ms: 4000, night: true }
+  withTag({ kind: 'prop' }, () => {
     const D = placed(L, [0.9, F3, -0.86])
     D.fine(rbox(0.36, 0.17, 0.14, 0.006), 'lbWood', [0, 0.085, 0])
     for (let i = 0; i < 17; i += 1) D.fine(rbox(0.014, 0.15, 0.008, 0.002), i % 2 ? 'lbWoodLight' : 'lbWood', [-0.166 + i * 0.0208, 0.08, 0.072])
     D.fine(rbox(0.385, 0.014, 0.16, 0.004), 'lbWoodLight', [0, 0.176, 0])
+  })
+  const gear = (pivot, motion, draw) => draw(L.rig(pivot, { ...NIGHT, ...motion }))
+  withTag({ kind: 'prop' }, () => gear([0.9, F3, -0.86], { type: 'still' }, (D) => { // 唱盤、混音器、筆電與檯燈
     for (const s of [-1, 1]) {
       D.fine(rbox(0.115, 0.012, 0.1, 0.004), 'lbSteelDeep', [s * 0.12, 0.189, 0])
-      D.fine(cyl(0.043, 0.043, 0.005, 28), 'graphite', [s * 0.12 - 0.008, 0.1975, 0])
-      D.fine(cyl(0.015, 0.015, 0.006, 18), 'lbVelvetLight', [s * 0.12 - 0.008, 0.198, 0])
-      D.strut([s * 0.12 + 0.046, 0.202, -0.034], [s * 0.12 + 0.018, 0.202, 0.02], 0.0022, 'lbSteel', false, 5)
+      D.strut([s * 0.12 + 0.046, 0.204, -0.034], [s * 0.12 + 0.018, 0.204, 0.02], 0.0022, 'lbSteel', false, 5)
+      D.fine(cyl(0.006, 0.007, 0.012, 12), 'lbSteel', [s * 0.12 + 0.046, 0.2, -0.034])
+      D.fine(rbox(0.006, 0.004, 0.03, 0.001), 'lbSteel', [s * 0.12 + 0.046, 0.197, 0.028])
     }
     D.fine(rbox(0.09, 0.014, 0.1, 0.004), 'graphite', [0, 0.19, 0])
-    for (let i = 0; i < 9; i += 1) D.fine(cyl(0.0045, 0.005, 0.006, 9), i % 4 ? 'lbSteel' : 'neonPink', [-0.026 + (i % 3) * 0.026, 0.2, -0.032 + Math.floor(i / 3) * 0.028])
-  })
-  for (const s of [-1, 1]) withTag({ kind: 'prop' }, () => {
-    const S = placed(L, [0.9 + s * 0.25, F3, -0.92], s * -0.25)
-    S.fine(rbox(0.09, 0.15, 0.08, 0.006), 'lbSteelDeep', [0, 0.075, 0])
-    for (const [y, r] of [[0.05, 0.031], [0.112, 0.019]]) {
-      S.fine(new TorusGeometry(r, 0.004, 7, 24), 'lbSteel', [0, y, 0.041])
-      S.fine(cyl(r - 0.003, r * 0.5, 0.007, 22).rotateX(HALF), 'graphite', [0, y, 0.0385])
-      S.fine(ball(r * 0.34, 10, 7), 'lbSteel', [0, y, 0.041], [0, 0, 0], [1, 1, 0.5])
+    for (let i = 0; i < 9; i += 1) D.fine(cyl(0.0045, 0.005, 0.006, 9), ['neonPink', 'lbSteel', 'neonViolet', 'neonGreen'][i % 4], [-0.026 + (i % 3) * 0.026, 0.2, -0.032 + Math.floor(i / 3) * 0.028])
+    for (const x of [-0.026, 0, 0.026]) D.fine(rbox(0.004, 0.003, 0.022, 0.001), 'lbSteel', [x, 0.198, 0.04])
+    D.fine(rbox(0.35, 0.145, 0.004, 0.002), 'graphite', [0, 0.085, 0.079]) // 吧台正面的燈板
+  }))
+  for (const s of [-1, 1]) withTag({ kind: 'prop' }, () => gear([0.9 + s * 0.12 - 0.008, F3 + 0.1975, -0.86], { type: 'spin', turns: 2, dir: -1 }, (R) => { // 一直轉的黑膠
+    R.fine(cyl(0.043, 0.043, 0.005, 32), 'graphite')
+    for (const r of [0.024, 0.031, 0.038]) R.fine(new TorusGeometry(r, 0.0007, 4, 30).rotateX(HALF), 'lbSteelDeep', [0, 0.0026, 0])
+    R.fine(cyl(0.015, 0.015, 0.006, 18), s > 0 ? 'neonPink' : 'neonViolet', [0, 0.0006, 0])
+    R.fine(rbox(0.009, 0.0015, 0.004, 0.0005), 'lbCream', [0.0085, 0.0042, 0])
+    R.fine(cyl(0.0016, 0.0016, 0.007, 7), 'lbSteel', [0, 0.004, 0])
+  }))
+  for (const s of [-1, 1]) withTag({ kind: 'prop' }, () => { // 兩側喇叭：單體隨節拍鼓動
+    const at = [0.9 + s * 0.25, F3, -0.92]
+    gear(at, { type: 'still' }, (R) => {
+      const S = placed(R, [0, 0, 0], s * -0.25)
+      S.fine(rbox(0.09, 0.26, 0.08, 0.006), 'lbSteelDeep', [0, 0.13, 0])
+      for (const [y, r] of SPEAKER) S.fine(new TorusGeometry(r, 0.004, 7, 28), 'lbSteel', [0, y, 0.041])
+      for (const [x, y] of [[-0.036, 0.012], [0.036, 0.012], [-0.036, 0.248], [0.036, 0.248]]) S.fine(ball(0.003, 6, 5), 'lbSteel', [x, y, 0.04])
+    })
+    for (const [y, r] of SPEAKER) {
+      const F = placed(L, at, s * -0.25)
+      placed(F.rig([0, y, 0.0385], { ...NIGHT, type: 'pulse', beats: 8, grow: 0.09 }), [0, 0, 0], s * -0.25).fine(cyl(r - 0.003, r * 0.5, 0.007, 24).rotateX(HALF), 'graphite')
+      placed(F.rig([0, y, 0.041], { ...NIGHT, type: 'pulse', beats: 8, grow: 0.3 }), [0, 0, 0], s * -0.25).fine(ball(r * 0.34, 12, 8), 'lbSteel', [0, 0, 0], [0, 0, 0], [1, 1, 0.5])
     }
   })
-  withTag({ kind: 'person' }, () => {
-    const T = placed(L, [0.9, F3, -1.02])
-    cafeGuest(T, { top: 'guestRose', pants: 'guestNavy', hair: 'cafeBean' }, 0.34, { reach: true })
-    T.fine(new TorusGeometry(0.0235, 0.0034, 6, 16, Math.PI), 'lbSteelDeep', [0, 0.312, 0])
-    for (const s of [-1, 1]) T.fine(cyl(0.0085, 0.0085, 0.008, 12).rotateZ(HALF), 'lbSteelDeep', [s * 0.0245, 0.31, 0])
+  const dance = ([x, z], turn, look, phase, arms, draw) => withTag({ kind: 'person' }, () => {
+    const T = placed(L.rig([x, F3, z], { ...NIGHT, type: 'groove', dir: [Math.cos(turn), -Math.sin(turn)], amp: 0.012, height: 0.014, twist: 0.22, beats: 8, phase }), [0, 0, 0], turn)
+    cafeGuest(T, look, 0.34, arms)
+    draw?.(T)
   })
+  dance([0.9, -1.035], 0, { top: 'guestRose', pants: 'guestNavy', hair: 'cafeBean' }, 0, { reach: true, up: [1] }, (T) => { // DJ：一手搓盤、一手帶動氣氛，戴耳機
+    T.fine(new TorusGeometry(0.0285, 0.0034, 6, 18, Math.PI), 'graphite', [0, 0.314, 0])
+    for (const s of [-1, 1]) T.fine(cyl(0.0105, 0.0105, 0.009, 14).rotateZ(HALF), 'neonPink', [s * 0.0285, 0.31, 0])
+  })
+  dance([0.665, -0.625], 2.55, { top: 'gaCoral', pants: 'guestNavy', hair: 'guestBrown', long: true }, 0.125, { up: [-1, 1] })
+  dance([1.135, -0.625], -2.5, { top: 'guestTeal', pants: 'guestSand', hair: 'cafeBean' }, 0.0625, { up: [1] })
+  // 燈具：花棚橫木上的搖頭燈、鏡球與後方 LED 螢幕
+  const LEDS = [0.9, F3 + 0.345, -1.2]
+  const HEADS = [[0.7, -0.62], [1.1, -0.62], [0.7, -1.117], [1.1, -1.117]]
+  const BALLS = [[0.71, -0.8], [1.09, -0.8]]
+  const BALL_Y = 0.385
+  const beamTop = F3 + P + 0.054
+  gear([0.9, F3, -0.86], { type: 'still' }, (R) => {
+    const S = placed(R, [LEDS[0] - 0.9, LEDS[1] - F3, LEDS[2] + 0.86])
+    S.fine(rbox(0.592, 0.324, 0.014, 0.004), 'graphite')
+    for (const x of [-0.27, 0.27]) S.fine(rbox(0.012, 0.35, 0.012, 0.002), 'lbSteelDeep', [x, -0.17, 0])
+    for (const [x, z] of HEADS) {
+      const H = placed(R, [x - 0.9, beamTop - F3, z + 0.86])
+      H.fine(rbox(0.05, 0.014, 0.04, 0.004), 'graphite', [0, 0.007, 0])
+      for (const s of [-1, 1]) H.fine(rbox(0.006, 0.036, 0.018, 0.002), 'graphite', [s * 0.022, 0.03, 0])
+      H.fine(ball(0.019, 14, 10), 'lbSteelDeep', [0, 0.036, 0])
+      H.fine(cyl(0.013, 0.013, 0.004, 14), 'neonViolet', [0, 0.054, 0])
+    }
+    for (const [x, z] of BALLS) R.strut([x - 0.9, BALL_Y + 0.05, z + 0.86], [x - 0.9, P + 0.04, z + 0.86], 0.0022, 'lbSteel', false, 6)
+  })
+  for (const [x, z] of BALLS) gear([x, F3 + BALL_Y, z], { type: 'spin', turns: 1, dir: x < 0.9 ? 1 : -1 }, (R) => { // 鏡球：一片片小鏡面，掛在 DJ 兩側才不會擋住臉
+    R.fine(ball(0.046, 20, 14), 'lbSteel')
+    for (let j = 0; j < 9; j += 1) {
+      const lat = ((j + 0.5) / 9 - 0.5) * Math.PI
+      const n = Math.max(4, Math.round(22 * Math.cos(lat)))
+      for (let i = 0; i < n; i += 1) {
+        const a = (i / n) * Math.PI * 2
+        const [c, y] = [Math.cos(lat) * 0.0465, Math.sin(lat) * 0.0465]
+        R.fine(box(0.0105, 0.0125, 0.002).rotateX(-lat), ['shopSteelLight', 'lbCream', 'shopSteelLight', 'neonPink', 'lbSteel', 'neonViolet'][Math.floor(hash2(i + 3, j + 5) * 6)], [Math.sin(a) * c, y, Math.cos(a) * c], [0, a, 0])
+      }
+    }
+    R.fine(cyl(0.008, 0.01, 0.01, 12), 'lbSteelDeep', [0, 0.049, 0])
+  })
+  const flat = (x0, x1, z0, z1, y) => [[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]]
+  const upright = (x0, x1, y0, y1, z) => [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]]
+  const [PINK, VIOLET, CYAN, AMBER] = ['#FF4F93', '#8A62FF', '#3FC8FF', '#FFA04A']
+  b.club = {
+    key: 'cat_bar',
+    lift: PLINTH_TOP / 1.25,
+    lights: [
+      { kind: 'screen', cells: [30, 16], corners: upright(LEDS[0] - 0.285, LEDS[0] + 0.285, LEDS[1] - 0.152, LEDS[1] + 0.152, LEDS[2] + 0.0085) },
+      { kind: 'screen', cells: [30, 16], phase: 1, corners: upright(LEDS[0] + 0.285, LEDS[0] - 0.285, LEDS[1] - 0.152, LEDS[1] + 0.152, LEDS[2] - 0.0085) },
+      { kind: 'screen', cells: [22, 9], phase: 2, corners: upright(0.728, 1.072, F3 + 0.016, F3 + 0.154, -0.7775) },
+      { kind: 'floor', cells: [9, 4], corners: flat(0.59, 1.21, -0.765, -0.475, F3 + 0.0035) },
+      { kind: 'strip', corners: upright(0.52, 1.28, F2 + 0.012, F2 + 0.036, -0.4585) },
+      { kind: 'strip', phase: 1, corners: [[0.5185, F2 + 0.024, -1.28], [0.5185, F2 + 0.024, -0.46], [0.5185, F2 + 0.04, -0.46], [0.5185, F2 + 0.04, -1.28]] },
+      { kind: 'dots', corners: flat(0.9 - 1.12, 0.9 + 0.43, -0.7 - 0.63, -0.7 + 0.37, F2 + 0.0075) },
+      { kind: 'dots', phase: 1, corners: flat(-1.34, 0.56, -0.28, 1.05, F1 + 0.007) },
+      { kind: 'halo', at: [0.9, F3 + 0.3, -0.72], radius: 0.75, color: PINK },
+      ...BALLS.map(([x, z]) => ({ kind: 'halo', at: [x, F3 + BALL_Y, z], radius: 0.14, color: '#FFE3EE' })),
+      ...HEADS.map(([x, z], i) => ({ kind: 'beam', at: [x, beamTop + 0.05, z], aim: [[-0.7, 0.7, -2.4, 2.4][i], 0.5, 0.75, 0.24], length: 0.95, radius: 0.13, phase: i * 1.6, color: [PINK, CYAN, VIOLET, AMBER][i] })),
+      ...[-0.24, 0.24].map((x, i) => ({ kind: 'beam', at: [0.9 + x, F3 + P - 0.012, -0.56], aim: [x * 2, 2.9, 0.9, 0.14], length: 0.62, radius: 0.12, phase: 2 + i * 2.1, color: [VIOLET, CYAN][i] })),
+      ...[-2, -1, 0, 1, 2].map((k) => ({ kind: 'laser', at: [0.9, F3 + P - 0.03, -1.19], aim: [k * 0.3, 1.36, 0.14, 0.1], length: 1.5, radius: 0.0028, phase: k * 0.9, color: k % 2 ? CYAN : PINK })),
+    ],
+  }
   loungeSofa(L, [0.24, -1.215], F2, 0, 0.42)
   loungeSofa(L, [-0.105, -0.84], F2, HALF, 0.4)
   loungeSofa(L, [0.17, -0.45], F2, Math.PI, 0.34, 2, 1)
