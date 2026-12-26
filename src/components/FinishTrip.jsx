@@ -27,7 +27,7 @@ export function FinishModal({ goal, span, finished, onClose, onDone }) {
         <p className="leading-relaxed">
           {finished
             ? '這趟旅程會回到「旅行」頁，可以修改行程和任務；「出發回憶」的明信片會標示「旅行中」，先不能展開。資料都不會刪除，改好再按一次「完成旅行」就好。'
-            : '完成後，這趟旅程會從「旅行」頁收起來，移到「出發回憶」回看行程、花費和點亮的模型。之後想修改，可以在那裡改回旅行中。'}
+            : '完成後，「出發回憶」裡這趟的明信片就能展開，回看行程、花費和點亮的模型；旅程會從「旅行」頁收起來。之後想修改，可以在明信片裡改回旅行中。'}
         </p>
         <FormFooter error={error} busy={busy} submitLabel={finished ? '改回旅行中' : '完成旅行 🏁'} onCancel={onClose} />
       </form>
@@ -52,7 +52,7 @@ export default function FinishTrip({ goal, span, finished, onOpenMemory }) {
   }
   return (
     <section aria-label="完成旅行" className="mx-2 rounded-3xl border border-gold-light/70 bg-linear-to-br from-blush-100 to-amber-soft/60 px-5 py-5 text-center shadow-card">
-      <p className="text-sm leading-relaxed text-pretty text-ink-soft">旅行回來了嗎？完成後，這趟旅程會移到「出發回憶」。</p>
+      <p className="text-sm leading-relaxed text-pretty text-ink-soft">旅行回來了嗎？「出發回憶」已經有這趟的明信片，完成旅行後就能展開回憶。</p>
       <button type="button" className="btn btn-primary mt-3 min-h-12 w-full" disabled={offline} onClick={() => setAsking(true)}>
         完成旅行 🏁
       </button>
