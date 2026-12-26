@@ -14,6 +14,10 @@
 // - bob：上下彈跳（噴水池的水花）
 // - swim：沿著橢圓繞圈游（池塘的錦鯉），頭朝前進方向；cx、cz 為橢圓中心（場景座標），rx、rz 為半徑，phase 為起始角度
 // - drift：循環上升或落下並淡出淡入（溫泉蒸氣往上飄、雪花往下飄），height 正為上升、負為落下；播完回到原位
+// - groove：跟著節拍左右搖擺、彈跳並微微轉身（DJ 與跳舞的客人）；dir、amp 為左右搖擺的方向與幅度，beats 為一輪幾拍（4 的倍數，頭尾才接得起來）
+// - pulse：隨節拍微微脹大（喇叭的單體）
+// - still：不動；和 night 一起用在只在晚上出現的靜態零件
+// night 為 true 的 rig 只在天黑後出現（placeholders.js 的 nightShow 依天色淡入淡出），白天完全不畫
 export const PLAY_MS = 6000
 
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10) // 頭尾速度都是 0
@@ -349,6 +353,18 @@ export function applyMotion(node, motion, p, loop = false) {
     }
     case 'bob': {
       node.position.y = py + Math.abs(Math.sin(TAU * motion.times * p)) * motion.height
+      break
+    }
+    case 'groove': {
+      const [dx, dz] = motion.dir
+      const u = Math.PI * motion.beats * (p + (motion.phase ?? 0))
+      const sway = Math.sin(u)
+      node.position.set(px + dx * sway * motion.amp, py + Math.abs(sway) * (motion.height ?? 0.012), pz + dz * sway * motion.amp)
+      node.rotation.y = Math.sin(u / 2) * (motion.twist ?? 0.2)
+      break
+    }
+    case 'pulse': {
+      node.scale.setScalar(1 + Math.exp(-3 * ((p * motion.beats) % 1)) * motion.grow)
       break
     }
     case 'float': {

@@ -14,6 +14,7 @@ export function bakeModel(key) {
     fit: b.fit ?? 1,
     soft: b.outline === 'soft',
     fireworks: b.fireworks,
+    club: b.club,
   }
 }
 

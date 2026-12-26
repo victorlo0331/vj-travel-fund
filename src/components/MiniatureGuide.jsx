@@ -36,7 +36,7 @@ import { portOf } from '../lib/stationPorts.js'
 import { buildBranchTrains } from '../lib/branchTrains.js'
 import { buildMainTrain, buildStationTrain } from '../lib/mainTrains.js'
 import { trainStyleOf } from '../lib/trainStyles.js'
-import { applyGlow, daylightAt, fireworksAt, skyIcon, stationClocks } from '../lib/daylight.js'
+import { applyGlow, daylightAt, nightShowAt, skyIcon, stationClocks } from '../lib/daylight.js'
 import ZoomControls from './ZoomControls.jsx'
 import './miniature.css'
 
@@ -407,9 +407,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     rim.intensity = sun.rimIntensity
     scene.environmentIntensity = sun.env
     applyGlow(shared, sun.glow)
-    // 減少動態效果時不放煙火
-    const dark = reduced ? 0 : fireworksAt(sun.glow)
-    for (const { model } of slots) model.userData.fireworks?.setStrength(dark)
+    for (const { model } of slots) model.userData.nightShow?.setStrength(nightShowAt(sun.glow), reduced)
     if (frameElement) frameElement.style.background = `linear-gradient(160deg, ${sun.skyTop} 0%, ${sun.skyBottom} 100%)`
   }
   applySky(clock)
@@ -479,7 +477,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     for (const trains of [...branchTrains, ...stationTrains]) trains.update(now)
     for (const { train } of lines) train.update(now)
     slots.forEach(({ model }, index) => {
-      model.userData.fireworks?.update(now)
+      model.userData.nightShow?.update(now)
       for (const { node, motion } of model.userData.motions ?? []) {
         if (motion.type === 'train' && linked.has(index)) continue
         loopMotion(node, motion, now)
@@ -868,7 +866,7 @@ function createMiniature(stage, host, stations, { start, clocks, reduced, onLabe
     stage.shown.add(placeholders[index])
     applyTrains(slot)
     showTrains()
-    model.userData.fireworks?.setStrength(reduced ? 0 : fireworksAt(sun.glow))
+    model.userData.nightShow?.setStrength(nightShowAt(sun.glow), reduced)
     // 用到新的材質時補上目前天色的發光
     applyGlow(shared, sun.glow)
     if (animated && !reduced) {
