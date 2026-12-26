@@ -1,3 +1,5 @@
+import { formatDate } from './format.js'
+
 // 每日匯率快取：{ fetchedAt, rates: { CNY: 0.2022, … } }，rates 是 1 台幣可換多少外幣。
 const CACHE_KEY = 'vj_exchange_rates'
 // 使用者自訂的匯率：{ CNY: 4.95, … }，1 單位外幣可換多少台幣。
@@ -92,6 +94,15 @@ export const rateOf = (currency, daily) => (daily ? round(1 / daily.rates[curren
 
 // 1 台幣可換多少外幣，顯示用。
 export const inverseRateOf = (currency, daily) => Number((daily ? daily.rates[currency.code] : 1 / currency.fallback).toPrecision(4))
+
+// 目前使用的匯率是哪一天的，顯示用。status 見 useDailyRates。
+export function describeRates(daily, status) {
+  if (status === 'loading') return '更新中…'
+  const failed = status === 'failed' ? '暫時無法更新，' : ''
+  if (!daily) return `${failed}使用 ${FALLBACK_DATE} 參考匯率`
+  if (isToday(daily.fetchedAt)) return failed ? `${failed}沿用今日匯率` : '今日已自動更新'
+  return `${failed}使用 ${formatDate(daily.fetchedAt)} 的匯率`
+}
 
 // 只留下數字與一個小數點。
 export function cleanDecimal(text) {
