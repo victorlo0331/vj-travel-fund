@@ -1,6 +1,6 @@
 // 收藏：把所有微縮模型擺在收藏櫃上，依分類分櫃、住宿依各洲分成獨立的櫃位；行程有安排的上色，還沒安排的反灰，都可以點開看 3D
-import { useEffect, useMemo, useState } from 'react'
-import { CABINETS, COLLECTION, missingOf, stampOf, visitedModels, withStatus } from '../lib/collection.js'
+import { useMemo, useState } from 'react'
+import { CABINETS, COLLECTION, stampOf, visitedModels, withStatus } from '../lib/collection.js'
 import { imageOf } from '../lib/collectionImages.js'
 import { readCopy, useCopyVersion } from '../lib/offline.js'
 import CollectionBadges, { MedalCelebration, useNewMedals } from './CollectionBadges.jsx'
@@ -91,14 +91,14 @@ function Cabinet({ cabinet, visits, onOpen }) {
       </header>
       <div className="collection-inside">
         {cabinet.shelves.map(({ name, models }) => (
-          <section key={name} id={`set-${cabinet.key}-${name}`} aria-label={name || cabinet.label} className={`collection-tier scroll-mt-4 ${REGION_TONES[name] ?? ''}`}>
+          <section key={name} aria-label={name || cabinet.label} className={`collection-tier ${REGION_TONES[name] ?? ''}`}>
             {name && (
               <header className="collection-tag">
                 <h3>{name}</h3>
                 <span className="text-xs tabular-nums">
                   <span className="sr-only">已收藏 </span>
                   {models.filter(({ key }) => visits[key]).length} / {models.length}
-                  {missingOf({ models }, visits) ? `・還差 ${missingOf({ models }, visits)} 款` : '・集滿 🏅'}
+                  {models.every(({ key }) => visits[key]) ? '・集滿 🎉' : `・還差 ${models.filter(({ key }) => !visits[key]).length} 款`}
                 </span>
               </header>
             )}
@@ -126,7 +126,6 @@ export default function CollectionCabinet({ goals, spans, finished, role, active
   const version = useCopyVersion()
   const [filter, setFilter] = useState('all')
   const [view, setView] = useState('cabinet')
-  const [jump, setJump] = useState(null) // 從徽章跳過來要看的那一組
   const [open, setOpen] = useState(null) // { key, models }：打開哪一款、可以左右切換哪些
   // version 改變代表這台裝置存的行程有更新
   const planned = useMemo(() => visitedModels(goals, itemsOf), [goals, version])
@@ -139,12 +138,6 @@ export default function CollectionCabinet({ goals, spans, finished, role, active
   // 左右切換時只在目前篩選出的櫃子裡走
   const models = shown.flatMap((cabinet) => cabinet.models)
   const show = (key, list) => setOpen({ key, models: list })
-
-  useEffect(() => {
-    if (!jump) return
-    document.getElementById(`set-${jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    setJump(null)
-  }, [jump])
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -192,15 +185,7 @@ export default function CollectionCabinet({ goals, spans, finished, role, active
       )}
       {view === 'badges' && (
         <div className="mt-4">
-          <CollectionBadges
-            visits={visits}
-            onJump={(set) => {
-              setFilter(set.cabinet)
-              setView('cabinet')
-              setJump(set.key)
-            }}
-            onReplay={(set) => setMedals([set])}
-          />
+          <CollectionBadges visits={visits} onOpen={show} onReplay={(medal) => setMedals([medal])} />
         </div>
       )}
       <div hidden={view !== 'cabinet'}>
@@ -238,7 +223,7 @@ export default function CollectionCabinet({ goals, spans, finished, role, active
           onClose={() => setOpen(null)}
         />
       )}
-      {medals && <MedalCelebration sets={medals} onClose={() => setMedals(null)} />}
+      {medals && <MedalCelebration medals={medals} onClose={() => setMedals(null)} />}
     </div>
   )
 }
