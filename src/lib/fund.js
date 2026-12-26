@@ -20,6 +20,18 @@ export const tripIdOf = (goalId) => `trip_${goalId}`
 export const isSettled = ({ type, goalId }, transactions) =>
   type === 'trip' || (goalId != null && transactions.some((item) => item.id === tripIdOf(goalId)))
 
+// 本人（或代為新增的人）可以改自己那筆的金額與備註；規則需與 firestore.rules 的 validEdit 一致。
+export const canEditRecord = (item, role, can, transactions) =>
+  (item.by === role || item.createdBy === role) && can[item.type === 'withdraw' ? 'withdraw' : 'deposit'] && !isSettled(item, transactions)
+
+// 存入時預先帶入的目標：自己上次存入、還在進行中的目標；沒有紀錄但只有一個目標時就用它。
+// transactions 由新到舊排列。
+export function lastGoalId(goals, transactions, role) {
+  const active = goals.filter((goal) => !isCompleted(goal))
+  const last = transactions.find((item) => item.type === 'deposit' && item.by === role && active.some(({ id }) => id === item.goalId))
+  return last?.goalId ?? (active.length === 1 ? active[0].id : '')
+}
+
 // Firestore 的 batch 一次最多寫入 500 份文件
 export const MAX_MOVE = 500
 

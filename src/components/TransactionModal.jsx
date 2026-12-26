@@ -89,14 +89,14 @@ function ModePicker({ modes, value, onChange }) {
   )
 }
 
-export default function TransactionModal({ type, role, goals, summary, templates = [], onEditTemplates, onSaved, onClose }) {
+export default function TransactionModal({ type, role, goals, summary, templates = [], initialGoalId = '', onEditTemplates, onSaved, onClose }) {
   const isDeposit = type === 'deposit'
   const [proxy, setProxy] = useState(false)
   const canProxy = isDeposit && isAdmin(role)
   // 這筆紀錄算在誰名下
   const actor = canProxy && proxy ? partnerOf(role) : role
   const partner = partnerOf(actor)
-  const [goalId, setGoalId] = useState('')
+  const [goalId, setGoalId] = useState(initialGoalId)
   const [chosenMode, setChosenMode] = useState('normal')
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')

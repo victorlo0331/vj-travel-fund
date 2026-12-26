@@ -4,7 +4,7 @@ import { addTransaction, subscribe } from '../services/fund.js'
 import { skipPaydayMonth } from '../services/quickDeposits.js'
 import { refreshDailyRates } from '../lib/currency.js'
 import { formatMoney } from '../lib/format.js'
-import { personalBalances, summarize } from '../lib/fund.js'
+import { lastGoalId, personalBalances, summarize } from '../lib/fund.js'
 import { milestonesOf } from '../lib/milestones.js'
 import { isAdmin } from '../lib/permissions.js'
 import { useOffline } from '../lib/offline.js'
@@ -285,7 +285,7 @@ export default function Dashboard({ user, role }) {
             <PaydayBanner reminder={reminder} busy={paydayBusy} error={paydayError} onDeposit={depositByTemplate} onSkip={skipPayday} />
             <div className="grid grid-cols-1 items-start gap-10 *:min-w-0 lg:grid-cols-2 lg:gap-6">
               <GoalList goals={fund.goals} transactions={fund.transactions} summary={summary} role={role} can={can} spans={spans} onOpenTrip={openTrip} />
-              <TransactionList goals={fund.goals} transactions={fund.transactions} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
+              <TransactionList goals={fund.goals} transactions={fund.transactions} role={role} can={can} canDelete={can.deleteTransactions} canMove={isAdmin(role)} />
             </div>
           </div>
         </div>
@@ -360,6 +360,7 @@ export default function Dashboard({ user, role }) {
           goals={fund.goals}
           summary={summary}
           templates={quickSettings.templates}
+          initialGoalId={transactionType === 'deposit' ? lastGoalId(fund.goals, fund.transactions, role) : ''}
           onEditTemplates={() => setEditingQuick(true)}
           onSaved={celebrate}
           onClose={() => setTransactionType(null)}

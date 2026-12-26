@@ -105,7 +105,7 @@ service cloud.firestore {
       function validItinerary() {
         let data = request.resource.data;
         return data.keys().hasOnly(['items', 'mode', 'engine'])
-          && data.items is list && data.items.size() <= 50
+          && data.items is list && data.items.size() <= 150
           && (!('mode' in data) || data.mode in ['transit', 'driving', 'walking'])
           && (!('engine' in data) || data.engine in ['amap', 'google']);
       }
@@ -218,7 +218,7 @@ service cloud.firestore {
       allow delete: if can('deleteGoals', true);
     }
 
-    // 明細可以新增與刪除；除了管理員 V 可以改歸屬的目標，其他內容都不能修改。操作人與時間不能造假。
+    // 明細可以新增與刪除；管理員 V 可以改歸屬的目標，本人可以改自己那筆的金額與備註，其他內容都不能修改。操作人與時間不能造假。
     match /transactions/{transactionId} {
       function validTransaction() {
         let data = request.resource.data;
@@ -313,8 +313,23 @@ service cloud.firestore {
           && !('subItemId' in data);
       }
 
+      // 本人（或代為新增的人）可以修改自己那筆的金額與備註，其他內容都不變，並記下修改時間。
+      // 已出發的旅程不能再改；是否讓金額變成負數由前端檢查。
+      function validEdit() {
+        let data = request.resource.data;
+        return isMember()
+          && (resource.data.by == memberRole() || resource.data.get('createdBy', null) == memberRole())
+          && resource.data.type in ['deposit', 'withdraw', 'repay']
+          && can(resource.data.type == 'withdraw' ? 'withdraw' : 'deposit', true)
+          && data.diff(resource.data).affectedKeys().hasOnly(['amount', 'note', 'editedAt'])
+          && validAmount(data.amount)
+          && data.note is string && data.note.size() <= 60
+          && data.editedAt == request.time
+          && (resource.data.goalId == null || !exists(tripPath(resource.data.goalId)));
+      }
+
       allow create: if validTransaction() && (validRecord() || validRepay() || validTrip());
-      allow update: if validMove();
+      allow update: if validMove() || validEdit();
       allow delete: if can('deleteTransactions', false) && tripReleased();
     }
 

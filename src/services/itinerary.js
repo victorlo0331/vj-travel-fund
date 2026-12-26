@@ -105,9 +105,13 @@ function cleanItem(item) {
   }
 }
 
+// 舊版安全規則的項目上限；後台還沒發布新版規則時，超過的行程會被拒絕，要說清楚原因
+const OLD_MAX_STOPS = 50
+
 async function change(goalId, update) {
   requireOnline()
   const ref = doc(itinerariesRef, goalId)
+  let count = 0
   return runTransaction(db, async (transaction) => {
     const saved = (await transaction.get(ref)).data() ?? {}
     const next = {
@@ -121,7 +125,11 @@ async function change(goalId, update) {
     next.items = next.items.map(cleanItem)
     if (next.items.length > MAX_STOPS)
       throw Object.assign(new Error('行程已滿'), { userMessage: `行程最多 ${MAX_STOPS} 個項目（含天數），先刪掉一些再新增吧。` })
+    count = next.items.length
     transaction.set(ref, next)
+  }).catch((cause) => {
+    if (cause.code !== 'permission-denied' || count <= OLD_MAX_STOPS) throw cause
+    throw Object.assign(new Error(cause.message), { code: 'rules-outdated', userMessage: `行程有 ${count} 個項目，要先到 Firebase 後台發布新版規則，才能超過 ${OLD_MAX_STOPS} 個。這次沒有儲存。` })
   })
 }
 

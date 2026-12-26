@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { downloadCsv } from '../lib/exportCsv.js'
 import { formatDateTime, formatMoney } from '../lib/format.js'
-import { TRANSACTION_TYPES } from '../lib/fund.js'
+import { TRANSACTION_TYPES, canEditRecord } from '../lib/fund.js'
+import { useOffline } from '../lib/offline.js'
 import Avatar from './Avatar.jsx'
 import DeleteTransactionsModal from './DeleteTransactionsModal.jsx'
+import EditTransactionModal from './EditTransactionModal.jsx'
 import FilterMenu, { NO_FILTER, matchesFilter } from './FilterMenu.jsx'
-import { CheckIcon, DownloadIcon, MoveIcon, TrashIcon } from './Icons.jsx'
+import { CheckIcon, DownloadIcon, MoveIcon, PencilIcon, TrashIcon } from './Icons.jsx'
 import MoveTransactionsModal from './MoveTransactionsModal.jsx'
 
 const PAGE_SIZE = 10
@@ -42,7 +44,7 @@ function placeOf(item, goals) {
   return [item.goalName ?? '未指定目標', subItem?.name].filter(Boolean).join('・')
 }
 
-function TransactionItem({ item, place, managing, checked, onToggle }) {
+function TransactionItem({ item, place, managing, checked, onToggle, onEdit }) {
   const kind = kinds[item.type]
   // 管理模式下整列都可以點選
   const Row = managing ? 'label' : 'div'
@@ -50,7 +52,7 @@ function TransactionItem({ item, place, managing, checked, onToggle }) {
   return (
     <li>
       <Row
-        className={`flex items-start gap-3 px-5 py-4 transition-colors ${managing ? 'cursor-pointer hover:bg-blush-50' : ''} ${checked ? 'bg-blush-50' : ''}`}
+        className={`relative flex items-start gap-3 px-5 py-4 transition-colors ${managing ? 'cursor-pointer hover:bg-blush-50' : ''} ${checked ? 'bg-blush-50' : ''}`}
       >
         {managing && <Checkbox checked={checked} onChange={onToggle} />}
         <Avatar role={item.by} />
@@ -78,20 +80,29 @@ function TransactionItem({ item, place, managing, checked, onToggle }) {
           {item.type === 'repay' && <p className="text-xs text-ink-soft">代墊還款，不計入基金總額</p>}
           <time className="text-xs text-ink-soft tabular-nums" dateTime={new Date(item.createdAt).toISOString()}>
             {formatDateTime(item.createdAt)}
+            {item.editedAt && ' · 已修改'}
           </time>
         </div>
+        {onEdit && (
+          <button type="button" className="btn-icon absolute right-2 bottom-1 [&_svg]:size-4" aria-label={`修改這筆 ${formatMoney(item.amount)} 的紀錄`} onClick={onEdit}>
+            <PencilIcon />
+          </button>
+        )}
       </Row>
     </li>
   )
 }
 
-export default function TransactionList({ goals, transactions, canDelete, canMove }) {
+export default function TransactionList({ goals, transactions, role, can, canDelete, canMove }) {
   const [limit, setLimit] = useState(PAGE_SIZE)
   const [filter, setFilter] = useState(NO_FILTER)
   const [manageMode, setManageMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState(() => new Set())
   const [deletingIds, setDeletingIds] = useState(null)
   const [movingIds, setMovingIds] = useState(null)
+  const [editingId, setEditingId] = useState(null)
+  const { offline } = useOffline()
+  const editing = transactions.find(({ id }) => id === editingId)
 
   // 權限可能在管理途中被管理員關閉
   const managing = manageMode && canDelete
@@ -221,6 +232,7 @@ export default function TransactionList({ goals, transactions, canDelete, canMov
                 managing={managing}
                 checked={managing && checkedIds.has(item.id)}
                 onToggle={() => toggle(item.id)}
+                onEdit={!managing && !offline && canEditRecord(item, role, can, transactions) ? () => setEditingId(item.id) : undefined}
               />
             ))}
           </ul>
@@ -236,6 +248,7 @@ export default function TransactionList({ goals, transactions, canDelete, canMov
         </div>
       )}
 
+      {editing && canEditRecord(editing, role, can, transactions) && <EditTransactionModal key={editing.id} item={editing} goals={goals} transactions={transactions} onClose={() => setEditingId(null)} />}
       {canMove && movingIds && (
         <MoveTransactionsModal ids={movingIds} goals={goals} transactions={transactions} onDone={handleMoved} onClose={() => setMovingIds(null)} />
       )}

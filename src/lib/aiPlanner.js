@@ -288,7 +288,7 @@ function luggageRules(countryCode) {
 function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }) {
   const list = places.map(
     (place, index) =>
-      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}]` : ''}${timingText(place.timing)}${place.ride ? ` [旅客已安排搭乘抵達：${rideText(place.ride)}，請保留這段交通與時間]` : ''}`,
+      `${index + 1}. ${place.kind === 'stay' ? '🏨' : '📍'} ${place.name}${place.pending && place.note ? `（${place.note}）` : ''}${place.city ? `（${place.city}）` : ''}${place.day ? ` [目前在 Day ${place.day}${place.time ? ` ${place.time}` : ''}]` : ''}${timingText(place.timing)}${place.ride ? ` [旅客已安排搭乘抵達：${rideText(place.ride)}，請保留這段交通與時間]` : ''}`,
   )
   const timed = places.some((place) => timingText(place.timing))
   return [
@@ -296,6 +296,7 @@ function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }
     tripContext(goal, engine),
     flightContext(items),
     list.length ? `想去的地點與住宿（請全部排進行程，住宿放在 stay）：\n${list.join('\n')}` : '',
+    places.some((place) => place.day && place.time) ? '標有「目前在 Day N HH:MM」的是使用者已經排好的日期與時間，可能已經訂位：除非使用者要求調整，或時間明顯趕不上，請盡量保留。' : '',
     dayCount ? `目前規劃了 ${dayCount} 天，除非使用者另外說明，請排成 ${dayCount} 天。` : '依使用者描述的天數排；沒有說明時依地點數量合理安排天數。',
     '【最高優先】使用者訊息裡的口語需求必須逐條落實到 days[].stops 的時間軸，不可只寫在 note、summary 或 hiddenGems：',
     '- 口語與錯字容錯：「低一天／底一天／地一天／弟一天」＝第一天（Day 1），「隔天」＝Day 2，「最後一天／回程那天」＝最後一天；「晚紹／晚上／晚餐／晚飯」＝晚間用餐時段（約 18:30～20:00）；「下午茶」＝約 15:00～16:30；「早午餐」＝約 10:00～11:30；「宵夜」＝約 21:00 以後；「特色美食／在地美食」＝當地具代表性的餐廳或小吃；「好吃的」＝評價好的人氣店家。',
@@ -917,6 +918,25 @@ export function applySchedule(items, plan) {
   const guide = !guideOf(items) && plan.entryGuide?.length ? [{ id: newStopId(), kind: 'guide', sections: plan.entryGuide }] : []
   const all = [...meta, ...guide, ...next, ...leftovers]
   return { items: all.slice(0, MAX_STOPS), dropped: Math.max(0, all.length - MAX_STOPS), gems: Object.fromEntries(plan.days.map((day) => [day.day, day.gems])) }
+}
+
+// 套用排程前先列出對原本行程的影響：removed 為會消失的項目，changed 為日期或時間會變的項目，dropped 為超過上限放不下的數量。
+export function scheduleChanges(items, plan) {
+  const { items: next, dropped } = applySchedule(items, plan)
+  const kept = new Map(next.map((item) => [item.id, item]))
+  const stayNames = new Set(next.filter((item) => item.kind === 'stay').map(({ name }) => name))
+  const removed = []
+  const changed = []
+  for (const item of items) {
+    if (!isPlanItem(item) || !item.day || item.pending) continue
+    const after = kept.get(item.id)
+    if (item.kind === 'stay') {
+      // 同一家住宿會合併成連住，名稱還在就不算移除
+      if (!stayNames.has(item.name)) removed.push(item)
+    } else if (!after) removed.push(item)
+    else if (item.time && (after.time !== item.time || after.day !== item.day)) changed.push({ before: item, after })
+  }
+  return { removed, changed, dropped }
 }
 
 // 入境與通關備忘錄：AI 依目的地與航班產生；不能用時改用內建範本。
