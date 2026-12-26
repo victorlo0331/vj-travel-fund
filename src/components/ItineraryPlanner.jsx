@@ -1715,45 +1715,70 @@ function AiToggle({ open, onToggle }) {
   )
 }
 
-// 套用前列出對原本行程的影響：會移除的、日期或時間會變的、超過上限放不下的
-function ScheduleChanges({ items, plan }) {
-  const { removed, changed, dropped } = useMemo(() => scheduleChanges(items, plan), [items, plan])
-  if (!removed.length && !changed.length && !dropped) return null
-  const when = ({ day, time }) => [`Day ${day}`, time].filter(Boolean).join(' ')
+// 套用前列出會變動的項目，逐項勾選要不要套用；沒勾的維持原樣
+const CHANGE_GROUPS = [
+  { key: 'added', title: '➕ 新增', text: ({ after }) => `${whenOf(after)} ${STOP_KINDS[after.kind].icon} ${after.name}` },
+  { key: 'changed', title: '🕒 改時間', text: changeText },
+  { key: 'removed', title: '🗑️ 移除', text: ({ before }) => `${whenOf(before)} ${STOP_KINDS[before.kind].icon} ${before.name}` },
+  { key: 'stays', title: '🏨 換住宿', text: ({ day, before, after }) => `Day ${day} ${stayText(before)} → ${stayText(after)}` },
+  {
+    key: 'days',
+    title: '🗓️ 改天數或城市',
+    text: ({ day, before, after }) => (after === null ? `取消 Day ${day}${before ? ` ${before}` : ''}（當天還留著項目時不會取消）` : `Day ${day} 城市 ${before} → ${after}`),
+  },
+]
+const whenOf = ({ day, time }) => [`Day ${day}`, time].filter(Boolean).join(' ')
+const stayText = (stay) => (stay ? (stay.pending ? '待確認' : stay.name) : '沒有住宿')
+function changeText({ before, after }) {
+  const moved = whenOf(before) !== whenOf(after) && `${whenOf(before)} → ${whenOf(after)}`
+  const longer = before.duration && before.duration !== after.duration && `停留 ${formatMinutes(before.duration)} → ${formatMinutes(after.duration)}`
+  return `${before.name}：${[moved, longer].filter(Boolean).join('，')}`
+}
+
+function ScheduleChanges({ changes, declined, onDecline, dropped }) {
+  const groups = CHANGE_GROUPS.filter(({ key }) => changes[key].length > 0)
+  if (!groups.length && !dropped) return null
   return (
-    <div className="space-y-2 rounded-xl border border-expense/40 bg-white px-3 py-2.5 text-xs leading-relaxed text-ink">
-      <p className="text-sm font-bold text-expense">⚠️ 套用後，原本的行程會有這些變動</p>
-      {removed.length > 0 && (
-        <div>
-          <p className="font-bold">🗑️ 會移除 {removed.length} 個</p>
-          <ul>
-            {removed.map((item) => (
-              <li key={item.id} className="break-words tabular-nums">
-                {when(item)} {STOP_KINDS[item.kind]?.icon ?? '🏨'} {item.name}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {changed.length > 0 && (
-        <div>
-          <p className="font-bold">🕒 會改時間 {changed.length} 個</p>
-          <ul>
-            {changed.map(({ before, after }) => (
-              <li key={before.id} className="break-words tabular-nums">
-                {before.name}：{when(before)} → {when(after)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <section aria-label="選擇要套用的變動" className="space-y-2 rounded-xl border border-blush-300 bg-white px-3 py-2.5 text-xs leading-relaxed text-ink">
+      <p className="text-sm font-bold text-rose-deeper">✅ 選擇要套用的變動</p>
+      <p className="text-ink-soft">取消勾選的會維持原樣。</p>
+      {groups.map(({ key, title, text }) => {
+        const keys = changes[key].map((change) => change.key)
+        const picked = keys.filter((id) => !declined.has(id)).length
+        return (
+          <fieldset key={key} className="min-w-0 border-t border-blush-100 pt-1">
+            <legend className="sr-only">{title}</legend>
+            <div className="flex min-h-10 items-center justify-between gap-2">
+              <span className="font-bold tabular-nums">
+                {title}（{picked}/{keys.length}）
+              </span>
+              <button
+                type="button"
+                aria-label={`${title}：${picked === keys.length ? '全部不要' : '全選'}`}
+                className="min-h-10 shrink-0 px-2 font-medium text-rose-deep hover:underline"
+                onClick={() => onDecline(keys, picked === keys.length)}
+              >
+                {picked === keys.length ? '全部不要' : '全選'}
+              </button>
+            </div>
+            {changes[key].map((change) => {
+              const on = !declined.has(change.key)
+              return (
+                <label key={change.key} className="flex min-h-10 cursor-pointer items-center gap-2.5 py-1">
+                  <input type="checkbox" className="size-5 shrink-0 accent-rose-deep" checked={on} onChange={() => onDecline([change.key], on)} />
+                  <span className={`min-w-0 break-words tabular-nums ${on ? '' : 'text-ink-soft'}`}>{text(change)}</span>
+                </label>
+              )
+            })}
+          </fieldset>
+        )
+      })}
       {dropped > 0 && (
-        <p className="font-bold">
+        <p className="font-bold text-expense">
           📦 行程最多 {MAX_STOPS} 個項目，最後 {dropped} 個放不下
         </p>
       )}
-      <p className="text-ink-soft">想保留的話，可以在輸入框寫明後重新排程；套用後也能按「復原」。</p>
-    </div>
+    </section>
   )
 }
 
@@ -1767,10 +1792,27 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [plan, setPlan] = useState(null)
+  const [declined, setDeclined] = useState(() => new Set()) // 使用者不要套用的變動
   const [synced, setSynced] = useState(null)
   const [imported, setImported] = useState(null) // 截圖讀取結果
   const hasInput = text.trim() || items.some(isPlanItem)
   const generating = useRef(false)
+  // 原本有行程時逐項選擇要套用的變動；第一次排程沒有東西可比，直接全部套用
+  const changes = useMemo(() => (plan && scheduled ? scheduleChanges(items, plan) : null), [plan, scheduled, items])
+  const accepted = useMemo(
+    () => changes && new Set(Object.values(changes).flatMap((list) => list.map(({ key }) => key)).filter((key) => !declined.has(key))),
+    [changes, declined],
+  )
+  const dropped = useMemo(() => (plan ? applySchedule(items, plan, accepted).dropped : 0), [items, plan, accepted])
+  const total = changes ? Object.values(changes).reduce((sum, list) => sum + list.length, 0) : 0
+
+  function decline(keys, off) {
+    setDeclined((current) => {
+      const next = new Set(current)
+      keys.forEach((key) => (off ? next.add(key) : next.delete(key)))
+      return next
+    })
+  }
 
   // 上傳行程截圖：AI 看圖整理每天的景點與住宿，接在輸入框後面，確認後再按 AI 一鍵排程
   async function readShots(files) {
@@ -1798,6 +1840,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
     onOpen(true)
     setBusy(true)
     setPlan(null)
+    setDeclined(new Set())
     setSynced(null)
     try {
       const result = await planSchedule({ text, items }, { goal, engine })
@@ -1950,8 +1993,14 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
               </li>
             ))}
           </ol>
-          <ScheduleChanges items={items} plan={plan} />
-          <p className="text-[11px] font-medium text-amber-deep">👀 這是預覽，還沒有改動時間軸；按「套用到行程」後才會依這份規劃重新安排所有天數。</p>
+          {changes ? (
+            <ScheduleChanges changes={changes} declined={declined} onDecline={decline} dropped={dropped} />
+          ) : (
+            dropped > 0 && <p className="text-xs font-bold text-expense">📦 行程最多 {MAX_STOPS} 個項目，最後 {dropped} 個放不下</p>
+          )}
+          <p className="text-[11px] font-medium text-amber-deep">
+            👀 這是預覽，還沒有改動時間軸。{total > 0 && '套用後時間有衝突的卡片會標紅提醒，也可以按「復原」。'}
+          </p>
           {/* 固定在懸浮導覽列上方，不會被擋住 */}
           <div
             className={`sticky ${ABOVE_NAV} z-10 -mx-3 -mb-3 flex gap-2 rounded-b-2xl border-t border-white/80 bg-white/90 px-3 pt-2.5 pb-3 backdrop-blur-md`}
@@ -1962,9 +2011,9 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
             <button
               type="button"
               className="btn btn-primary min-h-11 flex-1"
-              disabled={plan.days.length === 0}
+              disabled={plan.days.length === 0 || (total > 0 && accepted.size === 0)}
               onClick={() =>
-                onApply(plan).then((ok) => {
+                onApply(plan, accepted).then((ok) => {
                   if (!ok) return
                   setPlan(null)
                   setText('')
@@ -1972,7 +2021,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
                 })
               }
             >
-              套用到行程（{plan.days.length} 天）
+              {total === 0 ? `套用到行程（${plan.days.length} 天）` : accepted.size ? `套用勾選的 ${accepted.size} 項` : '還沒有勾選變動'}
             </button>
           </div>
         </section>
@@ -2324,10 +2373,10 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
     run((latest) => reorderDay(latest, day, ids), '新順序沒有儲存成功，請再調整一次。')
   }
 
-  async function applyPlan(plan) {
-    const result = applySchedule(items, plan)
+  async function applyPlan(plan, accepted) {
+    const result = applySchedule(items, plan, accepted)
     const before = { items, gems, day }
-    const ok = await run((latest) => applySchedule(latest, plan).items, '排程沒有儲存成功，請再試一次。')
+    const ok = await run((latest) => applySchedule(latest, plan, accepted).items, '排程沒有儲存成功，請再試一次。')
     if (!ok) {
       // 沒有存成功：畫面恢復成原本的行程，才不會以為已經套用
       setData((current) => (current ? { ...current, items: before.items } : current))
@@ -2336,7 +2385,7 @@ export default function ItineraryPlanner({ goal, guideSlot, aiSlot, visible, onS
     saveGems(result.gems)
     setSelected(1)
     setNotice({
-      title: `✨ 已排好 ${plan.days.length} 天的行程`,
+      title: accepted?.size ? `✨ 已套用 ${accepted.size} 項變動` : `✨ 已排好 ${plan.days.length} 天的行程`,
       summary: result.dropped ? `行程最多 ${MAX_STOPS} 個項目，有 ${result.dropped} 個沒有放進去。` : '每張卡片都可以再調整順序、移到其他天或補上備註。',
       // 原本有行程才需要復原
       ...(before.items.some((item) => isPlanItem(item) || item.kind === 'day') && { undo: { ...before, signature: planSignature(result.items) } }),

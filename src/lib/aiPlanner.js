@@ -33,6 +33,7 @@ import {
   CHECKOUT_TIME,
   GEM_KINDS,
   PLACE_KINDS,
+  cityOfDay,
   dayCountOf,
   luggageTip,
   isPendingStayName,
@@ -47,6 +48,7 @@ import {
   placesOfDay,
   poolOf,
   startStayOf,
+  stayOfDay,
   formatRange,
   weekdayOf,
 } from './itinerary.js'
@@ -846,13 +848,17 @@ function withRequests(plan, requests) {
 }
 
 // 把排程換成行程項目：沿用同名地點原本的 id 與經緯度；同一家住宿連續出現就合併成連住 N 晚。
-// 回傳新的完整 items（沒排進去的待排地點留在靈感池）與每天的私房推薦。
-export function applySchedule(items, plan) {
+// 回傳 { next: 天數、住宿與行程卡片, meta: 航班與備忘錄, leftovers: 沒排進去的舊靈感池 }；和原本行程的取捨由 applySchedule 處理。
+function draftOf(items, plan) {
   const sources = items.filter(isPlanItem)
   const used = new Set()
-  const reuse = (name, kind) => {
-    const key = name.toLowerCase()
-    const found = sources.find((item) => !used.has(item.id) && item.name.toLowerCase() === key)
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase()
+  // 同名地點優先對到同一天的那張；規劃裡那一天也有的先留給那一天，才不會把沒有要改的卡片認錯
+  const reserved = (item) => plan.days.some((day) => day.day === item.day && day.stops.some((stop) => same(stop.name, item.name)))
+  const reuse = (name, kind, day) => {
+    // 住宿只沿用住宿、卡片只沿用卡片（舊靈感池的都可以）
+    const matches = sources.filter((item) => !used.has(item.id) && same(item.name, name) && (!item.day || (item.kind === 'stay') === (kind === 'stay')))
+    const found = matches.find((item) => item.day === day) ?? matches.find((item) => kind === 'stay' || !reserved(item))
     if (found) used.add(found.id)
     const { day: _, nights: __, time: ___, duration: ____, bestTimeTip: _____, pending: ______, transit: _______, ...base } = found ?? {}
     // 使用者自己標成購物或娛樂的，AI 改回一般景點時照使用者的
@@ -871,13 +877,13 @@ export function applySchedule(items, plan) {
     if (stayText && !pending && lastStay && lastStay.name === stayText && lastStay.day + (lastStay.nights ?? 1) === day.day) {
       lastStay.nights = (lastStay.nights ?? 1) + 1
     } else if (stayText) {
-      lastStay = pending ? { id: newStopId(), ...pendingStayOf(stayText), day: day.day } : { ...reuse(stayText, 'stay'), day: day.day }
+      lastStay = pending ? { id: newStopId(), ...pendingStayOf(stayText), day: day.day } : { ...reuse(stayText, 'stay', day.day), day: day.day }
       if (day.city && !lastStay.city) lastStay.city = day.city
       next.push(lastStay)
       if (pending) lastStay = null
     }
     for (const stop of stops) {
-      const place = reuse(stop.name, stop.kind)
+      const place = reuse(stop.name, stop.kind, day.day)
       next.push({
         ...place,
         day: day.day,
@@ -916,27 +922,130 @@ export function applySchedule(items, plan) {
   // 航班保留；AI 有產生入境備忘錄、而且還沒有備忘錄時一併加入（已有的勾選紀錄不覆蓋）
   const meta = items.filter(isMetaItem).map((item) => (backFlight && item.id === backFlight.id ? backFlight : item))
   const guide = !guideOf(items) && plan.entryGuide?.length ? [{ id: newStopId(), kind: 'guide', sections: plan.entryGuide }] : []
-  const all = [...meta, ...guide, ...next, ...leftovers]
+  return { next, meta: [...meta, ...guide], leftovers }
+}
+
+const stayAt = (items, day) => stayOfDay(items, day).stay
+const stayKey = (stay) => (stay ? (stay.pending ? '?' : stay.name.toLowerCase()) : '')
+
+// 逐項比對規劃和原本的行程。每項變動有固定的 key，讓使用者決定要不要套用：
+// - added：新的行程卡片；removed：規劃裡沒有的卡片；changed：日期、時間或停留會變的卡片
+// - stays：某一晚的住宿會換；days：某一天的城市會換，或那一天會取消（after 為 null）
+function compareSchedule(items, { next }) {
+  const isCard = (item) => PLACE_KINDS.includes(item.kind) && item.day
+  const cards = new Map(items.filter(isCard).map((item) => [item.id, item]))
+  const planned = new Map()
+  const added = []
+  const changed = []
+  const count = {}
+  for (const card of next.filter(isCard)) {
+    const before = cards.get(card.id)
+    if (!before) {
+      const name = `add:${card.day}:${card.name}`
+      count[name] = (count[name] ?? 0) + 1
+      added.push({ key: `${name}:${count[name]}`, after: card })
+      continue
+    }
+    // 規劃沒寫時間或停留時，沿用原本的
+    const after = {
+      ...card,
+      ...(!card.time && before.time && before.day === card.day && { time: before.time }),
+      ...(!card.duration && before.duration && { duration: before.duration }),
+    }
+    planned.set(card.id, after)
+    const moved = before.day !== after.day || (before.time ?? '') !== (after.time ?? '')
+    if (moved || (before.duration && before.duration !== after.duration)) changed.push({ key: `change:${card.id}`, before, after })
+  }
+  const removed = [...cards.values()].filter(({ id }) => !planned.has(id)).map((before) => ({ key: `remove:${before.id}`, before }))
+  const oldCount = dayCountOf(items)
+  const newCount = dayCountOf(next)
+  const stays = []
+  const days = []
+  for (let day = 1; day <= Math.max(oldCount, newCount); day += 1) {
+    const [before, after] = [stayAt(items, day), stayAt(next, day)]
+    if (stayKey(before) !== stayKey(after)) stays.push({ key: `stay:${day}`, day, before, after })
+    if (day > oldCount) continue
+    const [from, to] = [cityOfDay(items, day), cityOfDay(next, day)]
+    if (day > newCount) days.push({ key: `day:${day}`, day, before: from, after: null })
+    else if (from && to && from !== to) days.push({ key: `day:${day}`, day, before: from, after: to })
+  }
+  return { added, changed, removed, stays, days, planned, oldCount, newCount }
+}
+
+// 把一張維持原樣的卡片放回當天：有時間的依時間，沒有的跟在原本的前一張後面
+function putBack(list, card, original) {
+  const later = list.findIndex((other) => other.time > card.time)
+  const before = original.slice(0, original.findIndex(({ id }) => id === card.id)).map(({ id }) => id)
+  const previous = Math.max(-1, ...list.map(({ id }, index) => (before.includes(id) ? index : -1)))
+  const at = card.time ? (later < 0 ? list.length : later) : previous + 1
+  return [...list.slice(0, at), card, ...list.slice(at)]
+}
+
+// 套用排程。accepted 為使用者勾選的變動（key 的 Set），沒勾的維持原樣；不傳代表全部套用。
+// 回傳新的完整 items（沒排進去的舊靈感池項目保留）與每天的私房推薦。
+export function applySchedule(items, plan, accepted = null) {
+  const draft = draftOf(items, plan)
+  const { added, changed, removed, stays, days, planned, oldCount, newCount } = compareSchedule(items, draft)
+  const takes = ({ key }) => !accepted || accepted.has(key)
+  const skipped = new Set(added.filter((change) => !takes(change)).map(({ after }) => after.id))
+  const kept = [...changed, ...removed].filter((change) => !takes(change)).map(({ before }) => before)
+  const keptIds = new Set(kept.map(({ id }) => id))
+  const total = Math.max(oldCount, newCount)
+  const next = []
+  const renamed = new Map() // 規劃用的住宿 id → 實際留下的住宿 id
+  let lastStay = null
+  for (let day = 1; day <= total; day += 1) {
+    const original = placesOfDay(items, day)
+    let cards = placesOfDay(draft.next, day)
+      .filter(({ id }) => !skipped.has(id) && !keptIds.has(id))
+      .map((card) => (planned.has(card.id) ? { ...original.find(({ id }) => id === card.id), ...planned.get(card.id) } : card))
+    for (const card of kept.filter((item) => item.day === day)) cards = putBack(cards, card, original)
+    // 這一天沒有套用任何變動時，順序照原本的
+    const touched = [...added, ...changed].some((change) => takes(change) && (change.after.day === day || change.before?.day === day))
+    if (!touched) cards = original.filter(({ id }) => cards.some((card) => card.id === id)).map(({ id }) => cards.find((card) => card.id === id))
+
+    const night = stays.find((change) => change.day === day)
+    const [before, after] = [stayAt(items, day), stayAt(draft.next, day)]
+    const swap = night && takes(night)
+    const stay = swap ? after : before
+    const dayChange = days.find((change) => change.day === day)
+    const marker = items.find((item) => item.kind === 'day' && item.day === day)
+    // 取消的那一天如果還留著卡片或住宿，那一天就保留
+    if (dayChange?.after === null && takes(dayChange) && !cards.length && !stay) {
+      lastStay = null
+      continue
+    }
+    const planCity = cityOfDay(draft.next, day)
+    const oldCity = cityOfDay(items, day)
+    const city = dayChange ? (takes(dayChange) && dayChange.after) || oldCity : oldCity || planCity
+    next.push({ id: marker?.id ?? newStopId(), kind: 'day', day, ...(city && { city }) })
+    if (stay) {
+      const joins = lastStay && (lastStay.source === stay.id || (swap && !stay.pending && stayKey(lastStay.item) === stayKey(stay)))
+      if (joins) lastStay.item.nights = (lastStay.item.nights ?? 1) + 1
+      else {
+        const { nights: _, ...base } = stay
+        const item = { ...base, day, ...(next.some(({ id }) => id === stay.id) && { id: newStopId() }) }
+        lastStay = { source: stay.id, item }
+        next.push(item)
+      }
+      if (after && stayKey(after) === stayKey(stay) && !renamed.has(after.id)) renamed.set(after.id, lastStay.item.id)
+    } else lastStay = null
+    next.push(...cards)
+  }
+  // 中間的天數不能留空號：取消的天數後面還有保留的項目時，補回天數標記
+  const last = dayCountOf(next)
+  for (let day = 1; day <= last; day += 1) if (!next.some((item) => item.kind === 'day' && item.day === day)) next.push({ id: newStopId(), kind: 'day', day })
+  const linked = [...draft.meta, ...next].map((item) =>
+    renamed.has(item.transit?.from) ? { ...item, transit: { ...item.transit, from: renamed.get(item.transit.from) } } : item,
+  )
+  const all = [...linked, ...draft.leftovers]
   return { items: all.slice(0, MAX_STOPS), dropped: Math.max(0, all.length - MAX_STOPS), gems: Object.fromEntries(plan.days.map((day) => [day.day, day.gems])) }
 }
 
-// 套用排程前先列出對原本行程的影響：removed 為會消失的項目，changed 為日期或時間會變的項目，dropped 為超過上限放不下的數量。
+// 套用前列給使用者勾選的變動
 export function scheduleChanges(items, plan) {
-  const { items: next, dropped } = applySchedule(items, plan)
-  const kept = new Map(next.map((item) => [item.id, item]))
-  const stayNames = new Set(next.filter((item) => item.kind === 'stay').map(({ name }) => name))
-  const removed = []
-  const changed = []
-  for (const item of items) {
-    if (!isPlanItem(item) || !item.day || item.pending) continue
-    const after = kept.get(item.id)
-    if (item.kind === 'stay') {
-      // 同一家住宿會合併成連住，名稱還在就不算移除
-      if (!stayNames.has(item.name)) removed.push(item)
-    } else if (!after) removed.push(item)
-    else if (item.time && (after.time !== item.time || after.day !== item.day)) changed.push({ before: item, after })
-  }
-  return { removed, changed, dropped }
+  const { added, changed, removed, stays, days } = compareSchedule(items, draftOf(items, plan))
+  return { added, changed, removed, stays, days }
 }
 
 // 入境與通關備忘錄：AI 依目的地與航班產生；不能用時改用內建範本。
