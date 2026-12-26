@@ -1,8 +1,10 @@
 // 收藏櫃點開的 3D 預覽：模型放在慢慢轉的轉盤上，可旋轉、縮放、切換白天夜晚；3D 程式點開才載入
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { daylightAt } from '../lib/daylight.js'
+import { stampOf } from '../lib/collection.js'
 import { MODEL_INTROS } from '../lib/modelIntros.js'
 import { NEARBY, useSwipeCard } from '../lib/useSwipeCard.js'
+import CollectionStamp from './CollectionStamp.jsx'
 import { CountryTag } from './CountryFlagBadge.jsx'
 import ZoomControls from './ZoomControls.jsx'
 
@@ -15,9 +17,42 @@ const DAY_SKY = skyAt(10.5)
 const NIGHT_SKY = skyAt(20.5)
 
 const formatDate = (date) => date.replaceAll('-', '/')
+// 連續的天數寫成「Day 1–3」，不連續的寫成「Day 1、4」
+function formatDays(days) {
+  const sorted = [...days].sort((a, b) => a - b)
+  const joined = sorted.length > 2 && sorted.at(-1) - sorted[0] === sorted.length - 1
+  return `Day ${joined ? `${sorted[0]}–${sorted.at(-1)}` : sorted.join('、')}`
+}
+const STATUS = { went: '去過', skipped: '這次沒去', during: '旅行中', after: '還沒蓋章', planned: '計畫中' }
+const FEW = 3 // 一開始列出幾個地點，其他的點了才展開
+
+// 這款出現在哪趟旅程、第幾天、排的是哪個地點；點了打開那張回憶卡片，還沒完成的旅程則打開行程
+function VisitRow({ visit, onGo }) {
+  const { trip, name, days, date, status } = visit
+  const memory = status === 'went' || status === 'skipped'
+  return (
+    <li>
+      <button type="button" onClick={() => onGo(visit)} className="flex w-full items-center gap-2 rounded-2xl bg-blush-50 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-blush-100">
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium break-words">{name}</span>
+          <span className="mt-0.5 block text-xs text-ink-soft tabular-nums">
+            {trip}・{formatDays(days)}
+            {date && `・${formatDate(date)}`}
+          </span>
+        </span>
+        <span className="shrink-0 text-right text-xs whitespace-nowrap">
+          {STATUS[status] && <span className={`block font-bold ${status === 'went' ? 'text-rose-deep' : 'text-ink-soft'}`}>{STATUS[status]}</span>}
+          <span className="block text-gold">{memory ? '看回憶 ›' : '看行程 ›'}</span>
+        </span>
+      </button>
+    </li>
+  )
+}
 
 // 一張說明卡。slot 為軌道上的格號，只有目前這張（active）撐開外框高度，也只有它能操作
-const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded, onList }) {
+const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded, onList, onGo }) {
+  const [all, setAll] = useState(false)
+  const stamp = stampOf(visits)
   return (
     <div inert={!active} style={{ left: `${slot * 100}%` }} className={`${active ? 'relative' : 'absolute top-0'} w-full p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6`}>
       <div className="flex items-start justify-between gap-3">
@@ -40,7 +75,11 @@ const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded,
             <p className="-my-1 flex min-h-11 items-center text-sm text-ink-soft">{model.place}</p>
           )}
         </div>
-        <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${visits ? 'border-gold-light bg-blush-50 text-rose-deep' : 'border-blush-100 bg-cream text-ink-soft'}`}>{visits ? '已收藏 💕' : '🔒 未解鎖'}</span>
+        {stamp !== null ? (
+          <CollectionStamp year={stamp} large />
+        ) : (
+          <span className={`shrink-0 rounded-full border px-3 py-1 text-xs font-bold ${visits ? 'border-gold-light bg-blush-50 text-rose-deep' : 'border-blush-100 bg-cream text-ink-soft'}`}>{visits ? '已收藏 💕' : '🔒 未解鎖'}</span>
+        )}
       </div>
       {expanded && (
         <ul id="collection-countries" aria-label="適用的國家與地區" className="mt-2 flex flex-wrap gap-1.5">
@@ -54,16 +93,17 @@ const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded,
       {MODEL_INTROS[model.key] && <p className={`${expanded ? 'mt-3' : 'mt-1'} min-h-17 text-sm leading-relaxed sm:min-h-0 text-ink`}>{MODEL_INTROS[model.key]}</p>}
       {visits ? (
         <ul className="mt-4 space-y-2">
-          {visits.slice(0, 3).map(({ goalId, trip, name, day, date }) => (
-            <li key={`${goalId}|${name}`} className="rounded-2xl bg-blush-50 px-3.5 py-2.5 text-sm">
-              <p className="font-medium break-words">{name}</p>
-              <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
-                {trip}・Day {day}
-                {date && `・${formatDate(date)}`}
-              </p>
-            </li>
+          {(all ? visits : visits.slice(0, FEW)).map((visit) => (
+            <VisitRow key={`${visit.goalId}|${visit.name}`} visit={visit} onGo={onGo} />
           ))}
-          {visits.length > 3 && <li className="text-center text-xs text-ink-soft">還有 {visits.length - 3} 個行程裡的地方</li>}
+          {visits.length > FEW && (
+            <li>
+              <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="min-h-11 w-full rounded-full text-sm font-medium text-rose-deep hover:bg-blush-50">
+                {all ? '收合 ▴' : `還有 ${visits.length - FEW} 個地點 ▾`}
+              </button>
+            </li>
+          )}
+          {stamp === null && visits.some(({ status }) => status === 'after') && <li className="text-xs text-ink-soft">在「出發回憶」按「完成旅行」，就會蓋上去過的郵戳</li>}
         </ul>
       ) : (
         <p className="mt-3 text-xs text-ink-soft">🔒 行程裡安排到這款就會解鎖</p>
@@ -72,8 +112,8 @@ const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded,
   )
 })
 
-// models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款在哪些行程裡；posterOf(key, 是否夜景)：等模型擺好時的圖
-export default function CollectionPreview({ models, openKey, visits, posterOf, onClose }) {
+// models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款在哪些行程裡；posterOf(key, 是否夜景)：等模型擺好時的圖；onGo(一筆紀錄)：打開那趟旅程
+export default function CollectionPreview({ models, openKey, visits, posterOf, onGo, onClose }) {
   const dialogRef = useRef(null)
   const hostRef = useRef(null)
   const [viewer, setViewer] = useState(null)
@@ -88,6 +128,10 @@ export default function CollectionPreview({ models, openKey, visits, posterOf, o
     models.findIndex(({ key }) => key === openKey),
     setSwiping,
   )
+  const go = (visit) => {
+    dialogRef.current.close()
+    onGo(visit)
+  }
   const modelAt = useCallback((at) => models[((at % models.length) + models.length) % models.length], [models])
   const model = modelAt(slot)
   const nextKey = modelAt(slot + 1).key
@@ -188,15 +232,17 @@ export default function CollectionPreview({ models, openKey, visits, posterOf, o
               <span className="max-[359px]:sr-only">{night ? '看白天' : '看夜景'}</span>
             </button>
           )}
-          <div className="flex h-11 items-center rounded-full border border-white/80 bg-white/85 text-rose-deep shadow-card">
-            <button type="button" aria-label="上一款" onClick={() => step(-1)} className={arrow}>
-              ‹
-            </button>
-            <span className="min-w-12 text-center text-xs font-medium text-ink-soft tabular-nums">{`${models.indexOf(model) + 1} / ${models.length}`}</span>
-            <button type="button" aria-label="下一款" onClick={() => step(1)} className={arrow}>
-              ›
-            </button>
-          </div>
+          {models.length > 1 && (
+            <div className="flex h-11 items-center rounded-full border border-white/80 bg-white/85 text-rose-deep shadow-card">
+              <button type="button" aria-label="上一款" onClick={() => step(-1)} className={arrow}>
+                ‹
+              </button>
+              <span className="min-w-12 text-center text-xs font-medium text-ink-soft tabular-nums">{`${models.indexOf(model) + 1} / ${models.length}`}</span>
+              <button type="button" aria-label="下一款" onClick={() => step(1)} className={arrow}>
+                ›
+              </button>
+            </div>
+          )}
         </div>
 
         {failed ? (
@@ -222,7 +268,7 @@ export default function CollectionPreview({ models, openKey, visits, posterOf, o
       <div ref={frameRef} tabIndex={-1} {...bind} className="cursor-grab touch-pan-y overflow-clip outline-none select-none active:cursor-grabbing">
         <div ref={trackRef} className="relative">
           {NEARBY.map((by) => slot + by).map((at) => (
-            <InfoCard key={at} slot={at} model={modelAt(at)} visits={visits[modelAt(at).key]} active={at === slot} expanded={at === listed} onList={setListed} />
+            <InfoCard key={at} slot={at} model={modelAt(at)} visits={visits[modelAt(at).key]} active={at === slot} expanded={at === listed} onList={setListed} onGo={go} />
           ))}
         </div>
       </div>

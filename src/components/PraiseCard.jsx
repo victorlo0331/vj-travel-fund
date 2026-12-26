@@ -7,7 +7,7 @@ const TONES = {
   withdraw: { falling: ['💸', '🍑', '🧡'], card: 'border-peach to-peach-soft', text: 'text-peach-deep' },
 }
 
-const createFalling = (icons) =>
+export const createFalling = (icons) =>
   Array.from({ length: 16 }, (_, id) => ({
     id,
     icon: icons[id % icons.length],

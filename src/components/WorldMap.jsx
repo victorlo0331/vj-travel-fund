@@ -23,6 +23,11 @@ const TINY = 30
 const DRAG_THRESHOLD = 5
 const MODE_KEY = 'vj_map_mode'
 const NONE = []
+// 模型大頭針的半徑與疊起來的距離（螢幕像素）
+const PIN_SIZE = 21
+const PIN_GAP = 38
+// 有大頭針時最多放大幾倍，夠把上海和蘇州分開
+const PIN_ZOOM = 40
 
 const shapes = feature(world, world.objects.countries).features.filter((shape) => shape.id !== ANTARCTICA)
 const LAND = { type: 'FeatureCollection', features: shapes }
@@ -82,6 +87,13 @@ function homeRotation(stats) {
   const lon = (Math.atan2(y, x) * 180) / Math.PI
   const lat = points.reduce((sum, [, value]) => sum + value, 0) / points.length
   return [-lon, -Math.max(-60, Math.min(60, lat))]
+}
+// 收藏地圖一打開就看著模型最多的國家，模型不會剛好落在畫面兩端
+function busiest(pins, stats) {
+  const counts = {}
+  for (const { code } of pins) if (stats[code]) counts[code] = (counts[code] ?? 0) + 1
+  const [top] = Object.keys(counts).sort((a, b) => counts[b] - counts[a])
+  return top ? { [top]: stats[top] } : stats
 }
 // 點進國家時，把國家轉到畫面中央
 function facing(mode, code) {
@@ -213,7 +225,10 @@ const savedMode = () => {
 
 // stats：各國狀態；focus：特寫中的國家；features／states：該國行政區與每塊的填色狀態；
 // cities：已著色的城市 [{ key, label, state, regions }]；focusCity：要飛躍聚焦的城市 key。
-export default function WorldMap({ stats, selected, focus, features, states, cities, focusCity, onSelect, onOpen, onPrefetch }) {
+// 收藏櫃的地圖模式另外傳入 pins：[{ key, code, at, image, went }]，把模型釘在 at（沒有時為國家中心），
+// 畫面上靠太近的疊成一個並標出數量，放大後自然分開；onPin(疊在一起的 key 清單)；pinned 為選中的 key；
+// labelOf(國家) 與 title 取代「存錢中／已出發」的說明文字。
+export default function WorldMap({ stats, selected, focus, features, states, cities, focusCity, onSelect, onOpen, onPrefetch, pins = NONE, pinned = NONE, onPin, labelOf, title }) {
   const svgRef = useRef(null)
   // 地圖框（含右下角按鈕與切換膠囊），滾輪在這個範圍內都用來縮放地圖
   const frameRef = useRef(null)
@@ -223,7 +238,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   const [tip, setTip] = useState(null)
   const [picked, setPicked] = useState(null)
   const [mode, setMode] = useState(savedMode)
-  const [home] = useState(() => homeRotation(stats))
+  const [home] = useState(() => homeRotation(pins.length ? busiest(pins, stats) : stats))
 
   // 旋轉角度與相機。動畫與手勢都直接更新 ref，再同步到畫面
   const [rotation, setRotationState] = useState(() => (mode === 'globe' ? home : [home[0], 0]))
@@ -328,7 +343,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
     setCamera(worldCamera(next))
   }
 
-  // 縮放：世界全景為預設的 1～8 倍，國家特寫為國家全貌的 0.6～40 倍
+  // 縮放：世界全景為預設的 1～8 倍（收藏地圖 40 倍），國家特寫為國家全貌的 0.6～40 倍
   const limitRef = useRef(base)
   useEffect(() => {
     limitRef.current = base
@@ -339,7 +354,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   }
   function zoomAround(current, factor) {
     const limit = limitRef.current
-    const [low, high] = zoomed ? [limit.k * 0.6, limit.k * 40] : [limit.k, limit.k * 8]
+    const [low, high] = zoomed ? [limit.k * 0.6, limit.k * 40] : [limit.k, limit.k * (pins.length ? PIN_ZOOM : 8)]
     const k = Math.min(high, Math.max(low, current.k * factor))
     const ratio = k / current.k
     const [px, py] = zoomCenter()
@@ -441,7 +456,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
   const interactive = (country) => ({
     role: 'button',
     tabIndex: zoomed ? -1 : 0,
-    'aria-label': `${country.name}，${stats[country.code].departed ? (stats[country.code].saving ? '已出發，正在存錢準備再次出發' : '已出發') : '存錢中'}，放大查看城市`,
+    'aria-label': labelOf?.(country) ?? `${country.name}，${stats[country.code].departed ? (stats[country.code].saving ? '已出發，正在存錢準備再次出發' : '已出發') : '存錢中'}，放大查看城市`,
     className: `cursor-pointer outline-none transition-opacity hover:opacity-80 focus-visible:stroke-ink ${fillOf(stats[country.code])} ${breathing(stats[country.code], zoomed)}`,
     onClick: () => onOpen(country.code),
     onPointerEnter: (event) => {
@@ -498,6 +513,39 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
         return [{ ...city, at: project(camera, main.center) }]
       })
     : []
+  const [width, setWidth] = useState(VIEW_WIDTH)
+  useEffect(() => {
+    if (!pins.length) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width || VIEW_WIDTH))
+    observer.observe(svgRef.current)
+    return () => observer.disconnect()
+  }, [pins.length > 0])
+  // 模型大頭針的大小以螢幕像素為準，手機上才不會縮得看不清楚
+  const unit = VIEW_WIDTH / width
+  const groups = []
+  for (const pin of zoomed ? NONE : pins) {
+    const place = pin.at ?? CENTERS.get(pin.code)
+    if (!place || !visible(place)) continue
+    const at = project(camera, projection(place))
+    const near = groups.find((group) => Math.hypot(group.at[0] - at[0], group.at[1] - at[1]) < PIN_GAP * unit)
+    if (near) near.pins.push(pin)
+    else groups.push({ at, pins: [pin] })
+  }
+  // 點疊在一起的大頭針：轉過去並放大到剛好看得到這幾個地方，自然分開
+  function pickPins(stack) {
+    onPin(stack.map((pin) => pin.key))
+    const places = stack.map((pin) => pin.at ?? CENTERS.get(pin.code))
+    if (places.every((place) => geoDistance(place, places[0]) < 0.002)) return
+    const [lon, lat] = geoCentroid({ type: 'MultiPoint', coordinates: places })
+    const toRotation = globe ? [-lon, -lat] : [-lon, 0]
+    const points = places.map(makeProjection(mode, toRotation))
+    const span = (axis) => [Math.min(...points.map((point) => point[axis])), Math.max(...points.map((point) => point[axis]))]
+    const [x0, x1] = span(0)
+    const [y0, y1] = span(1)
+    const [cx, cy] = zoomCenter()
+    const k = Math.max(cameraRef.current.k, Math.min(limitRef.current.k * PIN_ZOOM, (VIEW_WIDTH * 0.5) / Math.max(x1 - x0, 0.05), (VIEW_HEIGHT * 0.4) / Math.max(y1 - y0, 0.05)))
+    animate({ camera: contain({ k, x: cx - (k * (x0 + x1)) / 2, y: cy - (k * (y0 + y1)) / 2 }), rotation: toRotation })
+  }
   const pickedRegion = picked !== null && layerOn ? geometry[picked] : null
   const dimmed = (country) => zoomed && country?.code !== focus
   const controls = [
@@ -518,7 +566,7 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
         className={`block size-full select-none ${grabbing ? 'touch-none' : 'touch-pan-y'} cursor-grab active:cursor-grabbing`}
         role="group"
         aria-label={
-          zoomed
+          title ? title : zoomed
             ? '城市與行政區地圖，可以拖曳或縮放查看細節'
             : `世界${globe ? '地球儀' : '地圖'}，點亮的是你們存過錢或去過的國家，光點是去過的城市；拖曳可以轉動視角，點一下國家可以放大查看城市`
         }
@@ -667,6 +715,36 @@ export default function WorldMap({ stats, selected, focus, features, states, cit
                 </g>
               )
             })}
+        {/* 收藏的模型：白底圓形大頭針，外框分去過（莓果紅）與還在計畫（琥珀金） */}
+        {groups.map(({ at: [x, y], pins: stack }) => {
+          const went = stack.some((pin) => pin.went)
+          const active = stack.some((pin) => pinned.includes(pin.key))
+          return (
+            <g
+              key={stack[0].key}
+              transform={`translate(${x} ${y}) scale(${unit})`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${stack[0].label}${stack.length > 1 ? `等 ${stack.length} 款模型` : ''}，${went ? '去過' : '計畫中'}`}
+              aria-pressed={active}
+              className="group cursor-pointer outline-none"
+              onClick={() => pickPins(stack)}
+              onKeyDown={activate(() => pickPins(stack))}
+            >
+              <circle r={PIN_SIZE + 3} className="fill-white/90" />
+              <circle r={PIN_SIZE} strokeWidth={active ? 3.5 : 2} className={`fill-white group-focus-visible:stroke-ink ${went ? 'stroke-map-departed' : 'stroke-map-saving'}`} />
+              <image href={stack[0].image} x={-PIN_SIZE + 2} y={-PIN_SIZE + 2} width={PIN_SIZE * 2 - 4} height={PIN_SIZE * 2 - 4} />
+              {stack.length > 1 && (
+                <g transform={`translate(${PIN_SIZE * 0.72} ${-PIN_SIZE * 0.72})`}>
+                  <circle r="9" strokeWidth="1.5" className="fill-rose-deep stroke-white" />
+                  <text textAnchor="middle" dominantBaseline="central" fontSize="10.5" fontWeight="700" className="fill-white">
+                    {stack.length}
+                  </text>
+                </g>
+              )}
+            </g>
+          )
+        })}
       </svg>
       {/* 微型城市的毛玻璃名牌 */}
       {tiny.map(({ key, label, state, at: [x, y] }) => (
