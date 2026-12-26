@@ -230,7 +230,7 @@ export default function Dashboard({ user, role }) {
     key !== 'home' ? (
       <LazyPage>
         {key === 'tasks' ? (
-          <TripTasks role={role} goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
+          <TripTasks role={role} can={can} goals={fund.goals} spans={spans} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onGoHome={goHome} />
         ) : key === 'collection' ? (
           <CollectionCabinet goals={fund.goals} />
         ) : (
