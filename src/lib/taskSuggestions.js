@@ -1,12 +1,13 @@
 import { sameCity } from './cities.js'
 import { countryOfAirport, flightOf, splitDateTime, tripDateOf } from './flights.js'
-import { cityOfDay, dayCountOf, hasPoint, isLuggagePickup, isSight, placesOfDay, stayChanges, stayOfDay } from './itinerary.js'
+import { ENTRY_KEY, ENTRY_TITLE, coveredByEntry, entryReminders } from './entryTasks.js'
+import { cityOfDay, dayCountOf, hasPoint, isLuggagePickup, isSameStay, isSight, placesOfDay, stayChanges, stayOfDay } from './itinerary.js'
 import { isPlaceholderStop } from './requests.js'
-import { MAX_ADDRESS, MAX_ITEM_NAME, MAX_ITEM_NOTE, MAX_TASK_ITEMS } from './tripTasks.js'
+import { MAX_ADDRESS, MAX_ITEM_NAME, MAX_ITEM_NOTE, MAX_TASK_ITEMS, signatureOf } from './tripTasks.js'
 
 // 依行程一鍵建立行前任務：從航班、住宿、城市與每天的行程卡片在本地推算，不使用 AI。
 // 規定會變動的內容（證件、行動電源、預約）查證於 2026-12；沒有把握的一律寫「先查官方公告」，不寫死票價與日期。
-// 細項 id 由來源決定（auto_…），再按一次時只會列出還沒加入的項目。
+// 細項 id 由來源決定（auto_…），再按一次時只會列出還沒加入的項目，以及行程改過後要更新或已經用不到的項目。
 
 const TICKETED =
   /迪士尼|迪斯尼|disney|環球影城|环球影城|樂園|乐园|拙政園|拙政园|留園|留园|獅子林|狮子林|豫園|豫园|園林|园林|動物園|动物园|水族|海洋公園|博物|美術館|美术馆|科技館|科技馆|紀念館|纪念馆|展覽|展览|寺|塔|神社|故宮|故宫|城堡|觀景|观景|展望台|東方明珠|东方明珠|中心大廈|中心大厦|環球金融|环球金融|遊船|游船|搖櫓|摇橹|纜車|缆车|劇場|剧场|劇院|剧院|音樂會|演出|museum|tower|castle/i
@@ -21,7 +22,7 @@ const SPECIALTIES = {
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
 function item(source, name, { note = '', address } = {}) {
-  return {
+  const task = {
     id: `auto_${source}`,
     name: cut(name, MAX_ITEM_NAME),
     note: cut(note, MAX_ITEM_NOTE),
@@ -29,6 +30,7 @@ function item(source, name, { note = '', address } = {}) {
     owner: 'shared',
     done: false,
   }
+  return { ...task, auto: signatureOf(task) }
 }
 
 function flightTask(flight, label) {
@@ -39,31 +41,39 @@ function flightTask(flight, label) {
 }
 
 function documents(items, days, country) {
-  const list = [
-    country === 'CN'
-      ? item('permit', '檢查兩人的台胞證效期', { note: '入境要用效期內的台胞證；過期要重辦，旅行社代辦約需 7～10 個工作天。護照也一起帶著。' })
-      : item('passport', '檢查兩人的護照效期與入境規定', { note: '是否需要簽證、電子許可或線上申報，先查目的地的官方公告。' }),
-  ]
+  const list = []
+  if (country === 'CN')
+    list.push(item('permit', '檢查兩人的台胞證效期', { note: '入境要用效期內的台胞證；過期要重辦，旅行社代辦約需 7～10 個工作天。護照也一起帶著。' }))
+  else if (country !== 'TW') list.push(item('passport', '檢查兩人的護照效期與入境規定', { note: '是否需要簽證、電子許可或線上申報，先查目的地的官方公告。' }))
   const out = flightOf(items, 'out')
   const back = flightOf(items, 'back')
   if (out) list.push(flightTask(out, '去程'))
   if (back) list.push(flightTask(back, '回程'))
   if (!out || !back) list.push(item('book_flight', out ? '確認回程機票' : back ? '確認去程機票' : '確認來回機票'))
 
-  // 最後一天不過夜
+  // 最後一天不過夜；同一家飯店分成好幾晚設定時只列一項
+  const booked = [] // [{ stay, runs: [{ day, nights }] }]
   for (let day = 1; day < days; day += 1) {
     const { stay, carried } = stayOfDay(items, day)
     if (carried) continue
     if (!stay) list.push(item(`stay_day_${day}`, `訂好 Day ${day} 的住宿`, { note: cityOfDay(items, day) }))
     else if (stay.pending) list.push(item(`stay_${stay.id}`, `確認 Day ${day} 的住宿`, { note: [cityOfDay(items, day), stay.note].filter(Boolean).join(' · ') }))
-    else
-      list.push(
-        item(`stay_${stay.id}`, `存好訂房確認：${stay.name}`, {
-          note: `Day ${day} 入住${stay.nights > 1 ? `，連住 ${stay.nights} 晚` : ''}`,
-          address: stay.address,
-        }),
-      )
+    else {
+      const nights = stay.nights > 1 ? stay.nights : 1
+      const same = booked.find((other) => isSameStay(other.stay, stay))
+      const last = same?.runs.at(-1)
+      if (!same) booked.push({ stay, runs: [{ day, nights }] })
+      else if (last.day + last.nights === day) last.nights += nights
+      else same.runs.push({ day, nights })
+    }
   }
+  for (const { stay, runs } of booked)
+    list.push(
+      item(`stay_${stay.id}`, `存好訂房確認：${stay.name}`, {
+        note: runs.map(({ day, nights }) => `Day ${day} 入住${nights > 1 ? `，連住 ${nights} 晚` : ''}`).join('；'),
+        address: stay.address,
+      }),
+    )
   for (let day = 2; day <= days; day += 1) {
     const from = cityOfDay(items, day - 1)
     const to = cityOfDay(items, day)
@@ -147,6 +157,11 @@ export function suggestTaskCards(goal, items) {
   return [
     { key: 'documents', title: '🛂 證件與訂位', items: documents(items, days, country) },
     {
+      key: ENTRY_KEY,
+      title: ENTRY_TITLE,
+      items: entryReminders(country).map(({ id, name, note }) => item(id.slice(5), name, { note })),
+    },
+    {
       key: 'tickets',
       title: '🎫 門票與預約',
       items: spots
@@ -174,20 +189,63 @@ export function suggestTaskCards(goal, items) {
       title: '📸 兩人必拍',
       items: spots.map((place) => item(`photo_${place.id}`, `${place.name}合照`, { note: dayNote(place), address: place.address })),
     },
-  ]
-    .map((card) => ({ ...card, items: card.items.slice(0, MAX_TASK_ITEMS) }))
-    .filter((card) => card.items.length > 0)
+  ].filter((card) => card.items.length > 0)
 }
 
 // 每趟旅程的每張自動卡片固定用同一個文件 id，兩人同時按也不會重複建立
 export const suggestedCardId = (goalId, key) => `${goalId}_auto_${key}`
 
+const savedItems = (goalId, key, cards) => cards.find((card) => card.id === suggestedCardId(goalId, key))?.items ?? []
+
 // 去掉已經加入的細項；卡片放不下的也不列出
-export const newSuggestions = (goalId, suggestions, cards) =>
-  suggestions
+export function newSuggestions(goalId, suggestions, cards) {
+  const entry = savedItems(goalId, ENTRY_KEY, cards)
+  const covered = coveredByEntry(entry)
+  // 入境卡片已經有 AI 或自己寫的內容時，不再補內建的提醒
+  const ownEntry = entry.some(({ id }) => !id.startsWith('auto_'))
+  return suggestions
+    .filter(({ key }) => key !== ENTRY_KEY || !ownEntry)
     .map((suggestion) => {
-      const saved = cards.find((card) => card.id === suggestedCardId(goalId, suggestion.key))?.items ?? []
-      const items = suggestion.items.filter(({ id }) => !saved.some((other) => other.id === id)).slice(0, MAX_TASK_ITEMS - saved.length)
+      const saved = savedItems(goalId, suggestion.key, cards)
+      const items = suggestion.items.filter(({ id }) => !covered.has(id) && !saved.some((other) => other.id === id)).slice(0, Math.max(0, MAX_TASK_ITEMS - saved.length))
       return { ...suggestion, items }
     })
     .filter((suggestion) => suggestion.items.length > 0)
+}
+
+// 使用者決定保留「行程裡已經沒有」的細項時記下的標記，之後不再詢問
+export const KEPT = '-'
+
+const NIGHTS = 'Day \\d+ 入住(，連住 \\d+ 晚)?'
+const STAY_NOTE = new RegExp(`^${NIGHTS}(；${NIGHTS})*$`)
+const isStayTask = (item) => item.name.startsWith('存好訂房確認：') && STAY_NOTE.test(item.note ?? '')
+const sameButDay = (a, b) => (a ?? '').replace(/Day \d+/, '') === (b ?? '').replace(/Day \d+/, '')
+
+// 使用者沒有改過的細項才預先勾選。舊資料沒有記下當時的文字，只有看得出和自動產生的格式完全一樣時才算
+function isUntouched(item, suggested) {
+  if (item.auto) return item.auto === signatureOf(item)
+  if (isStayTask(item)) return true
+  if (!suggested) return /^確認(來回|回程|去程)機票$/.test(item.name) && !item.note
+  if (item.id.startsWith('auto_flight_')) {
+    const route = suggested.note.split(' · ').at(-1)
+    return /^存好[去回]程機票( [A-Z0-9]+)?$/.test(item.name) && /^(\d\d\/\d\d( \d\d:\d\d)? 起飛)?( · )?$/.test((item.note ?? '').replace(route, ''))
+  }
+  return item.name === suggested.name && (item.address ?? '') === suggested.address && sameButDay(item.note, suggested.note)
+}
+
+// 已經加入、但和現在的行程對不上的細項 [{ key, item, next?, untouched }]：
+// 有 next 的是內容要更新，沒有 next 的是行程裡已經沒有。還沒排天數時不比對，避免把全部當成用不到
+export function staleTasks(goalId, suggestions, cards, items) {
+  if (dayCountOf(items) === 0) return []
+  const keys = ['documents', ENTRY_KEY, 'tickets', 'essentials', 'luggage', 'food', 'photos']
+  return keys.flatMap((key) => {
+    const suggested = suggestions.find((card) => card.key === key)?.items ?? []
+    return savedItems(goalId, key, cards).flatMap((item) => {
+      if (!item.id.startsWith('auto_')) return []
+      const next = suggested.find(({ id }) => id === item.id)
+      if (!next) return item.auto === KEPT || key === ENTRY_KEY ? [] : [{ key, item, untouched: isUntouched(item) && !item.done }]
+      const signature = signatureOf(next)
+      return signatureOf(item) === signature || item.auto === signature ? [] : [{ key, item, next, untouched: isUntouched(item, next) }]
+    })
+  })
+}

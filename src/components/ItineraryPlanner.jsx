@@ -96,6 +96,7 @@ import {
   arrivalPlan,
   countryOfAirport,
   departurePlan,
+  flightConflict,
   flightLabel,
   flightOf,
   splitDateTime,
@@ -202,7 +203,7 @@ function flightBrief(flight) {
   return [no, (day || time) && `${day}${time || '--:--'} 起飛`].filter(Boolean).join(' · ')
 }
 
-// 航班卡片右上角：打開航班設定與入境備忘錄
+// 航班卡片右上角：打開航班設定
 function FlightToggle({ open, onToggle, text }) {
   return (
     <button
@@ -223,7 +224,7 @@ function ArrivalCard({ flight, plan, first, mode, panel, onToggle }) {
       icon="🛬"
       title={`航班抵達 ${plan.arrive}${flight.to ? ` · ${flight.to}` : ''}${flight.toTerminal ? ` T${flight.toTerminal}` : ''}`}
       tone={KIND_CARD.transport}
-      action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="入境備忘 / 航班" />}
+      action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="航班" />}
     >
       {brief && <p className="font-medium text-ink tabular-nums">✈️ {brief}</p>}
       <p className="tabular-nums">
@@ -251,11 +252,11 @@ function DepartureCard({ flight, plan, from, airport, estimated, engine, mode, t
       action={<FlightToggle open={Boolean(panel)} onToggle={onToggle} text="航班" />}
     >
       <p>
-        建議最晚 <strong className="text-base text-rose-deeper tabular-nums">{plan.leave}</strong> 出發
+        建議最晚 <strong className="text-base text-rose-deeper tabular-nums">{plan.leaveText}</strong> 出發
       </p>
       <p className="tabular-nums">
         {ride ? RIDE_TYPES[ride.type].icon : TRAVEL_MODES[mode].icon} 往機場{estimated ? formatMinutes(plan.transfer) : `約 ${plan.transfer} 分鐘（定位完成後重新估算）`} → 🧳 起飛前 2.5～3
-        小時抵達、{plan.checkIn} 前報到 → ✈️ {plan.depart} 起飛
+        小時抵達、{plan.checkInText} 前報到 → ✈️ {plan.depart} 起飛
         {flight.no && ` · ${[flight.airline, flight.no].filter(Boolean).join(' ')}`}
       </p>
       {onRide && <LegRide ride={ride} stale={from?.rideOut} onSave={onRide} />}
@@ -385,13 +386,7 @@ function HotelStopAdder({ items, day, stays, onRun }) {
 }
 
 // 太早或太晚、可能和航班衝突的行程卡片
-function flightWarning(place, arrival, departure) {
-  const start = timeToMinutes(place.time)
-  if (start === null) return ''
-  if (arrival && start < timeToMinutes(arrival.ready)) return `早於 ${arrival.ready} 可開始行程的時間`
-  if (departure && start + (place.duration ?? 0) > timeToMinutes(departure.leave)) return `可能趕不上飛機，${departure.leave} 前要出發往機場`
-  return ''
-}
+const flightWarning = (place, plans) => flightConflict({ time: place.time, duration: place.duration, airport: isAirportStop(place) }, plans)
 
 // 'YYYY-MM-DD' → '4/16（五）'
 const dateLabel = (date) => {
@@ -1847,7 +1842,7 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
     try {
       const result = await planSchedule({ text, items }, { goal, engine })
       setPlan(result)
-      // 文字裡有航班：立刻同步到「航班與入境資訊」，Day 1 與最後一天的時間跟著更新
+      // 文字裡有航班：立刻同步到航班卡片，Day 1 與最後一天的時間跟著更新
       if (result.flights && (await onFlights(result.flights))) setSynced(result.flights)
     } finally {
       generating.current = false
@@ -1948,19 +1943,19 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
           )}
           {synced && (
             <div className="rounded-xl bg-linear-to-r from-blush-50 to-amber-soft/60 px-3 py-2 text-xs leading-relaxed text-rose-deeper">
-              <p className="font-bold">✈️ 已偵測到航班，已同步到航班與入境資訊</p>
+              <p className="font-bold">✈️ 已偵測到航班，已同步到航班卡片</p>
               {synced.out && (
                 <p className="break-words">
                   去程 {flightLabel(synced.out)} · {splitDateTime(synced.out.arrive).date.slice(5).replace('-', '/')} {splitDateTime(synced.out.arrive).time}{' '}
                   抵達
-                  {arrivalPlan(synced.out) && `，Day 1 約 ${arrivalPlan(synced.out).ready} 可開始行程`}
+                  {arrivalPlan(synced.out) && `，Day 1 約 ${arrivalPlan(synced.out).overnight ? '隔天 ' : ''}${arrivalPlan(synced.out).ready} 可開始行程`}
                 </p>
               )}
               {synced.back && (
                 <p className="break-words">
                   回程 {flightLabel(synced.back)} · {splitDateTime(synced.back.depart).date.slice(5).replace('-', '/')} {splitDateTime(synced.back.depart).time}{' '}
                   起飛
-                  {departurePlan(synced.back) && `，最後一天最晚 ${departurePlan(synced.back).leave} 出發往機場`}
+                  {departurePlan(synced.back) && `，最後一天最晚 ${departurePlan(synced.back).leaveText} 出發往機場`}
                 </p>
               )}
             </div>
@@ -2035,8 +2030,8 @@ function AiSchedule({ goal, engine, items, scheduled, open, onOpen, onApply, onF
 const askKey = (stop) => `${stop.id}|${stop.name}|${stop.city ?? ''}|${stop.address ?? ''}`
 
 // guideSlot：旅行頁在旅程標題下方預留的位置，3D 導覽框以 portal 畫在那裡（行程規劃器卡片外面）
-// guideSlot：導覽框與天數列的位置；aiSlot：分頁列最右邊「✨ AI 排程」按鈕的位置；aiPanelSlot：分頁列正下方，AI 排程面板展開的位置；visible 為 false 代表正在看其他分頁，onShow 切回行程規劃
-export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, aiPanelSlot, visible, onShow }) {
+// guideSlot：導覽框與天數列的位置；aiSlot：分頁列最右邊「✨ AI 排程」按鈕的位置；aiPanelSlot：分頁列正下方，AI 排程面板展開的位置；visible 為 false 代表正在看其他分頁，onShow 切回行程規劃、onShowTasks 切到行前任務
+export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, aiPanelSlot, visible, onShow, onShowTasks }) {
   const { offline } = useOffline()
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -2113,7 +2108,7 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
   const mode = TRAVEL_MODES[data?.mode] ? data.mode : DEFAULT_MODE
   // 地圖依地區自動決定：中國一律高德，其他一律 Google 地圖（不提供手動切換）
   const engine = autoEngine(goal.countryCode)
-  // 航班設定與入境備忘錄展開的位置：'top'（還沒有航班時的設定條）、'arrival'、'departure'；null 為收合
+  // 航班設定展開的位置：'top'（還沒有航班時的設定條）、'arrival'、'departure'；null 為收合
   const [flightAt, setFlightAt] = useState(null)
   const cities = goal.cities ?? []
   const places = useMemo(() => placesOfDay(items, day), [items, day])
@@ -2203,6 +2198,12 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
   const lastStop = shown.at(-1) ?? home
   const toAirport = airportBack && lastStop ? estimateLeg(lastStop, airportBack, mode, roadKm(lastStop, airportBack)) : null
   const departure = lastDay ? departurePlan(backFlight, toAirport?.minutes ?? DEPARTURE_BUFFER.transfer) : null
+  // 隔天凌晨就起飛：前一天晚上就要去機場，從這天的最後一站（沒有時為住宿）估算車程
+  const nextDayFlight = day === dayCount - 1 && backFlight ? departurePlan(backFlight) : null
+  const evePoint = airportPoints[backQuery]
+  const eveLeg = nextDayFlight && evePoint && lastStop ? estimateLeg(lastStop, { id: backFlight.id, air: 'back', ...evePoint }, mode, roadKm(lastStop, evePoint)) : null
+  const evePlan = nextDayFlight && departurePlan(backFlight, eveLeg?.minutes ?? DEPARTURE_BUFFER.transfer)
+  const eve = evePlan?.previousDay ? evePlan : null
   // 可能還帶著大件行李的卡片（落地、換飯店、回程日沒有先寄放）
   const arriving = Boolean(arrival)
   const departing = Boolean(departure)
@@ -2497,11 +2498,19 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
       if (!isAirportStop(last)) {
         const place = airport(backFlight, backFlight.from, backFlight.fromTerminal, 'back')
         const leg = legOf(last, place)
-        const leave = departurePlan(backFlight, leg?.minutes ?? DEPARTURE_BUFFER.transfer)?.leave
+        const leave = departurePlan(backFlight, leg?.minutes ?? DEPARTURE_BUFFER.transfer)?.leaveText
         stops.push({ id: place.id, place, from: last, leg, fixed: true, note: leave && `最晚 ${leave} 出發往機場` })
       }
     } else if (tonight && !tonight.pending && !endsAtStayOn(items, list, tonight))
       stops.push({ id: `${tonight.id}#end`, place: tonight, from: last, leg: legOf(last, tonight), fixed: true, note: '回今晚的住宿' })
+    // 隔天凌晨起飛：今晚就要去機場
+    if (todayDay === dayCount - 1 && backFlight?.from) {
+      const place = airport(backFlight, backFlight.from, backFlight.fromTerminal, 'back')
+      const from = stops.at(-1).place
+      const leg = legOf(from, place)
+      const plan = departurePlan(backFlight, leg?.minutes ?? DEPARTURE_BUFFER.transfer)
+      if (plan?.previousDay && !isAirportStop(last)) stops.push({ id: place.id, place, from, leg, fixed: true, note: `今晚 ${plan.leave} 前出發往機場，${plan.depart} 起飛` })
+    }
     return stops
   }, [items, todayDay, dayCount, outFlight, backFlight, airportPoints, mode, roads])
 
@@ -2624,18 +2633,16 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
     { minutes: 0, legs: 0, maxKm: 0, straight: false },
   )
 
-  // 航班與入境資訊：有航班時摘要併進 Day 1「航班抵達」與最後一天「出發前往機場」卡片，點卡片上的按鈕才在卡片下方展開
+  // 航班資訊：有航班時摘要併進 Day 1「航班抵達」與最後一天「出發前往機場」卡片，點卡片上的按鈕才在卡片下方展開
   const hasFlights = Boolean(outFlight || backFlight)
   const flightPanel = (at) => {
     const open = flightAt === at || (at === 'top' && flightAt && !hasFlights)
     if (at !== 'top' && !open) return null
     return (
       <FlightPanel
-        goal={goal}
-        engine={engine}
         items={items}
         onRun={run}
-        renderReason={(result) => <ReasonBox result={result} />}
+        onTasks={onShowTasks}
         open={Boolean(open)}
         onOpen={(value) => setFlightAt(value ? at : null)}
         bare={at === 'top' && hasFlights && !open}
@@ -2892,7 +2899,7 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
                           dayCity={cityOfDay(items, day)}
                           active={activeId === place.id}
                           status={locate[place.id]}
-                          warning={flightWarning(place, arrival, departure)}
+                          warning={flightWarning(place, { arrival, departure, eve })}
                           carrying={carrying.has(place.id)}
                           date={date}
                           located={shown[index]}
@@ -2986,6 +2993,15 @@ export default function ItineraryPlanner({ goal, nextSlot, guideSlot, aiSlot, ai
 
                 <FoodExplorer key={day} goal={goal} engine={engine} items={items} day={day} onRun={run} />
 
+                {eve && (
+                  <FlightStep icon="🌙" title="今晚就要出發去機場" tone={KIND_CARD.transport}>
+                    <p>
+                      回程隔天凌晨 {eve.depart} 起飛，建議今晚 <strong className="text-base text-rose-deeper tabular-nums">{eve.leave}</strong> 前出發，
+                      {eve.checkInAt < 0 ? '' : '隔天 '}
+                      {eve.checkIn} 前報到。
+                    </p>
+                  </FlightStep>
+                )}
                 {departure && (
                   <DepartureCard
                     flight={backFlight}

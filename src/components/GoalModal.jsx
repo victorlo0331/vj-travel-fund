@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { addGoal, updateGoal } from '../services/fund.js'
 import { formatMoney } from '../lib/format.js'
+import { flightDateOf } from '../lib/flights.js'
 import { sumSubItems } from '../lib/fund.js'
+import { readCopy } from '../lib/offline.js'
 import { useSubmit } from '../lib/useSubmit.js'
 import { AmountInput, Field, FormFooter, NotesInput } from './FormParts.jsx'
 import CityField from './CityField.jsx'
@@ -20,6 +22,9 @@ export default function GoalModal({ goal, repayments, onClose }) {
   const [countryCode, setCountryCode] = useState(goal?.countryCode ?? '')
   const [cities, setCities] = useState(goal?.cities ?? [])
   const { busy, error, setError, run } = useSubmit(onClose)
+
+  // 去程航班的日期（這台裝置存下的行程）；和出發日不同時提醒
+  const [flightDate] = useState(() => (goal ? flightDateOf(readCopy(`trip_${goal.id}`)?.data.items ?? []) : ''))
 
   // 換了國家，原本選的城市就不適用了
   function changeCountry(code) {
@@ -84,6 +89,17 @@ export default function GoalModal({ goal, repayments, onClose }) {
             onChange={(event) => setDepartureDate(event.target.value)}
           />
         </Field>
+        {flightDate && flightDate !== departureDate && (
+          <p className="-mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-amber-deep">
+            <span>
+              去程航班是 {flightDate.replaceAll('-', '/')}
+              {departureDate && '，和出發日不同'}
+            </span>
+            <button type="button" className="min-h-9 rounded-full bg-amber-soft px-3 font-medium" onClick={() => setDepartureDate(flightDate)}>
+              用航班日期
+            </button>
+          </p>
+        )}
         <Field label="旅遊小筆記（選填）">
           <NotesInput rows={4} value={notes} onChange={setNotes} />
         </Field>

@@ -11,7 +11,6 @@ import {
   flightLabel,
   flightOf,
   cleanBookingText,
-  guideOf,
   isMetaItem,
   isValidFlight,
   parseBooking,
@@ -189,10 +188,9 @@ const SCHEDULE_SCHEMA = {
         required: ['day', 'city', 'stay', 'stops', 'hiddenGems', 'travelToAirport'],
       },
     },
-    entryGuide: { type: 'array', description: '入境與通關備忘錄，固定三組', items: GUIDE_SECTION },
     detectedFlights: DETECTED_FLIGHTS,
   },
-  required: ['summary', 'days', 'entryGuide', 'detectedFlights'],
+  required: ['summary', 'days', 'detectedFlights'],
 }
 
 function tripContext(goal, engine) {
@@ -229,13 +227,13 @@ function flightContext(items) {
   return [
     out ? `去程航班：${flightLabel(out)}${out.toTerminal ? ` T${out.toTerminal}` : ''}，${splitDateTime(out.arrive).date} ${arrival?.arrive ?? ''} 抵達。` : '',
     arrival
-      ? `Day 1 入境領行李與進市區後，最早 ${arrival.ready} 才能開始行程；Day 1 的第一站時間不可早於 ${arrival.ready}，並以入住或順路的輕鬆行程為主。`
+      ? `Day 1 入境領行李與進市區後，最早 ${arrival.overnight ? '隔天 ' : ''}${arrival.ready} 才能開始行程；${arrival.overnight ? 'Day 1 只安排入住，不要排任何景點或餐廳，行程從 Day 2 開始。' : `Day 1 的第一站時間不可早於 ${arrival.ready}，並以入住或順路的輕鬆行程為主。`}`
       : '',
     back
       ? `回程航班：${flightLabel(back)}${back.fromTerminal ? ` T${back.fromTerminal}` : ''}，${splitDateTime(back.depart).date} ${departure?.depart ?? ''} 起飛。`
       : '',
     departure
-      ? `最後一天國際線需提前 ${DEPARTURE_BUFFER.checkIn / 60} 小時報到，最晚 ${departure.leave} 出發往機場；最後一天的行程必須在 ${departure.leave} 前結束，不要排超時的景點。`
+      ? `最後一天國際線需提前 ${DEPARTURE_BUFFER.checkIn / 60} 小時報到，最晚 ${departure.leaveText} 出發往機場；${departure.previousDay ? `最後一天不要排任何行程，前一天的行程必須在 ${departure.leave} 前結束。` : `最後一天的行程必須在 ${departure.leave} 前結束，不要排超時的景點。`}`
       : '',
   ]
     .filter(Boolean)
@@ -317,7 +315,6 @@ function schedulePrompt({ goal, engine, places, dayCount, items, requests = [] }
       ? `- Day 1 的日期是 ${tripDateOf(items, 1, goal.departureDate)}（${weekdayOf(tripDateOf(items, 1, goal.departureDate))}），之後每天加一天，判斷公休日時以此為準。`
       : '',
     transitRules(goal.countryCode),
-    '- entryGuide：依目的地與航班，列出入境與通關備忘錄三組（🛂 必備證件與申報，例如台胞證、Visit Japan Web、入境卡；🧳 隨身／託運與海關禁忌，例如行動電源須隨身且容量標示清楚、中國大陸安檢對 3C 標示的規定、肉類蔬果禁帶；🚇 落地首站交通與當地必備，例如抵達機場的機場快線／磁浮轉乘、支付寶／微信或交通卡準備），每組 3～5 項。旅客從台灣出發。',
     ...RULES,
   ]
     .filter(Boolean)
@@ -376,7 +373,7 @@ function cleanSchedule(plan) {
       toAirport: MODES.includes(day?.travelToAirport?.mode) ? { mode: day.travelToAirport.mode, transit: cleanTransit(day.travelToAirport) } : null,
     }))
     .filter((day) => day.stops.length || day.stay)
-  return { summary: clip(plan?.summary, 200), days, entryGuide: cleanGuide(plan?.entryGuide) }
+  return { summary: clip(plan?.summary, 200), days }
 }
 
 let modelPromise = null
@@ -694,6 +691,14 @@ function localSchedule(places, goal, dayCount = 0, items = []) {
   while (days.length < dayCount) days.push({ day: days.length + 1, city: days[0]?.city ?? '', stayPlace: days[0]?.stayPlace ?? null, stops: [] })
   if (!days.length && places.some(special)) days.push({ day: 1, city: goal.cities?.[0] ?? '', stayPlace: null, stops: [] })
 
+  // 深夜抵達的第一天、凌晨起飛的最後一天排不了行程，移到相鄰的那天
+  const shift = (from, to) => {
+    to.stops = routeOrder(to.morning ?? to.stayPlace, [...from.stops, ...to.stops])
+    from.stops = []
+  }
+  if (days.length > 1 && arrivalPlan(flightOf(items, 'out'))?.overnight) shift(days[0], days[1])
+  if (days.length > 2 && departurePlan(flightOf(items, 'back'))?.previousDay) shift(days.at(-1), days.at(-2))
+
   // 機場與行李卡片放回合理的位置
   const last = days.length
   const dayOf = (place, fallback) => (place.day >= 1 && place.day <= last ? place.day : fallback)
@@ -710,7 +715,7 @@ function localSchedule(places, goal, dayCount = 0, items = []) {
   const arrival = arrivalPlan(outFlight)
   return {
     summary: days.length
-      ? `先依城市分成 ${days.length} 天，每天從住宿出發串成最順路的順序，並依路網估算補上時間；之後可以再用「🪄 本日順路最佳化」細調。`
+      ? `先依城市分成 ${days.length} 天，每天從住宿出發串成最順路的順序，並依路網估算補上時間。`
       : '',
     days: days.map(({ day, city, stayPlace, morning, stops }) => {
       const { arrive, drop, pickup, leave } = lists[day - 1]
@@ -919,10 +924,9 @@ function draftOf(items, plan) {
     }
   }
   const leftovers = sources.filter((item) => !used.has(item.id) && !item.day)
-  // 航班保留；AI 有產生入境備忘錄、而且還沒有備忘錄時一併加入（已有的勾選紀錄不覆蓋）
+  // 航班（與還沒搬到行前任務的舊備忘錄）保留
   const meta = items.filter(isMetaItem).map((item) => (backFlight && item.id === backFlight.id ? backFlight : item))
-  const guide = !guideOf(items) && plan.entryGuide?.length ? [{ id: newStopId(), kind: 'guide', sections: plan.entryGuide }] : []
-  return { next, meta: [...meta, ...guide], leftovers }
+  return { next, meta, leftovers }
 }
 
 const stayAt = (items, day) => stayOfDay(items, day).stay
