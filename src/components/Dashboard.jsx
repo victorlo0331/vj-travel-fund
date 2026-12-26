@@ -255,7 +255,7 @@ export default function Dashboard({ user, role }) {
         {key === 'tasks' ? (
           <TripTasks role={role} can={can} goals={fund.goals} spans={spans} finished={finished} chosenGoalId={tripGoalId} opens={tripOpens} onChoose={setTripGoalId} onOpenMemory={openMemory} onGoHome={goHome} />
         ) : key === 'collection' ? (
-          <CollectionCabinet goals={fund.goals} />
+          <CollectionCabinet goals={fund.goals} spans={spans} finished={finished} role={role} active={tab === 'collection'} onOpenMemory={openMemory} onOpenTrip={openTrip} />
         ) : key === 'memories' ? (
           <TripMemories
             goals={fund.goals}

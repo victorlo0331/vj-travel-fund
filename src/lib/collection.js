@@ -2,9 +2,11 @@
 // 清單由 hotelStyles.js、modelRegistry.js 與 placeholders.js 用到的模型自動產生：新增住宿款式、地標或類別後不必改這裡，
 // 只要執行 npm run thumbs 產生展示圖（src/assets/collection/{key}.webp）
 import { COUNTRIES, REGIONS } from './countries.js'
-import { tripDateOf } from './flights.js'
+import { cityPoint } from './cities.js'
+import { daysUntil, startDateOf, travelDay } from './departure.js'
+import { countryOfAirport, flightOf, tripDateOf } from './flights.js'
 import { HOTEL_STYLES, hotelStylesFor } from './hotelStyles.js'
-import { dayCountOf } from './itinerary.js'
+import { cityOfDay, dayCountOf } from './itinerary.js'
 import { modelRegistry, stationPlaceholders } from './modelRegistry.js'
 import { stationsOfTripDay } from './tripStations.js'
 
@@ -78,26 +80,85 @@ function build() {
 export const CABINETS = build()
 export const COLLECTION = CABINETS.flatMap(({ key, label, models }) => models.map((model) => ({ ...model, cabinet: key, cabinetLabel: label })))
 
-// 已解鎖的模型 { [模型 key]: [{ goalId, trip, name, day, date }] }（日期新的在前）：
+// 一組：一個櫃位（各洲住宿、各城市地標），沒有分區的櫃子整座算一組。集滿一組就有徽章
+const SET_NOUNS = { hotels: '住宿', sights: '地標' }
+export const SETS = CABINETS.flatMap((cabinet) =>
+  cabinet.shelves.map(({ name, models }) => ({
+    key: `${cabinet.key}-${name}`,
+    cabinet: cabinet.key,
+    label: name ? `${name}${SET_NOUNS[cabinet.key] ?? ''}` : cabinet.label,
+    icon: cabinet.icon,
+    region: name,
+    models,
+  })),
+)
+export const missingOf = (set, visits) => set.models.filter(({ key }) => !visits[key]).length
+
+// 已解鎖的模型 { [模型 key]: [{ goalId, trip, name, days, date, year, skipped, code, city, at }] }（日期新的在前）：
 // 任何旅程（不論出發了沒）的行程裡有安排，微縮導覽裡出現的模型就解鎖；旅程結束後仍維持，行程刪掉後才恢復上鎖。
-// 待確認的住宿還不知道住哪裡，不算。itemsOf(goalId) 回傳行程項目
+// 待確認的住宿還不知道住哪裡，不算。itemsOf(goalId) 回傳行程項目。
+// days 為排在第幾天（可能好幾天），date 為其中第一天；skipped 代表在出發回憶標了「沒去」；
+// at 為經緯度 [經度, 緯度]：這個地點 → 當天城市 → 當天其他地點，都不知道時為 null
 export function visitedModels(goals, itemsOf) {
   const visits = {}
   for (const goal of goals) {
     const items = itemsOf(goal.id)
+    const byId = new Map(items.map((item) => [item.id, item]))
     const pending = new Set(items.filter((item) => item.kind === 'stay' && item.pending).map(({ id }) => id))
-    for (let day = 1; day <= dayCountOf(items); day += 1) {
-      const date = tripDateOf(items, day, goal.departureDate)
-      const stations = stationsOfTripDay(items, day, goal)
+    const code = goal.countryCode || countryOfAirport(flightOf(items, 'out')?.to) || ''
+    for (let today = 1; today <= dayCountOf(items); today += 1) {
+      const stations = stationsOfTripDay(items, today, goal)
       const models = stationPlaceholders(stations)
       stations.forEach((station, index) => {
         if (station.kind === 'stay' && pending.has(station.stayId)) return
+        // 早上從前一晚的住宿出發，那一晚算在前一天
+        const day = station.origin && station.kind === 'stay' && today > 1 ? today - 1 : today
+        const item = byId.get(station.kind === 'stay' ? station.stayId : station.id)
+        const skipped = Boolean(item?.skipped)
         const list = (visits[models[index]] ??= [])
-        // 同一趟旅程的同一個地點（例如連住幾晚的飯店）只記第一次
-        if (!list.some(({ goalId, name }) => goalId === goal.id && name === station.name)) list.push({ goalId: goal.id, trip: goal.name, name: station.name, day, date })
+        // 同一趟旅程的同一個地點（例如連住幾晚的飯店）只列一筆，記下所有天數；有一次真的去了就算去過
+        const same = list.find(({ goalId, name }) => goalId === goal.id && name === station.name)
+        if (same) {
+          if (!same.days.includes(day)) same.days.push(day)
+          same.skipped &&= skipped
+          return
+        }
+        const date = tripDateOf(items, day, goal.departureDate)
+        const city = (station.kind !== 'airport' && item?.city) || cityOfDay(items, day)
+        const near = pointOf(item) ?? cityPoint(code, city) ?? pointOf(items.find((other) => other.day === day && pointOf(other)))
+        list.push({ goalId: goal.id, trip: goal.name, name: station.name, days: [day], date, year: (date || startDateOf(goal)).slice(0, 4), skipped, code, city, at: near })
       })
     }
   }
   for (const list of Object.values(visits)) list.sort((a, b) => b.date.localeCompare(a.date))
   return visits
+}
+const pointOf = (item) => (Number.isFinite(item?.lat) && Number.isFinite(item?.lng) ? [item.lng, item.lat] : null)
+
+// 替每一筆加上 status：'went' 真的去過（按過「完成旅行」，而且沒有標「沒去」）、'skipped' 沒去成、
+// 'during' 旅行中、'after' 回來了但還沒按「完成旅行」、'planned' 還在計畫；finished 還沒讀到（null）時，已出發的先不判斷（''）
+export function withStatus(visits, goals, spans, finished) {
+  const statusOf = (goal) => {
+    if (finished && goal.id in finished) return 'went'
+    if (!finished && goal.status === 'completed') return ''
+    const span = spans[goal.id]
+    if (travelDay(span)) return 'during'
+    return span && daysUntil(span.end) < 0 ? 'after' : 'planned'
+  }
+  const byGoal = new Map(goals.map((goal) => [goal.id, statusOf(goal)]))
+  return Object.fromEntries(
+    Object.entries(visits).map(([key, list]) => [
+      key,
+      list.map((visit) => {
+        const status = byGoal.get(visit.goalId)
+        return { ...visit, status: status === 'went' && visit.skipped ? 'skipped' : status }
+      }),
+    ]),
+  )
+}
+
+// 郵戳：真的去過時回傳最近一次的年份（不知道年份時為空字串），還沒去過為 null
+export function stampOf(list) {
+  const went = list?.filter(({ status }) => status === 'went') ?? []
+  return went.length ? went.map(({ year }) => year).sort().at(-1) : null
 }

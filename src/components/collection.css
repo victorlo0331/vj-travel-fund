@@ -192,3 +192,102 @@
 .is-unlocked > .collection-plate {
   color: var(--color-rose-deeper);
 }
+
+/* 「真的去過」郵戳：雙圈，微微歪斜，像蓋上去的 */
+.collection-stamp {
+  display: inline-flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border: 1.5px solid var(--color-map-departed);
+  border-radius: 999px;
+  outline: 1px dashed color-mix(in srgb, var(--color-map-departed) 60%, transparent);
+  outline-offset: -4px;
+  background: rgb(255 250 246 / 0.88);
+  color: var(--color-map-departed);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  line-height: 1.15;
+  transform: rotate(-12deg);
+}
+.collection-stamp.is-large {
+  width: 4rem;
+  height: 4rem;
+  border-width: 2px;
+  outline-offset: -6px;
+  font-size: 0.9rem;
+}
+
+/* 展示台：三階領獎台，第一款站中間最高 */
+.collection-stand {
+  min-width: 0;
+  border-radius: 1.25rem;
+  padding: 0.65rem 0.75rem 0.75rem;
+  background: linear-gradient(180deg, #ffeeda, #fdf1f1 55%);
+  box-shadow:
+    inset 0 0 0 1px var(--color-gold-light),
+    var(--shadow-soft);
+}
+.collection-podium {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1fr;
+  align-items: end;
+  max-width: 20rem;
+  margin: 0.25rem auto 0;
+}
+.collection-podium > li {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+}
+.collection-podium > li::after {
+  content: '';
+  width: 100%;
+  height: 0.85rem;
+  border-radius: 0.35rem 0.35rem 0 0;
+  background: linear-gradient(180deg, #f3cdcf, #dca0a6);
+}
+.collection-podium > li.is-first::after {
+  height: 1.6rem;
+  background: linear-gradient(180deg, #f6d9c4, #dba57c);
+}
+.collection-podium button {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  margin-bottom: -0.2rem;
+  transition: transform 0.2s;
+}
+.collection-podium button:active {
+  transform: scale(0.95);
+}
+.collection-podium img {
+  width: 100%;
+  filter: drop-shadow(0 3px 2px rgb(120 50 65 / 0.22));
+}
+.collection-vacant {
+  width: 60%;
+  aspect-ratio: 1;
+  margin-bottom: 0.35rem;
+  border: 1.5px dashed var(--color-gold-light);
+  border-radius: 999px;
+}
+
+.collection-medal-pop {
+  animation: medal-pop 0.8s cubic-bezier(0.22, 1.5, 0.36, 1) both;
+}
+@keyframes medal-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3) rotate(-25deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .collection-medal-pop {
+    animation: none;
+  }
+}

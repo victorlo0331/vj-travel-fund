@@ -25,7 +25,11 @@ const FINISH_SUFFIX = '_finished'
 const finishRef = (goalId) => doc(cardsRef, `${goalId}${FINISH_SUFFIX}`)
 const isFinishMark = ({ id }) => id.endsWith(FINISH_SUFFIX)
 
-const toCards = (snapshot) => snapshot.docs.filter((item) => !isFinishMark(item)).map((item) => ({ id: item.id, ...item.data(), items: item.data().items ?? [] }))
+// 收藏櫃的「展示台」也存在這裡：文件 id 為 showcase_V、showcase_J，goalId 固定為 SHOWCASE，items 為挑的模型 [{ id: 模型 key }]
+const SHOWCASE = 'showcase'
+const isShowcase = (item) => item.data().goalId === SHOWCASE
+
+const toCards = (snapshot) => snapshot.docs.filter((item) => !isFinishMark(item) && !isShowcase(item)).map((item) => ({ id: item.id, ...item.data(), items: item.data().items ?? [] }))
 
 export function subscribeTaskCards(onData, onError) {
   return withCopy(
@@ -59,6 +63,24 @@ export const finishTrip = (goalId) => commit((transaction) => transaction.set(fi
 export const resumeTrip = (goalId) => commit((transaction) => transaction.delete(finishRef(goalId)))
 // 目標恢復成未完成時，在同一個 batch 一併清掉
 export const clearFinishMark = (batch, goalId) => batch.delete(finishRef(goalId))
+
+// 兩人各自挑的模型 { V: [key], J: [key] }，還沒挑過的沒有那一格
+export const subscribeShowcase = (onData, onError) =>
+  withCopy(
+    'showcase',
+    (next, fail) =>
+      onSnapshot(
+        query(cardsRef, where('goalId', '==', SHOWCASE)),
+        { includeMetadataChanges: true },
+        ({ docs, metadata }) => next(Object.fromEntries(docs.map((item) => [item.id.slice(SHOWCASE.length + 1), (item.data().items ?? []).map(({ id }) => id)])), metadata.fromCache),
+        fail,
+      ),
+    onData,
+    onError,
+    { optional: true },
+  )
+export const saveShowcase = (role, keys) =>
+  commit((transaction) => transaction.set(doc(cardsRef, `${SHOWCASE}_${role}`), { goalId: SHOWCASE, title: '展示台', order: 0, items: keys.map((id) => ({ id })) }))
 
 // 細項只存有填的欄位
 const cleanItem = ({ id, name, address, owner, note, done, auto }) => ({
