@@ -52,6 +52,9 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
   const [paidBy, setPaidBy] = useState(before?.paidBy ?? role)
   const [split, setSplit] = useState(before?.split ?? 'shared')
   const [date, setDate] = useState(before?.date ?? toDay())
+  // 平常不用改的先收起來；修改既有紀錄與記現金時直接展開
+  const [showRate, setShowRate] = useState(cash)
+  const [showMore, setShowMore] = useState(Boolean(before))
   const [note, setNote] = useState(before?.note ?? '')
   const { daily, status } = useDailyRates()
   const { busy, error, setError, run } = useSubmit(onClose)
@@ -77,15 +80,25 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
     event.preventDefault()
     if (!(value > 0)) return setError('請輸入金額。')
     if (value > MAX_EXPENSE) return setError('金額太大了，請再確認一次。')
-    if (!(rate > 0 && rate <= MAX_RATE)) return setError('請輸入正確的匯率。')
-    if (!cash && !date) return setError('請選擇日期。')
+    if (!(rate > 0 && rate <= MAX_RATE)) {
+      setShowRate(true)
+      return setError('請輸入正確的匯率。')
+    }
+    if (!cash && !date) {
+      setShowMore(true)
+      return setError('請選擇日期。')
+    }
     const base = { kind, amount: value, currency, rate, paidBy, note: note.trim() }
     const next = cash ? base : { ...base, method, category, split, date }
     run(() => (before ? updateExpense(before, next) : addExpense(goal.id, role, next)))
   }
 
+  const payer = (
+    <Choices label={cash ? '誰帶的' : '誰付的'} name="expense-payer" options={payers(cash ? '帶' : '付')} value={paidBy} onChange={setPaidBy} className="grid-cols-2" />
+  )
+
   return (
-    <Modal title={cash ? (before ? '修改帶去的現金' : '帶多少現金去？💵') : before ? '修改花費' : '記一筆當地花費 🧾'} onClose={onClose}>
+    <Modal title={cash ? (before ? '修改帶去的現金' : '帶多少現金去？💵') : before ? '修改花費' : '記一筆花費 🧾'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
           <Field label="幣別">
@@ -111,7 +124,15 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
           </Field>
         </div>
 
-        {foreign && (
+        {foreign && !showRate && (
+          <button type="button" className="-mt-2 flex min-h-9 w-full items-center justify-between gap-2 px-1 text-sm text-ink-soft tabular-nums" onClick={() => setShowRate(true)}>
+            <strong className="text-base text-rose-deeper">{twd === null ? '換算台幣' : `≈ ${formatMoney(twd)}`}</strong>
+            <span>
+              匯率 {rateText} <span className="text-rose-deep underline">更改</span>
+            </span>
+          </button>
+        )}
+        {foreign && showRate && (
           <div className="rounded-2xl bg-blush-50 px-4 py-3 text-sm">
             <div className="flex flex-wrap items-center gap-2 tabular-nums">
               <label htmlFor="expense-rate" className="whitespace-nowrap text-ink-soft">
@@ -138,18 +159,33 @@ export default function ExpenseModal({ goal, role, kind, expense, currency: init
           </div>
         )}
 
-        {!cash && <Choices label="怎麼付" name="expense-method" options={METHODS} value={method} onChange={setMethod} className="grid-cols-2" />}
         {!cash && <Choices label="類別" name="expense-category" options={CATEGORY_OPTIONS} value={category} onChange={setCategory} className="grid-cols-3" />}
-        <Choices label={cash ? '誰帶的' : '誰付的'} name="expense-payer" options={payers(cash ? '帶' : '付')} value={paidBy} onChange={setPaidBy} className="grid-cols-2" />
-        {!cash && <Choices label="怎麼分" name="expense-split" options={SPLITS} value={split} onChange={setSplit} className="grid-cols-3" />}
-        {!cash && (
-          <Field label="日期">
-            <input type="date" className="field" value={date} onChange={(event) => setDate(event.target.value)} />
-          </Field>
-        )}
+        {!cash && <Choices label="怎麼付" name="expense-method" options={METHODS} value={method} onChange={setMethod} className="grid-cols-2" />}
+        {cash && payer}
         <Field label="備註（選填）">
           <input className="field" maxLength={MAX_EXPENSE_NOTE} placeholder={cash ? '例如：在銀行換的' : '例如：晚餐拉麵'} value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
+        {!cash && !showMore && (
+          <button
+            type="button"
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-2xl bg-blush-50 px-4 text-left text-sm"
+            onClick={() => setShowMore(true)}
+          >
+            <span>
+              {date === toDay() ? '今天' : date}・{paidBy} 付・{SPLITS.find(({ key }) => key === split).label}
+            </span>
+            <span className="shrink-0 text-rose-deep underline">更改</span>
+          </button>
+        )}
+        {!cash && showMore && (
+          <>
+            {payer}
+            <Choices label="怎麼分" name="expense-split" options={SPLITS} value={split} onChange={setSplit} className="grid-cols-3" />
+            <Field label="日期">
+              <input type="date" className="field" value={date} onChange={(event) => setDate(event.target.value)} />
+            </Field>
+          </>
+        )}
 
         <FormFooter error={error} busy={busy} submitLabel="儲存" onCancel={onClose} />
       </form>
