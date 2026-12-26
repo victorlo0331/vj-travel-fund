@@ -4,10 +4,11 @@ import { formatDateTime, formatMoney } from '../lib/format.js'
 import { TRANSACTION_TYPES, canEditRecord } from '../lib/fund.js'
 import { useOffline } from '../lib/offline.js'
 import Avatar from './Avatar.jsx'
+import Checkbox from './Checkbox.jsx'
 import DeleteTransactionsModal from './DeleteTransactionsModal.jsx'
 import EditTransactionModal from './EditTransactionModal.jsx'
 import FilterMenu, { NO_FILTER, matchesFilter } from './FilterMenu.jsx'
-import { CheckIcon, DownloadIcon, MoveIcon, PencilIcon, TrashIcon } from './Icons.jsx'
+import { DownloadIcon, MoveIcon, PencilIcon, TrashIcon } from './Icons.jsx'
 import MoveTransactionsModal from './MoveTransactionsModal.jsx'
 
 const PAGE_SIZE = 10
@@ -22,21 +23,6 @@ const kinds = {
 // 標題列的小按鈕；手機寬度有限，只顯示文字
 const headerButton =
   'btn gap-1 px-2 text-sm whitespace-nowrap text-ink-soft hover:bg-blush-50 hover:text-rose-deep sm:px-2.5 [&_svg]:hidden [&_svg]:size-4 sm:[&_svg]:block'
-
-function Checkbox(props) {
-  return (
-    <span className="relative mt-2 flex size-6 shrink-0">
-      <input
-        {...props}
-        type="checkbox"
-        className="peer size-6 cursor-pointer appearance-none rounded-lg border-2 border-blush-300 bg-white transition-colors checked:border-rose-deep checked:bg-rose-deep"
-      />
-      <span className="pointer-events-none absolute inset-0 hidden items-center justify-center text-white peer-checked:flex">
-        <CheckIcon />
-      </span>
-    </span>
-  )
-}
 
 // 歸屬的目標；有指定內項時一併顯示
 function placeOf(item, goals) {
@@ -54,7 +40,7 @@ function TransactionItem({ item, place, managing, checked, onToggle, onEdit }) {
       <Row
         className={`relative flex items-start gap-3 px-5 py-4 transition-colors ${managing ? 'cursor-pointer hover:bg-blush-50' : ''} ${checked ? 'bg-blush-50' : ''}`}
       >
-        {managing && <Checkbox checked={checked} onChange={onToggle} />}
+        {managing && <Checkbox className="mt-2" checked={checked} onChange={onToggle} />}
         <Avatar role={item.by} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">

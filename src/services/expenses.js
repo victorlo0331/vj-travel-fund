@@ -52,4 +52,4 @@ export function updateExpense(before, expense) {
   })
 }
 
-export const deleteExpense = (id) => commit((transaction) => transaction.delete(doc(expensesRef, id)))
+export const deleteExpenses = (ids) => commit((transaction) => ids.forEach((id) => transaction.delete(doc(expensesRef, id))))
