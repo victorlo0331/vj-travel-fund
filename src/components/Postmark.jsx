@@ -5,7 +5,7 @@ export default function Postmark({ date, stamp }) {
   const arcId = `arc${useId().replace(/\W/g, '')}`
 
   return (
-    <span className="relative block w-32 shrink-0 rotate-6 sm:w-36">
+    <span className="relative block w-26 shrink-0 rotate-6 sm:w-30">
     <svg viewBox="0 0 150 110" role="img" aria-label={`已完成出發${date ? `，${date}` : ''}`} className="block w-full text-gold opacity-85">
       {/* 郵戳旁的波浪線 */}
       <g fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.55">
@@ -30,7 +30,7 @@ export default function Postmark({ date, stamp }) {
             ✈️
           </text>
         )}
-        <text x="95" y="68" fontSize="10" fontWeight="700">
+        <text x="95" y="69" fontSize="10.5" fontWeight="700">
           {date}
         </text>
         <text x="95" y="97" fontSize="9">
@@ -38,7 +38,7 @@ export default function Postmark({ date, stamp }) {
         </text>
       </g>
     </svg>
-      {stamp && <span className="absolute top-[40%] left-[63.3%] -translate-1/2">{stamp}</span>}
+      {stamp && <span className="absolute top-[38%] left-[63.3%] -translate-1/2">{stamp}</span>}
     </span>
   )
 }

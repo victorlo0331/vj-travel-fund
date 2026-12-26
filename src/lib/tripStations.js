@@ -1,15 +1,9 @@
 // 某趟旅程某一天的微縮導覽站點與路線地圖標記：行程頁、出發回憶與收藏櫃共用，看到的才會一致
 import { airportLabel, airportQuery, countryOfAirport, flightOf, splitDateTime } from './flights.js'
 import { hotelStyleOf } from './hotelStyles.js'
-import { dayCountOf, hasPoint, isSameStay, luggageHome, placesOfDay, resolvePlace, startStayOf, stayOfDay, styleStayOf } from './itinerary.js'
+import { dayCountOf, endsAtStayOn, hasPoint, isSameStay, placesOfDay, resolvePlace, startStayOf, stayOfDay, styleStayOf } from './itinerary.js'
 import { stationsOf } from './miniature.js'
 import { stationStyleOf } from './stationStyles.js'
-
-// 當天最後一張卡片已經是今晚的飯店（到飯店辦理入住／寄放行李，或名稱就是這家飯店）：不再重複畫一次回飯店
-export function endsAtStayOn(items, places, stay) {
-  const last = places.at(-1)
-  return Boolean(stay && last && (isSameStay(luggageHome(items, last), stay) || last.name?.trim() === stay.name?.trim()))
-}
 
 // 起點為 Day 1 的抵達機場，否則是前一晚的住宿；終點為當晚住宿（回程搭飛機的最後一天沒有）
 export function stationsOfTripDay(items, day, goal) {

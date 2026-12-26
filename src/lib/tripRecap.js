@@ -14,7 +14,7 @@ const dateOf = ({ departureDate, completedAt }) => departureDate || (completedAt
 
 // 去逛、去吃的地方；交通、寄放行李、回飯店與還沒決定的店家不算
 const VISIT_KINDS = ['spot', 'food', 'shop', 'fun']
-const isVisit = (place) => VISIT_KINDS.includes(place.kind) && !isPlaceholderStop(place) && categoryOf(place) !== 'cat_hotel'
+const isVisit = (place) => !place.skipped && VISIT_KINDS.includes(place.kind) && !isPlaceholderStop(place) && categoryOf(place) !== 'cat_hotel'
 const sameName = (a, b) => a.name.trim() === b.name.trim()
 
 function uniqueCities(names) {
@@ -86,8 +86,11 @@ export function recapOf({ goal, span, items, expenses, transactions }) {
 
   // 同一個地方去了兩次只算一次
   const places = days.flatMap((day) => day.stops.filter(isVisit)).filter((place, index, list) => list.findIndex((other) => sameName(place, other)) === index)
-  const planned = uniqueCities(Array.from({ length: dayCount }, (_, index) => cityOfDay(items, index + 1)))
-  const visits = visitedModels([goal], () => items)
+  // 整天都標「沒去」、當晚也沒住那裡的城市不算
+  const missed = (day) => days.some((item) => item.day === day && !item.stay && item.stops.length > 0 && item.stops.every(({ skipped }) => skipped))
+  const planned = uniqueCities(Array.from({ length: dayCount }, (_, index) => (missed(index + 1) ? '' : cityOfDay(items, index + 1))))
+  const went = items.filter(({ skipped }) => !skipped)
+  const visits = visitedModels([goal], () => went)
   const models = COLLECTION.filter(({ key }) => visits[key]).sort((a, b) => MODEL_ORDER.indexOf(a.cabinet) - MODEL_ORDER.indexOf(b.cabinet))
   const length = span ? daysUntil(span.end, toDate(span.start)) + 1 : dayCount
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { STOP_KINDS, TRAVEL_MODES, formatKm, formatMinutes, isSamePlace, navigateUrl } from '../lib/itinerary.js'
 import { timeToMinutes } from '../lib/flights.js'
-import { nextIndexAt, readNextPick, resolveNext, saveNextPick } from '../lib/nextStop.js'
+import { nextStopOf, readNextPick, saveNextPick } from '../lib/nextStop.js'
 import { RIDE_TYPES, rideBetween, rideText } from '../lib/rides.js'
 
 const toClock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
@@ -10,16 +10,10 @@ const toClock = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0'
 // stops：今天依序的站 [{ id, place, from, leg, time, note }]，leg 為從上一站過來的 estimateLeg；最後可以是今晚住宿或機場（fixed: true，不拿時間來推算）
 export default function NextStop({ goalId, date, now, stops, mode, engine, onOpen }) {
   const [pick, setPick] = useState(() => readNextPick(goalId))
-  const ids = stops.map(({ id }) => id)
-  const auto = nextIndexAt(
-    stops.map(({ time, fixed }) => (fixed ? '' : time)),
-    now,
-  )
-  const { index, manual } = resolveNext(ids, auto, pick, date)
-  const stop = stops[index]
+  const { auto, index, manual, stop } = nextStopOf(stops, now, pick, date)
 
   function choose(target) {
-    const next = target === null ? null : { date, id: ids[target] ?? 'done', auto }
+    const next = target === null ? null : { date, id: stops[target]?.id ?? 'done', auto }
     setPick(next)
     saveNextPick(goalId, next)
   }

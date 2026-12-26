@@ -1,8 +1,8 @@
 // 出發回憶：按過「完成出發」的旅程都在這裡，每趟一張明信片。還沒按「完成旅行」時只標示「旅行中」、不能展開，
 // 按了才能在卡片裡展開小語、明細、回看行程、花費、模型與分享圖（lib/tripRecap.js 即時計算），平常收合
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { imageOf } from '../lib/collectionImages.js'
-import { travelDay } from '../lib/departure.js'
+import { byStartDate, isTripOver, startDateOf, tripPhase } from '../lib/departure.js'
 import { EXPENSE_CATEGORIES, dayLabel, twdOf } from '../lib/expenses.js'
 import { formatMoney } from '../lib/format.js'
 import { budgetProgress, earmarksOf, goalShares, isCompleted, repaymentsOf, tripIdOf } from '../lib/fund.js'
@@ -10,6 +10,8 @@ import { STOP_KINDS } from '../lib/itinerary.js'
 import { readCopy, useCopyVersion, useOffline } from '../lib/offline.js'
 import { isAdmin } from '../lib/permissions.js'
 import { recapOf, recapStats } from '../lib/tripRecap.js'
+import { useTripSettles } from '../lib/useTripSettles.js'
+import { updateItem } from '../services/itinerary.js'
 import CountryModal from './CountryModal.jsx'
 import DeleteGoalModal from './DeleteGoalModal.jsx'
 import ExpenseBook from './ExpenseBook.jsx'
@@ -19,6 +21,7 @@ import { BudgetRows } from './GoalProgress.jsx'
 import JourneyGuide from './JourneyGuide.jsx'
 import NotesModal from './NotesModal.jsx'
 import PostcardItem from './PostcardItem.jsx'
+import SettleModal from './SettleModal.jsx'
 import ShareRecapModal from './ShareRecapModal.jsx'
 
 const slashed = (date) => date.replaceAll('-', '/')
@@ -54,43 +57,96 @@ function Hero({ recap, onShare }) {
 const iconOf = ({ kind }) => (kind === 'flight' ? '✈️' : STOP_KINDS[kind].icon)
 const toneOf = ({ kind }) => (kind === 'flight' ? 'text-ride' : STOP_KINDS[kind].text)
 
-// 回看行程：只能看，每天一列、點了才看那天去了哪裡；要修改就先改回旅行中
+// 回看行程的一站：沒去成的可以標「沒去」，數字、點亮的模型與分享圖就不算這一站；行程本身不會刪掉
+function Stop({ goalId, stop, offline }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(null) // 剛存好、新內容還沒回來之前先套用
+  useEffect(() => setSaved(null), [stop.skipped])
+  const skipped = saved ?? Boolean(stop.skipped)
+
+  async function toggle() {
+    setBusy(true)
+    setError('')
+    try {
+      await updateItem(goalId, stop.id, { skipped: skipped ? undefined : true })
+      setSaved(!skipped)
+    } catch (cause) {
+      console.error(cause)
+      setError(cause.userMessage ?? '沒有儲存成功，請確認網路後再試一次。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <li className="py-1.5 text-sm">
+      <div className={`flex gap-3 ${skipped ? 'text-ink-soft' : ''}`}>
+        <span className={`w-11 shrink-0 font-bold tabular-nums ${skipped ? '' : toneOf(stop)}`}>{stop.time}</span>
+        <span aria-hidden="true" className={`shrink-0 ${skipped ? 'opacity-50' : ''}`}>
+          {iconOf(stop)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={`block font-medium break-words ${skipped ? 'line-through decoration-blush-300 decoration-2' : ''}`}>{stop.name}</span>
+          {stop.note && <span className="block text-xs leading-relaxed break-words text-ink-soft">{stop.note}</span>}
+        </span>
+        {stop.kind !== 'flight' && (
+          <button
+            type="button"
+            aria-pressed={skipped}
+            aria-label={`${stop.name}：沒去`}
+            className={`-my-1 min-h-9 shrink-0 self-start rounded-full border px-3 text-xs whitespace-nowrap transition-colors disabled:opacity-50 ${
+              skipped ? 'border-rose-deep bg-blush-100 font-bold text-rose-deep' : 'border-blush-200 bg-white text-ink-soft hover:text-rose-deep'
+            }`}
+            disabled={busy || offline}
+            onClick={toggle}
+          >
+            沒去{skipped && ' ✓'}
+          </button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="mt-1 text-xs font-medium text-rose-deep">
+          {error}
+        </p>
+      )}
+    </li>
+  )
+}
+
+// 回看行程：除了標「沒去」以外只能看，每天一列、點了才看那天去了哪裡；要修改就先改回旅行中
 function Journey({ goal, plan, days, onResume, offline }) {
+  // 模型與路線地圖不畫沒去的地方
+  const went = useMemo(() => plan.items.filter(({ skipped }) => !skipped), [plan])
   return (
     <Fold icon="🗺️" title="回看行程" summary={days.length > 0 ? `${days.length} 天` : '沒有排行程'}>
-      <JourneyGuide goal={goal} items={plan.items} mode={plan.mode} />
+      <JourneyGuide goal={goal} items={went} mode={plan.mode} />
       {days.length === 0 ? (
         <p className="text-sm text-pretty text-ink-soft">這趟旅行沒有排行程。想補上去過的地方，可以先改回旅行中。</p>
       ) : (
-        <div className="divide-y divide-blush-100 border-y border-blush-100">
-          {days.map(({ day, date, city, stops, stay }) => (
-            <Fold key={day} compact title={`Day ${day}`} summary={[city, slashed(date).slice(5), stops.length > 0 && `${stops.length} 站`].filter(Boolean).join(' · ')}>
-              <ul>
-                {stops.map((stop) => (
-                  <li key={stop.id} className="flex gap-3 py-1.5 text-sm">
-                    <span className={`w-11 shrink-0 font-bold tabular-nums ${toneOf(stop)}`}>{stop.time}</span>
-                    <span aria-hidden="true" className="shrink-0">
-                      {iconOf(stop)}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block font-medium break-words">{stop.name}</span>
-                      {stop.note && <span className="block text-xs leading-relaxed break-words text-ink-soft">{stop.note}</span>}
-                    </span>
-                  </li>
-                ))}
-                {stay && (
-                  <li className="flex gap-3 py-1.5 text-sm">
-                    <span className="w-11 shrink-0 font-bold text-stay">晚上</span>
-                    <span aria-hidden="true" className="shrink-0">
-                      🏨
-                    </span>
-                    <span className="min-w-0 font-medium break-words">{stay}</span>
-                  </li>
-                )}
-              </ul>
-            </Fold>
-          ))}
-        </div>
+        <>
+          <p className="mb-2 text-xs text-pretty text-ink-soft">點開每一天，沒去成的地方可以標「沒去」，回顧和分享圖就不會算進去。</p>
+          <div className="divide-y divide-blush-100 border-y border-blush-100">
+            {days.map(({ day, date, city, stops, stay }) => (
+              <Fold key={day} compact title={`Day ${day}`} summary={[city, slashed(date).slice(5), stops.length > 0 && `${stops.length} 站`].filter(Boolean).join(' · ')}>
+                <ul>
+                  {stops.map((stop) => (
+                    <Stop key={stop.id} goalId={goal.id} stop={stop} offline={offline} />
+                  ))}
+                  {stay && (
+                    <li className="flex gap-3 py-1.5 text-sm">
+                      <span className="w-11 shrink-0 font-bold text-stay">晚上</span>
+                      <span aria-hidden="true" className="shrink-0">
+                        🏨
+                      </span>
+                      <span className="min-w-0 font-medium break-words">{stay}</span>
+                    </li>
+                  )}
+                </ul>
+              </Fold>
+            ))}
+          </div>
+        </>
       )}
       <button type="button" className="btn mt-2 w-full px-4 text-sm text-rose-deep hover:bg-blush-50" disabled={offline} onClick={onResume}>
         要修改行程？改回旅行中
@@ -123,7 +179,7 @@ function ExpenseDetails({ goal, span, role, can }) {
   )
 }
 
-function Spending({ spending, span, children }) {
+function Spending({ spending, span, onSettle, children }) {
   const empty = !spending ? '目前讀不到旅費，連上網路後再打開一次。' : spending.count === 0 ? '這趟旅行沒有記下當地花費，想起來的話可以在這裡補記。' : ''
   if (empty)
     return (
@@ -141,9 +197,14 @@ function Spending({ spending, span, children }) {
       summary={`${formatMoney(total)} · ${count} 筆`}
       hint={
         settle && (
-          <p className="mb-3 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
-            {settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}
-          </p>
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl bg-amber-soft/60 py-1.5 pr-1.5 pl-3 text-sm text-amber-deep">
+            <p>
+              {settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}
+            </p>
+            <button type="button" className="btn min-h-10 shrink-0 bg-white px-3 text-sm whitespace-nowrap text-amber-deep" disabled={!onSettle} onClick={onSettle}>
+              已結清 ✓
+            </button>
+          </div>
         )
       }
     >
@@ -262,6 +323,7 @@ function Recap({ goal, span, transactions, items, repayments, role, can }) {
   const version = useCopyVersion()
   const [sharing, setSharing] = useState(false)
   const [resuming, setResuming] = useState(false)
+  const [settling, setSettling] = useState(false)
   // version 改變代表這台裝置存的行程或旅費有更新
   const plan = useMemo(() => readCopy(`trip_${goal.id}`)?.data ?? { items: [] }, [goal.id, version])
   const recap = useMemo(
@@ -273,7 +335,7 @@ function Recap({ goal, span, transactions, items, repayments, role, can }) {
       <Hero recap={recap} onShare={() => setSharing(true)} />
       <div className="mt-4 divide-y divide-dashed divide-gold-light border-y border-dashed border-gold-light">
         <Journey goal={goal} plan={plan} days={recap.days} offline={offline} onResume={() => setResuming(true)} />
-        <Spending spending={recap.spending} span={span}>
+        <Spending spending={recap.spending} span={span} onSettle={offline ? undefined : () => setSettling(true)}>
           <ExpenseDetails goal={goal} span={span} role={role} can={can} />
         </Spending>
         {(recap.saving.total > 0 || recap.saving.count > 0 || items.length > 0 || repayments.length > 0) && <Saving saving={recap.saving} items={items} repayments={repayments} />}
@@ -285,6 +347,7 @@ function Recap({ goal, span, transactions, items, repayments, role, can }) {
         )}
       </div>
       {resuming && <FinishModal goal={goal} span={span} finished onClose={() => setResuming(false)} />}
+      {settling && <SettleModal goal={goal} role={role} settle={recap.spending?.settle} onClose={() => setSettling(false)} />}
       {sharing && <ShareRecapModal recap={recap} onClose={() => setSharing(false)} />}
     </>
   )
@@ -292,9 +355,19 @@ function Recap({ goal, span, transactions, items, repayments, role, can }) {
 
 // finished：按過「完成旅行」的旅程，還沒讀到時為 null；focus：從主頁或旅行頁指定要看的 { goalId, count }
 export default function TripMemories({ goals, transactions, summary, spans, finished, role, can, focus, onOpenTrip, onGoHome }) {
-  const [modal, setModal] = useState(null) // { kind: 'delete' | 'country' | 'notes', goal }
+  const [modal, setModal] = useState(null) // { kind: 'delete' | 'country' | 'notes' | 'finish', goal }
   const close = () => setModal(null)
-  const trips = goals.filter(isCompleted).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))
+  const trips = goals.filter(isCompleted).sort(byStartDate(spans))
+  const settles = useTripSettles()
+  // 依實際出發的年份分組，只有一個年份時不顯示標題
+  const years = []
+  for (const goal of trips) {
+    const year = startDateOf(goal, spans[goal.id]).slice(0, 4)
+    if (years.at(-1)?.year !== year) years.push({ year, trips: [] })
+    years.at(-1).trips.push(goal)
+  }
+  // 旅途中金額一直在變，回來後才提醒還沒補清的旅費
+  const isOver = ({ id }) => isTripOver(spans[id], finished && id in finished)
   const debtsOf = ({ id }) => Object.values(summary.debts).filter(({ goalId, left }) => goalId === id && left > 0)
   // 出發當時的內項進度：先不計結算，否則累積金額會是 0
   function departedItems({ id, subItems }) {
@@ -309,34 +382,50 @@ export default function TripMemories({ goals, transactions, summary, spans, fini
         {trips.length > 0 && <p className="mt-2 text-sm text-ink-soft tabular-nums">一起出發的 {trips.length} 趟旅程</p>}
       </header>
       {trips.length === 0 && <Empty onGoHome={onGoHome} />}
-      <div className="space-y-4">
-        {trips.map((goal) => (
-          <PostcardItem
-            key={goal.id}
-            goal={goal}
-            role={role}
-            settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
-            debts={debtsOf(goal)}
-            finished={finished && goal.id in finished}
-            day={travelDay(spans[goal.id])}
-            focus={focus?.goalId === goal.id ? focus.count : 0}
-            onOpenTrip={() => onOpenTrip(goal.id)}
-            onNotes={() => setModal({ kind: 'notes', goal })}
-            onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
-            onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
-          >
-            <Recap
-              goal={goal}
-              span={spans[goal.id]}
-              transactions={transactions}
-              items={departedItems(goal)}
-              repayments={repaymentsOf(goal.id, transactions)}
-              role={role}
-              can={can}
-            />
-          </PostcardItem>
+      <div className="space-y-6">
+        {years.map(({ year, trips: list }) => (
+          <section key={year} aria-label={year ? `${year} 年的旅程` : '沒有日期的旅程'}>
+            {years.length > 1 && (
+              <h2 className="mb-2 flex items-baseline gap-2 px-2 tabular-nums">
+                <span className="font-display text-xl text-rose-deeper">{year ? `${year} 年` : '沒有日期'}</span>
+                <span className="text-sm text-ink-soft">{list.length} 趟</span>
+              </h2>
+            )}
+            <div className="space-y-3">
+              {list.map((goal) => (
+                <PostcardItem
+                  key={goal.id}
+                  goal={goal}
+                  role={role}
+                  settledAmount={transactions.find(({ id }) => id === tripIdOf(goal.id))?.amount}
+                  debts={debtsOf(goal)}
+                  finished={finished && goal.id in finished}
+                  date={startDateOf(goal, spans[goal.id])}
+                  phase={tripPhase(goal, spans[goal.id])}
+                  settle={isOver(goal) ? settles[goal.id] : undefined}
+                  focus={focus?.goalId === goal.id ? focus.count : 0}
+                  onOpenTrip={() => onOpenTrip(goal.id)}
+                  onFinish={() => setModal({ kind: 'finish', goal })}
+                  onNotes={() => setModal({ kind: 'notes', goal })}
+                  onDelete={can.deleteGoals ? () => setModal({ kind: 'delete', goal }) : undefined}
+                  onCountry={can.editGoals ? () => setModal({ kind: 'country', goal }) : undefined}
+                >
+                  <Recap
+                    goal={goal}
+                    span={spans[goal.id]}
+                    transactions={transactions}
+                    items={departedItems(goal)}
+                    repayments={repaymentsOf(goal.id, transactions)}
+                    role={role}
+                    can={can}
+                  />
+                </PostcardItem>
+              ))}
+            </div>
+          </section>
         ))}
       </div>
+      {modal?.kind === 'finish' && <FinishModal goal={modal.goal} span={spans[modal.goal.id]} finished={false} onClose={close} />}
       {modal?.kind === 'notes' && <NotesModal goal={modal.goal} canEdit={false} onClose={close} />}
       {can.editGoals && modal?.kind === 'country' && <CountryModal goal={modal.goal} onClose={close} />}
       {can.deleteGoals && modal?.kind === 'delete' && (

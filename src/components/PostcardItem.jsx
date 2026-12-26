@@ -1,21 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { formatDate, formatMoney } from '../lib/format.js'
+import { formatMoney } from '../lib/format.js'
 import CountryFlagBadge, { CountryTag } from './CountryFlagBadge.jsx'
 import { TrashIcon } from './Icons.jsx'
 import MemoryNote from './MemoryNote.jsx'
 import Postmark from './Postmark.jsx'
 
-// 完成時間優先；舊資料沒有時用預計出發日期，兩者都沒有就不顯示。
-function postmarkDate({ completedAt, departureDate }) {
-  if (completedAt) return formatDate(completedAt).replaceAll('/', '.')
-  return departureDate.replaceAll('-', '.')
-}
-
-// finished：按過「完成旅行」才能展開；還沒按時同一個位置顯示「旅行中」（day 為旅行第幾天，不在旅程期間為 0），null 代表還沒讀到。
-// onOpenTrip 打開旅行頁的這趟旅程；筆記只有這裡看得到，所以旅行中另外放按鈕。
-// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與未還的代墊），點開才在卡片裡看小語與 children（回顧，細節再各自點開），
+// finished：按過「完成旅行」才能展開；還沒按時同一個位置依 phase（tripPhase）顯示還有幾天出發、旅行中或旅行結束了，null 代表還沒讀到。
+// date 為實際出發日（startDateOf），蓋在郵戳上；settle 為旅費還沒補清的 { debtor, creditor, amount }。
+// onOpenTrip 打開旅行頁的這趟旅程，onFinish 打開「完成旅行」的確認視窗；筆記只有這裡看得到，所以還沒完成時另外放按鈕。
+// 已出發的旅程：旅遊紀念明信片，預設收合（只留名稱、地點、總基金、郵戳與還沒還清的錢），點開才在卡片裡看小語與 children（回顧，細節再各自點開），
 // 旅程再多頁面也不會變長。focus 改變代表從別的地方指定看這一張：直接展開並捲到這裡
-export default function PostcardItem({ goal, role, settledAmount, debts, finished, day, focus, onOpenTrip, onNotes, onDelete, onCountry, children }) {
+export default function PostcardItem({ goal, role, date, settledAmount, debts, settle, finished, phase, focus, onOpenTrip, onFinish, onNotes, onDelete, onCountry, children }) {
   const [expanded, setOpen] = useState(false)
   const open = expanded && finished === true
   // 完成旅行後地點就定下來，不能再更換；從沒標記過國家的才可以補上
@@ -38,14 +33,13 @@ export default function PostcardItem({ goal, role, settledAmount, debts, finishe
   }
 
   return (
-    <section ref={cardRef} aria-label={`${goal.name}的明信片`} className="scroll-mt-4 rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-2 shadow-card">
-      <div className="rounded-2xl border border-dashed border-gold-light px-3 pt-3 pb-1 sm:px-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 pt-2">
-            <p className="text-xs tracking-widest text-gold">POSTCARD</p>
-            <h2 className="mt-1 font-display text-2xl break-words text-rose-deeper">{goal.name}</h2>
+    <section ref={cardRef} aria-label={`${goal.name}的明信片`} className="scroll-mt-4 rounded-3xl border border-gold-light bg-linear-to-br from-white via-cream to-blush-100 p-1.5 shadow-card">
+      <div className="rounded-2xl border border-dashed border-gold-light px-3 pt-2 sm:px-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-xl leading-snug break-words text-rose-deeper">{goal.name}</h2>
             {(goal.countryCode || canSetPlace) && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              <div className="mt-1 flex flex-wrap items-center gap-1">
                 <CountryTag code={goal.countryCode} cities={goal.cities} />
                 {canSetPlace && (
                   <button
@@ -58,22 +52,36 @@ export default function PostcardItem({ goal, role, settledAmount, debts, finishe
                 )}
               </div>
             )}
-            {settledAmount != null && (
-              <p className="mt-1 text-sm text-ink-soft tabular-nums">
+            {!finished && settledAmount != null && (
+              <p className="mt-0.5 text-sm text-ink-soft tabular-nums">
                 總基金 <strong className="font-bold whitespace-nowrap text-rose-deep">{formatMoney(settledAmount)}</strong>
               </p>
             )}
           </div>
-          <Postmark date={postmarkDate(goal)} stamp={goal.countryCode && <CountryFlagBadge code={goal.countryCode} size="stamp" />} />
+          <Postmark date={date.replaceAll('-', '.')} stamp={goal.countryCode && <CountryFlagBadge code={goal.countryCode} size="stamp" />} />
         </div>
 
         {debts.map(({ debtor, creditor, left }) => (
-          <p key={debtor} className="mt-3 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
+          <p key={debtor} className="mt-2 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
             {debtor} 還有 {formatMoney(left)} 代墊款沒還給 {creditor}
           </p>
         ))}
 
-        <div className="mt-2 flex min-h-11 items-center gap-1">
+        {settle && (
+          <p className="mt-2 rounded-2xl bg-amber-soft/60 px-3 py-2 text-sm text-amber-deep">
+            旅費：{settle.debtor} 還要補給 {settle.creditor} {formatMoney(settle.amount)}
+          </p>
+        )}
+        {finished === false && phase.key === 'after' && (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-white/80 py-1.5 pr-1.5 pl-3 text-sm">
+            <p className="min-w-0 text-pretty">按「完成旅行」，就能展開這趟的回憶</p>
+            <button type="button" className="btn btn-primary min-h-10 shrink-0 px-3 text-sm whitespace-nowrap" onClick={onFinish}>
+              完成旅行 🏁
+            </button>
+          </div>
+        )}
+
+        <div className="mt-1 flex min-h-11 items-center gap-1">
           {finished ? (
             <button
               type="button"
@@ -90,9 +98,21 @@ export default function PostcardItem({ goal, role, settledAmount, debts, finishe
             </p>
           ) : (
             <>
-              <p className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-rose-deep px-3 text-sm font-bold whitespace-nowrap text-white tabular-nums">
-                <span aria-hidden="true">🧳</span>
-                旅行中{day > 0 && ` · Day ${day}`}
+              <p
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-sm font-bold whitespace-nowrap tabular-nums ${
+                  phase.key === 'during' ? 'bg-rose-deep text-white' : 'bg-blush-100 text-rose-deeper'
+                }`}
+              >
+                {phase.key === 'before' ? (
+                  `🗓️ 還有 ${phase.days} 天出發`
+                ) : phase.key === 'after' ? (
+                  '🏠 旅行結束了'
+                ) : (
+                  <>
+                    <span aria-hidden="true">🧳</span>
+                    旅行中{phase.day > 0 && ` · Day ${phase.day}`}
+                  </>
+                )}
               </p>
               <button type="button" className="min-h-11 rounded-full px-2 text-sm font-medium whitespace-nowrap text-rose-deep transition-colors hover:bg-blush-50" onClick={onOpenTrip}>
                 看行程 ›
@@ -104,8 +124,13 @@ export default function PostcardItem({ goal, role, settledAmount, debts, finishe
               )}
             </>
           )}
+          {finished && settledAmount != null && (
+            <p className="ml-auto text-sm text-ink-soft tabular-nums">
+              總基金 <strong className="font-bold whitespace-nowrap text-rose-deep">{formatMoney(settledAmount)}</strong>
+            </p>
+          )}
           {onDelete && (
-            <button type="button" className="btn-icon -mr-2 ml-auto [&_svg]:size-4" aria-label={`刪除${goal.name}`} onClick={onDelete}>
+            <button type="button" className={`btn-icon -mr-2 ${finished && settledAmount != null ? '' : 'ml-auto'} [&_svg]:size-4`} aria-label={`刪除${goal.name}`} onClick={onDelete}>
               <TrashIcon />
             </button>
           )}

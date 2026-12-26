@@ -279,10 +279,10 @@ service cloud.firestore {
         return data.type == 'deposit' && data.goalId is string
           && data.advanceFor in ['V', 'J'] && data.advanceFor != data.by;
       }
-      // 還款：還給對方，不影響基金總額，所以已出發的目標也可以還。是否超過欠款由前端檢查。
+      // 還款：還給對方，不影響基金總額，所以已出發的目標也可以還，J 的「存入」關閉時也可以還。是否超過欠款由前端檢查。
       function validRepay() {
         let data = request.resource.data;
-        return data.type == 'repay' && can('deposit', true)
+        return data.type == 'repay' && isMember()
           && data.goalId is string && exists(goalPath(data.goalId))
           && data.creditor in ['V', 'J'] && data.creditor != data.by
           && !('advanceFor' in data);

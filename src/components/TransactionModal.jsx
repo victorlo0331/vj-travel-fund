@@ -89,7 +89,8 @@ function ModePicker({ modes, value, onChange }) {
   )
 }
 
-export default function TransactionModal({ type, role, goals, summary, templates = [], initialGoalId = '', initialMode = 'normal', onEditTemplates, onSaved, onClose }) {
+// repayOnly：J 的「存入」關閉時從代墊區打開，只能還款
+export default function TransactionModal({ type, repayOnly = false, role, goals, summary, templates = [], initialGoalId = '', initialMode = 'normal', onEditTemplates, onSaved, onClose }) {
   const isDeposit = type === 'deposit'
   const [proxy, setProxy] = useState(false)
   const canProxy = isDeposit && isAdmin(role)
@@ -105,7 +106,7 @@ export default function TransactionModal({ type, role, goals, summary, templates
   const { busy, error, setError, run } = useSubmit(onClose)
 
   const owedOf = (goal) => Math.max(summary.debts[`${goal.id}:${actor}`]?.left ?? 0, 0)
-  const active = goals.filter((item) => !isCompleted(item))
+  const active = goals.filter((item) => !isCompleted(item) && (!repayOnly || owedOf(item) > 0))
   // 已出發的目標不能再存取，但還沒還清的代墊仍可還款
   const departed = isDeposit ? goals.filter((item) => isCompleted(item) && owedOf(item) > 0) : []
   const goal = [...active, ...departed].find((item) => item.id === goalId)
@@ -113,8 +114,8 @@ export default function TransactionModal({ type, role, goals, summary, templates
   const owed = goal ? owedOf(goal) : 0
 
   const modes = [
-    { key: 'normal', label: '一般存入', show: goal && !isCompleted(goal) },
-    { key: 'advance', label: `幫 ${partner} 代墊付款 🤝`, show: goal && !isCompleted(goal) },
+    { key: 'normal', label: '一般存入', show: goal && !isCompleted(goal) && !repayOnly },
+    { key: 'advance', label: `幫 ${partner} 代墊付款 🤝`, show: goal && !isCompleted(goal) && !repayOnly },
     { key: 'repay', label: `還款給 ${partner} 💸`, show: owed > 0 },
   ].filter((mode) => mode.show)
   // 換了目標或對方剛更新時，原本選的模式可能已經不適用
@@ -158,6 +159,7 @@ export default function TransactionModal({ type, role, goals, summary, templates
   function submit(event) {
     event.preventDefault()
     const value = Number(amount)
+    if (repayOnly && !isRepay) return setError('請選擇還有代墊沒還清的目標。')
     if (value <= 0) return setError('請輸入大於 0 的金額。')
     if (!isDeposit && value > available) return setError(`這裡最多可以取出 ${formatMoney(available)}。`)
     if (isRepay && value > owed) return setError(`還沒還的代墊是 ${formatMoney(owed)}，不能還超過這個金額。`)
@@ -175,15 +177,18 @@ export default function TransactionModal({ type, role, goals, summary, templates
         subItemId: subItem?.id,
         templateId: usedTemplate?.id,
       }
-      await addTransaction(record)
+      await addTransaction(record).catch((cause) => {
+        if (!repayOnly || cause.code !== 'permission-denied') throw cause
+        throw Object.assign(new Error('安全規則還沒更新'), { code: 'rules-outdated', userMessage: '「存入」關閉時的還款還沒開通：請 V 先到 Firebase 後台發布新的安全規則。' })
+      })
       onSaved(record)
     })
   }
 
   return (
-    <Modal title={isDeposit ? '存入基金' : '從基金取出'} onClose={onClose}>
+    <Modal title={repayOnly ? `還款給 ${partner}` : isDeposit ? '存入基金' : '從基金取出'} onClose={onClose}>
       <form className="space-y-4" onSubmit={submit}>
-        {isDeposit && onEditTemplates && <TemplateChips templates={templates} selectedId={usedTemplate?.id} onPick={pickTemplate} onEdit={onEditTemplates} />}
+        {isDeposit && !repayOnly && onEditTemplates && <TemplateChips templates={templates} selectedId={usedTemplate?.id} onPick={pickTemplate} onEdit={onEditTemplates} />}
         <p className="text-sm text-ink-soft">
           這筆會記錄為 <strong className="text-ink">{actor}</strong> {isRepay ? `還款給 ${partner}` : isDeposit ? '存入' : '取出'}。
         </p>
@@ -198,7 +203,7 @@ export default function TransactionModal({ type, role, goals, summary, templates
         )}
         <Field label="目標">
           <select className="field" value={goal?.id ?? ''} onChange={(event) => chooseGoal(event.target.value)}>
-            <option value="">未指定目標</option>
+            <option value="">{repayOnly ? '請選擇目標' : '未指定目標'}</option>
             {active.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
