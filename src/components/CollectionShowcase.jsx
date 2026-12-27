@@ -65,7 +65,7 @@ function Picker({ role, picks, won, onClose }) {
   )
 }
 
-function Stand({ person, picks, canEdit, onEdit, onOpen }) {
+function Stand({ person, picks, ready, canEdit, onEdit, onOpen }) {
   return (
     <section aria-label={`${person} 的徽章展示台`} className="collection-stand">
       {/* 高度固定，兩張卡有沒有按鈕都對齊 */}
@@ -96,7 +96,7 @@ function Stand({ person, picks, canEdit, onEdit, onOpen }) {
           )
         })}
       </ul>
-      {!picks.length && <p className="mt-1.5 text-center text-xs text-ink-soft">拿到徽章就能擺上來</p>}
+      {ready && !picks.length && <p className="mt-1.5 text-center text-xs text-ink-soft">拿到徽章就能擺上來</p>}
     </section>
   )
 }
@@ -106,11 +106,22 @@ export default function CollectionShowcase({ role, visits, onOpen, onReplay }) {
   const [saved, setSaved] = useState(null)
   const [editing, setEditing] = useState(false)
   const [opened, setOpened] = useState(null)
-  useEffect(() => subscribeShowcase(setSaved, (cause) => console.error('[展示台]', cause.code, cause.message)), [])
+  const [failed, setFailed] = useState(false)
+  useEffect(
+    () =>
+      subscribeShowcase(setSaved, (cause) => {
+        console.error('[展示台]', cause.code, cause.message)
+        setFailed(true)
+      }),
+    [],
+  )
   const medals = SETS.map((set) => ({ set, ...medalOf(set, visits) }))
   const won = medals.filter(({ tier }) => tier).sort((a, b) => RANK[b.tier.key] - RANK[a.tier.key])
   // 還沒挑過（或存的是以前的模型）時，自動擺上已拿到的；兩人輪流分，才不會擺出一樣的
+  // 還沒讀到兩人挑了什麼時先空著，不然會先擺自動的、一下子又換掉
+  const ready = saved !== null || failed || offline
   const picksOf = (person) => {
+    if (!ready) return []
     const chosen = (saved?.[person] ?? []).map((key) => medals.find(({ set }) => set.key === key)).filter(Boolean)
     return (chosen.length ? chosen : won.filter((_, index) => index % PEOPLE.length === PEOPLE.indexOf(person))).slice(0, MAX)
   }
@@ -118,7 +129,7 @@ export default function CollectionShowcase({ role, visits, onOpen, onReplay }) {
   return (
     <div className="mt-5 grid grid-cols-2 gap-2.5 sm:gap-4">
       {PEOPLE.map((person) => (
-        <Stand key={person} person={person} picks={picksOf(person)} canEdit={canEdit && person === role} onEdit={() => setEditing(true)} onOpen={setOpened} />
+        <Stand key={person} person={person} picks={picksOf(person)} ready={ready} canEdit={canEdit && person === role} onEdit={() => setEditing(true)} onOpen={setOpened} />
       ))}
       {editing && <Picker role={role} picks={picksOf(role)} won={won} onClose={() => setEditing(false)} />}
       {opened && <BadgeModal set={opened} visits={visits} onOpen={onOpen} onReplay={onReplay} onClose={() => setOpened(null)} />}
