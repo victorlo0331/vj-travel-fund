@@ -259,14 +259,13 @@
   display: flex;
   width: 100%;
   justify-content: center;
-  margin-bottom: -0.2rem;
+  margin-bottom: 0.1rem;
   transition: transform 0.2s;
 }
 .collection-podium button:active {
   transform: scale(0.95);
 }
-.collection-podium img {
-  width: 100%;
+.collection-podium button > span {
   filter: drop-shadow(0 3px 2px rgb(120 50 65 / 0.22));
 }
 .collection-vacant {
