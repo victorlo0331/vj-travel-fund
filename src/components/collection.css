@@ -260,29 +260,24 @@
   width: 100%;
   justify-content: center;
   margin-bottom: 0.1rem;
-  transition: transform 0.2s;
 }
-.collection-podium button:active {
-  transform: scale(0.95);
-}
-.collection-podium button > span {
-  filter: drop-shadow(0 3px 2px rgb(120 50 65 / 0.22));
-}
+/* 和徽章同高（徽章寬 88%、比例 80:96），換上徽章時展示台不會變高 */
 .collection-vacant {
   width: 60%;
   aspect-ratio: 1;
-  margin-bottom: 0.35rem;
+  margin-top: 45.6%;
+  margin-bottom: 0.1rem;
   border: 1.5px dashed var(--color-gold-light);
   border-radius: 999px;
 }
 
 .collection-medal-pop {
-  animation: medal-pop 0.8s cubic-bezier(0.22, 1.5, 0.36, 1) both;
+  animation: medal-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes medal-pop {
   from {
     opacity: 0;
-    transform: scale(0.3) rotate(-25deg);
+    transform: scale(0.85);
   }
 }
 @media (prefers-reduced-motion: reduce) {

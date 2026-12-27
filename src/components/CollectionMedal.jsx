@@ -14,7 +14,9 @@ export default function CollectionMedal({ set, tier, share, className = 'w-20' }
   const { ring, line } = METALS[tier?.key] ?? PLAIN
   return (
     <span aria-hidden="true" className={`relative block ${className}`}>
-      <svg viewBox="0 0 80 96" className="block w-full">
+      <svg viewBox="0 0 80 96" className="block aspect-[80/96] w-full">
+        {/* 陰影直接畫在徽章裡：用 CSS 濾鏡的話，iPhone 重畫時整枚徽章會抖一下 */}
+        {tier && <circle cx="40" cy="42" r="39.5" fill="rgb(120 50 65 / 0.16)" />}
         <path d="M26 62 18 94l12-6 8 8 4-30z" className={tier ? 'fill-rose-deep' : 'fill-blush-100'} />
         <path d="M54 62l8 32-12-6-8 8-4-30z" className={tier ? 'fill-rose-deeper' : 'fill-blush-200'} />
         <circle cx="40" cy="40" r="39" fill={ring} />
@@ -24,8 +26,9 @@ export default function CollectionMedal({ set, tier, share, className = 'w-20' }
         )}
         <circle cx="40" cy="40" r="28" className={tier ? 'fill-cream' : 'fill-white'} />
       </svg>
-      <span className={`absolute top-[41%] left-1/2 flex w-[66%] -translate-1/2 justify-center text-[1.75rem] leading-none ${tier ? '' : 'opacity-45 grayscale'}`}>
-        {imageOf(set.models[0].key) ? <img src={imageOf(set.models[0].key)} alt="" className="w-full" /> : set.icon}
+      {/* 位置與大小固定，圖片載入前後都不會移動 */}
+      <span className={`absolute top-[13.5%] left-[17%] flex aspect-square w-[66%] items-center justify-center text-[1.75rem] leading-none ${tier ? '' : 'opacity-45 grayscale'}`}>
+        {imageOf(set.models[0].key) ? <img src={imageOf(set.models[0].key)} alt="" width="440" height="440" draggable="false" className="size-full" /> : set.icon}
       </span>
     </span>
   )
