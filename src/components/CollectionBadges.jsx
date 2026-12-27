@@ -6,7 +6,7 @@ import { imageOf } from '../lib/collectionImages.js'
 import CollectionMedal from './CollectionMedal.jsx'
 import Modal from './Modal.jsx'
 
-const SETS = [...THEME_SETS, ...LONG_SETS]
+export const SETS = [...THEME_SETS, ...LONG_SETS]
 
 const SEEN = 'vj_set_medals'
 const readSeen = () => {
@@ -78,7 +78,7 @@ export function MedalCelebration({ medals, onClose }) {
   )
 }
 
-const statusOf = ({ tier, next }) => (next ? `再 ${next.missing} 款${tier ? '升' : '得'}${next.name}` : '收齊了 🎉')
+export const statusOf = ({ tier, next }) => (next ? `再 ${next.missing} 款${tier ? '升' : '得'}${next.name}` : '收齊了 🎉')
 
 function Badge({ medal, onClick }) {
   const { set, count, tier, next } = medal
@@ -99,10 +99,51 @@ function Badge({ medal, onClick }) {
   )
 }
 
-// onOpen(模型 key, 這一組的模型)：看 3D；onReplay({ set, tier })：再看一次慶祝
+// 一枚徽章的內容：這組有哪幾款、還差哪些。onOpen(模型 key, 這一組的模型)：看 3D；onReplay({ set, tier })：再看一次慶祝
+export function BadgeModal({ set, visits, onOpen, onReplay, onClose }) {
+  const medal = { set, ...medalOf(set, visits) }
+  return (
+    <Modal title={`${set.icon} ${set.label}`} onClose={onClose}>
+      <p className="mb-3 text-sm text-ink-soft tabular-nums">
+        已點亮 {medal.count} / {set.models.length} 款，{statusOf(medal)}
+      </p>
+      <ul className="grid grid-cols-3 gap-2">
+        {set.models.map(({ key, title, place, icon }) => (
+          <li key={key} className="flex">
+            <button
+              type="button"
+              aria-label={`${title}，${visits[key] ? '已收藏' : '未解鎖'}，看 3D 模型`}
+              className={`flex w-full flex-col items-center rounded-2xl px-1 pt-1 pb-2 text-center text-xs font-medium ${visits[key] ? 'bg-blush-100' : 'bg-blush-50 text-ink-soft'}`}
+              onClick={() => {
+                onClose()
+                onOpen(key, set.models)
+              }}
+            >
+              <span className={visits[key] ? '' : 'opacity-50 grayscale'}>{imageOf(key) ? <img src={imageOf(key)} alt="" className="w-full" /> : <span className="block py-4 text-3xl">{icon}</span>}</span>
+              {title}
+              {!visits[key] && place && <span className="mt-0.5 font-normal text-ink-soft">{place}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!medal.next && (
+        <button
+          type="button"
+          className="btn btn-secondary mt-4 w-full"
+          onClick={() => {
+            onClose()
+            onReplay(medal)
+          }}
+        >
+          再慶祝一次 🎉
+        </button>
+      )}
+    </Modal>
+  )
+}
+
 export default function CollectionBadges({ visits, onOpen, onReplay }) {
   const [chosen, setChosen] = useState(null)
-  const medal = chosen && { set: chosen, ...medalOf(chosen, visits) }
   return (
     <>
       {[
@@ -121,44 +162,7 @@ export default function CollectionBadges({ visits, onOpen, onReplay }) {
           </ul>
         </section>
       ))}
-      {medal && (
-        <Modal title={`${chosen.icon} ${chosen.label}`} onClose={() => setChosen(null)}>
-          <p className="mb-3 text-sm text-ink-soft tabular-nums">
-            已點亮 {medal.count} / {chosen.models.length} 款，{statusOf(medal)}
-          </p>
-          <ul className="grid grid-cols-3 gap-2">
-            {chosen.models.map(({ key, title, place, icon }) => (
-              <li key={key} className="flex">
-                <button
-                  type="button"
-                  aria-label={`${title}，${visits[key] ? '已收藏' : '未解鎖'}，看 3D 模型`}
-                  className={`flex w-full flex-col items-center rounded-2xl px-1 pt-1 pb-2 text-center text-xs font-medium ${visits[key] ? 'bg-blush-100' : 'bg-blush-50 text-ink-soft'}`}
-                  onClick={() => {
-                    setChosen(null)
-                    onOpen(key, chosen.models)
-                  }}
-                >
-                  <span className={visits[key] ? '' : 'opacity-50 grayscale'}>{imageOf(key) ? <img src={imageOf(key)} alt="" className="w-full" /> : <span className="block py-4 text-3xl">{icon}</span>}</span>
-                  {title}
-                  {!visits[key] && place && <span className="mt-0.5 font-normal text-ink-soft">{place}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {!medal.next && (
-            <button
-              type="button"
-              className="btn btn-secondary mt-4 w-full"
-              onClick={() => {
-                setChosen(null)
-                onReplay(medal)
-              }}
-            >
-              再慶祝一次 🎉
-            </button>
-          )}
-        </Modal>
-      )}
+      {chosen && <BadgeModal set={chosen} visits={visits} onOpen={onOpen} onReplay={onReplay} onClose={() => setChosen(null)} />}
     </>
   )
 }

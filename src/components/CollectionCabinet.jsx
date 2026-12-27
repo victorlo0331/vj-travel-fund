@@ -162,7 +162,7 @@ export default function CollectionCabinet({ goals, spans, finished, role, active
         </div>
       </header>
 
-      <CollectionShowcase role={role} visits={visits} onOpen={show} />
+      <CollectionShowcase role={role} visits={visits} onOpen={show} onReplay={(medal) => setMedals([medal])} />
 
       <div role="group" aria-label="收藏的看法" className="mx-auto mt-5 flex max-w-md rounded-full border border-blush-100 bg-white p-1 shadow-soft">
         {VIEWS.map(([key, icon, label]) => (
