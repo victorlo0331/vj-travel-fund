@@ -1,12 +1,9 @@
-// APP 圖示的 3D 場景（草稿三款：?k=a 愛心、b 字母、c 地球），由 scripts/icon.html 開啟
+// APP 圖示的 3D 場景（V 和 J 兩個字母，使用者選定），由 scripts/render-icon.mjs 開啟 scripts/icon.html 畫成 PNG
+// ?fit=0.8 把主角縮小、背景照樣滿版（Android 會裁成圓形的那張用）
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { feature } from 'topojson-client'
-import world from 'world-atlas/land-110m.json'
-import { geoEquirectangular, geoPath } from 'd3-geo'
 
-const kind = new URLSearchParams(location.search).get('k')
+const fit = Number(new URLSearchParams(location.search).get('fit')) || 1
 const S = 1024
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true })
 renderer.setPixelRatio(2); renderer.setSize(S, S)
@@ -16,12 +13,12 @@ const scene = new THREE.Scene()
 const pm = new THREE.PMREMGenerator(renderer)
 scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture
 scene.environmentIntensity = 0.55
-const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100); camera.position.set(0, 0, 12); 
+const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100); camera.position.set(0, 0, 12)
 const mat = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12, ...o })
 const M = {
   berry: mat('#cf3f63', { roughness: 0.22, sheen: 0.4, sheenColor: '#ff9fb6' }),
   peach: mat('#f7a07c'), cream: mat('#fff4ea', { roughness: 0.4 }), white: mat('#ffffff', { roughness: 0.3 }),
-  pink: mat('#f08aa2'), gold: new THREE.MeshPhysicalMaterial({ color: '#ffcdb0', metalness: 0.75, roughness: 0.2, clearcoat: 1 }),
+  pink: mat('#f08aa2'),
   dark: mat('#6b2538'),
 }
 const add = (geo, m, parent = scene, p = [0, 0, 0], r = [0, 0, 0], s = 1) => { const x = new THREE.Mesh(geo, m); x.position.set(...p); x.rotation.set(...r); Array.isArray(s) ? x.scale.set(...s) : x.scale.setScalar(s); x.castShadow = x.receiveShadow = true; parent.add(x); return x }
@@ -80,44 +77,23 @@ function plane(body = M.white, accent = M.berry) {
 const light = (x, y, z, i, c = '#fff') => { const l = new THREE.DirectionalLight(c, i); l.position.set(x, y, z); scene.add(l); return l }
 const key = light(-1.8, 3.6, 8, 2.3, '#fff3e8'); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); key.shadow.radius = 32; key.shadow.blurSamples = 25; key.shadow.bias = -0.0008; key.shadow.normalBias = 0.03
 light(4, -1, 3, 0.8, '#ffc2d2'); light(0, 3, -4, 1.5, '#ffd9c8')
-// 沿軌道淡淡的飛行雲
+// 小星星
 const star = ([x, y, z], k) => { const p = new THREE.Shape(); p.moveTo(0, 1); for (const [cx, cy, ex, ey] of [[0.12, 0.12, 1, 0], [0.12, -0.12, 0, -1], [-0.12, -0.12, -1, 0], [-0.12, 0.12, 0, 1]]) p.quadraticCurveTo(cx, cy, ex, ey); add(new THREE.ShapeGeometry(p, 24), new THREE.MeshBasicMaterial({ color: '#fff', toneMapped: false }), scene, [x, y, z], [0, 0, 0], k).castShadow = false }
 
-if (kind === 'a') {
-  backdrop('#ffeef0', '#fbc6cf', '#ee8fa4')
-  add(heart(0.6), M.berry, scene, [0, 0.02, 0], [0.04, -0.3, 0.02], 1.52)
-  const orbit = new THREE.Group(); orbit.rotation.set(-1.12, 0.32, 0.28); scene.add(orbit)
-  add(new THREE.TorusGeometry(1.98, 0.06, 32, 240), M.gold, orbit)
-  const p = plane(); p.scale.setScalar(0.62); const a = -0.95; p.position.set(1.98 * Math.cos(a), 1.98 * Math.sin(a), 0.16); orbit.add(p)
-  orbit.updateMatrixWorld(true); const w = p.getWorldPosition(new THREE.Vector3()); orbit.remove(p); scene.add(p); p.position.copy(w); p.rotation.set(-0.55, 0.15, 0.5); p.scale.setScalar(0.88)
-  star([-1.62, 1.5, 0], 0.24); star([1.5, 1.62, 0], 0.14); star([-1.3, -1.45, 0], 0.13)
-}
-if (kind === 'b') {
-  backdrop('#fff6ec', '#ffd9cf', '#f5a3ae')
-  const tube = (points, r, m, parent) => { const c = new THREE.CurvePath(); for (let i = 1; i < points.length; i++) c.add(new THREE.LineCurve3(points[i - 1], points[i])); add(new THREE.TubeGeometry(c, 300, r, 48), m, parent); add(new THREE.SphereGeometry(r, 48, 32), m, parent, points[0].toArray()); add(new THREE.SphereGeometry(r, 48, 32), m, parent, points.at(-1).toArray()) }
-  const v3 = (x, y) => new THREE.Vector3(x, y, 0)
-  const soften = (a, b, c, k = 0.16) => { const p = []; const q = new THREE.QuadraticBezierCurve3(a.clone().lerp(b, 1 - k), b, c.clone().lerp(b, 1 - k)); p.push(a, ...q.getPoints(30), c); return p }
-  const V = new THREE.Group(), J = new THREE.Group(); scene.add(V, J)
-  tube(soften(v3(-0.58, 0.72), v3(0, -0.68), v3(0.58, 0.72)), 0.34, M.berry, V)
-  const jp = [v3(0.38, 0.72)]; for (let i = 0; i <= 40; i++) { const t = (i / 40) * Math.PI * 0.92; jp.push(v3(-0.08 + 0.46 * Math.cos(t), -0.18 - 0.46 * Math.sin(t))) } tube(jp, 0.34, M.peach, J)
-  V.scale.setScalar(1.14); J.scale.setScalar(1.14); V.position.set(-0.9, -0.42, 0); V.rotation.set(0, 0.22, 0.1); J.position.set(0.98, -0.44, 0.1); J.rotation.set(0, -0.2, -0.08)
-  for (const [g, x, y] of [[V, 0, -0.3], [J, 0.38, 0.34]]) { for (const k of [-1, 1]) { add(new THREE.SphereGeometry(0.062, 24, 16), M.dark, g, [x + k * 0.15, y, g === V ? 0.33 : 0.305], [0, 0, 0], [1, 1.15, 0.5]); add(new THREE.SphereGeometry(0.062, 24, 16), M.pink, g, [x + k * 0.23, y - 0.11, 0.255], [0, k * 0.7, 0], [1, 0.7, 0.35]) } add(new THREE.TorusGeometry(0.055, 0.015, 12, 30, Math.PI), M.dark, g, [x, y - 0.06, 0.335], [0, 0, Math.PI]) }
-  add(heart(0.62), mat('#f0587c'), scene, [0.1, 1.24, 0.3], [0, -0.1, 0.06], 0.56)
-  const p = plane(M.white, M.berry); p.position.set(1.38, 1.38, 0.2); p.rotation.set(-0.5, 0.1, 0.5); p.scale.setScalar(0.62); scene.add(p)
-  star([-1.45, 1.35, 0], 0.22); star([-0.95, 1.72, 0], 0.12)
-}
-if (kind === 'c') {
-  backdrop('#fff2ee', '#f9c9cd', '#e98a9f')
-  const cv = document.createElement('canvas'); cv.width = 4096; cv.height = 2048; const g = cv.getContext('2d')
-  const path = geoPath(geoEquirectangular().scale(4096 / (2 * Math.PI)).translate([2048, 1024]), g)
-  g.fillStyle = '#f7a3b4'; g.fillRect(0, 0, 4096, 2048); g.beginPath(); path(feature(world, world.objects.land)); g.fillStyle = '#fff3e6'; g.strokeStyle = '#fff3e6'; g.lineWidth = 14; g.lineJoin = 'round'; g.fill(); g.stroke()
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16
-  const bc = document.createElement('canvas'); bc.width = 4096; bc.height = 2048; const h = bc.getContext('2d'); h.fillStyle = '#000'; h.fillRect(0, 0, 4096, 2048); h.filter = 'blur(5px)'; const p2 = geoPath(geoEquirectangular().scale(4096 / (2 * Math.PI)).translate([2048, 1024]), h); h.beginPath(); p2(feature(world, world.objects.land)); h.fillStyle = '#fff'; h.strokeStyle = '#fff'; h.lineWidth = 14; h.fill(); h.stroke()
-  const bump = new THREE.CanvasTexture(bc); bump.anisotropy = 16
-  const globe = add(new THREE.SphereGeometry(1.46, 128, 96), mat('#ffffff', { map: tex, bumpMap: bump, bumpScale: 5, roughness: 0.35 }), scene, [0, -0.12, 0], [0.42, (-118 - 90) * Math.PI / 180, 0.12])
-  const orbit = new THREE.Group(); orbit.rotation.set(-1.2, 0.3, 0.2); orbit.position.y = -0.12; scene.add(orbit); add(new THREE.TorusGeometry(1.98, 0.055, 32, 240), M.gold, orbit)
-  add(heart(0.62), M.berry, scene, [0.05, 0.98, 1.35], [-0.1, -0.2, 0.1], 0.62)
-  const p = plane(); p.position.set(1.12, -0.82, 1.5); p.rotation.set(-0.55, 0.15, 0.42); p.scale.setScalar(0.82); scene.add(p)
-  star([-1.6, 1.55, 0], 0.22); star([1.62, 1.4, 0], 0.14)
-}
-console.time("r"); renderer.render(scene, camera); renderer.getContext().finish(); console.timeEnd("r"); window.done = true
+backdrop('#fff6ec', '#ffd9cf', '#f5a3ae')
+const tube = (points, r, m, parent) => { const c = new THREE.CurvePath(); for (let i = 1; i < points.length; i++) c.add(new THREE.LineCurve3(points[i - 1], points[i])); add(new THREE.TubeGeometry(c, 300, r, 48), m, parent); add(new THREE.SphereGeometry(r, 48, 32), m, parent, points[0].toArray()); add(new THREE.SphereGeometry(r, 48, 32), m, parent, points.at(-1).toArray()) }
+const v3 = (x, y) => new THREE.Vector3(x, y, 0)
+const soften = (a, b, c, k = 0.16) => { const p = []; const q = new THREE.QuadraticBezierCurve3(a.clone().lerp(b, 1 - k), b, c.clone().lerp(b, 1 - k)); p.push(a, ...q.getPoints(30), c); return p }
+const V = new THREE.Group(), J = new THREE.Group(); scene.add(V, J)
+tube(soften(v3(-0.58, 0.72), v3(0, -0.68), v3(0.58, 0.72)), 0.34, M.berry, V)
+const jp = [v3(0.38, 0.72)]; for (let i = 0; i <= 40; i++) { const t = (i / 40) * Math.PI * 0.92; jp.push(v3(-0.08 + 0.46 * Math.cos(t), -0.18 - 0.46 * Math.sin(t))) } tube(jp, 0.34, M.peach, J)
+V.scale.setScalar(1.14); J.scale.setScalar(1.14); V.position.set(-0.9, -0.42, 0); V.rotation.set(0, 0.22, 0.1); J.position.set(0.98, -0.44, 0.1); J.rotation.set(0, -0.2, -0.08)
+for (const [g, x, y] of [[V, 0, -0.3], [J, 0.38, 0.34]]) { for (const k of [-1, 1]) { add(new THREE.SphereGeometry(0.062, 24, 16), M.dark, g, [x + k * 0.15, y, g === V ? 0.33 : 0.305], [0, 0, 0], [1, 1.15, 0.5]); add(new THREE.SphereGeometry(0.062, 24, 16), M.pink, g, [x + k * 0.23, y - 0.11, 0.255], [0, k * 0.7, 0], [1, 0.7, 0.35]) } add(new THREE.TorusGeometry(0.055, 0.015, 12, 30, Math.PI), M.dark, g, [x, y - 0.06, 0.335], [0, 0, Math.PI]) }
+add(heart(0.62), mat('#f0587c'), scene, [0.1, 1.24, 0.3], [0, -0.1, 0.06], 0.56)
+const p = plane(M.white, M.berry); p.position.set(1.38, 1.38, 0.2); p.rotation.set(-0.5, 0.1, 0.5); p.scale.setScalar(0.62); scene.add(p)
+star([-1.45, 1.35, 0], 0.22); star([-0.95, 1.72, 0], 0.12)
+camera.zoom = fit
+camera.updateProjectionMatrix()
+renderer.render(scene, camera)
+renderer.getContext().finish()
+window.done = true

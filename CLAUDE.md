@@ -264,6 +264,10 @@ V 與 J 兩人共用的旅遊存錢網站：記錄存提款、管理旅遊目標
 - 收起時機在 `src/lib/splash.js`：讀取中的畫面呼叫 `useSplash()`（`LoadingScreen`：確認登入狀態、等待基金資料），全部讀好且至少播 1.5 秒後淡出 0.4 秒；「本次更新亮點」用 `useSplashGone()` 等動畫收起後才跳出（dialog 在最上層會蓋住動畫）。
 - 手機深色模式：`index.html` 設 `color-scheme: light` 與粉色底。iPhone／iPad 從主畫面開啟時，網頁載入前的畫面只認 `apple-touch-startup-image`，尺寸必須和螢幕完全相同，否則是黑底：清單在 `scripts/startup-screens.js`（由 `vite.config.js` 插入 `<link>`），圖片在 `public/startup/`。改過開場動畫造型或新增機型後執行 `npm run startup` 重畫並一起提交；圖片是動畫的第一格，`--lift` 讓兩者位置對齊。iOS 在「加入主畫面」時就存下開啟圖，已安裝的要重新加入才會更新。
 
+### APP 圖示
+
+- 使用者選定的造型：胖嘟嘟的 3D 字母 V（莓果粉）與 J（蜜桃色）、愛心和小飛機，和開場動畫同一組角色。場景在 `scripts/icon.js`，改過後執行 `npm run icon` 重畫 `public/` 的 `favicon-48.png`、`apple-touch-icon.png`、`icon-192.png`、`icon-512.png`、`icon-maskable-512.png`（Android 會裁成圓形，主角縮小留邊）並一起提交。iPhone 要刪掉主畫面的圖示重新加入才會換新。
+
 ### 開啟速度
 
 - 使用者指定：加快開啟速度時不可降低微縮模型的畫質與品質（面數、材質、燈光、解析度、動畫、展示圖），只能靠載入順序、拆分程式與快取。
