@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef } from 'react'
+import { useBackdropClose } from '../lib/useBackdropClose.js'
 
 export default function Modal({ title, wide = false, onClose, children }) {
   const ref = useRef(null)
+  const backdrop = useBackdropClose(ref)
   const titleId = useId()
 
   useEffect(() => {
@@ -15,7 +17,7 @@ export default function Modal({ title, wide = false, onClose, children }) {
       ref={ref}
       aria-labelledby={titleId}
       onClose={onClose}
-      onPointerDown={(event) => event.target === ref.current && ref.current.close()}
+      {...backdrop}
       className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-2xl' : 'max-w-md'} rounded-3xl bg-white text-ink shadow-lift`}
     >
       <div className="p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-7 sm:pb-[calc(1.75rem+env(safe-area-inset-bottom))]">

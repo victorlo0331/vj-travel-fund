@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LONG_SETS, THEME_SETS, medalOf } from '../lib/collection.js'
 import { createFalling } from './PraiseCard.jsx'
 import { imageOf } from '../lib/collectionImages.js'
+import { useBackdropClose } from '../lib/useBackdropClose.js'
 import CollectionMedal from './CollectionMedal.jsx'
 import Modal from './Modal.jsx'
 
@@ -38,6 +39,7 @@ export function useNewMedals(visits, pause) {
 // medals：[{ set, tier }]
 export function MedalCelebration({ medals, onClose }) {
   const ref = useRef(null)
+  const backdrop = useBackdropClose(ref)
   const [falling] = useState(() => createFalling(['💗', '🏅', '🌸', '✨']))
   useEffect(() => {
     if (!ref.current.open) ref.current.showModal()
@@ -47,7 +49,7 @@ export function MedalCelebration({ medals, onClose }) {
       ref={ref}
       aria-labelledby="medal-title"
       onClose={onClose}
-      onPointerDown={(event) => event.target === ref.current && ref.current.close()}
+      {...backdrop}
       className="m-auto w-[calc(100%-2rem)] max-w-sm overflow-visible rounded-3xl border border-gold-light bg-linear-to-br from-white to-blush-100 text-ink shadow-lift"
     >
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden motion-reduce:hidden">
@@ -138,6 +140,9 @@ export function BadgeModal({ set, visits, onOpen, onReplay, onClose }) {
           再慶祝一次 🎉
         </button>
       )}
+      <button type="button" className="btn btn-secondary mt-4 w-full" onClick={onClose}>
+        關閉
+      </button>
     </Modal>
   )
 }

@@ -4,6 +4,7 @@ import { daylightAt } from '../lib/daylight.js'
 import { stampOf } from '../lib/collection.js'
 import { MODEL_INTROS } from '../lib/modelIntros.js'
 import { NEARBY, useSwipeCard } from '../lib/useSwipeCard.js'
+import { useBackdropClose } from '../lib/useBackdropClose.js'
 import CollectionStamp from './CollectionStamp.jsx'
 import { CountryTag } from './CountryFlagBadge.jsx'
 import ZoomControls from './ZoomControls.jsx'
@@ -115,6 +116,7 @@ const InfoCard = memo(function InfoCard({ model, visits, slot, active, expanded,
 // models：可以左右切換的模型；openKey：一開始打開哪一款；visits：各款在哪些行程裡；posterOf(key, 是否夜景)：等模型擺好時的圖；onGo(一筆紀錄)：打開那趟旅程
 export default function CollectionPreview({ models, openKey, visits, posterOf, onGo, onClose }) {
   const dialogRef = useRef(null)
+  const backdrop = useBackdropClose(dialogRef)
   const hostRef = useRef(null)
   const [viewer, setViewer] = useState(null)
   const [ready, setReady] = useState(null) // 已經擺好的模型
@@ -187,7 +189,7 @@ export default function CollectionPreview({ models, openKey, visits, posterOf, o
       ref={dialogRef}
       aria-labelledby="collection-preview-title"
       onClose={onClose}
-      onPointerDown={(event) => event.target === dialogRef.current && dialogRef.current.close()}
+      {...backdrop}
       onKeyDown={(event) => {
         if (event.key === 'ArrowLeft') step(-1)
         if (event.key === 'ArrowRight') step(1)
